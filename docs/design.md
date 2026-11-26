@@ -339,7 +339,7 @@ from the runtime.
   }],
   "print": {
     "intent": true,
-    "printer": "prusa_mk4_checked-in_profile",
+    "printer": "prusa_mk4_checked-in-profile",
     "material": "PLA",
     "bed": [250.0, 210.0, 210.0],
     "mating": null
