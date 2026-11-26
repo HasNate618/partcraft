@@ -19,7 +19,7 @@ SERVO_SPEC_DICT = {
          "anchor": {"face": "X+", "offset": [0.0, 20.0]}, "spacing": None},
     ],
     "cuts": [],
-    "print": {"intent": True, "printer": "prusa_mk4_checked_in_profile",
+    "print": {"intent": True, "printer": "prusa_mk4_checked-in-profile",
               "material": "PLA", "bed": [250.0, 210.0, 210.0], "mating": None},
     "notes": "base mounting holes are 50 mm apart; one cross-arm hole through both arms",
     "missing": [],
