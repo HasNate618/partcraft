@@ -60,3 +60,34 @@ phase-0 run with `nix develop -c uv run python -m harness.phase0`.
 The subprocess has a scrubbed environment, a temporary working directory, wall-clock/CPU/memory
 limits, and a JSON-only protocol. It isolates accidents; it is **not** a hardened sandbox for
 adversarial code.
+
+## Phase-1 offline spec API
+
+`sample_specs` produces deterministic typed specs, `verbalize` renders them as natural-language
+requests, and `as_generator` adapts a provider-neutral backend to the `run_program` callback
+interface. For example, inspect sampled requests and wire the checked-in servo fixture as a local
+callback:
+
+```sh
+nix develop -c uv run python - <<'PY'
+from pathlib import Path
+
+from harness.backends import CallbackBackend, as_generator
+from harness.sampler import sample_specs
+from harness.verbalizer import verbalize
+
+specs = sample_specs(4, seed=7)
+for spec in specs:
+    print(verbalize(spec))
+
+program = Path("tests/fixtures/good/servo_mount.py").read_text()
+generate = as_generator(
+    CallbackBackend("servo-fixture", lambda prompt, feedback: program)
+)
+PY
+```
+
+This path is entirely offline: no provider is called, no network or provider SDK is involved, and
+specs are not compiled into CadQuery. The callback above is a trusted fixture source, so its raw
+Python must be run with `model_output=False`. Frozen evaluation sets/scoring and baseline runs
+remain later phase-1 work.
