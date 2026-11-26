@@ -152,6 +152,47 @@ def test_api_hallucination():
     assert outcome.error["code"] == "api_hallucination"
 
 
+def test_aliased_workplane_api_error_is_api_hallucination():
+    program = (
+        "import cadquery as cq\n"
+        "box = cq.Workplane('XY')\n"
+        "result = box.notARealMethod()\n"
+    )
+    outcome = execute(program)
+    assert not outcome.ok
+    assert outcome.error["code"] == "api_hallucination"
+
+
+def test_aliased_plain_python_attribute_error_is_contract_violation():
+    program = "value = {}\nresult = value.notARealKey()\n"
+    outcome = execute(program)
+    assert not outcome.ok
+    assert outcome.error["code"] == "contract_violation"
+
+
+def test_stale_cadquery_result_does_not_hide_plain_python_error():
+    program = (
+        "import cadquery as cq\n"
+        "result = cq.Workplane('XY').box(1, 1, 1)\n"
+        "value = {}\n"
+        "result = value.notARealKey()\n"
+    )
+    outcome = execute(program)
+    assert not outcome.ok
+    assert outcome.error["code"] == "contract_violation"
+
+
+def test_aliased_workplane_call_type_error_is_api_hallucination():
+    program = (
+        "import cadquery as cq\n"
+        "box = cq.Workplane('XY')\n"
+        "result = box(1)\n"
+    )
+    outcome = execute(program)
+    assert not outcome.ok
+    assert outcome.error["code"] == "api_hallucination"
+
+
 def test_plain_python_attribute_error_is_contract_violation():
     outcome = execute("result = {}.notARealKey()\n")
     assert not outcome.ok
@@ -210,6 +251,22 @@ def test_signal_killed_worker_is_timeout(monkeypatch):
     assert not outcome.ok
     assert outcome.error["code"] == "timeout"
     assert "signal" in outcome.error["message"]
+
+
+@pytest.mark.parametrize("signal_number", [6, 11])
+def test_abnormal_worker_death_is_kernel_exception(monkeypatch, signal_number):
+    class CrashedProcess:
+        pid = 12345
+        returncode = -signal_number
+
+        def communicate(self, timeout=None):
+            return "", "native worker crashed"
+
+    monkeypatch.setattr(executor_module.subprocess, "Popen", lambda *a, **k: CrashedProcess())
+    outcome = execute("result = None\n", memory_mb=2048)
+    assert not outcome.ok
+    assert outcome.error["code"] == "kernel_exception"
+    assert "2048 MB" in outcome.error["message"]
 
 
 def test_timeout_kill_race_parses_completed_receipt(monkeypatch):

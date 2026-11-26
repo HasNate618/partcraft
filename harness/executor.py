@@ -13,6 +13,7 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from harness.contract import OutputContractError, extract_program
 from harness.errors import ErrorInfo
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +52,7 @@ def execute(
     export_stl: bool = False,
     stl_path: Path | None = None,
     render_path: Path | None = None,
+    model_output: bool = False,
 ) -> ExecutionResult:
     """Execute one CadQuery program.
 
@@ -58,6 +60,18 @@ def execute(
     code. A future hardening step can run this same subprocess under bwrap.
     """
     started = time.monotonic()
+    if model_output:
+        try:
+            program = extract_program(program)
+        except OutputContractError as exc:
+            error = ErrorInfo(
+                code="contract_violation",
+                message=str(exc),
+                stage="contract",
+            )
+            return ExecutionResult(
+                False, time.monotonic() - started, None, None, error.to_dict(), "", None
+            )
     with tempfile.TemporaryDirectory(prefix="stark-exec-") as directory:
         workdir = Path(directory)
         stl_path = Path(stl_path).resolve() if stl_path is not None else None
@@ -134,6 +148,15 @@ def execute(
                     else f"worker was terminated by signal {signal_number}"
                 )
                 error = ErrorInfo(code="timeout", message=message, stage="execute")
+            elif signal_number in {signal.SIGABRT, signal.SIGSEGV}:
+                error = ErrorInfo(
+                    code="kernel_exception",
+                    message=(
+                        f"worker terminated by signal {signal_number}; possible native/kernel "
+                        f"failure or the {memory_mb} MB memory limit"
+                    ),
+                    stage="execute",
+                )
             else:
                 error = ErrorInfo(
                     code="contract_violation",

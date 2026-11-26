@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -60,6 +61,14 @@ def test_corrupt_receipt_fails_evidence_dump_clearly(tmp_path):
     corrupt.parent.mkdir(parents=True)
     corrupt.write_text("{not json")
     with pytest.raises(ValueError, match="corrupt receipt"):
+        dump_evidence(tmp_path)
+
+
+def test_structurally_corrupt_receipt_names_path(tmp_path):
+    corrupt = tmp_path / "runs" / "broken" / "receipt.json"
+    corrupt.parent.mkdir(parents=True)
+    corrupt.write_text('{"schema_version": 2}')
+    with pytest.raises(ValueError, match=rf"corrupt receipt: {re.escape(str(corrupt))}"):
         dump_evidence(tmp_path)
 
 

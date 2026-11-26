@@ -25,6 +25,7 @@ def test_good_fixture_passes_complete_pipeline(path, tmp_path):
         prompt=f"fixture: {path.stem}",
         results_dir=tmp_path,
         metadata={"arm": "fixture", "family": path.stem.split("_")[0]},
+        model_output=False,
     )
     assert result["execution"].ok, result["execution"].error
     assert result["execution"].measurement["solid_count"] == 1
@@ -58,7 +59,8 @@ def test_retry_repairs_bad_fixture():
     bad = (FIXTURES / "bad" / "api_hallucination.py").read_text()
     good = (FIXTURES / "good" / "block.py").read_text()
     outcome = execute_with_retry(
-        "make a block", lambda prompt, feedback: bad if feedback is None else good
+        "make a block", lambda prompt, feedback: bad if feedback is None else good,
+        model_output=False,
     )
     assert outcome.ok
     assert len(outcome.attempts) == 2
@@ -71,6 +73,7 @@ def test_unprintable_fixture_is_rejected(name, tmp_path):
         prompt=f"fixture: {name}",
         results_dir=tmp_path,
         metadata={"arm": "fixture", "family": "unprintable"},
+        model_output=False,
     )
     assert result["execution"].ok, result["execution"].error
     assert result["print_verdict"]["print_ready"] is False
@@ -83,6 +86,7 @@ def test_gate_evidence_regenerates_identically(tmp_path):
         prompt="gate evidence",
         results_dir=tmp_path,
         metadata={"arm": "fixture"},
+        model_output=False,
     )
     first = {path.name: path.read_bytes() for path in dump_evidence(tmp_path)}
     second = {path.name: path.read_bytes() for path in dump_evidence(tmp_path)}

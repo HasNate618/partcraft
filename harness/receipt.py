@@ -88,8 +88,23 @@ def dump_evidence(results_dir: Path) -> list[Path]:
     receipts = []
     for path in sorted((results_dir / "runs").glob("*/receipt.json")):
         try:
-            receipts.append(json.loads(path.read_text()))
-        except (json.JSONDecodeError, OSError) as exc:
+            receipt = json.loads(path.read_text())
+            execution = receipt["execution"]
+            if not isinstance(execution, dict) or "ok" not in execution:
+                raise TypeError("execution must be an object with an ok field")
+            metadata = receipt.get("metadata", {})
+            if not isinstance(metadata, dict):
+                raise TypeError("metadata must be an object")
+            verdict = receipt.get("print_verdict")
+            if verdict is not None and (
+                not isinstance(verdict, dict) or "print_ready" not in verdict
+            ):
+                raise TypeError("print_verdict must contain print_ready")
+            error = execution.get("error")
+            if error is not None and (not isinstance(error, dict) or "code" not in error):
+                raise TypeError("execution error must contain a code")
+            receipts.append(receipt)
+        except (json.JSONDecodeError, OSError, KeyError, TypeError) as exc:
             raise ValueError(f"corrupt receipt: {path}") from exc
     total = len(receipts)
     executed = sum(bool(receipt["execution"]["ok"]) for receipt in receipts)

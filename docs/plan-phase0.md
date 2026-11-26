@@ -74,12 +74,15 @@ stark/
   bbox ±max(0.5 mm, 1%), volume ±3%, hole dia ±0.1 mm, count exact, solids exactly 1,
   watertight exactly true.
 - `errors.py` maps failures to seven runtime classes plus the eval-only class, in detection order:
-  1. `contract_violation` — missing code block / no `result` binding / prose outside the block;
-     also the documented fallback for ordinary Python exceptions raised by model code outside
-     CadQuery/OCP, so API and kernel rates are not inflated
+  1. `contract_violation` — model output is not exactly one fenced `python` block with no
+     prose outside it; no `result` binding; or an ordinary Python exception raised by model
+     code outside CadQuery/OCP (the documented fallback that keeps API/kernel rates honest).
+     `run_program` and `execute_with_retry` enforce the fence by default; raw fixture programs
+     opt out with `model_output=False`.
   2. `syntax_error` / `import_error` — interpreter fails before any cq call
-  3. `api_hallucination` — AttributeError/TypeError in a `cq`/`cadquery` expression or
-     inside CadQuery; classification uses the deepest model traceback frame, not type alone
+  3. `api_hallucination` — AttributeError/TypeError in a `cq`/`cadquery` expression, on a
+     CadQuery/OCP receiver (including an aliased local), or inside CadQuery; classification uses
+     the deepest model traceback frame and receiver/local types, not type alone
   4. `kernel_exception` — OCP exception class or traceback reaching OCP/OCCT
   5. `invalid_solid` — executes, but 0 solids, >1 solid, or not watertight
   6. `timeout` — wall clock
@@ -142,7 +145,9 @@ stark/
   **Resolved:** `pipeline.run_program` is the stable one-call interface. It writes STL, SVG,
   G-code, and `receipt.json` into `results/runs/<id>/`. `load_measurement` and
   `carryover_prompt` provide the leaf→pin path; `dump_evidence` writes `summary.json` and
-  `summary.md`. Corrupt receipts fail with a named error instead of silently changing a table.
+  `summary.md`. Corrupt receipts — invalid JSON or invalid required structure — fail with a
+  named path instead of silently changing a table. A worker killed by SIGABRT/SIGSEGV is
+  reported as `kernel_exception`, with the configured memory limit in the message.
 
 ## The gate (from §8.5, made executable)
 
@@ -174,11 +179,17 @@ fixture runs and regenerates the evidence tables.
 
 The sampler, verbalizer, frozen eval set, and baselines are new code, but they only ever
 talk to this harness through `pipeline.run_program(program, prompt, results_dir, metadata)`.
-Baseline arms 1–3 point stock models at that same call the LoRA will use later, which is what
-makes "test other models on the harness" a configuration step instead of a porting job.
+Model responses must be exactly one fenced Python block; the phase-0 fixture runner explicitly
+passes `model_output=False` for its raw scripts. Baseline arms 1–3 point stock models at that
+same call the LoRA will use later, which is what makes "test other models on the harness" a
+configuration step instead of a porting job.
 The one new piece of plumbing phase 1 needs is a `backends/` shim so the harness calls any
 model through one interface (API teacher now, vLLM student later, llama.cpp GGUF at deployment
 — matching the §8.4.2 tables).
+
+**Deferred harness work:** orientation re-slicing, best-orientation selection, and the tipping /
+footprint check are not part of phase 0. They must land before §8.4.1's “support overhead at the
+best orientation” is reported; current support evidence is for the as-designed orientation only.
 
 ## Risks specific to phase 0
 

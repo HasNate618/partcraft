@@ -30,16 +30,23 @@ convenience wrapper uses the same versions as `nix develop`.
 
 ## Run the complete harness
 
-`run_program` is the stable interface later model backends will call. It executes the CAD,
+`run_program` is the stable interface later model backends will call. It enforces the
+model output contract (exactly one fenced Python block, no surrounding prose), executes the CAD,
 measures it, runs DfAM checks, exports STL, renders measured labels, slices with the pinned
-profile, and writes a receipt:
+profile, and writes a receipt. Raw Python is accepted only when a trusted fixture explicitly
+passes `model_output=False`:
 
 ```sh
 nix develop -c uv run python - <<'PY'
 from pathlib import Path
 from harness.pipeline import run_program
 
-program = "import cadquery as cq\nresult = cq.Workplane('XY').box(40, 25, 4)\n"
+program = (
+    "```python\n"
+    "import cadquery as cq\n"
+    "result = cq.Workplane('XY').box(40, 25, 4)\n"
+    "```\n"
+)
 result = run_program(program, prompt="make a plate", results_dir=Path("results"))
 print(result["execution"].measurement["bbox_mm"])
 print(result["print_verdict"]["print_ready"])

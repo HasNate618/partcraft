@@ -52,13 +52,16 @@ def execute_with_retry(
     *,
     max_attempts: int = 3,
     typed: bool = True,
+    model_output: bool = True,
     **execute_kwargs,
 ) -> RetryResult:
     """Generate and execute up to ``max_attempts`` total programs.
 
-    ``generate(prompt, feedback)`` receives None on the first attempt. Typed
-    feedback carries class, message, and stage; naive feedback carries only the
-    class, matching eval arms 6 and 5 respectively.
+    ``generate(prompt, feedback)`` receives None on the first attempt. Generated
+    responses must be exactly one fenced Python block unless ``model_output=False``
+    is explicitly requested for raw fixture programs. Typed feedback carries class,
+    message, stage, and the failing source line when available; naive feedback
+    carries only the class, matching eval arms 6 and 5 respectively.
     """
     if max_attempts < 1:
         raise ValueError("max_attempts must be at least 1")
@@ -68,7 +71,7 @@ def execute_with_retry(
     feedback = None
     for _ in range(max_attempts):
         program = generate(prompt, feedback)
-        outcome = execute(program, **execute_kwargs)
+        outcome = execute(program, model_output=model_output, **execute_kwargs)
         attempts.append(outcome)
         transcripts.append({"program": program, "feedback": feedback})
         if outcome.ok or outcome.error is None or outcome.error["code"] not in RETRYABLE:

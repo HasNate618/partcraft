@@ -24,12 +24,15 @@ def run_program(
     generate: Generate | None = None,
     max_attempts: int = 3,
     typed: bool = True,
+    model_output: bool = True,
     run_id: str | None = None,
 ) -> dict:
     """Run a program through every applicable judge and save one receipt.
 
     Pass either a concrete ``program`` for a single-shot arm or a ``generate``
-    callback for a baseline/SFT retry arm. Retry receipts preserve every program,
+    callback for a baseline/SFT retry arm. Model-facing calls require exactly one
+    fenced Python block by default; hand-written fixtures may opt into raw Python
+    with ``model_output=False``. Retry receipts preserve every model response,
     feedback packet, and execution result.
     """
     if (program is None) == (generate is None):
@@ -51,6 +54,7 @@ def run_program(
             generate,
             max_attempts=max_attempts,
             typed=typed,
+            model_output=model_output,
             **execute_kwargs,
         )
         execution = retried.final
@@ -58,7 +62,7 @@ def run_program(
         transcripts = retried.transcripts
         retry_info = {"mode": "typed" if typed else "naive", "max_attempts": max_attempts}
     else:
-        execution = execute(program, **execute_kwargs)
+        execution = execute(program, model_output=model_output, **execute_kwargs)
         attempts = [execution]
         transcripts = [{"program": program, "feedback": None}]
 

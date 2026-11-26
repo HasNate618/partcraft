@@ -25,6 +25,7 @@ def main() -> None:
             results_dir=results,
             metadata={"arm": "phase0-fixture", "family": fixture.stem.split("_")[0]},
             run_id=existing.get(prompt),
+            model_output=False,
         )
         verdict = outcome["print_verdict"]
         print(

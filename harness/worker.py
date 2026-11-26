@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import json
 import os
@@ -44,7 +45,32 @@ def _failure(code: str, stage: str, exc: BaseException) -> dict:
     }
 
 
-def _execution_error_code(exc: BaseException, program_path: Path) -> str:
+def _is_cadquery_value(value: object) -> bool:
+    return type(value).__module__.startswith(("cadquery", "OCP"))
+
+
+def _call_receiver_is_cadquery(source_line: str, local_values: dict) -> bool:
+    """Inspect call receivers only, never assignment targets or unrelated locals."""
+    try:
+        tree = ast.parse(source_line)
+    except SyntaxError:
+        return False
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        receiver = node.func
+        while isinstance(receiver, (ast.Attribute, ast.Subscript, ast.Call)):
+            if isinstance(receiver, (ast.Attribute, ast.Subscript)):
+                receiver = receiver.value
+            else:
+                receiver = receiver.func
+        if isinstance(receiver, ast.Name) and receiver.id in local_values:
+            if _is_cadquery_value(local_values[receiver.id]):
+                return True
+    return False
+
+
+def _execution_error_code(exc: BaseException) -> str:
     """Classify by traceback evidence, not exception type alone.
 
     The fixed seven-class taxonomy has no generic "model Python bug" class.
@@ -64,6 +90,18 @@ def _execution_error_code(exc: BaseException, program_path: Path) -> str:
         source_line = deepest.line if deepest else ""
         if in_cadquery or re.search(r"\b(?:cq|cadquery)\s*\.", source_line or ""):
             return "api_hallucination"
+        receiver = getattr(exc, "obj", None)
+        if receiver is not None and _is_cadquery_value(receiver):
+            return "api_hallucination"
+        model_frames = [
+            frame
+            for frame, _ in traceback.walk_tb(exc.__traceback__)
+            if Path(frame.f_code.co_filename) != Path(__file__)
+        ]
+        if model_frames:
+            local_values = model_frames[-1].f_locals
+            if _call_receiver_is_cadquery(source_line or "", local_values):
+                return "api_hallucination"
     return "contract_violation"
 
 
@@ -88,13 +126,13 @@ def main() -> int:
             _emit(_failure("import_error", "execute", exc))
             return 0
         except (AttributeError, TypeError) as exc:
-            _emit(_failure(_execution_error_code(exc, program_path), "execute", exc))
+            _emit(_failure(_execution_error_code(exc), "execute", exc))
             return 0
         except SystemExit as exc:
             _emit(_failure("contract_violation", "execute", exc))
             return 0
         except Exception as exc:
-            _emit(_failure(_execution_error_code(exc, program_path), "execute", exc))
+            _emit(_failure(_execution_error_code(exc), "execute", exc))
             return 0
 
     if "result" not in namespace:
