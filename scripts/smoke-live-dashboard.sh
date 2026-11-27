@@ -132,6 +132,10 @@ const payloads = Object.fromEntries(
     JSON.parse(fs.readFileSync(path.join(fixtures, `${name}.json`), 'utf8')),
   ]),
 );
+for (const name of ['unsliced', 'other', 'ready']) {
+  assert(payloads[name].run_id === ids[name] && payloads[name].receipt.run_id === ids[name],
+    `Live fixture ${name} has mismatched run identity`);
+}
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function assert(condition, message) {
@@ -275,6 +279,7 @@ async function snapshot(cdp, sessionId) {
       judgeSlicer: document.getElementById('judgeSlicerStatus')?.textContent || '',
       judgePrintTime: document.getElementById('judgePrintTime')?.textContent || '',
       printTime: document.getElementById('viewportPrintTime')?.textContent || '',
+      viewerError: document.getElementById('viewerError')?.textContent || '',
       chat: [...document.querySelectorAll('#chatScroll .bubble')].map((node) => node.textContent).join('\\n'),
       measuring: document.querySelectorAll('#chatScroll .measuring').length,
       sliceDisabled: slice.disabled,
@@ -289,16 +294,23 @@ async function snapshot(cdp, sessionId) {
   })()`);
 }
 
-async function createPass(cdp, { url, intercept = null } = {}) {
+async function createPass(cdp, { url, intercept = null, mockNetwork = true } = {}) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const requests = [];
   const errors = [];
+  const sseEvents = [];
   cdp.on('Runtime.exceptionThrown', (event) => {
     errors.push(event.exceptionDetails.exception?.description || event.exceptionDetails.text);
   }, sessionId);
   cdp.on('Network.requestWillBeSent', (event) => {
     requests.push({ url: event.request.url, method: event.request.method, postData: event.request.postData });
+  }, sessionId);
+  cdp.on('Network.eventSourceMessageReceived', (event) => {
+    if (!event.data) return;
+    try {
+      sseEvents.push(JSON.parse(event.data));
+    } catch {}
   }, sessionId);
   cdp.on('Fetch.requestPaused', async (event) => {
     try {
@@ -314,9 +326,11 @@ async function createPass(cdp, { url, intercept = null } = {}) {
   await cdp.send('Page.enable', {}, sessionId);
   await cdp.send('Runtime.enable', {}, sessionId);
   await cdp.send('Network.enable', {}, sessionId);
-  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }, sessionId);
+  if (mockNetwork) {
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }, sessionId);
+  }
   await cdp.send('Page.navigate', { url }, sessionId);
-  return { targetId, sessionId, requests, errors };
+  return { targetId, sessionId, requests, errors, sseEvents };
 }
 
 async function fulfill(cdp, sessionId, requestId, payload, status = 200, contentType = 'application/json') {
@@ -360,6 +374,108 @@ async function waitForRun(cdp, pass, runId, label) {
     await sleep(100);
   }
   throw new Error(`Timed out waiting for ${label}: ${JSON.stringify(lastState)}`);
+}
+
+async function unmockedSubmissionPass(cdp) {
+  const content = 'unmocked browser cube submission';
+  const pass = await createPass(cdp, { url: `${base}/`, mockNetwork: false });
+  await waitFor(async () => {
+    throwIfErrors(pass);
+    const state = await snapshot(cdp, pass.sessionId);
+    return state?.mode === 'live';
+  }, 'unmocked live dashboard startup', timeoutMs);
+  await evaluate(cdp, pass.sessionId,
+    `document.getElementById('composerInput').value = ${JSON.stringify(content)}`);
+  await click(cdp, pass.sessionId, '#sendBtn');
+  await waitFor(() => requestCount(pass, '/api/runs', 'POST') === 1,
+    'real browser POST /api/runs', timeoutMs);
+  const createRequest = pass.requests.find((request) => request.url === `${base}/api/runs`
+    && request.method === 'POST');
+  const createBody = JSON.parse(createRequest.postData);
+  assert(createBody.parent_run_id === null && createBody.slice === false,
+    `Unmocked submission sent unexpected run options: ${createRequest.postData}`);
+  assert(JSON.stringify(createBody.messages) === JSON.stringify([{ role: 'user', content }]),
+    `Unmocked submission sent an unexpected transcript: ${createRequest.postData}`);
+  await waitFor(() => pass.sseEvents.some((event) => event.stage === 'completed'),
+    'real SSE completion', timeoutMs);
+  const runId = pass.sseEvents.find((event) => event.run_id)?.run_id;
+  assert(runId, 'Real SSE events did not identify the browser-created run');
+  const stages = pass.sseEvents.filter((event) => event.run_id === runId).map((event) => event.stage);
+  for (const stage of ['queued', 'generating', 'executing', 'completed']) {
+    assert(stages.includes(stage), `Real SSE omitted ${stage}: ${stages.join(', ')}`);
+  }
+  assert(stages.indexOf('generating') < stages.indexOf('executing')
+    && stages.indexOf('executing') < stages.indexOf('completed'),
+    `Real SSE stages were out of order: ${stages.join(', ')}`);
+  await waitForRun(cdp, pass, runId, 'unmocked browser-created geometry');
+  const state = await snapshot(cdp, pass.sessionId);
+  assert(state.chat.includes(content) && state.chat.includes('Generated part.step'),
+    `Real submission did not update chat through completion: ${JSON.stringify(state)}`);
+  assert(state.measuring === 0 && state.sliceLabel === 'Slice' && !state.sliceDisabled,
+    'Real submission did not finish measuring with Slice available');
+  assert(state.exportHref === `/api/runs/${runId}/artifacts/part.step`,
+    'Real completion did not expose the run-scoped STEP export');
+  const detail = await (await fetch(`${base}/api/runs/${runId}`)).json();
+  assert(detail.status === 'completed' && detail.receipt.execution.ok === true,
+    `Unmocked browser run did not complete successfully: ${JSON.stringify(detail)}`);
+  throwIfErrors(pass);
+  console.log(`CDP unmocked submission pass: real POST and SSE ${stages.join(' → ')} updated chat and loaded measured geometry`);
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
+async function unmockedModelFailurePass(cdp) {
+  const content = '[fake-model-failure] unmocked browser failure';
+  const pass = await createPass(cdp, { url: `${base}/`, mockNetwork: false });
+  await waitFor(async () => {
+    throwIfErrors(pass);
+    const state = await snapshot(cdp, pass.sessionId);
+    return state?.mode === 'live';
+  }, 'unmocked failure dashboard startup', timeoutMs);
+  await evaluate(cdp, pass.sessionId,
+    `document.getElementById('composerInput').value = ${JSON.stringify(content)}`);
+  await click(cdp, pass.sessionId, '#sendBtn');
+  await waitFor(() => requestCount(pass, '/api/runs', 'POST') === 1,
+    'real failing browser POST /api/runs', timeoutMs);
+  await waitFor(() => pass.sseEvents.some((event) => event.stage === 'failed'),
+    'real SSE model failure', timeoutMs);
+  const runId = pass.sseEvents.find((event) => event.run_id)?.run_id;
+  assert(runId, 'Real failure SSE events did not identify the browser-created run');
+  const stages = pass.sseEvents.filter((event) => event.run_id === runId).map((event) => event.stage);
+  assert(stages.includes('generating') && stages.includes('failed') && !stages.includes('completed'),
+    `Fake-model failure produced unexpected SSE stages: ${stages.join(', ')}`);
+  assert(stages.indexOf('generating') < stages.indexOf('failed'),
+    `Fake-model failure stages were out of order: ${stages.join(', ')}`);
+  await waitFor(async () => {
+    throwIfErrors(pass);
+    const state = await snapshot(cdp, pass.sessionId);
+    return state?.status === 'run failed' && state.checks.includes('model_empty_response');
+  }, 'real failed receipt rendering', timeoutMs);
+  const state = await snapshot(cdp, pass.sessionId);
+  assert(state.checks.includes('model_empty_response') && state.checks.includes('generate'),
+    `Failed receipt omitted its real code/stage: ${JSON.stringify(state)}`);
+  assert(state.judgeMessage === 'model_empty_response · generate: model returned no assistant content',
+    `Failed receipt omitted its real code/stage/message: ${JSON.stringify(state)}`);
+  assert(state.chat.includes('model_empty_response') && state.chat.includes('generate')
+    && state.chat.includes('model returned no assistant content'),
+    `Failed chat omitted the real error: ${JSON.stringify(state.chat)}`);
+  assert(!state.ready && state.sliceDisabled && state.sliceLabel === 'Slice',
+    'Model failure presented dashboard or Slice readiness');
+  assert(!state.measuredBbox && !state.exportHref && state.exportDisabled === 'true',
+    'Model failure presented geometry or STEP export');
+  assert(!state.judgeSlicer && !state.chat.includes('Generated part.step'),
+    'Model failure fabricated geometry or slice success');
+  assert(requestCount(pass, `/api/runs/${runId}/artifacts/part.step`) === 0
+    && requestCount(pass, '/part.gcode') === 0 && requestCount(pass, '/slice', 'POST') === 0,
+    'Model failure requested geometry, G-code, or slicing');
+  const detail = await (await fetch(`${base}/api/runs/${runId}`)).json();
+  const error = detail.receipt?.execution?.error;
+  assert(detail.status === 'failed' && detail.receipt.execution.ok === false
+    && error?.code === 'model_empty_response' && error?.stage === 'generate'
+    && error?.message === 'model returned no assistant content',
+    `Fake model did not produce the expected real failure receipt: ${JSON.stringify(error)}`);
+  throwIfErrors(pass);
+  console.log('CDP unmocked failure pass: real POST/SSE rendered model_empty_response at generate with no geometry/export/readiness/Slice success');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
 }
 
 async function sliceThroughSsePass(cdp) {
@@ -436,11 +552,14 @@ async function sliceThroughSsePass(cdp) {
 async function readyResliceEvidencePass(cdp) {
   const runId = ids.ready;
   const releaseSlicingView = deferred();
+  const releaseStaleSidebar = deferred();
   let detailRequests = 0;
   let slicingCursor = null;
   let slicingInjected = false;
   let slicingViewActive = false;
   let completionHeld = false;
+  let staleSidebarHeld = false;
+  let staleSidebarReleased = false;
   const pass = await createPass(cdp, {
     url: `${base}/?run=${runId}`,
     intercept: async (event, { errors }, sessionId) => {
@@ -461,16 +580,19 @@ async function readyResliceEvidencePass(cdp) {
         return false;
       }
       if (url.pathname === '/api/runs' && event.request.method === 'GET' && slicingViewActive) {
+        staleSidebarHeld = true;
+        await releaseStaleSidebar.promise;
         await fulfill(cdp, sessionId, event.requestId, {
           runs: [{
             run_id: runId,
             title: payloads.ready.receipt.metadata.title,
-            status: 'slicing',
+            status: 'completed',
             execution_ok: true,
             print_ready: true,
             bbox_mm: payloads.ready.receipt.execution.measurement.bbox_mm,
           }],
         });
+        staleSidebarReleased = true;
         return true;
       }
       if (url.pathname === `/api/runs/${runId}/events`
@@ -499,6 +621,7 @@ async function readyResliceEvidencePass(cdp) {
   slicingCursor = slicePayload.last_event_id + 1;
   await cdp.send('Page.navigate', { url: `${base}/?run=${runId}&reslice=${Date.now()}` }, pass.sessionId);
   await waitFor(() => completionHeld, 'held re-slice SSE completion', timeoutMs);
+  await waitFor(() => staleSidebarHeld, 'held stale completed sidebar response', timeoutMs);
   await waitFor(async () => {
     state = await snapshot(cdp, pass.sessionId);
     const readySidebarText = state.sidebarStatuses[state.sessions.indexOf(runId)] || '';
@@ -520,6 +643,17 @@ async function readyResliceEvidencePass(cdp) {
   assert(state.exportHref === `/api/runs/${runId}/artifacts/part.step`,
     'Re-slicing removed the valid STEP export');
 
+  releaseStaleSidebar.resolve();
+  await waitFor(() => staleSidebarReleased, 'stale completed sidebar response release', timeoutMs);
+  await sleep(200);
+  state = await snapshot(cdp, pass.sessionId);
+  const overlaidSidebarText = state.sidebarStatuses[state.sessions.indexOf(runId)] || '';
+  assert(overlaidSidebarText.includes('slicing') && !overlaidSidebarText.includes('print ready'),
+    `Held stale completed sidebar response restored print-ready status: ${overlaidSidebarText}`);
+  assert(state.printTime === 'slicing…' && state.judgePrintTime === 'slicing…'
+    && state.judgeSlicer === 'slicer · not sliced' && state.ready,
+    `Held stale completed sidebar response corrupted slicing evidence: ${JSON.stringify(state)}`);
+
   releaseSlicingView.resolve();
   await waitFor(async () => {
     throwIfErrors(pass);
@@ -531,7 +665,89 @@ async function readyResliceEvidencePass(cdp) {
   assert(requestCount(pass, `/api/runs/${runId}/events?after=${slicingCursor}`) > 0,
     'Re-slice SSE did not resume after the slicing event cursor');
   throwIfErrors(pass);
-  console.log('CDP re-slice pass: a previously print-ready run showed only pending time/sidebar evidence while Slice showed Slicing…');
+  console.log('CDP re-slice pass: pending time/sidebar evidence survived a held stale completed sidebar response while Slice showed Slicing…');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
+async function rejectedSlicePass(cdp) {
+  const runId = ids.other;
+  let sliceAttempts = 0;
+  let conflict = false;
+  const pass = await createPass(cdp, {
+    url: `${base}/?run=${runId}`,
+    intercept: async (event, { errors }, sessionId) => {
+      const url = new URL(event.request.url);
+      if (url.pathname === `/api/runs/${runId}` && event.request.method === 'GET' && conflict) {
+        await fulfill(cdp, sessionId, event.requestId, {
+          ...payloads.other,
+          status: 'slicing',
+          last_event_id: payloads.other.last_event_id + 1,
+        });
+        return true;
+      }
+      if (url.pathname === `/api/runs/${runId}/events` && conflict) {
+        await fulfill(cdp, sessionId, event.requestId, '', 200, 'text/event-stream');
+        return true;
+      }
+      if (url.pathname === `/api/runs/${runId}/slice` && event.request.method === 'POST') {
+        sliceAttempts += 1;
+        if (sliceAttempts === 1) {
+          await fulfill(cdp, sessionId, event.requestId, { detail: 'rejected for smoke' }, 500);
+          return true;
+        }
+        if (sliceAttempts === 2) {
+          await cdp.send('Fetch.failRequest', {
+            requestId: event.requestId,
+            errorReason: 'ConnectionFailed',
+          }, sessionId);
+          return true;
+        }
+        conflict = true;
+        await fulfill(cdp, sessionId, event.requestId, { detail: 'run is already active' }, 409);
+        return true;
+      }
+      assert(!errors.length, errors.join('\n'));
+      return false;
+    },
+  });
+  await waitForRun(cdp, pass, runId, 'rejected-slice valid geometry');
+  for (const expectedError of ['Slice request failed: 500', 'Failed to fetch']) {
+    await click(cdp, pass.sessionId, '#sliceBtn');
+    await waitFor(async () => {
+      throwIfErrors(pass);
+      const state = await snapshot(cdp, pass.sessionId);
+      return state.viewerError.includes(expectedError);
+    }, `slice action error ${expectedError}`, timeoutMs);
+    const state = await snapshot(cdp, pass.sessionId);
+    assert(state.ready && state.measuredBbox === '20.00 × 20.00 × 20.00',
+      `Slice action error invalidated valid geometry/readiness: ${JSON.stringify(state)}`);
+    assert(state.status !== 'viewer error' && state.sliceLabel === 'Slice' && !state.sliceDisabled,
+      `Slice action error was misclassified as a viewer failure: ${JSON.stringify(state)}`);
+    assert(state.exportHref === `/api/runs/${runId}/artifacts/part.step`,
+      'Slice action error removed the valid STEP export');
+    assert(state.judgeSlicer === 'slicer · not sliced' && state.checks !== 'All checks passed',
+      'Slice action error fabricated slice success');
+  }
+
+  await click(cdp, pass.sessionId, '#sliceBtn');
+  await waitFor(() => requestCount(pass, `/api/runs/${runId}/events`) > 0,
+    '409 slice status refresh and SSE subscription', timeoutMs);
+  await waitFor(async () => {
+    throwIfErrors(pass);
+    const state = await snapshot(cdp, pass.sessionId);
+    return state.activeRun === runId && state.sliceDisabled && state.sliceLabel === 'Slicing…'
+      && state.exportHref === `/api/runs/${runId}/artifacts/part.step`;
+  }, '409 actual slicing status render', timeoutMs);
+  const state = await snapshot(cdp, pass.sessionId);
+  assert(sliceAttempts === 3 && requestCount(pass, `/api/runs/${runId}`, 'GET') > 1,
+    'Rejected slice did not exercise HTTP, network, and 409 refresh paths');
+  assert(state.ready && state.measuredBbox === '20.00 × 20.00 × 20.00',
+    '409 status refresh invalidated valid geometry/readiness');
+  assert(state.exportHref === `/api/runs/${runId}/artifacts/part.step`
+    && state.judgeSlicer === 'slicer · not sliced' && state.judgePrintTime === 'slicing…',
+    `409 status refresh rendered untruthful slice evidence for ${runId}: ${JSON.stringify(state)}`);
+  throwIfErrors(pass);
+  console.log('CDP rejected-slice pass: HTTP/network errors preserved valid geometry and Slice; 409 refreshed and subscribed to slicing status');
   await cdp.send('Target.closeTarget', { targetId: pass.targetId });
 }
 
@@ -614,8 +830,13 @@ async function newRunInvalidationPass(cdp) {
 async function pendingSelectionPass(cdp) {
   const priorRunId = ids.ready;
   const pendingRunId = 'd'.repeat(32);
+  const followupRunId = 'e'.repeat(32);
+  const followupContent = 'follow up only the pending run';
+  const priorUserMessage = payloads.ready.receipt.metadata.messages
+    .find((message) => message.role === 'user')?.content;
   const releaseDetail = deferred();
   let pendingDetailPaused = false;
+  let followupCreated = false;
   const pass = await createPass(cdp, {
     url: `${base}/?run=${priorRunId}`,
     intercept: async (event, { errors }, sessionId) => {
@@ -632,7 +853,14 @@ async function pendingSelectionPass(cdp) {
             execution_ok: null,
             print_ready: null,
             bbox_mm: null,
-          }, ...payload.runs],
+          }, ...(followupCreated ? [{
+            run_id: followupRunId,
+            title: followupContent,
+            status: 'generating',
+            execution_ok: null,
+            print_ready: null,
+            bbox_mm: null,
+          }] : []), ...payload.runs],
         });
         return true;
       }
@@ -648,6 +876,28 @@ async function pendingSelectionPass(cdp) {
         return true;
       }
       if (url.pathname === `/api/runs/${pendingRunId}/events`) {
+        await fulfill(cdp, sessionId, event.requestId, '', 200, 'text/event-stream');
+        return true;
+      }
+      if (url.pathname === '/api/runs' && event.request.method === 'POST') {
+        followupCreated = true;
+        await fulfill(cdp, sessionId, event.requestId, {
+          run_id: followupRunId,
+          status: 'queued',
+          events_url: `/api/runs/${followupRunId}/events`,
+        }, 202);
+        return true;
+      }
+      if (url.pathname === `/api/runs/${followupRunId}` && event.request.method === 'GET') {
+        await fulfill(cdp, sessionId, event.requestId, {
+          run_id: followupRunId,
+          status: 'generating',
+          receipt: null,
+          last_event_id: 0,
+        });
+        return true;
+      }
+      if (url.pathname === `/api/runs/${followupRunId}/events`) {
         await fulfill(cdp, sessionId, event.requestId, '', 200, 'text/event-stream');
         return true;
       }
@@ -668,6 +918,8 @@ async function pendingSelectionPass(cdp) {
   const priorStillActive = await evaluate(cdp, pass.sessionId,
     `document.querySelector('#sessionList .session[data-run-id="${priorRunId}"]')?.classList.contains('active') === true`);
   assert(!priorStillActive, 'Previous sidebar item retained its active class during pending detail loading');
+  assert(!state.chat.includes(priorUserMessage) && !state.chat.includes('Generated part.step'),
+    `Pending selection retained the prior transcript while detail was loading: ${JSON.stringify(state.chat)}`);
 
   releaseDetail.resolve();
   await waitFor(() => requestCount(pass, `/api/runs/${pendingRunId}/events`) > 0,
@@ -678,8 +930,31 @@ async function pendingSelectionPass(cdp) {
     `Pending receipt-less run lost its sidebar highlight: ${JSON.stringify(state)}`);
   assert(!state.ready && state.sliceDisabled && !state.exportHref && !state.measuredBbox,
     'Pending receipt-less selection retained prior run evidence');
+  assert(!state.chat.includes(priorUserMessage) && !state.chat.includes('Generated part.step'),
+    `Pending receipt-less run retained the prior transcript: ${JSON.stringify(state.chat)}`);
+
+  await evaluate(cdp, pass.sessionId,
+    `document.getElementById('composerInput').value = ${JSON.stringify(followupContent)}`);
+  await click(cdp, pass.sessionId, '#sendBtn');
+  await waitFor(() => requestCount(pass, '/api/runs', 'POST') === 1,
+    'receipt-less follow-up POST', timeoutMs);
+  const followupRequest = pass.requests.find((request) => request.url === `${base}/api/runs`
+    && request.method === 'POST');
+  const followupBody = JSON.parse(followupRequest.postData);
+  assert(followupBody.parent_run_id === pendingRunId,
+    `Receipt-less follow-up did not use the selected run as parent: ${followupRequest.postData}`);
+  assert(JSON.stringify(followupBody.messages) === JSON.stringify([{ role: 'user', content: followupContent }]),
+    `Receipt-less follow-up contaminated its POST transcript: ${followupRequest.postData}`);
+  await waitFor(() => requestCount(pass, `/api/runs/${followupRunId}/events`) > 0,
+    'receipt-less follow-up SSE subscription', timeoutMs);
+  await sleep(200);
+  state = await snapshot(cdp, pass.sessionId);
+  assert(state.activeRun === followupRunId && state.chat.includes(followupContent),
+    `Receipt-less follow-up did not become active with its own chat: ${JSON.stringify(state)}`);
+  assert(!state.chat.includes(priorUserMessage) && !state.chat.includes('Generated part.step'),
+    `Receipt-less follow-up rendered the prior transcript: ${JSON.stringify(state.chat)}`);
   throwIfErrors(pass);
-  console.log('CDP pending-selection pass: a queued/generating receipt-less run immediately became the sole highlighted sidebar item');
+  console.log('CDP pending-selection pass: prior chat disappeared and a receipt-less follow-up POST contained only its own user message under the selected parent');
   await cdp.send('Target.closeTarget', { targetId: pass.targetId });
 }
 
@@ -784,9 +1059,87 @@ async function newPartDuringLoadPass(cdp) {
   await cdp.send('Target.closeTarget', { targetId: pass.targetId });
 }
 
+async function detailErrorIsolationPass(cdp) {
+  const priorRunId = ids.ready;
+  const errorRunId = 'b'.repeat(32);
+  const priorUserMessage = payloads.ready.receipt.metadata.messages
+    .find((message) => message.role === 'user')?.content;
+  const pass = await createPass(cdp, {
+    url: `${base}/?run=${priorRunId}`,
+    intercept: async (event, { errors }, sessionId) => {
+      const url = new URL(event.request.url);
+      if (url.pathname === '/api/runs' && event.request.method === 'GET') {
+        const response = await fetch(`${base}/api/runs?limit=20`);
+        const payload = await response.json();
+        await fulfill(cdp, sessionId, event.requestId, {
+          ...payload,
+          runs: [{
+            run_id: errorRunId,
+            title: 'Detail request failure',
+            status: 'generating',
+            execution_ok: null,
+            print_ready: null,
+            bbox_mm: null,
+          }, ...payload.runs],
+        });
+        return true;
+      }
+      if (url.pathname === `/api/runs/${errorRunId}` && event.request.method === 'GET') {
+        await fulfill(cdp, sessionId, event.requestId, { detail: 'held detail failure' }, 503);
+        return true;
+      }
+      assert(!errors.length, errors.join('\n'));
+      return false;
+    },
+  });
+  await waitForRun(cdp, pass, priorRunId, 'prior run before detail error');
+  await click(cdp, pass.sessionId, `#sessionList .session[data-run-id="${errorRunId}"]`);
+  await waitFor(async () => {
+    throwIfErrors(pass);
+    const state = await snapshot(cdp, pass.sessionId);
+    return state.viewerError === 'Run request failed: 503';
+  }, 'selected-run detail error', timeoutMs);
+  const state = await snapshot(cdp, pass.sessionId);
+  assert(!state.chat.includes(priorUserMessage) && !state.chat.includes('Generated part.step'),
+    `Detail-error selection retained the prior transcript: ${JSON.stringify(state.chat)}`);
+  assert(!state.ready && state.sliceDisabled && !state.exportHref && !state.measuredBbox,
+    'Detail-error selection retained prior geometry/readiness');
+  throwIfErrors(pass);
+  console.log('CDP detail-error pass: a failed selected-run request could not retain the prior transcript');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
 async function receiptlessFailurePass(cdp) {
   const runId = ids.corrupt;
-  const pass = await createPass(cdp, { url: `${base}/?run=${runId}` });
+  const priorRunId = ids.ready;
+  const priorUserMessage = payloads.ready.receipt.metadata.messages
+    .find((message) => message.role === 'user')?.content;
+  const pass = await createPass(cdp, {
+    url: `${base}/?run=${priorRunId}`,
+    intercept: async (event, { errors }, sessionId) => {
+      const url = new URL(event.request.url);
+      if (url.pathname === '/api/runs' && event.request.method === 'GET') {
+        const response = await fetch(`${base}/api/runs?limit=20`);
+        const payload = await response.json();
+        await fulfill(cdp, sessionId, event.requestId, {
+          ...payload,
+          runs: [{
+            run_id: runId,
+            title: 'Corrupt receipt-less run',
+            status: 'failed',
+            execution_ok: null,
+            print_ready: null,
+            bbox_mm: null,
+          }, ...payload.runs],
+        });
+        return true;
+      }
+      assert(!errors.length, errors.join('\n'));
+      return false;
+    },
+  });
+  await waitForRun(cdp, pass, priorRunId, 'prior run before receipt-less failure');
+  await click(cdp, pass.sessionId, `#sessionList .session[data-run-id="${runId}"]`);
   await waitFor(async () => {
     throwIfErrors(pass);
     const state = await snapshot(cdp, pass.sessionId);
@@ -799,23 +1152,28 @@ async function receiptlessFailurePass(cdp) {
     'Receipt-less failure enabled dashboard or Slice readiness');
   assert(!state.exportHref && state.exportDisabled === 'true' && !state.measuredBbox,
     'Receipt-less failure retained STEP export or measured evidence');
-  assert(!state.judgeSlicer && !state.chat.includes('Generated part.step'),
-    'Receipt-less failure fabricated slice or generation success');
+  assert(!state.judgeSlicer && !state.chat.includes('Generated part.step')
+    && !state.chat.includes(priorUserMessage),
+    'Receipt-less failure retained or fabricated prior transcript/slice success');
   assert(requestCount(pass, `/api/runs/${runId}/artifacts/part.step`) === 0,
     'Receipt-less failure requested STEP geometry');
   throwIfErrors(pass);
-  console.log('CDP failure pass: receipt-less corrupt run rendered its error and kept export/Slice/readiness disabled');
+  console.log('CDP failure pass: selecting a receipt-less corrupt run removed the prior transcript and kept export/Slice/readiness disabled');
   await cdp.send('Target.closeTarget', { targetId: pass.targetId });
 }
 
 async function runAll() {
   const cdp = await CdpClient.connect(await devToolsEndpoint());
+  await unmockedSubmissionPass(cdp);
+  await unmockedModelFailurePass(cdp);
   await sliceThroughSsePass(cdp);
   await readyResliceEvidencePass(cdp);
+  await rejectedSlicePass(cdp);
   await newRunInvalidationPass(cdp);
   await pendingSelectionPass(cdp);
   await staleReconnectPass(cdp);
   await newPartDuringLoadPass(cdp);
+  await detailErrorIsolationPass(cdp);
   await receiptlessFailurePass(cdp);
   cdp.socket.close();
 }
@@ -835,4 +1193,4 @@ if rg -q 'Uncaught (TypeError|ReferenceError|SyntaxError)|Uncaught Error:' "${TM
   exit 1
 fi
 
-printf '%s\n' 'live dashboard smoke passed (cursor-aware SSE slicing, truthful ready-run re-slicing, pending sidebar identity, transition invalidation, stale reconnect/load guards, and receipt-less failure)'
+printf '%s\n' 'live dashboard smoke passed (unmocked POST/SSE success and model failure, cursor-aware slicing, stale-sidebar truthfulness, rejected-slice recovery, transcript isolation, and stale-load guards)'

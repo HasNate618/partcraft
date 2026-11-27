@@ -7,7 +7,8 @@ valid solid and printable.
 The current milestone is the CPU-only harness. **Phase 0 is complete:** 20 checked-in parts
 execute, measure, render, and slice print-ready; bad and unprintable fixtures are rejected;
 receipts and evidence tables are reproducible. See [`results/summary.md`](results/summary.md).
-No LLM has run yet — these are harness self-tests, not model results.
+No LLM-generated results are included in the checked-in phase-0 evidence — these are harness
+self-tests, not model results.
 
 See [`docs/design.md`](docs/design.md) for the full design and
 [`docs/plan-phase0.md`](docs/plan-phase0.md) for the implementation plan.

@@ -352,8 +352,11 @@ function renderRunFailure(receipt) {
   const dot = document.createElement('span');
   dot.className = 'dot';
   $('partChecks').dataset.tone = 'fail';
-  $('partChecks').append(dot, document.createTextNode(error?.code || 'Run failed'));
-  $('judgeMessage').textContent = error?.message || 'The run did not produce a valid solid.';
+  const stage = typeof error?.stage === 'string' && error.stage.trim()
+    ? error.stage
+    : 'unknown stage';
+  $('partChecks').append(dot, document.createTextNode(`${error?.code || 'run_failed'} · ${stage}`));
+  $('judgeMessage').textContent = `${error?.code || 'run_failed'} · ${stage}: ${error?.message || 'The run did not produce a valid solid.'}`;
   $('judgeReceipt').replaceChildren();
   $('exportStepBtn').removeAttribute('href');
   $('exportStepBtn').setAttribute('aria-disabled', 'true');
@@ -370,7 +373,13 @@ function ensureJudgeEvidence() {
   finalMessage.querySelector('.message-body').append(receiptHost);
 }
 
+function resetTranscript() {
+  state.messages = [];
+  $('chatScroll').replaceChildren();
+}
+
 function renderReceiptlessFailure(message) {
+  resetTranscript();
   ensureJudgeEvidence();
   $('partName').textContent = 'Untitled part';
   $('partMeta').textContent = 'run failed · no receipt';
@@ -531,13 +540,23 @@ function beginRunTransition() {
 async function loadRecentRuns() {
   const generation = state.loadGeneration;
   const runId = state.activeRunId;
+  const requestedStatus = state.runStatus;
+  const requestedCursor = state.eventCursor;
   try {
     const response = await fetch('/api/runs?limit=20');
     if (!isCurrentRun(generation, runId)) return;
     if (!response.ok) return;
     const payload = await response.json();
     if (!isCurrentRun(generation, runId)) return;
-    if (Array.isArray(payload.runs)) renderSidebar(payload.runs);
+    if (state.runStatus !== requestedStatus || state.eventCursor !== requestedCursor) return;
+    if (Array.isArray(payload.runs)) {
+      const runs = runId
+        ? payload.runs.map((run) => run.run_id === runId
+          ? { ...run, status: state.runStatus ?? run.status }
+          : run)
+        : payload.runs;
+      renderSidebar(runs);
+    }
   } catch {
     // Sidebar refresh is ancillary to the selected run's evidence.
   }
@@ -631,6 +650,7 @@ async function createRun(parentRunId, generation) {
 }
 
 async function loadRun(runId, eventError = '') {
+  resetTranscript();
   const generation = beginRunTransition();
   state.activeRunId = runId;
   syncActiveSidebar();
@@ -698,6 +718,24 @@ async function loadRun(runId, eventError = '') {
     showViewerError(error?.message || 'The run could not be loaded.');
     return false;
   }
+}
+
+function showSliceActionError(message) {
+  $('viewerError').textContent = message;
+  $('viewerError').classList.add('visible');
+}
+
+function restoreSliceAction(generation, runId) {
+  if (
+    !isCurrentRun(generation, runId)
+    || state.geometryGeneration !== generation
+    || state.receipt?.run_id !== runId
+  ) return;
+  setSliceReady(
+    true,
+    state.receipt.print_verdict?.print_ready === true ? 'Download G-code' : 'Slice',
+  );
+  setDashboardReady(true);
 }
 
 function showViewerError(message) {
@@ -893,10 +931,11 @@ function setupActions() {
       }
       if (!state.activeRunId) return;
       const runId = state.activeRunId;
+      let response;
       $('sliceBtn').disabled = true;
       $('sliceBtn').querySelector('span').textContent = 'Slicing…';
       try {
-        const response = await fetch(`/api/runs/${runId}/slice`, { method: 'POST' });
+        response = await fetch(`/api/runs/${runId}/slice`, { method: 'POST' });
         if (!isCurrentRun(generation, runId)) return;
         if (!response.ok) throw new Error(`Slice request failed: ${response.status}`);
         const payload = await response.json();
@@ -905,10 +944,16 @@ function setupActions() {
         state.eventCursor = Number.isInteger(payload.last_event_id) && payload.last_event_id >= 0
           ? payload.last_event_id
           : state.eventCursor;
+        clearViewerError();
         subscribeToRun(runId);
       } catch (error) {
         if (!isCurrentRun(generation, runId)) return;
-        showViewerError(error.message);
+        showSliceActionError(error.message);
+        if (response?.status === 409) {
+          await loadRun(runId);
+          return;
+        }
+        restoreSliceAction(generation, runId);
       }
       return;
     }
