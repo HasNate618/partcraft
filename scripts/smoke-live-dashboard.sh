@@ -50,9 +50,13 @@ if [[ "${SERVER_READY}" != true ]]; then
 fi
 
 create_run() {
+  local slice="false"
+  if [[ "${2:-false}" == "true" ]]; then
+    slice="true"
+  fi
   curl --silent --fail -X POST "${BASE}/api/runs" \
     -H 'Content-Type: application/json' \
-    --data "{\"messages\":[{\"role\":\"user\",\"content\":\"$1\"}]}" \
+    --data "{\"messages\":[{\"role\":\"user\",\"content\":\"$1\"}],\"slice\":${slice}}" \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["run_id"])'
 }
 
@@ -80,6 +84,8 @@ OTHER_RUN="$(create_run 'other live cube')"
 wait_for_status "${OTHER_RUN}"
 READY_RUN="$(create_run 'print ready live cube')"
 wait_for_status "${READY_RUN}"
+INITIAL_SLICE_RUN="$(create_run 'initial slice live cube' true)"
+wait_for_status "${INITIAL_SLICE_RUN}"
 curl --silent --fail -X POST "${BASE}/api/runs/${READY_RUN}/slice" >/dev/null
 wait_for_status "${READY_RUN}"
 
@@ -112,7 +118,8 @@ PIDS+=("$!")
 if ! SMOKE_BASE="${BASE}" SMOKE_TIMEOUT_MS="${TIMEOUT_MS}" \
   SMOKE_PROFILE="${TMP}/chromium-profile" SMOKE_FIXTURES="${TMP}" \
   UNSLICED_RUN="${UNSLICED_RUN}" OTHER_RUN="${OTHER_RUN}" \
-  READY_RUN="${READY_RUN}" CORRUPT_RUN="${CORRUPT_RUN}" node <<'NODE'
+  READY_RUN="${READY_RUN}" INITIAL_SLICE_RUN="${INITIAL_SLICE_RUN}" \
+  CORRUPT_RUN="${CORRUPT_RUN}" node <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -124,6 +131,7 @@ const ids = {
   unsliced: process.env.UNSLICED_RUN,
   other: process.env.OTHER_RUN,
   ready: process.env.READY_RUN,
+  initialSlice: process.env.INITIAL_SLICE_RUN,
   corrupt: process.env.CORRUPT_RUN,
 };
 const payloads = Object.fromEntries(
@@ -475,6 +483,54 @@ async function unmockedModelFailurePass(cdp) {
     `Fake model did not produce the expected real failure receipt: ${JSON.stringify(error)}`);
   throwIfErrors(pass);
   console.log('CDP unmocked failure pass: real POST/SSE rendered model_empty_response at generate with no geometry/export/readiness/Slice success');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
+async function initialSliceFinalityPass(cdp) {
+  const runId = ids.initialSlice;
+  let initialDetailSeen = false;
+  const pass = await createPass(cdp, {
+    url: `${base}/?run=${runId}`,
+    intercept: async (event, { errors }, sessionId) => {
+      const url = new URL(event.request.url);
+      if (url.pathname === `/api/runs/${runId}` && event.request.method === 'GET'
+        && !initialDetailSeen) {
+        initialDetailSeen = true;
+        await fulfill(cdp, sessionId, event.requestId, {
+          run_id: runId,
+          status: 'generating',
+          receipt: null,
+          last_event_id: 0,
+        });
+        return true;
+      }
+      assert(!errors.length, errors.join('\n'));
+      return false;
+    },
+  });
+  await waitFor(() => pass.sseEvents.some((event) => event.stage === 'completed'
+    && event.terminal === false), 'non-terminal generation completion', timeoutMs);
+  await waitFor(() => pass.sseEvents.some((event) => event.stage === 'slicing'),
+    'slicing after non-terminal generation completion', timeoutMs);
+  await waitFor(() => pass.sseEvents.filter((event) => event.stage === 'completed').length === 2,
+    'terminal slice completion', timeoutMs);
+  await waitForRun(cdp, pass, runId, 'initial slice final outcome');
+  throwIfErrors(pass);
+
+  const events = pass.sseEvents.filter((event) => event.run_id === runId);
+  const stages = events.map((event) => event.stage);
+  assert(JSON.stringify(stages) === JSON.stringify([
+    'queued', 'generating', 'executing', 'completed', 'slicing', 'completed',
+  ]), `Initial slice SSE stages were out of order: ${stages.join(', ')}`);
+  assert(events[3].terminal === false && events[5].terminal === true,
+    `Initial slice SSE had incorrect finality: ${JSON.stringify(events)}`);
+  assert(requestCount(pass, `/api/runs/${runId}/events`) === 1,
+    'Initial slice SSE closed or reconnected after non-terminal generation completion');
+  const state = await snapshot(cdp, pass.sessionId);
+  assert(state.ready && state.sliceLabel === 'Download G-code' && !state.sliceDisabled
+    && state.judgeSlicer === 'slicer ✓',
+    `Initial slice final outcome did not render print readiness: ${JSON.stringify(state)}`);
+  console.log('CDP initial-slice pass: non-terminal generation completed kept one SSE stream open through slicing and terminal completion');
   await cdp.send('Target.closeTarget', { targetId: pass.targetId });
 }
 
@@ -1166,6 +1222,7 @@ async function runAll() {
   const cdp = await CdpClient.connect(await devToolsEndpoint());
   await unmockedSubmissionPass(cdp);
   await unmockedModelFailurePass(cdp);
+  await initialSliceFinalityPass(cdp);
   await sliceThroughSsePass(cdp);
   await readyResliceEvidencePass(cdp);
   await rejectedSlicePass(cdp);
@@ -1193,4 +1250,4 @@ if rg -q 'Uncaught (TypeError|ReferenceError|SyntaxError)|Uncaught Error:' "${TM
   exit 1
 fi
 
-printf '%s\n' 'live dashboard smoke passed (unmocked POST/SSE success and model failure, cursor-aware slicing, stale-sidebar truthfulness, rejected-slice recovery, transcript isolation, and stale-load guards)'
+printf '%s\n' 'live dashboard smoke passed (unmocked POST/SSE success and model failure, initial-slice finality, cursor-aware slicing, stale-sidebar truthfulness, rejected-slice recovery, transcript isolation, and stale-load guards)'

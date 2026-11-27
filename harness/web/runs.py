@@ -208,14 +208,28 @@ class RunManager:
             )
             execution = result["execution"]
             if execution.ok:
-                self._set_status(run_id, "completed")
-                self._events.publish(run_id, "completed", "Run completed", attempt=attempt)
                 if slice_part:
+                    self._events.publish(
+                        run_id,
+                        "completed",
+                        "Run completed",
+                        attempt=attempt,
+                        terminal=False,
+                    )
                     self._set_status(run_id, "slicing")
                     self._events.publish(
                         run_id, "slicing", "Slicing with PrusaSlicer", attempt=attempt
                     )
                     self._slice(run_id)
+                else:
+                    self._set_status(run_id, "completed")
+                    self._events.publish(
+                        run_id,
+                        "completed",
+                        "Run completed",
+                        attempt=attempt,
+                        terminal=True,
+                    )
             else:
                 self._set_status(run_id, "failed")
                 self._events.publish(
@@ -223,12 +237,13 @@ class RunManager:
                     "failed",
                     execution.error.get("message", "Run failed"),
                     attempt=attempt,
+                    terminal=True,
                 )
         except Exception as exc:
             if not (self.results_dir / "runs" / run_id / "receipt.json").exists():
                 self._save_failure(run_id, prompt, exc, messages, parent_run_id)
             self._set_status(run_id, "failed")
-            self._events.publish(run_id, "failed", str(exc), attempt=attempt or None)
+            self._events.publish(run_id, "failed", str(exc), attempt=attempt or None, terminal=True)
 
     def get(self, run_id: str) -> dict | None:
         try:
@@ -358,10 +373,12 @@ class RunManager:
         try:
             slice_existing_run(self.results_dir, run_id)
             self._set_status(run_id, "completed")
-            self._events.publish(run_id, "completed", "Slicing completed", attempt=None)
+            self._events.publish(
+                run_id, "completed", "Slicing completed", attempt=None, terminal=True
+            )
         except Exception as exc:
             self._set_status(run_id, "failed")
-            self._events.publish(run_id, "failed", str(exc), attempt=None)
+            self._events.publish(run_id, "failed", str(exc), attempt=None, terminal=True)
 
     def events(self, run_id: str, last_event_id: int = 0):
         return self._events.stream(run_id, last_event_id=last_event_id)

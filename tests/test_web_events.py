@@ -139,6 +139,70 @@ def test_stream_replays_generation_and_later_slice_events(tmp_path, cursor, gene
     assert run_id not in broker._subscribers
 
 
+def test_stream_continues_after_replay_ending_at_nonterminal_generation(tmp_path):
+    broker = EventBroker(tmp_path)
+    run_id = "6" * 32
+    generation_terminal = broker.publish(
+        run_id, "completed", "Generation completed", terminal=False
+    )
+    stream = broker.stream(run_id)
+
+    assert next(stream) == format_sse(generation_terminal)
+    slicing = broker.publish(run_id, "slicing", "Slicing")
+    slice_terminal = broker.publish(run_id, "completed", "Slicing completed", terminal=True)
+
+    assert list(stream) == [format_sse(slicing), format_sse(slice_terminal)]
+    assert run_id not in broker._subscribers
+
+
+def test_stream_waits_after_consumed_nonterminal_generation(tmp_path, monkeypatch):
+    broker = EventBroker(tmp_path)
+    run_id = "4" * 32
+    generation_terminal = broker.publish(
+        run_id, "completed", "Generation completed", terminal=False
+    )
+    original_get = queue.Queue.get
+
+    def get_with_live_slice_events(subscriber, block=True, timeout=None):
+        if subscriber.empty():
+            broker.publish(run_id, "slicing", "Slicing")
+            broker.publish(run_id, "completed", "Slicing completed", terminal=True)
+        return original_get(subscriber, block=False)
+
+    monkeypatch.setattr(queue.Queue, "get", get_with_live_slice_events)
+
+    frames = list(broker.stream(run_id, last_event_id=generation_terminal.id))
+
+    assert [json.loads(frame.split("data: ", 1)[1])["stage"] for frame in frames] == [
+        "slicing",
+        "completed",
+    ]
+    assert run_id not in broker._subscribers
+
+
+@pytest.mark.parametrize("stage", ["completed", "failed"])
+def test_legacy_persisted_terminal_infers_finality_from_stage(tmp_path, monkeypatch, stage):
+    broker = EventBroker(tmp_path)
+    run_id = "5" * 32
+    terminal = broker.publish(run_id, stage, "Finished")
+    path = tmp_path / "runs" / run_id / "events.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    for row in rows:
+        row.pop("terminal")
+    path.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+    def unexpected_get(*args, **kwargs):
+        pytest.fail("legacy terminal event kept the stream open")
+
+    monkeypatch.setattr(queue.Queue, "get", unexpected_get)
+
+    assert list(broker.stream(run_id)) == [format_sse(terminal)]
+    assert run_id not in broker._subscribers
+
+
 @pytest.mark.parametrize("stage", ["completed", "failed"])
 def test_stream_replays_persisted_terminal_and_closes(tmp_path, monkeypatch, stage):
     broker = EventBroker(tmp_path)

@@ -19,6 +19,13 @@ class RunEvent:
     attempt: int | None
     message: str
     created_at: str
+    terminal: bool | None = None
+
+    @property
+    def is_terminal(self) -> bool:
+        if self.terminal is not None:
+            return self.terminal
+        return self.stage in {"completed", "failed"}
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -55,6 +62,7 @@ class EventBroker:
         message: str,
         *,
         attempt: int | None = None,
+        terminal: bool | None = None,
     ) -> RunEvent:
         with self._lock:
             event = RunEvent(
@@ -64,6 +72,7 @@ class EventBroker:
                 attempt=attempt,
                 message=message,
                 created_at=datetime.now(UTC).isoformat(),
+                terminal=terminal,
             )
             path = self._path(run_id)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -88,11 +97,10 @@ class EventBroker:
             events = self.read(run_id)
             replay = [event for event in events if event.id > last_event_id]
             # A consumed terminal closes the stream only when no later event
-            # exists. Slicing appends events after a generation terminal, so an
-            # initial cursor at that terminal must replay the new slice events.
+            # exists. Non-terminal generation completion must keep waiting for
+            # requested slicing, including when new events arrive after replay.
             terminal_consumed = bool(events) and (
-                events[-1].id <= last_event_id
-                and events[-1].stage in {"completed", "failed"}
+                events[-1].id <= last_event_id and events[-1].is_terminal
             )
             self._subscribers.setdefault(run_id, []).append(subscriber)
         return replay, subscriber, terminal_consumed
@@ -114,7 +122,7 @@ class EventBroker:
                 return
             for event in replay:
                 yield format_sse(event)
-                if event.stage in {"completed", "failed"} and event == replay[-1]:
+                if event.is_terminal and event == replay[-1]:
                     return
             while True:
                 try:
@@ -123,7 +131,7 @@ class EventBroker:
                     yield ": keepalive\n\n"
                     continue
                 yield format_sse(event)
-                if event.stage in {"completed", "failed"}:
+                if event.is_terminal:
                     return
         finally:
             self.unsubscribe(run_id, subscriber)

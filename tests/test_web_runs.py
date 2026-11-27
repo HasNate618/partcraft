@@ -50,14 +50,18 @@ def wait_for_completion(client, run_id):
     raise AssertionError("run did not finish")
 
 
-def event_stages(client, run_id):
+def event_payloads(client, run_id):
     response = client.get(f"/api/runs/{run_id}/events")
     assert response.status_code == 200
     return [
-        json.loads(line.removeprefix("data: "))["stage"]
+        json.loads(line.removeprefix("data: "))
         for line in response.text.splitlines()
         if line.startswith("data: ")
     ]
+
+
+def event_stages(client, run_id):
+    return [event["stage"] for event in event_payloads(client, run_id)]
 
 
 def test_api_generates_and_serves_step(tmp_path):
@@ -90,6 +94,7 @@ def test_api_generates_and_serves_step(tmp_path):
         events = client.get(f"/api/runs/{run_id}/events")
         assert events.status_code == 200
         assert '"stage": "completed"' in events.text
+        assert event_payloads(client, run_id)[-1]["terminal"] is True
 
         listed = client.get("/api/runs").json()["runs"]
         assert listed[0]["run_id"] == run_id
@@ -123,7 +128,8 @@ def test_initial_slice_persists_geometry_before_managed_slicing(tmp_path, monkey
         assert payload["receipt"]["execution"]["dfam"]["dfam_pass"] is True
         assert payload["receipt"]["print_verdict"]["print_ready"] is True
         assert (tmp_path / "runs" / run_id / "part.gcode").is_file()
-        assert event_stages(client, run_id) == [
+        events = event_payloads(client, run_id)
+        assert [event["stage"] for event in events] == [
             "queued",
             "generating",
             "executing",
@@ -131,6 +137,77 @@ def test_initial_slice_persists_geometry_before_managed_slicing(tmp_path, monkey
             "slicing",
             "completed",
         ]
+        assert events[3]["terminal"] is False
+        assert events[5]["terminal"] is True
+
+
+def test_initial_slice_stream_stays_open_and_status_stays_slicing(tmp_path, monkeypatch):
+    slicing_started = threading.Event()
+    release_slicing = threading.Event()
+
+    def block_slice(results_dir, run_id):
+        slicing_started.set()
+        assert release_slicing.wait(timeout=10)
+
+    monkeypatch.setattr("harness.web.runs.slice_existing_run", block_slice)
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        try:
+            run_id = client.post(
+                "/api/runs",
+                json={"messages": [{"role": "user", "content": "20 mm cube"}], "slice": True},
+            ).json()["run_id"]
+            assert slicing_started.wait(timeout=5)
+
+            detail = client.get(f"/api/runs/{run_id}").json()
+            listed = next(
+                run for run in client.get("/api/runs").json()["runs"] if run["run_id"] == run_id
+            )
+            assert detail["status"] == "slicing"
+            assert listed["status"] == "slicing"
+
+            observed = []
+            with client.stream("GET", f"/api/runs/{run_id}/events") as response:
+                assert response.status_code == 200
+                lines = response.iter_lines()
+                for line in lines:
+                    if line.startswith("data: "):
+                        observed.append(json.loads(line.removeprefix("data: ")))
+                        if observed[-1]["stage"] == "slicing":
+                            break
+
+                assert [event["stage"] for event in observed] == [
+                    "queued",
+                    "generating",
+                    "executing",
+                    "completed",
+                    "slicing",
+                ]
+                assert observed[3]["terminal"] is False
+                assert client.get(f"/api/runs/{run_id}").json()["status"] == "slicing"
+
+                release_slicing.set()
+                for line in lines:
+                    if line.startswith("data: "):
+                        observed.append(json.loads(line.removeprefix("data: ")))
+
+            assert [event["stage"] for event in observed] == [
+                "queued",
+                "generating",
+                "executing",
+                "completed",
+                "slicing",
+                "completed",
+            ]
+            assert observed[-1]["terminal"] is True
+            assert wait_for_completion(client, run_id)["status"] == "completed"
+        finally:
+            release_slicing.set()
 
 
 @pytest.mark.parametrize(
@@ -176,7 +253,10 @@ def test_initial_slice_failure_preserves_successful_geometry_receipt(tmp_path, m
         assert payload["receipt"]["execution"]["dfam"]["dfam_pass"] is True
         assert payload["receipt"]["print_verdict"] is None
         assert receipt_path.read_bytes() == geometry_receipt
-        assert event_stages(client, run_id)[-3:] == ["completed", "slicing", "failed"]
+        events = event_payloads(client, run_id)
+        assert [event["stage"] for event in events[-3:]] == ["completed", "slicing", "failed"]
+        assert events[-3]["terminal"] is False
+        assert events[-1]["terminal"] is True
 
 
 def test_model_failure_is_persisted(tmp_path):

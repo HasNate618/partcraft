@@ -572,6 +572,12 @@ function closeEventSource(source = state.eventSource) {
   if (state.eventSource === source) state.eventSource = null;
 }
 
+function isTerminalEvent(payload) {
+  if (payload?.terminal === false) return false;
+  if (payload?.terminal === true) return true;
+  return payload?.stage === 'completed' || payload?.stage === 'failed';
+}
+
 function subscribeToRun(runId, afterEventId = state.eventCursor) {
   closeEventSource();
   if (state.activeRunId !== runId) return null;
@@ -601,7 +607,7 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
       updateSidebarRunStatus(runId, 'slicing');
     }
     $('viewportStatus').textContent = payload.message;
-    if (payload.stage === 'completed' || payload.stage === 'failed') {
+    if (isTerminalEvent(payload)) {
       closeEventSource(source);
       loadRun(runId, payload.stage === 'failed' ? payload.message : '').catch(() => {});
     }
