@@ -17,7 +17,9 @@ def test_run_program_persists_complete_evidence(tmp_path):
     assert result["execution"].ok
     assert result["print_verdict"]["print_ready"] is True
     assert receipt["execution"]["render_path"] == str(receipt_path.parent / "part.svg")
+    assert receipt["execution"]["step_path"] == str(receipt_path.parent / "part.step")
     assert Path(receipt["execution"]["stl_path"]).is_file()
+    assert Path(receipt["execution"]["step_path"]).is_file()
     assert Path(receipt["execution"]["render_path"]).is_file()
     assert (receipt_path.parent / "part.gcode").is_file()
     assert receipt["print_verdict"]["slicer"]["profile_sha256"]

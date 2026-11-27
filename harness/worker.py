@@ -109,6 +109,7 @@ def main() -> int:
     program_path = Path(sys.argv[2])
     stl_path = Path(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] else None
     render_path = Path(sys.argv[5]) if len(sys.argv) > 5 and sys.argv[5] else None
+    step_path = Path(sys.argv[6]) if len(sys.argv) > 6 and sys.argv[6] else None
     source = program_path.read_text(encoding="utf-8")
 
     try:
@@ -173,6 +174,21 @@ def main() -> int:
             _emit(_failure("kernel_exception", "export", exc))
             return 0
 
+    if step_path is not None:
+        temporary_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                prefix=f".{step_path.name}.", suffix=".tmp", dir=step_path.parent, delete=False
+            ) as temporary:
+                temporary_path = Path(temporary.name)
+            shape.exportStep(str(temporary_path))
+            os.replace(temporary_path, step_path)
+        except Exception as exc:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
+            _emit(_failure("kernel_exception", "export", exc))
+            return 0
+
     if render_path is not None:
         try:
             render_labelled_svg(shape, measurement, render_path)
@@ -187,6 +203,7 @@ def main() -> int:
             "dfam": dfam,
             "stl": str(stl_path) if stl_path is not None else None,
             "render": str(render_path) if render_path is not None else None,
+            "step": str(step_path) if step_path is not None else None,
         }
     )
     return 0

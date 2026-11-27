@@ -10,7 +10,7 @@ from pathlib import Path
 
 from harness.executor import ExecutionResult
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def _receipt_path(results_dir: Path, run_id: str) -> Path:

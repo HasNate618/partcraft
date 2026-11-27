@@ -25,7 +25,7 @@ def test_receipt_round_trip_and_measurement_carryover(tmp_path):
         metadata={"family": "plate", "arm": "fixture"},
     )
     receipt = json.loads(Path(saved["path"]).read_text())
-    assert receipt["schema_version"] == 2
+    assert receipt["schema_version"] == 3
     assert receipt["execution"]["measurement"]["hole_count"] == 1
     assert receipt["metadata"] == {"family": "plate", "arm": "fixture"}
 

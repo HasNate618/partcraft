@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 
 from harness.executor import execute
 from harness.print_judge import judge_print
-from harness.receipt import save_receipt
+from harness.receipt import load_receipt, save_receipt
 from harness.retry import execute_with_retry
 
 Generate = Callable[[str, dict | None], str]
@@ -41,8 +42,9 @@ def run_program(
     artifact_dir = Path(results_dir) / "runs" / run_id
     artifact_dir.mkdir(parents=True, exist_ok=True)
     execute_kwargs = {
-        "export_stl": slice_part,
-        "stl_path": artifact_dir / "part.stl" if slice_part else None,
+        "export_stl": True,
+        "stl_path": artifact_dir / "part.stl",
+        "step_path": artifact_dir / "part.step",
         "render_path": artifact_dir / "part.svg",
     }
     attempts = []
@@ -83,3 +85,26 @@ def run_program(
         retry=retry_info,
     )
     return {**saved, "execution": execution, "print_verdict": verdict}
+
+
+def slice_existing_run(results_dir: Path, run_id: str) -> dict:
+    """Slice a previously executed run and atomically update its receipt."""
+    receipt = load_receipt(Path(results_dir), run_id)
+    execution = receipt.get("execution") or {}
+    if not execution.get("ok"):
+        raise ValueError("run has no successful execution")
+    stl_value = execution.get("stl_path")
+    dfam = execution.get("dfam")
+    if not stl_value or not dfam:
+        raise ValueError("run has no STL or DfAM evidence")
+
+    receipt_path = Path(results_dir) / "runs" / run_id / "receipt.json"
+    verdict = judge_print(Path(stl_value), dfam, receipt_path.with_name("part.gcode"))
+    receipt["print_verdict"] = verdict
+    temporary = receipt_path.with_suffix(".tmp")
+    temporary.write_text(
+        json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(receipt_path)
+    return receipt

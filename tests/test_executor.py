@@ -275,7 +275,7 @@ def test_timeout_kill_race_parses_completed_receipt(monkeypatch):
         returncode = 0
 
         def __init__(self, command, **kwargs):
-            self.receipt_path = Path(command[-2])
+            self.receipt_path = Path(command[6])
             self.calls = 0
 
         def communicate(self, timeout=None):

@@ -30,6 +30,7 @@ class ExecutionResult:
     stderr: str
     stl_path: str | None
     render_path: str | None = None
+    step_path: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -52,6 +53,7 @@ def execute(
     export_stl: bool = False,
     stl_path: Path | None = None,
     render_path: Path | None = None,
+    step_path: Path | None = None,
     model_output: bool = False,
 ) -> ExecutionResult:
     """Execute one CadQuery program.
@@ -80,6 +82,9 @@ def execute(
         if stl_path is not None and not export_stl:
             raise ValueError("stl_path requires export_stl=True")
         render_path = Path(render_path).resolve() if render_path is not None else None
+        step_path = Path(step_path).resolve() if step_path is not None else None
+        if step_path is not None:
+            step_path.parent.mkdir(parents=True, exist_ok=True)
         receipt_path = workdir / "receipt.json"
         program_path = workdir / "program.py"
         program_path.write_text(program, encoding="utf-8")
@@ -108,6 +113,7 @@ def execute(
             str(stl_path) if stl_path else "",
             str(receipt_path),
             str(render_path) if render_path else "",
+            str(step_path) if step_path else "",
         ]
         process = subprocess.Popen(
             command,
@@ -174,4 +180,5 @@ def execute(
             stderr=stderr,
             stl_path=payload.get("stl"),
             render_path=payload.get("render"),
+            step_path=payload.get("step"),
         )
