@@ -61,6 +61,18 @@ class RunManager:
         execution = receipt.get("execution")
         if not isinstance(execution, dict) or not isinstance(execution.get("ok"), bool):
             raise ValueError("receipt execution must contain a boolean ok field")
+        attempts = receipt.get("attempts", [])
+        if not isinstance(attempts, list) or any(
+            not isinstance(attempt, dict) for attempt in attempts
+        ):
+            raise ValueError("receipt attempts must be a list of objects")
+        verdict = receipt.get("print_verdict")
+        if verdict is not None and not isinstance(verdict, dict):
+            raise ValueError("receipt print verdict must be an object or null")
+        if verdict is not None:
+            slicer = verdict.get("slicer")
+            if slicer is not None and not isinstance(slicer, dict):
+                raise ValueError("receipt print verdict slicer must be an object or null")
         return receipt
 
     @staticmethod
@@ -314,7 +326,10 @@ class RunManager:
         receipt = current.get("receipt")
         if not receipt or not receipt.get("execution", {}).get("ok"):
             raise ValueError("run has no successful execution")
-        self._set_status(run_id, "slicing")
+        with self._lock:
+            if self._status.get(run_id) in ACTIVE_STATUSES:
+                raise ValueError("run is already active")
+            self._status[run_id] = "slicing"
         self._events.publish(run_id, "slicing", "Slicing with PrusaSlicer", attempt=None)
         self._executor.submit(self._slice, run_id=run_id)
 

@@ -1,6 +1,7 @@
 import json
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
@@ -218,6 +219,22 @@ def test_receipt_artifact_is_sanitized(tmp_path):
         b"{}",
         b'{"run_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "execution": {"ok": true}}',
         b'{"run_id": "cccccccccccccccccccccccccccccccc", "execution": {"ok": "true"}}',
+        b'{"run_id": "cccccccccccccccccccccccccccccccc", '
+        b'"execution": {"ok": true}, "attempts": null}',
+        b'{"run_id": "cccccccccccccccccccccccccccccccc", '
+        b'"execution": {"ok": true}, "attempts": {}}',
+        b'{"run_id": "cccccccccccccccccccccccccccccccc", '
+        b'"execution": {"ok": true}, "attempts": [null]}',
+        b'{"run_id": "cccccccccccccccccccccccccccccccc", '
+        b'"execution": {"ok": true}, "attempts": [{}, "bad"]}',
+        b'{"run_id": "cccccccccccccccccccccccccccccccc", '
+        b'"execution": {"ok": true}, "print_verdict": []}',
+        b'{"run_id": "cccccccccccccccccccccccccccccccc", '
+        b'"execution": {"ok": true}, "print_verdict": "bad"}',
+        b'{"run_id": "cccccccccccccccccccccccccccccccc", '
+        b'"execution": {"ok": true}, "print_verdict": {"slicer": []}}',
+        b'{"run_id": "cccccccccccccccccccccccccccccccc", '
+        b'"execution": {"ok": true}, "print_verdict": {"slicer": "bad"}}',
         b"\xff",
     ],
     ids=[
@@ -227,6 +244,14 @@ def test_receipt_artifact_is_sanitized(tmp_path):
         "empty",
         "wrong-run-id",
         "non-boolean-ok",
+        "null-attempts",
+        "object-attempts",
+        "null-attempt",
+        "non-object-attempt",
+        "list-verdict",
+        "string-verdict",
+        "list-slicer",
+        "string-slicer",
         "invalid-utf8",
     ],
 )
@@ -268,6 +293,53 @@ def test_structurally_corrupt_receipts_are_failed_and_skipped(tmp_path, contents
         listed = client.get("/api/runs").json()["runs"]
         assert [item["run_id"] for item in listed] == [valid_run_id]
         assert listed[0]["status"] == "completed"
+        artifact = client.get(f"/api/runs/{run_id}/artifacts/receipt.json")
+        assert artifact.status_code == 404
+
+
+def test_concurrent_slice_requests_admit_only_one(tmp_path, monkeypatch):
+    slicing_started = threading.Event()
+    release_slicing = threading.Event()
+
+    def block_slice(results_dir, run_id):
+        slicing_started.set()
+        assert release_slicing.wait(timeout=10)
+
+    monkeypatch.setattr("harness.web.runs.slice_existing_run", block_slice)
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+        max_concurrent_runs=2,
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "20 mm cube"}]},
+        ).json()["run_id"]
+        wait_for_completion(client, run_id)
+        manager = app.state.manager
+        original_get = manager.get
+        both_checked = threading.Barrier(2)
+
+        def synchronized_get(check_run_id):
+            payload = original_get(check_run_id)
+            both_checked.wait(timeout=5)
+            return payload
+
+        monkeypatch.setattr(manager, "get", synchronized_get)
+        try:
+            with ThreadPoolExecutor(max_workers=2) as requests:
+                futures = [
+                    requests.submit(client.post, f"/api/runs/{run_id}/slice")
+                    for _ in range(2)
+                ]
+                responses = [future.result(timeout=10) for future in futures]
+            assert sorted(response.status_code for response in responses) == [202, 409]
+            assert slicing_started.wait(timeout=5)
+        finally:
+            release_slicing.set()
 
 
 def test_slice_failure_does_not_override_receipt_status(tmp_path, monkeypatch):
