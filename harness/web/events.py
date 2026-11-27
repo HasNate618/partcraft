@@ -1,0 +1,111 @@
+"""Persisted run events and thread-safe SSE subscriptions."""
+
+from __future__ import annotations
+
+import json
+import queue
+import threading
+from collections.abc import Iterator
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class RunEvent:
+    id: int
+    run_id: str
+    stage: str
+    attempt: int | None
+    message: str
+    created_at: str
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+class EventBroker:
+    def __init__(self, results_dir: Path) -> None:
+        self.results_dir = Path(results_dir)
+        self._lock = threading.Lock()
+        self._subscribers: dict[str, list[queue.Queue[RunEvent]]] = {}
+
+    def _path(self, run_id: str) -> Path:
+        return self.results_dir / "runs" / run_id / "events.jsonl"
+
+    def read(self, run_id: str) -> list[RunEvent]:
+        path = self._path(run_id)
+        if not path.exists():
+            return []
+        events = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                events.append(RunEvent(**json.loads(line)))
+        return events
+
+    def publish(
+        self,
+        run_id: str,
+        stage: str,
+        message: str,
+        *,
+        attempt: int | None = None,
+    ) -> RunEvent:
+        with self._lock:
+            event = RunEvent(
+                id=len(self.read(run_id)) + 1,
+                run_id=run_id,
+                stage=stage,
+                attempt=attempt,
+                message=message,
+                created_at=datetime.now(UTC).isoformat(),
+            )
+            path = self._path(run_id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(event.to_dict(), sort_keys=True) + "\n")
+                handle.flush()
+            for subscriber in list(self._subscribers.get(run_id, [])):
+                subscriber.put_nowait(event)
+            return event
+
+    def subscribe(
+        self, run_id: str, *, last_event_id: int = 0
+    ) -> tuple[list[RunEvent], queue.Queue[RunEvent]]:
+        subscriber: queue.Queue[RunEvent] = queue.Queue()
+        with self._lock:
+            replay = [event for event in self.read(run_id) if event.id > last_event_id]
+            self._subscribers.setdefault(run_id, []).append(subscriber)
+        return replay, subscriber
+
+    def unsubscribe(self, run_id: str, subscriber: queue.Queue[RunEvent]) -> None:
+        with self._lock:
+            subscribers = self._subscribers.get(run_id, [])
+            if subscriber in subscribers:
+                subscribers.remove(subscriber)
+            if not subscribers:
+                self._subscribers.pop(run_id, None)
+
+    def stream(self, run_id: str, *, last_event_id: int = 0) -> Iterator[str]:
+        replay, subscriber = self.subscribe(run_id, last_event_id=last_event_id)
+        try:
+            for event in replay:
+                yield format_sse(event)
+                if event.stage in {"completed", "failed"}:
+                    return
+            while True:
+                try:
+                    event = subscriber.get(timeout=15)
+                except queue.Empty:
+                    yield ": keepalive\n\n"
+                    continue
+                yield format_sse(event)
+                if event.stage in {"completed", "failed"}:
+                    return
+        finally:
+            self.unsubscribe(run_id, subscriber)
+
+
+def format_sse(event: RunEvent) -> str:
+    data = json.dumps(event.to_dict(), sort_keys=True)
+    return f"id: {event.id}\nevent: stage\ndata: {data}\n\n"
