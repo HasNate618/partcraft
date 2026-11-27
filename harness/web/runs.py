@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-import json
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
 from harness.executor import ExecutionResult
 from harness.pipeline import run_program, slice_existing_run
 from harness.receipt import load_receipt, save_receipt
+from harness.web.artifacts import valid_run_id
 from harness.web.events import EventBroker
 from harness.web.model import ModelError
+
+ACTIVE_STATUSES = frozenset({"queued", "generating", "executing", "retrying", "slicing"})
 
 
 class ModelClient(Protocol):
@@ -38,11 +41,31 @@ class RunManager:
         self.max_attempts = max_attempts
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="stark-run")
         self._status: dict[str, str] = {}
+        self._run_metadata: dict[str, dict] = {}
         self._lock = threading.Lock()
 
     def _set_status(self, run_id: str, status: str) -> None:
         with self._lock:
             self._status[run_id] = status
+
+    def _get_status(self, run_id: str) -> str | None:
+        with self._lock:
+            return self._status.get(run_id)
+
+    def _load_valid_receipt(self, run_id: str) -> dict:
+        if not valid_run_id(run_id):
+            raise ValueError("invalid run id")
+        receipt = load_receipt(self.results_dir, run_id)
+        if not isinstance(receipt, dict) or receipt.get("run_id") != run_id:
+            raise ValueError("receipt must be an object with a matching run id")
+        execution = receipt.get("execution")
+        if not isinstance(execution, dict) or not isinstance(execution.get("ok"), bool):
+            raise ValueError("receipt execution must contain a boolean ok field")
+        return receipt
+
+    @staticmethod
+    def _receipt_status(execution: dict) -> str:
+        return "completed" if execution["ok"] else "failed"
 
     def _prompt(self, messages: list[dict[str, str]]) -> str:
         return "\n".join(f"{message['role']}: {message['content']}" for message in messages)
@@ -62,7 +85,17 @@ class RunManager:
         slice_part: bool,
     ) -> str:
         run_id = uuid.uuid4().hex
-        self._set_status(run_id, "queued")
+        created_at = datetime.now(UTC).isoformat()
+        metadata = {
+            "title": self._title(messages),
+            "prompt": self._prompt(messages),
+            "parent_run_id": parent_run_id,
+            "created_at": created_at,
+            "messages": messages,
+        }
+        with self._lock:
+            self._status[run_id] = "queued"
+            self._run_metadata[run_id] = metadata
         self._events.publish(run_id, "queued", "Run queued", attempt=None)
         self._executor.submit(
             self._run,
@@ -126,6 +159,7 @@ class RunManager:
             nonlocal attempt
             attempt += 1
             stage = "retrying" if feedback is not None else "generating"
+            self._set_status(run_id, stage)
             self._events.publish(
                 run_id,
                 stage,
@@ -133,6 +167,7 @@ class RunManager:
                 attempt=attempt,
             )
             response = self.model_client.generate(messages, feedback)
+            self._set_status(run_id, "executing")
             self._events.publish(run_id, "executing", "Executing and measuring", attempt=attempt)
             return response
 
@@ -173,10 +208,10 @@ class RunManager:
             self._events.publish(run_id, "failed", str(exc), attempt=attempt or None)
 
     def get(self, run_id: str) -> dict | None:
-        status = self._status.get(run_id)
         try:
-            receipt = load_receipt(self.results_dir, run_id)
+            receipt = self._load_valid_receipt(run_id)
         except KeyError:
+            status = self._get_status(run_id)
             if status is None:
                 event_path = self.results_dir / "runs" / run_id / "events.jsonl"
                 if event_path.exists():
@@ -188,45 +223,85 @@ class RunManager:
                     }
                 return None
             return {"run_id": run_id, "status": status, "receipt": None}
-        except (json.JSONDecodeError, OSError):
+        except (ValueError, OSError):
             return {
                 "run_id": run_id,
                 "status": "failed",
                 "receipt": None,
                 "error": "corrupt receipt",
             }
-        if status is None:
-            status = "completed" if receipt.get("execution", {}).get("ok") else "failed"
+        status = self._get_status(run_id)
+        if status not in ACTIVE_STATUSES:
+            status = self._receipt_status(receipt["execution"])
         return {"run_id": run_id, "status": status, "receipt": receipt}
 
     def list(self, limit: int = 20) -> list[dict]:
         summaries = []
+        listed_run_ids = set()
         for path in (self.results_dir / "runs").glob("*/receipt.json"):
+            run_id = path.parent.name
             try:
-                receipt = json.loads(path.read_text(encoding="utf-8"))
-                execution = receipt.get("execution") or {}
-                metadata = receipt.get("metadata") or {}
-                messages = metadata.get("messages") or []
-                title = metadata.get("title") or "Untitled part"
-                summaries.append(
-                    {
-                        "run_id": receipt["run_id"],
-                        "title": title,
-                        "prompt": receipt.get("prompt", ""),
-                        "parent_run_id": metadata.get("parent_run_id"),
-                        "status": self._status.get(
-                            receipt["run_id"],
-                            "completed" if execution.get("ok") else "failed",
-                        ),
-                        "execution_ok": bool(execution.get("ok")),
-                        "print_ready": (receipt.get("print_verdict") or {}).get("print_ready"),
-                        "bbox_mm": (execution.get("measurement") or {}).get("bbox_mm"),
-                        "created_at": receipt.get("created_at"),
-                        "messages": messages,
-                    }
-                )
-            except (json.JSONDecodeError, OSError, KeyError, TypeError):
+                receipt = self._load_valid_receipt(run_id)
+            except (KeyError, ValueError, OSError):
                 continue
+            execution = receipt["execution"]
+            metadata = receipt.get("metadata")
+            if not isinstance(metadata, dict):
+                metadata = {}
+            messages = metadata.get("messages")
+            if not isinstance(messages, list):
+                messages = []
+            verdict = receipt.get("print_verdict")
+            if not isinstance(verdict, dict):
+                verdict = {}
+            measurement = execution.get("measurement")
+            if not isinstance(measurement, dict):
+                measurement = {}
+            created_at = receipt.get("created_at")
+            if not isinstance(created_at, str):
+                created_at = None
+            status = self._get_status(run_id)
+            if status not in ACTIVE_STATUSES:
+                status = self._receipt_status(execution)
+            summaries.append(
+                {
+                    "run_id": run_id,
+                    "title": metadata.get("title") or "Untitled part",
+                    "prompt": receipt.get("prompt", ""),
+                    "parent_run_id": metadata.get("parent_run_id"),
+                    "status": status,
+                    "execution_ok": execution["ok"],
+                    "print_ready": verdict.get("print_ready"),
+                    "bbox_mm": measurement.get("bbox_mm"),
+                    "created_at": created_at,
+                    "messages": messages,
+                }
+            )
+            listed_run_ids.add(run_id)
+
+        with self._lock:
+            active_runs = [
+                (run_id, metadata, status)
+                for run_id, metadata in self._run_metadata.items()
+                if (status := self._status.get(run_id)) in ACTIVE_STATUSES
+            ]
+        for run_id, metadata, status in active_runs:
+            if run_id in listed_run_ids:
+                continue
+            summaries.append(
+                {
+                    "run_id": run_id,
+                    "title": metadata["title"],
+                    "prompt": metadata["prompt"],
+                    "parent_run_id": metadata["parent_run_id"],
+                    "status": status,
+                    "execution_ok": None,
+                    "print_ready": None,
+                    "bbox_mm": None,
+                    "created_at": metadata["created_at"],
+                    "messages": metadata["messages"],
+                }
+            )
         summaries.sort(key=lambda item: item["created_at"] or "", reverse=True)
         return summaries[:limit]
 
@@ -234,7 +309,7 @@ class RunManager:
         current = self.get(run_id)
         if current is None:
             raise KeyError(run_id)
-        if current["status"] in {"queued", "generating", "executing", "retrying", "slicing"}:
+        if current["status"] in ACTIVE_STATUSES:
             raise ValueError("run is already active")
         receipt = current.get("receipt")
         if not receipt or not receipt.get("execution", {}).get("ok"):

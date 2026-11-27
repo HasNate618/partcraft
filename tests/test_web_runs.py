@@ -1,5 +1,8 @@
+import json
+import threading
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from harness.web.app import create_app
@@ -12,6 +15,17 @@ class FakeModel:
 
     def generate(self, messages, feedback=None):
         return "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(20, 20, 20)\n```"
+
+
+class BlockingModel(FakeModel):
+    def __init__(self):
+        self.started = threading.Event()
+        self.release = threading.Event()
+
+    def generate(self, messages, feedback=None):
+        self.started.set()
+        assert self.release.wait(timeout=10)
+        return super().generate(messages, feedback)
 
 
 class FailingModel:
@@ -142,3 +156,214 @@ def test_slice_endpoint_uses_existing_run(tmp_path, monkeypatch):
         assert response.status_code == 202
         payload = wait_for_completion(client, run_id)
         assert payload["status"] == "completed"
+
+
+def test_receipt_artifact_is_sanitized(tmp_path):
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "20 mm cube"}]},
+        ).json()["run_id"]
+        wait_for_completion(client, run_id)
+        receipt_path = tmp_path / "runs" / run_id / "receipt.json"
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        receipt["print_verdict"] = {
+            "slicer": {
+                "stdout": f"Saving G-code to {tmp_path}/runs/{run_id}/part.gcode",
+                "stderr": f"Read STL from {tmp_path}/runs/{run_id}/part.stl",
+            }
+        }
+        receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+
+        response = client.get(f"/api/runs/{run_id}/artifacts/receipt.json")
+
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("application/json")
+        assert "content-disposition" not in response.headers
+        assert str(tmp_path) not in response.text
+        payload = response.json()
+        assert payload["execution"]["step_path"] == (
+            f"/api/runs/{run_id}/artifacts/part.step"
+        )
+        assert payload["execution"]["stl_path"] == (
+            f"/api/runs/{run_id}/artifacts/part.stl"
+        )
+        assert payload["execution"]["render_path"] == (
+            f"/api/runs/{run_id}/artifacts/part.svg"
+        )
+        assert payload["attempts"][0]["step_path"] == (
+            f"/api/runs/{run_id}/artifacts/part.step"
+        )
+        assert payload["print_verdict"]["slicer"]["stdout"] == (
+            f"Saving G-code to [stark-results]/runs/{run_id}/part.gcode"
+        )
+        assert payload["print_verdict"]["slicer"]["stderr"] == (
+            f"Read STL from [stark-results]/runs/{run_id}/part.stl"
+        )
+        assert str(tmp_path) in receipt_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        b"[]",
+        b"null",
+        b'{"execution": null}',
+        b"{}",
+        b'{"run_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "execution": {"ok": true}}',
+        b'{"run_id": "cccccccccccccccccccccccccccccccc", "execution": {"ok": "true"}}',
+        b"\xff",
+    ],
+    ids=[
+        "list-root",
+        "null-root",
+        "null-execution",
+        "empty",
+        "wrong-run-id",
+        "non-boolean-ok",
+        "invalid-utf8",
+    ],
+)
+def test_structurally_corrupt_receipts_are_failed_and_skipped(tmp_path, contents):
+    run_id = "c" * 32
+    receipt_path = tmp_path / "runs" / run_id / "receipt.json"
+    receipt_path.parent.mkdir(parents=True)
+    receipt_path.write_bytes(contents)
+    valid_run_id = "d" * 32
+    valid_path = tmp_path / "runs" / valid_run_id / "receipt.json"
+    valid_path.parent.mkdir(parents=True)
+    valid_path.write_text(
+        json.dumps(
+            {
+                "run_id": valid_run_id,
+                "created_at": "2026-01-01T00:00:00+00:00",
+                "prompt": "valid run",
+                "metadata": {},
+                "execution": {"ok": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        response = client.get(f"/api/runs/{run_id}")
+        assert response.status_code == 200
+        assert response.json() == {
+            "run_id": run_id,
+            "status": "failed",
+            "receipt": None,
+            "error": "corrupt receipt",
+        }
+        listed = client.get("/api/runs").json()["runs"]
+        assert [item["run_id"] for item in listed] == [valid_run_id]
+        assert listed[0]["status"] == "completed"
+
+
+def test_slice_failure_does_not_override_receipt_status(tmp_path, monkeypatch):
+    def fail_slice(results_dir, run_id):
+        raise RuntimeError("slicer unavailable")
+
+    monkeypatch.setattr("harness.web.runs.slice_existing_run", fail_slice)
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "20 mm cube"}]},
+        ).json()["run_id"]
+        wait_for_completion(client, run_id)
+        receipt_path = tmp_path / "runs" / run_id / "receipt.json"
+        original_receipt = receipt_path.read_bytes()
+        assert client.post(f"/api/runs/{run_id}/slice").status_code == 202
+        for _ in range(200):
+            if app.state.manager._get_status(run_id) == "failed":
+                break
+            time.sleep(0.01)
+        else:
+            raise AssertionError("slice failure did not finish")
+
+        detail = client.get(f"/api/runs/{run_id}").json()
+        listed = client.get("/api/runs").json()["runs"]
+        assert detail["status"] == "completed"
+        assert detail["receipt"]["execution"]["ok"] is True
+        assert listed[0]["run_id"] == run_id
+        assert listed[0]["status"] == "completed"
+        assert receipt_path.read_bytes() == original_receipt
+
+
+def test_terminal_status_is_consistent_after_restart(tmp_path):
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "20 mm cube"}]},
+        ).json()["run_id"]
+        wait_for_completion(client, run_id)
+        app.state.manager._set_status(run_id, "failed")
+        assert client.get(f"/api/runs/{run_id}").json()["status"] == "completed"
+        assert client.get("/api/runs").json()["runs"][0]["status"] == "completed"
+
+    restarted = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(restarted) as client:
+        assert client.get(f"/api/runs/{run_id}").json()["status"] == "completed"
+        assert client.get("/api/runs").json()["runs"][0]["status"] == "completed"
+
+
+def test_active_run_status_and_metadata_are_visible_before_completion(tmp_path):
+    model = BlockingModel()
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=model,
+    )
+    messages = [{"role": "user", "content": "20 mm cube"}]
+    parent_run_id = "a" * 32
+    with TestClient(app) as client:
+        try:
+            run_id = client.post(
+                "/api/runs",
+                json={"messages": messages, "parent_run_id": parent_run_id},
+            ).json()["run_id"]
+            assert model.started.wait(timeout=5)
+
+            detail = client.get(f"/api/runs/{run_id}").json()
+            assert detail["status"] == "generating"
+            assert detail["receipt"] is None
+            listed = client.get("/api/runs").json()["runs"]
+            assert len(listed) == 1
+            assert listed[0]["run_id"] == run_id
+            assert listed[0]["status"] == "generating"
+            assert listed[0]["title"] == "20 mm cube"
+            assert listed[0]["prompt"] == "user: 20 mm cube"
+            assert listed[0]["parent_run_id"] == parent_run_id
+            assert listed[0]["messages"] == messages
+            assert listed[0]["created_at"]
+        finally:
+            model.release.set()
+        assert wait_for_completion(client, run_id)["status"] == "completed"
