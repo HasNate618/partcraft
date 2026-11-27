@@ -72,11 +72,24 @@ class EventBroker:
     def subscribe(
         self, run_id: str, *, last_event_id: int = 0
     ) -> tuple[list[RunEvent], queue.Queue[RunEvent]]:
+        replay, subscriber, _ = self._subscribe(run_id, last_event_id=last_event_id)
+        return replay, subscriber
+
+    def _subscribe(
+        self, run_id: str, *, last_event_id: int = 0
+    ) -> tuple[list[RunEvent], queue.Queue[RunEvent], bool]:
         subscriber: queue.Queue[RunEvent] = queue.Queue()
         with self._lock:
-            replay = [event for event in self.read(run_id) if event.id > last_event_id]
+            events = self.read(run_id)
+            replay = [event for event in events if event.id > last_event_id]
+            # Capture terminal state with replay and registration so reconnecting
+            # after the terminal ID cannot leave a stream waiting forever.
+            terminal_consumed = any(
+                event.id <= last_event_id and event.stage in {"completed", "failed"}
+                for event in events
+            )
             self._subscribers.setdefault(run_id, []).append(subscriber)
-        return replay, subscriber
+        return replay, subscriber, terminal_consumed
 
     def unsubscribe(self, run_id: str, subscriber: queue.Queue[RunEvent]) -> None:
         with self._lock:
@@ -87,8 +100,12 @@ class EventBroker:
                 self._subscribers.pop(run_id, None)
 
     def stream(self, run_id: str, *, last_event_id: int = 0) -> Iterator[str]:
-        replay, subscriber = self.subscribe(run_id, last_event_id=last_event_id)
+        replay, subscriber, terminal_consumed = self._subscribe(
+            run_id, last_event_id=last_event_id
+        )
         try:
+            if terminal_consumed:
+                return
             for event in replay:
                 yield format_sse(event)
                 if event.stage in {"completed", "failed"}:
