@@ -274,6 +274,7 @@ async function snapshot(cdp, sessionId) {
       judgeMessage: document.getElementById('judgeMessage')?.textContent || [...document.querySelectorAll('#chatScroll .message.stark .bubble')].at(-1)?.textContent || '',
       judgeSlicer: document.getElementById('judgeSlicerStatus')?.textContent || '',
       judgePrintTime: document.getElementById('judgePrintTime')?.textContent || '',
+      printTime: document.getElementById('viewportPrintTime')?.textContent || '',
       chat: [...document.querySelectorAll('#chatScroll .bubble')].map((node) => node.textContent).join('\\n'),
       measuring: document.querySelectorAll('#chatScroll .measuring').length,
       sliceDisabled: slice.disabled,
@@ -281,7 +282,9 @@ async function snapshot(cdp, sessionId) {
       exportHref: exportStep.getAttribute('href'),
       exportDisabled: exportStep.getAttribute('aria-disabled'),
       activeRun: document.querySelector('#sessionList .session.active')?.dataset.runId || '',
+      activeRuns: document.querySelectorAll('#sessionList .session.active').length,
       sessions: [...document.querySelectorAll('#sessionList .session')].map((node) => node.dataset.runId),
+      sidebarStatuses: [...document.querySelectorAll('#sessionList .session .sub span:last-child')].map((node) => node.textContent),
     };
   })()`);
 }
@@ -430,6 +433,108 @@ async function sliceThroughSsePass(cdp) {
   await cdp.send('Target.closeTarget', { targetId: pass.targetId });
 }
 
+async function readyResliceEvidencePass(cdp) {
+  const runId = ids.ready;
+  const releaseSlicingView = deferred();
+  let detailRequests = 0;
+  let slicingCursor = null;
+  let slicingInjected = false;
+  let slicingViewActive = false;
+  let completionHeld = false;
+  const pass = await createPass(cdp, {
+    url: `${base}/?run=${runId}`,
+    intercept: async (event, { errors }, sessionId) => {
+      const url = new URL(event.request.url);
+      if (url.pathname === `/api/runs/${runId}` && event.request.method === 'GET') {
+        detailRequests += 1;
+        if (detailRequests > 2) slicingViewActive = false;
+        if (detailRequests === 2 && slicingCursor !== null) {
+          slicingInjected = true;
+          slicingViewActive = true;
+          await fulfill(cdp, sessionId, event.requestId, {
+            ...payloads.ready,
+            status: 'slicing',
+            last_event_id: slicingCursor,
+          });
+          return true;
+        }
+        return false;
+      }
+      if (url.pathname === '/api/runs' && event.request.method === 'GET' && slicingViewActive) {
+        await fulfill(cdp, sessionId, event.requestId, {
+          runs: [{
+            run_id: runId,
+            title: payloads.ready.receipt.metadata.title,
+            status: 'slicing',
+            execution_ok: true,
+            print_ready: true,
+            bbox_mm: payloads.ready.receipt.execution.measurement.bbox_mm,
+          }],
+        });
+        return true;
+      }
+      if (url.pathname === `/api/runs/${runId}/events`
+        && url.searchParams.get('after') === String(slicingCursor)
+        && slicingInjected && !completionHeld) {
+        completionHeld = true;
+        await releaseSlicingView.promise;
+      }
+      assert(!errors.length, errors.join('\n'));
+      return false;
+    },
+  });
+  await waitForRun(cdp, pass, runId, 'previously print-ready run');
+  let state = await snapshot(cdp, pass.sessionId);
+  const oldPrintTime = state.printTime;
+  assert(state.sliceLabel === 'Download G-code' && !state.sliceDisabled,
+    'Previously print-ready run did not render Download G-code');
+  assert(state.judgeSlicer === 'slicer ✓' && oldPrintTime !== 'slicing…'
+    && oldPrintTime !== 'not sliced', 'Previously print-ready run omitted completed time evidence');
+  assert(state.sidebarStatuses.some((text) => text.includes('print ready')),
+    'Previously print-ready sidebar item omitted its ready label');
+
+  const response = await fetch(`${base}/api/runs/${runId}/slice`, { method: 'POST' });
+  assert(response.ok, `Re-slice request failed: ${response.status}`);
+  const slicePayload = await response.json();
+  slicingCursor = slicePayload.last_event_id + 1;
+  await cdp.send('Page.navigate', { url: `${base}/?run=${runId}&reslice=${Date.now()}` }, pass.sessionId);
+  await waitFor(() => completionHeld, 'held re-slice SSE completion', timeoutMs);
+  await waitFor(async () => {
+    state = await snapshot(cdp, pass.sessionId);
+    const readySidebarText = state.sidebarStatuses[state.sessions.indexOf(runId)] || '';
+    return state.sliceDisabled && state.sliceLabel === 'Slicing…'
+      && readySidebarText.includes('slicing') && !readySidebarText.includes('print ready');
+  }, 'held re-slicing evidence render', timeoutMs);
+  throwIfErrors(pass);
+  assert(state.ready && state.measuredBbox === '20.00 × 20.00 × 20.00',
+    'Re-slicing hid valid measured geometry');
+  assert(state.printTime === 'slicing…' && state.judgePrintTime === 'slicing…',
+    `Re-slicing retained old viewport or judge print time: ${JSON.stringify(state)}`);
+  assert(state.printTime !== oldPrintTime && state.judgePrintTime !== oldPrintTime,
+    'Re-slicing reused the previous print duration');
+  assert(state.judgeSlicer === 'slicer · not sliced' && !state.checks.includes('All checks passed'),
+    `Re-slicing retained print-complete evidence: ${JSON.stringify(state)}`);
+  const readySidebarText = state.sidebarStatuses[state.sessions.indexOf(runId)] || '';
+  assert(readySidebarText.includes('slicing') && !readySidebarText.includes('print ready'),
+    `Re-slicing sidebar item was not pending: ${readySidebarText}`);
+  assert(state.exportHref === `/api/runs/${runId}/artifacts/part.step`,
+    'Re-slicing removed the valid STEP export');
+
+  releaseSlicingView.resolve();
+  await waitFor(async () => {
+    throwIfErrors(pass);
+    state = await snapshot(cdp, pass.sessionId);
+    return state.ready && state.sliceLabel === 'Download G-code' && !state.sliceDisabled;
+  }, 'actual re-slice SSE completion', timeoutMs);
+  assert(state.judgeSlicer === 'slicer ✓' && state.printTime !== 'slicing…'
+    && state.judgePrintTime !== 'slicing…', 'Re-slice completion did not restore print evidence');
+  assert(requestCount(pass, `/api/runs/${runId}/events?after=${slicingCursor}`) > 0,
+    'Re-slice SSE did not resume after the slicing event cursor');
+  throwIfErrors(pass);
+  console.log('CDP re-slice pass: a previously print-ready run showed only pending time/sidebar evidence while Slice showed Slicing…');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
 async function newRunInvalidationPass(cdp) {
   const runId = ids.ready;
   const newRunId = 'f'.repeat(32);
@@ -503,6 +608,78 @@ async function newRunInvalidationPass(cdp) {
     'New-run selection requested an old-run slice or G-code artifact');
   throwIfErrors(pass);
   console.log('CDP transition pass: new-run submission invalidated prior export, Slice, readiness, and measured evidence');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
+async function pendingSelectionPass(cdp) {
+  const priorRunId = ids.ready;
+  const pendingRunId = 'd'.repeat(32);
+  const releaseDetail = deferred();
+  let pendingDetailPaused = false;
+  const pass = await createPass(cdp, {
+    url: `${base}/?run=${priorRunId}`,
+    intercept: async (event, { errors }, sessionId) => {
+      const url = new URL(event.request.url);
+      if (url.pathname === '/api/runs' && event.request.method === 'GET') {
+        const response = await fetch(`${base}/api/runs?limit=20`);
+        const payload = await response.json();
+        await fulfill(cdp, sessionId, event.requestId, {
+          ...payload,
+          runs: [{
+            run_id: pendingRunId,
+            title: 'Pending receipt-less run',
+            status: 'queued',
+            execution_ok: null,
+            print_ready: null,
+            bbox_mm: null,
+          }, ...payload.runs],
+        });
+        return true;
+      }
+      if (url.pathname === `/api/runs/${pendingRunId}` && event.request.method === 'GET') {
+        pendingDetailPaused = true;
+        await releaseDetail.promise;
+        await fulfill(cdp, sessionId, event.requestId, {
+          run_id: pendingRunId,
+          status: 'generating',
+          receipt: null,
+          last_event_id: 0,
+        });
+        return true;
+      }
+      if (url.pathname === `/api/runs/${pendingRunId}/events`) {
+        await fulfill(cdp, sessionId, event.requestId, '', 200, 'text/event-stream');
+        return true;
+      }
+      assert(!errors.length, errors.join('\n'));
+      return false;
+    },
+  });
+  await waitForRun(cdp, pass, priorRunId, 'prior run before pending selection');
+  let state = await snapshot(cdp, pass.sessionId);
+  assert(state.activeRun === priorRunId && state.activeRuns === 1,
+    'Prior run was not the sole highlighted sidebar item');
+
+  await click(cdp, pass.sessionId, `#sessionList .session[data-run-id="${pendingRunId}"]`);
+  await waitFor(() => pendingDetailPaused, 'held receipt-less run detail', timeoutMs);
+  state = await snapshot(cdp, pass.sessionId);
+  assert(state.activeRun === pendingRunId && state.activeRuns === 1,
+    `Pending selection did not immediately move the sidebar highlight: ${JSON.stringify(state)}`);
+  const priorStillActive = await evaluate(cdp, pass.sessionId,
+    `document.querySelector('#sessionList .session[data-run-id="${priorRunId}"]')?.classList.contains('active') === true`);
+  assert(!priorStillActive, 'Previous sidebar item retained its active class during pending detail loading');
+
+  releaseDetail.resolve();
+  await waitFor(() => requestCount(pass, `/api/runs/${pendingRunId}/events`) > 0,
+    'pending receipt-less SSE subscription', timeoutMs);
+  await sleep(200);
+  state = await snapshot(cdp, pass.sessionId);
+  assert(state.activeRun === pendingRunId && state.activeRuns === 1,
+    `Pending receipt-less run lost its sidebar highlight: ${JSON.stringify(state)}`);
+  assert(!state.ready && state.sliceDisabled && !state.exportHref && !state.measuredBbox,
+    'Pending receipt-less selection retained prior run evidence');
+  throwIfErrors(pass);
+  console.log('CDP pending-selection pass: a queued/generating receipt-less run immediately became the sole highlighted sidebar item');
   await cdp.send('Target.closeTarget', { targetId: pass.targetId });
 }
 
@@ -634,7 +811,9 @@ async function receiptlessFailurePass(cdp) {
 async function runAll() {
   const cdp = await CdpClient.connect(await devToolsEndpoint());
   await sliceThroughSsePass(cdp);
+  await readyResliceEvidencePass(cdp);
   await newRunInvalidationPass(cdp);
+  await pendingSelectionPass(cdp);
   await staleReconnectPass(cdp);
   await newPartDuringLoadPass(cdp);
   await receiptlessFailurePass(cdp);
@@ -656,4 +835,4 @@ if rg -q 'Uncaught (TypeError|ReferenceError|SyntaxError)|Uncaught Error:' "${TM
   exit 1
 fi
 
-printf '%s\n' 'live dashboard smoke passed (cursor-aware SSE slicing, transition invalidation, stale reconnect/load guards, and receipt-less failure)'
+printf '%s\n' 'live dashboard smoke passed (cursor-aware SSE slicing, truthful ready-run re-slicing, pending sidebar identity, transition invalidation, stale reconnect/load guards, and receipt-less failure)'

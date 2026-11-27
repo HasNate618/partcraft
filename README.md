@@ -91,3 +91,32 @@ This path is entirely offline: no provider is called, no network or provider SDK
 specs are not compiled into CadQuery. The callback above is a trusted fixture source, so its raw
 Python must be run with `model_output=False`. Frozen evaluation sets/scoring and baseline runs
 remain later phase-1 work.
+
+## Run the local CAD dashboard
+
+The dashboard is a local-only web surface around the existing harness. Start the API and
+open `http://127.0.0.1:8000`:
+
+```sh
+nix develop -c uv run uvicorn harness.web.app:create_app \
+  --factory --host 127.0.0.1 --port 8000
+```
+
+The backend expects an OpenAI-compatible model server. Defaults:
+
+- `STARK_MODEL_BASE_URL=http://127.0.0.1:11434/v1`
+- `STARK_MODEL=inkling2-mini-fast-vl`
+- `STARK_RESULTS_DIR=results`
+- `STARK_MAX_ATTEMPTS=3`
+- `STARK_MAX_CONCURRENT_RUNS=1`
+- `STARK_MODEL_TIMEOUT_SECONDS=180`
+
+Generated CadQuery still runs through the bounded subprocess executor. That boundary isolates
+accidents; it is not a hardened sandbox for adversarial code. Do not expose this service on a
+public interface.
+
+Run the deterministic browser smoke test without a real model:
+
+```sh
+bash scripts/smoke-live-dashboard.sh
+```

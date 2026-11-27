@@ -14,6 +14,7 @@ const state = {
   lastError: '',
   disposed: false,
   activeRunId: null,
+  sidebarRuns: [],
   eventSource: null,
   eventCursor: 0,
   runStatus: null,
@@ -255,8 +256,28 @@ function mockRunSummary(receipt) {
   };
 }
 
+function sidebarStatusText(run, status = run.status) {
+  if (run.execution_ok !== true) return status && status !== 'failed' ? status : 'run failed';
+  if (status === 'slicing') return 'valid solid · slicing';
+  return `valid solid${run.print_ready ? ' · print ready' : ''}`;
+}
+
+function syncActiveSidebar() {
+  for (const item of $('sessionList').children) {
+    item.classList.toggle('active', item.dataset.runId === state.activeRunId);
+  }
+}
+
+function updateSidebarRunStatus(runId, status) {
+  if (!state.sidebarRuns.some((run) => run.run_id === runId)) return;
+  state.sidebarRuns = state.sidebarRuns.map((run) =>
+    run.run_id === runId ? { ...run, status } : run);
+  renderSidebar(state.sidebarRuns);
+}
+
 function renderSidebar(runs) {
   const list = $('sessionList');
+  state.sidebarRuns = runs;
   list.replaceChildren();
   for (const run of runs) {
     const item = document.createElement('div');
@@ -269,9 +290,7 @@ function renderSidebar(runs) {
     `;
     item.querySelector('.name').textContent = run.title || 'Untitled part';
     item.querySelector('.dot').classList.add(ok ? 'ok' : 'bad');
-    item.querySelector('.sub span:last-child').textContent = ok
-      ? `valid solid${run.print_ready ? ' · print ready' : ''}`
-      : run.status && run.status !== 'failed' ? run.status : 'run failed';
+    item.querySelector('.sub span:last-child').textContent = sidebarStatusText(run);
     item.addEventListener('click', () => selectRun(run.run_id));
     list.append(item);
   }
@@ -413,7 +432,9 @@ function renderReceipt(receipt, status = 'completed') {
   $('geometryFacts').dataset.measuredBbox = box;
   $('viewportBbox').textContent = `${box} mm`;
   $('viewportVolume').textContent = `${formatNumber(measurement?.volume_mm3 / 1000)} cm³`;
-  $('viewportPrintTime').textContent = formatDuration(receipt.print_verdict?.print_time_seconds);
+  $('viewportPrintTime').textContent = status === 'slicing'
+    ? 'slicing…'
+    : formatDuration(receipt.print_verdict?.print_time_seconds);
 
   state.messages = [...(receipt.metadata?.messages || [])];
   $('exportStepBtn').href = artifactUrl(receipt.run_id, 'part.step');
@@ -498,6 +519,7 @@ function beginRunTransition() {
   closeEventSource();
   const generation = ++state.loadGeneration;
   state.activeRunId = null;
+  syncActiveSidebar();
   state.eventCursor = 0;
   state.runStatus = null;
   clearEvidence();
@@ -552,10 +574,14 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
     const eventId = Number(event.lastEventId || payload.id);
     if (Number.isInteger(eventId) && eventId >= 0) state.eventCursor = eventId;
     state.runStatus = payload.stage;
-    $('viewportStatus').textContent = payload.message;
     const measuringText = $('chatScroll').querySelector('.measuring .t');
     if (measuringText) measuringText.textContent = payload.message;
-    if (payload.stage === 'slicing') setSliceReady(false, 'Slicing…');
+    if (payload.stage === 'slicing') {
+      setSliceReady(false, 'Slicing…');
+      if (state.receipt?.run_id === runId) renderReceipt(state.receipt, 'slicing');
+      updateSidebarRunStatus(runId, 'slicing');
+    }
+    $('viewportStatus').textContent = payload.message;
     if (payload.stage === 'completed' || payload.stage === 'failed') {
       closeEventSource(source);
       loadRun(runId, payload.stage === 'failed' ? payload.message : '').catch(() => {});
@@ -598,6 +624,8 @@ async function createRun(parentRunId, generation) {
   if (!isCurrentRun(generation, null)) return null;
   state.activeRunId = payload.run_id;
   state.runStatus = payload.status;
+  syncActiveSidebar();
+  loadRecentRuns();
   subscribeToRun(payload.run_id);
   return payload.run_id;
 }
@@ -605,6 +633,7 @@ async function createRun(parentRunId, generation) {
 async function loadRun(runId, eventError = '') {
   const generation = beginRunTransition();
   state.activeRunId = runId;
+  syncActiveSidebar();
   $('viewportStatus').textContent = 'loading run…';
   try {
     const response = await fetch(`/api/runs/${runId}`);
@@ -613,6 +642,7 @@ async function loadRun(runId, eventError = '') {
     const payload = await response.json();
     if (!isCurrentRun(generation, runId)) return null;
     state.runStatus = payload.status;
+    if (payload.status === 'slicing') updateSidebarRunStatus(runId, 'slicing');
     state.eventCursor = Number.isInteger(payload.last_event_id) && payload.last_event_id >= 0
       ? payload.last_event_id
       : state.eventCursor;
@@ -623,9 +653,11 @@ async function loadRun(runId, eventError = '') {
         return false;
       }
       $('viewportStatus').textContent = payload.status || 'run active';
+      if (payload.status === 'slicing') setSliceReady(false, 'Slicing…');
       if (['queued', 'generating', 'executing', 'retrying', 'slicing'].includes(payload.status)) {
         subscribeToRun(runId);
       }
+      await loadRecentRuns();
       return null;
     }
 
