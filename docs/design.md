@@ -228,6 +228,11 @@ Candidate inputs:
 Disk constraint: Text2CAD's full release is ~605 GB and will not fit on 350 GB. Only CSV +
 minimal JSON are needed.
 
+Four further candidate corpora were inspected before any teacher spend — CAD-Coder, the Kaggle
+181-row snippet dump, `cadquery-llm-skill`, and a Three.js scene model in the same Qwen3.5-4B
+family. None is used as training data; the measurements and per-resource verdicts are in
+[`docs/research/dataset-sourcing.md`](research/dataset-sourcing.md) and the rulings are §8.19.
+
 ## 7. Approaches considered
 
 Ten paths were enumerated and ranked against this budget; the full analysis is in the research
@@ -495,6 +500,8 @@ runs; the support-gram figure is a proxy, reported as one.
 Two rules: train on the **exact** system prompt and output contract the harness uses at
 inference (train-inference skew is the most likely silent failure of the whole project), and do
 **not** train only on the harness's own traces (self-distillation caps you at the harness ceiling).
+A third follows from the corpus audit: no external row enters this mix unmapped — fenced block,
+`result`, and millimetre scale are normalised first or the row is dropped (§8.19).
 
 ### 8.4 Eval
 
@@ -1152,6 +1159,39 @@ verify claims they cannot see. Three additions, all phase 5 and all cheap:
 **Afforded by cutting:** the Q6_K deployment row (near-zero information between Q8 and Q4_K_M)
 and the tier-3 loft prompt (one prompt, both arms fail, zero information). Both removals pay for
 the additions above.
+
+### 8.19 External corpora and the teacher
+
+Five candidate corpora were inspected before spending teacher tokens. Measurements and
+per-resource detail are in [`docs/research/dataset-sourcing.md`](research/dataset-sourcing.md).
+The rulings:
+
+- **No external corpus is the primary training set.** The plan's gold data still comes from the
+  sampler → teacher → kernel assertion loop (§8.1). CAD-Coder and the Kaggle snippet dump are at
+  most auxiliaries, and only as separately measured ablations.
+- **Contract and scale are normalisation gates, not preferences.** In the two text→CadQuery
+  corpora, effectively no row was in our fenced-block form or assigned `result`, and CAD-Coder's
+  parts are unit-cube normalised rather than millimetre-scaled. A borrowed row is rewritten to
+  the harness contract or dropped; it is never trained on as found.
+- **Prompt register stays ours.** Both corpora narrate construction steps; §8.11 requires
+  beginner requests. External prompts are not imported into the training mix.
+- **The teacher loop is a repair loop.** The only published execution-feedback figure found (53%
+  → 85% executable) supports generate → execute → typed error → regenerate over single-shot
+  prompting. This is the shape of the 100-request teacher pilot, and its output is judged by
+  §8.4.1 assertions, not by render similarity.
+- **A scene-graph model in our base family is not a shortcut.** The Three.js SFT of Qwen3.5-4B
+  has a different target, a visual judge, and no measured transfer to CadQuery. Its transferable
+  content is methodological: a fixed output contract, staged corpus growth, family holdouts, and
+  reporting first-pass separately from eventual success.
+- **Guidance is selected, not imported.** `cadquery-llm-skill` documents real failure modes
+  (workplane `centerOption`, index selectors, unclosed wires, `cutBlind` direction, fillet radii)
+  but two runnable examples is not a policy, and its anti-boolean rule is stricter than our
+  families need.
+
+**Open blocker, recorded rather than resolved.** The servo fixture is a harness test, not a
+verified physical interface: published SG90-class mounting spacing is ~27.5 mm with ~2 mm holes,
+while the fixture uses 50 mm and 3.4 mm. No teacher data or eval prompt may be generated from it
+until the intended hardware dimensions are settled.
 
 ## 9. Risks
 
