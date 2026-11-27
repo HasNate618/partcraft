@@ -224,9 +224,17 @@ async function watchLoadStatus(cdp, sessionId) {
   await evaluate(cdp, sessionId, `(() => {
     window.__loadStatusObserver?.disconnect();
     window.__sawLoading = false;
+    window.__loadingSliceState = null;
     const status = document.getElementById('viewportStatus');
     window.__loadStatusObserver = new MutationObserver(() => {
-      if (status.textContent === 'loading STEP…') window.__sawLoading = true;
+      if (status.textContent === 'loading STEP…') {
+        window.__sawLoading = true;
+        window.__loadingSliceState = {
+          disabled: document.getElementById('sliceBtn').disabled,
+          label: document.getElementById('sliceBtn').querySelector('span').textContent,
+          ready: document.body.getAttribute('data-dashboard-ready')
+        };
+      }
     });
     window.__loadStatusObserver.observe(status, { childList: true, subtree: true, characterData: true });
   })()`);
@@ -439,7 +447,8 @@ async function positivePass(cdp) {
     await sleep(100);
   }
   assert(await evaluate(cdp, sessionId, `window.__sawLoading`), 'Reload did not begin');
-  assert(await evaluate(cdp, sessionId, `document.getElementById('sliceBtn').disabled && document.getElementById('sliceBtn').querySelector('span').textContent === 'Slice'`), 'clearEvidence did not reset Slice state');
+  const loadingSliceState = await evaluate(cdp, sessionId, `window.__loadingSliceState`);
+  assert(loadingSliceState?.disabled && loadingSliceState.label === 'Slice' && loadingSliceState.ready !== 'true', `clearEvidence did not reset Slice state: ${JSON.stringify(loadingSliceState)}`);
   const reloadDeadline = Date.now() + timeoutMs;
   while (Date.now() < reloadDeadline) {
     if (await evaluate(cdp, sessionId, `window.__dashboardReady === true`)) break;
