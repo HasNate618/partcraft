@@ -1,0 +1,54 @@
+"""Validated, allowlisted run artifact access."""
+
+from __future__ import annotations
+
+import copy
+import re
+from pathlib import Path
+
+RUN_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
+ALLOWED_ARTIFACTS = {
+    "part.step": "application/step",
+    "part.stl": "model/stl",
+    "part.svg": "image/svg+xml",
+    "part.gcode": "text/plain",
+    "receipt.json": "application/json",
+}
+
+
+def valid_run_id(run_id: str) -> bool:
+    return bool(RUN_ID_PATTERN.fullmatch(run_id))
+
+
+def artifact_path(results_dir: Path, run_id: str, name: str) -> Path | None:
+    if not valid_run_id(run_id) or name not in ALLOWED_ARTIFACTS:
+        return None
+    path = Path(results_dir) / "runs" / run_id / name
+    return path if path.is_file() else None
+
+
+def artifact_url(run_id: str, name: str) -> str:
+    return f"/api/runs/{run_id}/artifacts/{name}"
+
+
+def sanitize_receipt(receipt: dict, run_id: str, results_dir: Path) -> dict:
+    """Return a browser-safe receipt without host filesystem paths."""
+    safe = copy.deepcopy(receipt)
+    path_fields = (
+        ("step_path", "part.step"),
+        ("stl_path", "part.stl"),
+        ("render_path", "part.svg"),
+    )
+    executions = [safe.get("execution") or {}]
+    executions.extend(safe.get("attempts") or [])
+    for execution in executions:
+        for field, name in path_fields:
+            if execution.get(field):
+                execution[field] = artifact_url(run_id, name)
+    verdict = safe.get("print_verdict") or {}
+    slicer = verdict.get("slicer") or {}
+    root = str(Path(results_dir).resolve())
+    for field in ("stdout", "stderr"):
+        if isinstance(slicer.get(field), str):
+            slicer[field] = slicer[field].replace(root, "[stark-results]")
+    return safe
