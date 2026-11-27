@@ -45,7 +45,12 @@ class OpenAIModelClient:
             response = self._client.get("/models")
             response.raise_for_status()
             data = response.json()
-            return any(item.get("id") == self.model for item in data.get("data", []))
+            if not isinstance(data, dict) or not isinstance(data.get("data"), list):
+                return False
+            return any(
+                isinstance(item, dict) and item.get("id") == self.model
+                for item in data["data"]
+            )
         except (httpx.HTTPError, ValueError, TypeError):
             return False
 
@@ -86,7 +91,13 @@ class OpenAIModelClient:
             raise ModelError("model_unavailable", str(exc)) from exc
 
         try:
-            content = response.json()["choices"][0]["message"].get("content")
+            choices = response.json()["choices"]
+            if not isinstance(choices, list) or not choices:
+                raise TypeError("choices must be a non-empty list")
+            message = choices[0]["message"]
+            if not isinstance(message, dict):
+                raise TypeError("message must be an object")
+            content = message.get("content")
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise ModelError(
                 "model_invalid_response", "model returned an invalid response"
