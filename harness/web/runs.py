@@ -10,9 +10,14 @@ from pathlib import Path
 from typing import Protocol
 
 from harness.executor import ExecutionResult
-from harness.pipeline import run_program, slice_existing_run
+from harness.pipeline import run_program, slice_existing_run, validate_slice_inputs
 from harness.receipt import load_receipt, save_receipt
-from harness.web.artifacts import valid_run_id
+from harness.web.artifacts import (
+    ALLOWED_ARTIFACTS,
+    artifact_path,
+    artifact_url,
+    valid_run_id,
+)
 from harness.web.events import EventBroker
 from harness.web.model import ModelError
 
@@ -194,7 +199,7 @@ class RunManager:
                     "messages": messages,
                     "parent_run_id": parent_run_id,
                 },
-                slice_part=slice_part,
+                slice_part=False,
                 generate=generate,
                 max_attempts=self.max_attempts,
                 typed=True,
@@ -205,6 +210,12 @@ class RunManager:
             if execution.ok:
                 self._set_status(run_id, "completed")
                 self._events.publish(run_id, "completed", "Run completed", attempt=attempt)
+                if slice_part:
+                    self._set_status(run_id, "slicing")
+                    self._events.publish(
+                        run_id, "slicing", "Slicing with PrusaSlicer", attempt=attempt
+                    )
+                    self._slice(run_id)
             else:
                 self._set_status(run_id, "failed")
                 self._events.publish(
@@ -247,6 +258,13 @@ class RunManager:
             status = self._receipt_status(receipt["execution"])
         return {"run_id": run_id, "status": status, "receipt": receipt}
 
+    def _artifacts(self, run_id: str) -> dict[str, str]:
+        return {
+            name: artifact_url(run_id, name)
+            for name in sorted(ALLOWED_ARTIFACTS)
+            if artifact_path(self.results_dir, run_id, name) is not None
+        }
+
     def list(self, limit: int = 20) -> list[dict]:
         summaries = []
         listed_run_ids = set()
@@ -287,6 +305,7 @@ class RunManager:
                     "bbox_mm": measurement.get("bbox_mm"),
                     "created_at": created_at,
                     "messages": messages,
+                    "artifacts": self._artifacts(run_id),
                 }
             )
             listed_run_ids.add(run_id)
@@ -312,6 +331,7 @@ class RunManager:
                     "bbox_mm": None,
                     "created_at": metadata["created_at"],
                     "messages": metadata["messages"],
+                    "artifacts": self._artifacts(run_id),
                 }
             )
         summaries.sort(key=lambda item: item["created_at"] or "", reverse=True)
@@ -324,8 +344,9 @@ class RunManager:
         if current["status"] in ACTIVE_STATUSES:
             raise ValueError("run is already active")
         receipt = current.get("receipt")
-        if not receipt or not receipt.get("execution", {}).get("ok"):
+        if not receipt:
             raise ValueError("run has no successful execution")
+        validate_slice_inputs(receipt.get("execution", {}))
         with self._lock:
             if self._status.get(run_id) in ACTIVE_STATUSES:
                 raise ValueError("run is already active")

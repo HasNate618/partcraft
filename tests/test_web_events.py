@@ -119,6 +119,26 @@ def test_stream_replays_events_after_consumed_generation_terminal(tmp_path):
     assert run_id not in broker._subscribers
 
 
+@pytest.mark.parametrize("cursor", [0, 1], ids=["full-history", "stale-cursor"])
+@pytest.mark.parametrize("generation_stage", ["completed", "failed"])
+def test_stream_replays_generation_and_later_slice_events(tmp_path, cursor, generation_stage):
+    broker = EventBroker(tmp_path)
+    run_id = "8" * 32
+    events = [
+        broker.publish(run_id, "queued", "Waiting"),
+        broker.publish(run_id, "generating", "Generating"),
+        broker.publish(run_id, "executing", "Executing"),
+        broker.publish(run_id, generation_stage, "Generation finished"),
+        broker.publish(run_id, "slicing", "Slicing"),
+        broker.publish(run_id, "completed", "Slicing completed"),
+    ]
+
+    frames = list(broker.stream(run_id, last_event_id=cursor))
+
+    assert frames == [format_sse(event) for event in events[cursor:]]
+    assert run_id not in broker._subscribers
+
+
 @pytest.mark.parametrize("stage", ["completed", "failed"])
 def test_stream_replays_persisted_terminal_and_closes(tmp_path, monkeypatch, stage):
     broker = EventBroker(tmp_path)

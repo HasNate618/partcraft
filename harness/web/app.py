@@ -191,6 +191,6 @@ def create_app(
             if payload is None or payload.get("receipt") is None:
                 raise HTTPException(404, "artifact not found")
             return sanitize_receipt(payload["receipt"], run_id, settings.results_dir)
-        return FileResponse(path, media_type=ALLOWED_ARTIFACTS[name], filename=name)
+        return FileResponse(path, media_type=ALLOWED_ARTIFACTS[name])
 
     return app

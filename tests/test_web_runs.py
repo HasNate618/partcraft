@@ -2,11 +2,13 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from harness.web.app import create_app
+from harness.web.artifacts import sanitize_receipt
 from harness.web.model import ModelError
 
 
@@ -48,6 +50,16 @@ def wait_for_completion(client, run_id):
     raise AssertionError("run did not finish")
 
 
+def event_stages(client, run_id):
+    response = client.get(f"/api/runs/{run_id}/events")
+    assert response.status_code == 200
+    return [
+        json.loads(line.removeprefix("data: "))["stage"]
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+
+
 def test_api_generates_and_serves_step(tmp_path):
     app = create_app(
         results_dir=tmp_path,
@@ -81,6 +93,90 @@ def test_api_generates_and_serves_step(tmp_path):
 
         listed = client.get("/api/runs").json()["runs"]
         assert listed[0]["run_id"] == run_id
+
+
+def test_initial_slice_persists_geometry_before_managed_slicing(tmp_path, monkeypatch):
+    def fake_judge(stl_path, dfam, output_gcode):
+        output_gcode.write_text("; managed initial slice\nG1 X10 Y10 E1\n", encoding="utf-8")
+        return {
+            "print_ready": True,
+            "hard_warnings": [],
+            "gcode_bytes": output_gcode.stat().st_size,
+        }
+
+    monkeypatch.setattr("harness.pipeline.judge_print", fake_judge)
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "20 mm cube"}], "slice": True},
+        ).json()["run_id"]
+        payload = wait_for_completion(client, run_id)
+
+        assert payload["status"] == "completed"
+        assert payload["receipt"]["execution"]["measurement"]["bbox_mm"]["x"] == 20
+        assert payload["receipt"]["execution"]["dfam"]["dfam_pass"] is True
+        assert payload["receipt"]["print_verdict"]["print_ready"] is True
+        assert (tmp_path / "runs" / run_id / "part.gcode").is_file()
+        assert event_stages(client, run_id) == [
+            "queued",
+            "generating",
+            "executing",
+            "completed",
+            "slicing",
+            "completed",
+        ]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ValueError("slicing blocked: missing STL or DfAM evidence"),
+        RuntimeError("slicer unavailable"),
+    ],
+    ids=["blocked", "slicer-exception"],
+)
+def test_initial_slice_failure_preserves_successful_geometry_receipt(tmp_path, monkeypatch, error):
+    geometry_receipt = None
+
+    def fail_slice(results_dir, run_id):
+        nonlocal geometry_receipt
+        receipt_path = results_dir / "runs" / run_id / "receipt.json"
+        geometry_receipt = receipt_path.read_bytes()
+        receipt = json.loads(geometry_receipt)
+        assert receipt["execution"]["ok"] is True
+        assert receipt["execution"]["measurement"] is not None
+        assert receipt["execution"]["dfam"] is not None
+        assert receipt["print_verdict"] is None
+        raise error
+
+    monkeypatch.setattr("harness.web.runs.slice_existing_run", fail_slice)
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "20 mm cube"}], "slice": True},
+        ).json()["run_id"]
+        payload = wait_for_completion(client, run_id)
+        receipt_path = tmp_path / "runs" / run_id / "receipt.json"
+
+        assert payload["status"] == "completed"
+        assert payload["receipt"]["execution"]["ok"] is True
+        assert payload["receipt"]["execution"]["measurement"]["bbox_mm"]["x"] == 20
+        assert payload["receipt"]["execution"]["dfam"]["dfam_pass"] is True
+        assert payload["receipt"]["print_verdict"] is None
+        assert receipt_path.read_bytes() == geometry_receipt
+        assert event_stages(client, run_id)[-3:] == ["completed", "slicing", "failed"]
 
 
 def test_model_failure_is_persisted(tmp_path):
@@ -136,6 +232,37 @@ def test_invalid_run_and_artifact_names_are_rejected(tmp_path):
         assert client.post("/api/runs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/slice").status_code == 404
 
 
+@pytest.mark.parametrize("missing", ["stl", "dfam"])
+def test_slice_endpoint_rejects_missing_evidence_without_event(tmp_path, missing):
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "20 mm cube"}]},
+        ).json()["run_id"]
+        wait_for_completion(client, run_id)
+        receipt_path = tmp_path / "runs" / run_id / "receipt.json"
+        receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        if missing == "stl":
+            receipt["execution"]["stl_path"] = str(receipt_path.parent / "missing.stl")
+        else:
+            receipt["execution"]["dfam"] = None
+        receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+        last_event_id = client.get(f"/api/runs/{run_id}").json()["last_event_id"]
+
+        response = client.post(f"/api/runs/{run_id}/slice")
+
+        assert response.status_code == 409
+        assert client.get(f"/api/runs/{run_id}").json()["last_event_id"] == last_event_id
+        assert "slicing" not in event_stages(client, run_id)
+        assert app.state.manager._get_status(run_id) != "slicing"
+
+
 def test_slice_endpoint_uses_existing_run(tmp_path, monkeypatch):
     app = create_app(
         results_dir=tmp_path,
@@ -157,6 +284,66 @@ def test_slice_endpoint_uses_existing_run(tmp_path, monkeypatch):
         assert response.status_code == 202
         payload = wait_for_completion(client, run_id)
         assert payload["status"] == "completed"
+
+
+@pytest.mark.parametrize(
+    ("name", "media_type", "contents"),
+    [
+        ("part.step", "application/step", b"ISO-10303-21; fixture"),
+        ("part.stl", "model/stl", b"solid fixture\nendsolid fixture\n"),
+        ("part.svg", "image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg'></svg>"),
+        ("part.gcode", "text/plain", b"; fixture G-code\nG1 X10 Y10 E1\n"),
+    ],
+)
+def test_geometry_artifacts_are_served_inline(tmp_path, name, media_type, contents):
+    run_id = "9" * 32
+    run_dir = tmp_path / "runs" / run_id
+    run_dir.mkdir(parents=True)
+    (run_dir / name).write_bytes(contents)
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        response = client.get(f"/api/runs/{run_id}/artifacts/{name}")
+
+        assert response.status_code == 200
+        assert response.content == contents
+        assert response.headers["content-type"].startswith(media_type)
+        assert "content-disposition" not in response.headers
+
+
+def test_run_summaries_include_only_existing_allowlisted_artifacts(tmp_path):
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "20 mm cube"}]},
+        ).json()["run_id"]
+        wait_for_completion(client, run_id)
+        listed = client.get("/api/runs").json()["runs"]
+        assert listed[0]["artifacts"] == {
+            "part.step": f"/api/runs/{run_id}/artifacts/part.step",
+            "part.stl": f"/api/runs/{run_id}/artifacts/part.stl",
+            "part.svg": f"/api/runs/{run_id}/artifacts/part.svg",
+            "receipt.json": f"/api/runs/{run_id}/artifacts/receipt.json",
+        }
+
+        run_dir = tmp_path / "runs" / run_id
+        (run_dir / "part.gcode").write_text("; fixture G-code\n", encoding="utf-8")
+        (run_dir / "notes.txt").write_text("not allowlisted", encoding="utf-8")
+        listed = client.get("/api/runs").json()["runs"]
+        assert listed[0]["artifacts"]["part.gcode"] == (
+            f"/api/runs/{run_id}/artifacts/part.gcode"
+        )
+        assert "notes.txt" not in listed[0]["artifacts"]
 
 
 def test_events_accept_initial_cursor_after_generation_terminal(tmp_path, monkeypatch):
@@ -230,9 +417,14 @@ def test_events_accept_initial_cursor_after_generation_terminal(tmp_path, monkey
         assert client.get(f"/api/runs/{run_id}/events?after=nope").status_code == 400
 
 
-def test_receipt_artifact_is_sanitized(tmp_path):
+@pytest.mark.parametrize("relative", [False, True], ids=["absolute", "relative"])
+def test_receipt_artifact_is_sanitized(tmp_path, monkeypatch, relative):
+    monkeypatch.chdir(tmp_path)
+    results_dir = Path("results") if relative else tmp_path
+    configured_root = str(results_dir)
+    resolved_root = str(results_dir.resolve())
     app = create_app(
-        results_dir=tmp_path,
+        results_dir=results_dir,
         model_base_url="http://model.test/v1",
         model="fake",
         model_client=FakeModel(),
@@ -243,12 +435,12 @@ def test_receipt_artifact_is_sanitized(tmp_path):
             json={"messages": [{"role": "user", "content": "20 mm cube"}]},
         ).json()["run_id"]
         wait_for_completion(client, run_id)
-        receipt_path = tmp_path / "runs" / run_id / "receipt.json"
+        receipt_path = results_dir / "runs" / run_id / "receipt.json"
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
         receipt["print_verdict"] = {
             "slicer": {
-                "stdout": f"Saving G-code to {tmp_path}/runs/{run_id}/part.gcode",
-                "stderr": f"Read STL from {tmp_path}/runs/{run_id}/part.stl",
+                "stdout": f"Saving G-code to {configured_root}/runs/{run_id}/part.gcode",
+                "stderr": f"Read STL from {resolved_root}/runs/{run_id}/part.stl",
             }
         }
         receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
@@ -258,7 +450,8 @@ def test_receipt_artifact_is_sanitized(tmp_path):
         assert response.status_code == 200
         assert response.headers["content-type"].startswith("application/json")
         assert "content-disposition" not in response.headers
-        assert str(tmp_path) not in response.text
+        assert f"{configured_root}/runs/" not in response.text
+        assert f"{resolved_root}/runs/" not in response.text
         payload = response.json()
         assert payload["execution"]["step_path"] == (
             f"/api/runs/{run_id}/artifacts/part.step"
@@ -278,7 +471,26 @@ def test_receipt_artifact_is_sanitized(tmp_path):
         assert payload["print_verdict"]["slicer"]["stderr"] == (
             f"Read STL from [stark-results]/runs/{run_id}/part.stl"
         )
-        assert str(tmp_path) in receipt_path.read_text(encoding="utf-8")
+        assert f"{configured_root}/runs/" in receipt_path.read_text(encoding="utf-8")
+
+
+def test_receipt_sanitization_guards_dot_results_path(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    receipt = {
+        "print_verdict": {
+            "slicer": {
+                "stdout": "scale 1.2 at ./runs/part.gcode",
+                "stderr": f"Read STL from {tmp_path}/runs/part.stl",
+            }
+        }
+    }
+
+    safe = sanitize_receipt(receipt, "a" * 32, Path("."))
+
+    assert safe["print_verdict"]["slicer"]["stdout"] == "scale 1.2 at ./runs/part.gcode"
+    assert safe["print_verdict"]["slicer"]["stderr"] == (
+        "Read STL from [stark-results]/runs/part.stl"
+    )
 
 
 @pytest.mark.parametrize(
@@ -508,6 +720,7 @@ def test_active_run_status_and_metadata_are_visible_before_completion(tmp_path):
             assert listed[0]["parent_run_id"] == parent_run_id
             assert listed[0]["messages"] == messages
             assert listed[0]["created_at"]
+            assert listed[0]["artifacts"] == {}
         finally:
             model.release.set()
         assert wait_for_completion(client, run_id)["status"] == "completed"

@@ -87,24 +87,48 @@ def run_program(
     return {**saved, "execution": execution, "print_verdict": verdict}
 
 
+def validate_slice_inputs(execution: dict) -> tuple[Path, dict]:
+    """Return the persisted STL and DfAM evidence required for slicing."""
+    if execution.get("ok") is not True:
+        raise ValueError("run has no successful execution")
+    stl_value = execution.get("stl_path")
+    dfam = execution.get("dfam")
+    if not isinstance(stl_value, str) or not stl_value:
+        raise ValueError("run has no STL or DfAM evidence")
+    stl_path = Path(stl_value)
+    if not stl_path.is_file() or not isinstance(dfam, dict) or not dfam:
+        raise ValueError("run has no STL or DfAM evidence")
+    return stl_path, dfam
+
+
 def slice_existing_run(results_dir: Path, run_id: str) -> dict:
     """Slice a previously executed run and atomically update its receipt."""
     receipt = load_receipt(Path(results_dir), run_id)
     execution = receipt.get("execution") or {}
-    if not execution.get("ok"):
-        raise ValueError("run has no successful execution")
-    stl_value = execution.get("stl_path")
-    dfam = execution.get("dfam")
-    if not stl_value or not dfam:
-        raise ValueError("run has no STL or DfAM evidence")
+    stl_path, dfam = validate_slice_inputs(execution)
 
-    receipt_path = Path(results_dir) / "runs" / run_id / "receipt.json"
-    verdict = judge_print(Path(stl_value), dfam, receipt_path.with_name("part.gcode"))
-    receipt["print_verdict"] = verdict
-    temporary = receipt_path.with_suffix(".tmp")
-    temporary.write_text(
-        json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + "\n",
-        encoding="utf-8",
-    )
-    temporary.replace(receipt_path)
-    return receipt
+    run_dir = Path(results_dir) / "runs" / run_id
+    receipt_path = run_dir / "receipt.json"
+    final_gcode_path = run_dir / "part.gcode"
+    temporary_gcode_path = run_dir / f".part-{uuid.uuid4().hex}.gcode"
+    temporary_receipt_path = receipt_path.with_suffix(".tmp")
+    try:
+        verdict = judge_print(stl_path, dfam, temporary_gcode_path)
+        if not isinstance(verdict, dict) or not isinstance(
+            verdict.get("print_ready"), bool
+        ):
+            raise ValueError("slicer returned no usable verdict")
+        if not temporary_gcode_path.is_file() or temporary_gcode_path.stat().st_size == 0:
+            raise ValueError("slicer produced no G-code")
+
+        receipt["print_verdict"] = verdict
+        temporary_receipt_path.write_text(
+            json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        temporary_gcode_path.replace(final_gcode_path)
+        temporary_receipt_path.replace(receipt_path)
+        return receipt
+    finally:
+        temporary_gcode_path.unlink(missing_ok=True)
+        temporary_receipt_path.unlink(missing_ok=True)

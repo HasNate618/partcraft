@@ -47,8 +47,19 @@ def sanitize_receipt(receipt: dict, run_id: str, results_dir: Path) -> dict:
                 execution[field] = artifact_url(run_id, name)
     verdict = safe.get("print_verdict") or {}
     slicer = verdict.get("slicer") or {}
-    root = str(Path(results_dir).resolve())
+    configured_root = str(results_dir)
+    resolved_root = str(Path(results_dir).resolve())
+    roots = sorted(
+        (
+            value
+            for value in {configured_root, resolved_root}
+            if value not in {"", ".", ".."} and Path(value).parent != Path(value)
+        ),
+        key=len,
+        reverse=True,
+    )
     for field in ("stdout", "stderr"):
-        if isinstance(slicer.get(field), str):
-            slicer[field] = slicer[field].replace(root, "[stark-results]")
+        if isinstance(slicer.get(field), str) and roots:
+            pattern = "|".join(re.escape(root) for root in roots)
+            slicer[field] = re.sub(pattern, "[stark-results]", slicer[field])
     return safe

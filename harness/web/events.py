@@ -114,7 +114,7 @@ class EventBroker:
                 return
             for event in replay:
                 yield format_sse(event)
-                if event.stage in {"completed", "failed"}:
+                if event.stage in {"completed", "failed"} and event == replay[-1]:
                     return
             while True:
                 try:
