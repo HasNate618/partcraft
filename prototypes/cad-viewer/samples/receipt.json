@@ -1,0 +1,598 @@
+{
+  "attempt_transcripts": [
+    {
+      "feedback": null,
+      "program": "\"\"\"Generate the dashboard's measured mounting-plate sample.\n\nThis is a UI fixture, not an eval fixture. Run from the repository root:\n    nix develop -c uv run python prototypes/cad-viewer/samples/mounting-plate.py\n\"\"\"\n\nfrom __future__ import annotations\n\nimport json\nimport sys\nfrom pathlib import Path\n\nimport cadquery as cq\n\nROOT = Path(__file__).resolve().parents[3]\nsys.path.insert(0, str(ROOT))\n\nfrom harness.dfam import check_dfam  # noqa: E402\nfrom harness.measure import measure_solid  # noqa: E402\nfrom harness.print_judge import judge_print  # noqa: E402\nfrom harness.render import render_labelled_svg  # noqa: E402\n\nOUT = Path(__file__).resolve().parent\nRUN_ID = \"a\" * 32\nPROMPT = (\n    \"Mounting plate, 40 by 40 by 6 mm. Four 4 mm through holes on a 20 mm \"\n    \"square pattern, R2 fillet on the top edges.\"\n)\n\n\ndef build_shape() -> cq.Shape:\n    part = (\n        cq.Workplane(\"XY\")\n        .box(40, 40, 6, centered=(True, True, False))\n        .faces(\">Z\")\n        .edges()\n        .fillet(2)\n        .faces(\">Z\")\n        .workplane()\n        .pushPoints([(-10, -10), (-10, 10), (10, -10), (10, 10)])\n        .hole(4)\n    )\n    return part.val()\n\n\ndef main() -> None:\n    shape = build_shape()\n    measurement = measure_solid(shape)\n    dfam = check_dfam(shape)\n\n    step_path = OUT / \"part.step\"\n    stl_path = OUT / \"part.stl\"\n    svg_path = OUT / \"part.svg\"\n    gcode_path = OUT / \"part.gcode\"\n\n    shape.exportStep(str(step_path))\n    shape.exportStl(str(stl_path), tolerance=0.05, angularTolerance=0.1)\n    render_labelled_svg(shape, measurement, svg_path)\n    verdict = judge_print(stl_path, dfam, gcode_path)\n\n    execution = {\n        \"ok\": True,\n        \"elapsed_s\": 0.0,\n        \"measurement\": measurement,\n        \"dfam\": dfam,\n        \"error\": None,\n        \"stderr\": \"\",\n        \"stl_path\": str(stl_path),\n        \"render_path\": str(svg_path),\n        \"step_path\": str(step_path),\n    }\n    receipt = {\n        \"schema_version\": 3,\n        \"run_id\": RUN_ID,\n        \"created_at\": \"2026-11-26T00:00:00Z\",\n        \"prompt\": PROMPT,\n        \"metadata\": {\n            \"source\": \"dashboard-mock\",\n            \"title\": \"Mounting plate\",\n            \"messages\": [{\"role\": \"user\", \"content\": PROMPT}],\n            \"parent_run_id\": None,\n        },\n        \"execution\": execution,\n        \"attempts\": [execution],\n        \"attempt_transcripts\": [\n            {\n                \"program\": Path(__file__).read_text(encoding=\"utf-8\"),\n                \"feedback\": None,\n            }\n        ],\n        \"retry\": None,\n        \"print_verdict\": verdict,\n    }\n    (OUT / \"receipt.json\").write_text(\n        json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + \"\\n\",\n        encoding=\"utf-8\",\n    )\n\n    print(f\"wrote {step_path}\")\n    print(f\"bbox_mm={measurement['bbox_mm']}\")\n    print(f\"holes={measurement['hole_count']} faces={measurement['face_count']}\")\n    print(f\"print_ready={verdict['print_ready']}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+    }
+  ],
+  "attempts": [
+    {
+      "dfam": {
+        "bbox_mm": [
+          40.0,
+          40.0,
+          6.0
+        ],
+        "bed_mm": [
+          250,
+          210,
+          210
+        ],
+        "dfam_pass": true,
+        "fits_bed": true,
+        "hard_warnings": [],
+        "min_hole_diameter_mm": 4.0,
+        "min_wall_mm": 6.0,
+        "minimum_hole_threshold_mm": 2.0,
+        "minimum_wall_threshold_mm": 0.8,
+        "profile": "stark-default-0.4mm-PLA"
+      },
+      "elapsed_s": 0.0,
+      "error": null,
+      "measurement": {
+        "area_mm2": 4221.451271886583,
+        "bbox_mm": {
+          "max": [
+            20.0,
+            20.0,
+            6.0
+          ],
+          "min": [
+            -20.0,
+            -20.0,
+            0.0
+          ],
+          "x": 40.0,
+          "y": 40.0,
+          "z": 6.0
+        },
+        "cylinder_count": 8,
+        "cylinders": [
+          {
+            "area": 121.09733551420783,
+            "axis": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "center": [
+              -18.0,
+              3.552713678800501e-14,
+              4.0
+            ],
+            "concave": false,
+            "depth": 40.000000000000085,
+            "full_circle": false,
+            "radius": 2.0
+          },
+          {
+            "area": 121.09733551421196,
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "center": [
+              0.0,
+              -18.0,
+              4.0
+            ],
+            "concave": false,
+            "depth": 40.000000000000014,
+            "full_circle": false,
+            "radius": 2.0
+          },
+          {
+            "area": 121.09733551420796,
+            "axis": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "center": [
+              3.907985046680551e-14,
+              18.0,
+              4.0
+            ],
+            "concave": false,
+            "depth": 40.00000000000008,
+            "full_circle": false,
+            "radius": 2.0
+          },
+          {
+            "area": 75.39822368615503,
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              -10.0,
+              -10.0,
+              3.0
+            ],
+            "concave": true,
+            "depth": 6.0,
+            "full_circle": true,
+            "radius": 2.0
+          },
+          {
+            "area": 75.39822368615503,
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              10.0,
+              -10.0,
+              3.0
+            ],
+            "concave": true,
+            "depth": 6.0,
+            "full_circle": true,
+            "radius": 2.0
+          },
+          {
+            "area": 75.39822368615503,
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              -10.0,
+              10.0,
+              3.0
+            ],
+            "concave": true,
+            "depth": 6.0,
+            "full_circle": true,
+            "radius": 2.0
+          },
+          {
+            "area": 75.39822368615503,
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              10.0,
+              10.0,
+              3.0
+            ],
+            "concave": true,
+            "depth": 6.0,
+            "full_circle": true,
+            "radius": 2.0
+          },
+          {
+            "area": 121.097335514208,
+            "axis": [
+              0.0,
+              1.0,
+              0.0
+            ],
+            "center": [
+              18.0,
+              3.552713678800501e-14,
+              4.0
+            ],
+            "concave": false,
+            "depth": 40.000000000000085,
+            "full_circle": false,
+            "radius": 2.0
+          }
+        ],
+        "face_count": 14,
+        "hole_count": 4,
+        "holes": [
+          {
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              -10.0,
+              -10.0,
+              3.0
+            ],
+            "depth": 6.0,
+            "drilled_depth": 6.0,
+            "radius": 2.0,
+            "wall_face_count": 1
+          },
+          {
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              -10.0,
+              10.0,
+              3.0
+            ],
+            "depth": 6.0,
+            "drilled_depth": 6.0,
+            "radius": 2.0,
+            "wall_face_count": 1
+          },
+          {
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              10.0,
+              -10.0,
+              3.0
+            ],
+            "depth": 6.0,
+            "drilled_depth": 6.0,
+            "radius": 2.0,
+            "wall_face_count": 1
+          },
+          {
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              10.0,
+              10.0,
+              3.0
+            ],
+            "depth": 6.0,
+            "drilled_depth": 6.0,
+            "radius": 2.0,
+            "wall_face_count": 1
+          }
+        ],
+        "solid_count": 1,
+        "units": "mm",
+        "valid": true,
+        "volume_mm3": 9164.129780360294,
+        "watertight": true
+      },
+      "ok": true,
+      "render_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.svg",
+      "stderr": "",
+      "step_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.step",
+      "stl_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.stl"
+    }
+  ],
+  "created_at": "2026-11-26T00:00:00Z",
+  "execution": {
+    "dfam": {
+      "bbox_mm": [
+        40.0,
+        40.0,
+        6.0
+      ],
+      "bed_mm": [
+        250,
+        210,
+        210
+      ],
+      "dfam_pass": true,
+      "fits_bed": true,
+      "hard_warnings": [],
+      "min_hole_diameter_mm": 4.0,
+      "min_wall_mm": 6.0,
+      "minimum_hole_threshold_mm": 2.0,
+      "minimum_wall_threshold_mm": 0.8,
+      "profile": "stark-default-0.4mm-PLA"
+    },
+    "elapsed_s": 0.0,
+    "error": null,
+    "measurement": {
+      "area_mm2": 4221.451271886583,
+      "bbox_mm": {
+        "max": [
+          20.0,
+          20.0,
+          6.0
+        ],
+        "min": [
+          -20.0,
+          -20.0,
+          0.0
+        ],
+        "x": 40.0,
+        "y": 40.0,
+        "z": 6.0
+      },
+      "cylinder_count": 8,
+      "cylinders": [
+        {
+          "area": 121.09733551420783,
+          "axis": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "center": [
+            -18.0,
+            3.552713678800501e-14,
+            4.0
+          ],
+          "concave": false,
+          "depth": 40.000000000000085,
+          "full_circle": false,
+          "radius": 2.0
+        },
+        {
+          "area": 121.09733551421196,
+          "axis": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "center": [
+            0.0,
+            -18.0,
+            4.0
+          ],
+          "concave": false,
+          "depth": 40.000000000000014,
+          "full_circle": false,
+          "radius": 2.0
+        },
+        {
+          "area": 121.09733551420796,
+          "axis": [
+            1.0,
+            0.0,
+            0.0
+          ],
+          "center": [
+            3.907985046680551e-14,
+            18.0,
+            4.0
+          ],
+          "concave": false,
+          "depth": 40.00000000000008,
+          "full_circle": false,
+          "radius": 2.0
+        },
+        {
+          "area": 75.39822368615503,
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            -10.0,
+            -10.0,
+            3.0
+          ],
+          "concave": true,
+          "depth": 6.0,
+          "full_circle": true,
+          "radius": 2.0
+        },
+        {
+          "area": 75.39822368615503,
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            10.0,
+            -10.0,
+            3.0
+          ],
+          "concave": true,
+          "depth": 6.0,
+          "full_circle": true,
+          "radius": 2.0
+        },
+        {
+          "area": 75.39822368615503,
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            -10.0,
+            10.0,
+            3.0
+          ],
+          "concave": true,
+          "depth": 6.0,
+          "full_circle": true,
+          "radius": 2.0
+        },
+        {
+          "area": 75.39822368615503,
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            10.0,
+            10.0,
+            3.0
+          ],
+          "concave": true,
+          "depth": 6.0,
+          "full_circle": true,
+          "radius": 2.0
+        },
+        {
+          "area": 121.097335514208,
+          "axis": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "center": [
+            18.0,
+            3.552713678800501e-14,
+            4.0
+          ],
+          "concave": false,
+          "depth": 40.000000000000085,
+          "full_circle": false,
+          "radius": 2.0
+        }
+      ],
+      "face_count": 14,
+      "hole_count": 4,
+      "holes": [
+        {
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            -10.0,
+            -10.0,
+            3.0
+          ],
+          "depth": 6.0,
+          "drilled_depth": 6.0,
+          "radius": 2.0,
+          "wall_face_count": 1
+        },
+        {
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            -10.0,
+            10.0,
+            3.0
+          ],
+          "depth": 6.0,
+          "drilled_depth": 6.0,
+          "radius": 2.0,
+          "wall_face_count": 1
+        },
+        {
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            10.0,
+            -10.0,
+            3.0
+          ],
+          "depth": 6.0,
+          "drilled_depth": 6.0,
+          "radius": 2.0,
+          "wall_face_count": 1
+        },
+        {
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            10.0,
+            10.0,
+            3.0
+          ],
+          "depth": 6.0,
+          "drilled_depth": 6.0,
+          "radius": 2.0,
+          "wall_face_count": 1
+        }
+      ],
+      "solid_count": 1,
+      "units": "mm",
+      "valid": true,
+      "volume_mm3": 9164.129780360294,
+      "watertight": true
+    },
+    "ok": true,
+    "render_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.svg",
+    "stderr": "",
+    "step_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.step",
+    "stl_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.stl"
+  },
+  "metadata": {
+    "messages": [
+      {
+        "content": "Mounting plate, 40 by 40 by 6 mm. Four 4 mm through holes on a 20 mm square pattern, R2 fillet on the top edges.",
+        "role": "user"
+      }
+    ],
+    "parent_run_id": null,
+    "source": "dashboard-mock",
+    "title": "Mounting plate"
+  },
+  "print_verdict": {
+    "dfam": {
+      "bbox_mm": [
+        40.0,
+        40.0,
+        6.0
+      ],
+      "bed_mm": [
+        250,
+        210,
+        210
+      ],
+      "dfam_pass": true,
+      "fits_bed": true,
+      "hard_warnings": [],
+      "min_hole_diameter_mm": 4.0,
+      "min_wall_mm": 6.0,
+      "minimum_hole_threshold_mm": 2.0,
+      "minimum_wall_threshold_mm": 0.8,
+      "profile": "stark-default-0.4mm-PLA"
+    },
+    "filament_volume_mm3": 5090.0,
+    "gcode_bytes": 416567,
+    "hard_warnings": [],
+    "metrics": {
+      "extruded_volume_mm3": 6473.9544713594405,
+      "filament_by_role_mm": {
+        "other": 133.42842000000016,
+        "part": 2538.0044299999563,
+        "skirt": 20.12465,
+        "support": 0.0,
+        "wiped": 0.0
+      },
+      "filament_diameter_mm": 1.75,
+      "part_filament_mm": 2538.0044299999563,
+      "part_volume_mm3": 6104.616055175694,
+      "skirt_filament_mm": 20.12465,
+      "support_filament_mm": 0.0,
+      "support_overhead": 0.0,
+      "support_volume_mm3": 0.0
+    },
+    "print_ready": true,
+    "print_time_seconds": 1613,
+    "slicer": {
+      "gcode_sha256": "7493158bcceb820c0a09eddde145a1760c6945068b7e8b86aa5ead2cbaf2b1a5",
+      "profile_sha256": "21a142e06ab49ae68fc9feaf36695a205d9f6f48461a5b8bc3da5047228eda0d",
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "10 => Processing triangulated mesh\n20 => Generating perimeters\n30 => Preparing infill\n45 => Making infill\n65 => Searching support spots\n69 => Alert if supports needed\n89 => Calculating overhanging perimeters\n88 => Generating skirt and brim\n90 => Exporting G-code to /home/nate/Projects/stark/prototypes/cad-viewer/samples/part.gcode\nSlicing result exported to /home/nate/Projects/stark/prototypes/cad-viewer/samples/part.gcode\n",
+      "stl_sha256": "6956aeb9f56fb19b4c3522faab0c404b7436ed2156f6a5587d245ae1cfd4c97f",
+      "version": "2.9.6+UNKNOWN"
+    },
+    "support_overhead": 0.0
+  },
+  "prompt": "Mounting plate, 40 by 40 by 6 mm. Four 4 mm through holes on a 20 mm square pattern, R2 fillet on the top edges.",
+  "retry": null,
+  "run_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "schema_version": 3
+}
