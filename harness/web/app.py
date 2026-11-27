@@ -74,10 +74,11 @@ def create_app(
         model=settings.model,
         timeout_s=settings.model_timeout_s,
     )
+    event_broker = EventBroker(settings.results_dir)
     manager = RunManager(
         results_dir=settings.results_dir,
         model_client=client,
-        events=EventBroker(settings.results_dir),
+        events=event_broker,
         max_attempts=settings.max_attempts,
         max_workers=settings.max_concurrent_runs,
     )
@@ -130,6 +131,8 @@ def create_app(
         payload = manager.get(run_id)
         if payload is None:
             raise HTTPException(404, "unknown run")
+        last_event_id = event_broker.latest_event_id(run_id)
+        payload = {**payload, "last_event_id": last_event_id}
         if payload.get("receipt") is not None:
             payload = {
                 **payload,
@@ -144,11 +147,21 @@ def create_app(
         if manager.get(run_id) is None:
             raise HTTPException(404, "unknown run")
         try:
-            last_event_id = int(request.headers.get("last-event-id", "0"))
+            header_cursor = max(0, int(request.headers.get("last-event-id", "0")))
         except ValueError:
-            last_event_id = 0
+            header_cursor = 0
+        after = request.query_params.get("after")
+        if after is None:
+            initial_cursor = 0
+        else:
+            try:
+                initial_cursor = int(after)
+            except ValueError as exc:
+                raise HTTPException(400, "invalid event cursor") from exc
+            if initial_cursor < 0:
+                raise HTTPException(400, "invalid event cursor")
         return StreamingResponse(
-            manager.events(run_id, last_event_id),
+            manager.events(run_id, max(header_cursor, initial_cursor)),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -158,12 +171,13 @@ def create_app(
         if not valid_run_id(run_id):
             raise HTTPException(400, "invalid run id")
         try:
+            last_event_id = event_broker.latest_event_id(run_id)
             manager.slice(run_id)
         except KeyError as exc:
             raise HTTPException(404, "unknown run") from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-        return {"run_id": run_id, "status": "slicing"}
+        return {"run_id": run_id, "status": "slicing", "last_event_id": last_event_id}
 
     @app.get("/api/runs/{run_id}/artifacts/{name}")
     def get_artifact(run_id: str, name: str):

@@ -1,0 +1,659 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MODEL_PORT="${STARK_LIVE_MODEL_PORT:-8778}"
+API_PORT="${STARK_LIVE_API_PORT:-8779}"
+BASE="http://127.0.0.1:${API_PORT}"
+TIMEOUT_MS="${STARK_LIVE_SMOKE_TIMEOUT_MS:-120000}"
+TMP="$(mktemp -d)"
+PIDS=()
+
+cleanup() {
+  for pid in "${PIDS[@]}"; do
+    kill "${pid}" 2>/dev/null || true
+    wait "${pid}" 2>/dev/null || true
+  done
+  rm -rf "${TMP}" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+cd "${ROOT}"
+python3 scripts/fake-model-server.py --port "${MODEL_PORT}" >"${TMP}/model.log" 2>&1 &
+PIDS+=("$!")
+
+STARK_RESULTS_DIR="${TMP}/results" \
+STARK_MODEL_BASE_URL="http://127.0.0.1:${MODEL_PORT}/v1" \
+STARK_MODEL="fake-cad-model" \
+nix develop -c uv run uvicorn harness.web.app:create_app \
+  --factory --host 127.0.0.1 --port "${API_PORT}" \
+  >"${TMP}/api.log" 2>&1 &
+PIDS+=("$!")
+
+SERVER_READY=false
+for _ in $(seq 1 300); do
+  if curl --silent --fail "${BASE}/api/health" >/dev/null; then
+    if ! kill -0 "${PIDS[1]}" 2>/dev/null; then
+      cat "${TMP}/api.log" >&2
+      printf '%s\n' 'live dashboard smoke failed: API exited during startup' >&2
+      exit 1
+    fi
+    SERVER_READY=true
+    break
+  fi
+  sleep 0.1
+done
+if [[ "${SERVER_READY}" != true ]]; then
+  cat "${TMP}/model.log" "${TMP}/api.log" >&2
+  printf '%s\n' 'live dashboard smoke failed: API did not start' >&2
+  exit 1
+fi
+
+create_run() {
+  curl --silent --fail -X POST "${BASE}/api/runs" \
+    -H 'Content-Type: application/json' \
+    --data "{\"messages\":[{\"role\":\"user\",\"content\":\"$1\"}]}" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["run_id"])'
+}
+
+wait_for_status() {
+  local run_id="$1"
+  local status=""
+  for _ in $(seq 1 300); do
+    status="$(curl --silent --fail "${BASE}/api/runs/${run_id}" \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin)["status"])')"
+    if [[ "${status}" == "completed" || "${status}" == "failed" ]]; then
+      break
+    fi
+    sleep 0.1
+  done
+  if [[ "${status}" != "completed" ]]; then
+    printf 'live dashboard smoke failed: run %s ended as %s\n' "${run_id}" "${status}" >&2
+    cat "${TMP}/api.log" >&2
+    exit 1
+  fi
+}
+
+UNSLICED_RUN="$(create_run 'unsliced live cube')"
+wait_for_status "${UNSLICED_RUN}"
+OTHER_RUN="$(create_run 'other live cube')"
+wait_for_status "${OTHER_RUN}"
+READY_RUN="$(create_run 'print ready live cube')"
+wait_for_status "${READY_RUN}"
+curl --silent --fail -X POST "${BASE}/api/runs/${READY_RUN}/slice" >/dev/null
+wait_for_status "${READY_RUN}"
+
+curl --silent --fail "${BASE}/api/runs/${UNSLICED_RUN}" >"${TMP}/unsliced.json"
+curl --silent --fail "${BASE}/api/runs/${OTHER_RUN}" >"${TMP}/other.json"
+curl --silent --fail "${BASE}/api/runs/${READY_RUN}" >"${TMP}/ready.json"
+
+CORRUPT_RUN="cccccccccccccccccccccccccccccccc"
+mkdir -p "${TMP}/results/runs/${CORRUPT_RUN}"
+printf '%s\n' '{not json' >"${TMP}/results/runs/${CORRUPT_RUN}/receipt.json"
+printf '%s\n' '{"id":1,"run_id":"cccccccccccccccccccccccccccccccc","stage":"queued","attempt":null,"message":"Run queued","created_at":"2026-01-01T00:00:00+00:00"}' \
+  >"${TMP}/results/runs/${CORRUPT_RUN}/events.jsonl"
+
+chromium \
+  --headless \
+  --no-sandbox \
+  --disable-gpu \
+  --disable-dev-shm-usage \
+  --enable-unsafe-swiftshader \
+  --hide-scrollbars \
+  --no-first-run \
+  --no-default-browser-check \
+  --window-size=1440,960 \
+  --remote-debugging-port=0 \
+  --user-data-dir="${TMP}/chromium-profile" \
+  about:blank \
+  >"${TMP}/chromium.log" 2>&1 &
+PIDS+=("$!")
+
+if ! SMOKE_BASE="${BASE}" SMOKE_TIMEOUT_MS="${TIMEOUT_MS}" \
+  SMOKE_PROFILE="${TMP}/chromium-profile" SMOKE_FIXTURES="${TMP}" \
+  UNSLICED_RUN="${UNSLICED_RUN}" OTHER_RUN="${OTHER_RUN}" \
+  READY_RUN="${READY_RUN}" CORRUPT_RUN="${CORRUPT_RUN}" node <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+
+const base = process.env.SMOKE_BASE;
+const timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS);
+const profile = process.env.SMOKE_PROFILE;
+const fixtures = process.env.SMOKE_FIXTURES;
+const ids = {
+  unsliced: process.env.UNSLICED_RUN,
+  other: process.env.OTHER_RUN,
+  ready: process.env.READY_RUN,
+  corrupt: process.env.CORRUPT_RUN,
+};
+const payloads = Object.fromEntries(
+  ['unsliced', 'other', 'ready'].map((name) => [
+    name,
+    JSON.parse(fs.readFileSync(path.join(fixtures, `${name}.json`), 'utf8')),
+  ]),
+);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+async function waitFor(check, label, timeout = 30000) {
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      if (await check()) return;
+    } catch (error) {
+      if (!String(error.message).includes('context')) lastError = error;
+    }
+    await sleep(50);
+  }
+  throw new Error(`Timed out waiting for ${label}${lastError ? `: ${lastError.message}` : ''}`);
+}
+
+class CdpClient {
+  constructor(socket) {
+    this.socket = socket;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.listeners = new Map();
+    socket.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id) {
+        const pending = this.pending.get(message.id);
+        if (!pending) return;
+        this.pending.delete(message.id);
+        clearTimeout(pending.timer);
+        if (message.error) pending.reject(new Error(`${message.error.message} (${message.error.code})`));
+        else pending.resolve(message.result);
+        return;
+      }
+      for (const listener of this.listeners.get(message.method) || []) {
+        listener(message.params, message.sessionId);
+      }
+    });
+    socket.addEventListener('close', () => {
+      for (const pending of this.pending.values()) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error('Chromium DevTools socket closed'));
+      }
+      this.pending.clear();
+    });
+  }
+
+  static async connect(url) {
+    const socket = new WebSocket(url);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('open', resolve, { once: true });
+      socket.addEventListener('error', () => reject(new Error(`Could not connect to ${url}`)), { once: true });
+    });
+    return new CdpClient(socket);
+  }
+
+  on(method, listener, sessionId) {
+    const listeners = this.listeners.get(method) || [];
+    listeners.push((params, eventSessionId) => {
+      if (sessionId && eventSessionId !== sessionId) return;
+      listener(params);
+    });
+    this.listeners.set(method, listeners);
+  }
+
+  send(method, params = {}, sessionId) {
+    const id = this.nextId++;
+    const payload = { id, method, params };
+    if (sessionId) payload.sessionId = sessionId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`CDP command timed out: ${method}`));
+      }, 15000);
+      this.pending.set(id, { resolve, reject, timer });
+      this.socket.send(JSON.stringify(payload));
+    });
+  }
+}
+
+async function devToolsEndpoint() {
+  const portFile = path.join(profile, 'DevToolsActivePort');
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    try {
+      const [port, browserPath] = fs.readFileSync(portFile, 'utf8').trim().split('\n');
+      if (port && browserPath) return `ws://127.0.0.1:${port}${browserPath}`;
+    } catch {}
+    await sleep(50);
+  }
+  throw new Error('Chromium did not expose a DevTools endpoint');
+}
+
+async function evaluate(cdp, sessionId, expression) {
+  const result = await cdp.send('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise: true,
+  }, sessionId);
+  if (result.exceptionDetails) {
+    throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+  }
+  return result.result.value;
+}
+
+async function click(cdp, sessionId, selector) {
+  const point = await evaluate(cdp, sessionId, `(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!element) throw new Error('Missing control: ${selector}');
+    if (element.disabled) throw new Error('Disabled control: ${selector}');
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) throw new Error('Hidden control: ${selector}');
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  })()`);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 }, sessionId);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 }, sessionId);
+}
+
+async function snapshot(cdp, sessionId) {
+  return evaluate(cdp, sessionId, `(() => {
+    if (!document.body || !['partName', 'partMeta', 'viewportStatus', 'partChecks', 'geometryFacts', 'chatScroll', 'sliceBtn', 'exportStepBtn', 'sessionList'].every((id) => document.getElementById(id))) return null;
+    const slice = document.getElementById('sliceBtn');
+    const exportStep = document.getElementById('exportStepBtn');
+    return {
+      mode: document.body.dataset.dashboardMode || '',
+      ready: document.body.dataset.dashboardReady === 'true' && window.__dashboardReady === true,
+      partName: document.getElementById('partName').textContent,
+      partMeta: document.getElementById('partMeta').textContent,
+      status: document.getElementById('viewportStatus').textContent,
+      checks: document.getElementById('partChecks').textContent,
+      measuredBbox: document.getElementById('geometryFacts').dataset.measuredBbox || '',
+      judgeMessage: document.getElementById('judgeMessage')?.textContent || [...document.querySelectorAll('#chatScroll .message.stark .bubble')].at(-1)?.textContent || '',
+      judgeSlicer: document.getElementById('judgeSlicerStatus')?.textContent || '',
+      judgePrintTime: document.getElementById('judgePrintTime')?.textContent || '',
+      chat: [...document.querySelectorAll('#chatScroll .bubble')].map((node) => node.textContent).join('\\n'),
+      measuring: document.querySelectorAll('#chatScroll .measuring').length,
+      sliceDisabled: slice.disabled,
+      sliceLabel: slice.querySelector('span').textContent,
+      exportHref: exportStep.getAttribute('href'),
+      exportDisabled: exportStep.getAttribute('aria-disabled'),
+      activeRun: document.querySelector('#sessionList .session.active')?.dataset.runId || '',
+      sessions: [...document.querySelectorAll('#sessionList .session')].map((node) => node.dataset.runId),
+    };
+  })()`);
+}
+
+async function createPass(cdp, { url, intercept = null } = {}) {
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const requests = [];
+  const errors = [];
+  cdp.on('Runtime.exceptionThrown', (event) => {
+    errors.push(event.exceptionDetails.exception?.description || event.exceptionDetails.text);
+  }, sessionId);
+  cdp.on('Network.requestWillBeSent', (event) => {
+    requests.push({ url: event.request.url, method: event.request.method, postData: event.request.postData });
+  }, sessionId);
+  cdp.on('Fetch.requestPaused', async (event) => {
+    try {
+      if (intercept && await intercept(event, { requests, errors }, sessionId)) return;
+      await cdp.send('Fetch.continueRequest', { requestId: event.requestId }, sessionId);
+    } catch (error) {
+      errors.push(`Request interception failed: ${error.message}`);
+      try {
+        await cdp.send('Fetch.continueRequest', { requestId: event.requestId }, sessionId);
+      } catch {}
+    }
+  }, sessionId);
+  await cdp.send('Page.enable', {}, sessionId);
+  await cdp.send('Runtime.enable', {}, sessionId);
+  await cdp.send('Network.enable', {}, sessionId);
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] }, sessionId);
+  await cdp.send('Page.navigate', { url }, sessionId);
+  return { targetId, sessionId, requests, errors };
+}
+
+async function fulfill(cdp, sessionId, requestId, payload, status = 200, contentType = 'application/json') {
+  const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
+  await cdp.send('Fetch.fulfillRequest', {
+    requestId,
+    responseCode: status,
+    responseHeaders: [{ name: 'Content-Type', value: contentType }],
+    body: Buffer.from(body).toString('base64'),
+  }, sessionId);
+}
+
+function throwIfErrors(pass) {
+  assert(pass.errors.length === 0, pass.errors.join('\n'));
+}
+
+function requestCount(pass, fragment, method) {
+  return pass.requests.filter((request) => request.url.includes(fragment)
+    && (!method || request.method === method)).length;
+}
+
+async function waitForRun(cdp, pass, runId, label) {
+  const deadline = Date.now() + timeoutMs;
+  let lastState;
+  while (Date.now() < deadline) {
+    throwIfErrors(pass);
+    lastState = await snapshot(cdp, pass.sessionId);
+    if (!lastState) {
+      lastState = await evaluate(cdp, pass.sessionId, `({
+        readyState: document.readyState,
+        url: location.href,
+        body: Boolean(document.body),
+        missing: ['partName', 'partMeta', 'viewportStatus', 'partChecks', 'geometryFacts', 'chatScroll', 'sliceBtn', 'exportStepBtn', 'sessionList'].filter((id) => !document.getElementById(id)),
+      })`);
+    }
+    if (lastState?.mode === 'live' && lastState.ready && lastState.activeRun === runId
+      && lastState.measuredBbox === '20.00 × 20.00 × 20.00') {
+      throwIfErrors(pass);
+      return;
+    }
+    await sleep(100);
+  }
+  throw new Error(`Timed out waiting for ${label}: ${JSON.stringify(lastState)}`);
+}
+
+async function sliceThroughSsePass(cdp) {
+  const runId = ids.unsliced;
+  const initialCursor = payloads.unsliced.last_event_id;
+  const slicingCursor = initialCursor + 1;
+  const releaseSlicingView = deferred();
+  let initialDetailSeen = false;
+  let slicingInjected = false;
+  let completionHeld = false;
+  const pass = await createPass(cdp, {
+    url: `${base}/?run=${runId}`,
+    intercept: async (event, { errors }, sessionId) => {
+      const url = new URL(event.request.url);
+      if (url.pathname === `/api/runs/${runId}` && event.request.method === 'GET') {
+        if (!initialDetailSeen) {
+          initialDetailSeen = true;
+          return false;
+        }
+        if (!slicingInjected) {
+          slicingInjected = true;
+          await fulfill(cdp, sessionId, event.requestId, {
+            ...payloads.unsliced,
+            status: 'slicing',
+            last_event_id: slicingCursor,
+          });
+          return true;
+        }
+      }
+      if (url.pathname === `/api/runs/${runId}/events`
+        && url.searchParams.get('after') === String(slicingCursor)
+        && slicingInjected && !completionHeld) {
+        completionHeld = true;
+        await releaseSlicingView.promise;
+      }
+      assert(!errors.length, errors.join('\n'));
+      return false;
+    },
+  });
+  await waitForRun(cdp, pass, runId, 'completed not-ready run');
+  let state = await snapshot(cdp, pass.sessionId);
+  assert(state.sliceLabel === 'Slice' && !state.sliceDisabled, 'Not-ready run did not enable Slice');
+
+  await click(cdp, pass.sessionId, '#sliceBtn');
+  await waitFor(() => completionHeld, 'slice terminal followed by a held slicing-state render', timeoutMs);
+  throwIfErrors(pass);
+  assert(requestCount(pass, `/api/runs/${runId}/events?after=${initialCursor}`) > 0,
+    'Slice SSE did not start after the generation terminal cursor');
+  state = await snapshot(cdp, pass.sessionId);
+  assert(state.ready && state.measuredBbox === '20.00 × 20.00 × 20.00',
+    'Slicing status hid otherwise valid geometry');
+  assert(state.sliceDisabled && state.sliceLabel === 'Slicing…',
+    'Slicing status presented the existing receipt as slice-complete');
+  assert(state.judgeSlicer === 'slicer · not sliced' && state.judgePrintTime === 'slicing…',
+    `Slicing status retained slice-complete judge evidence: ${JSON.stringify(state)}`);
+  assert(state.exportHref === `/api/runs/${runId}/artifacts/part.step`,
+    'Slicing status removed the valid STEP export');
+
+  releaseSlicingView.resolve();
+  await waitFor(async () => {
+    throwIfErrors(pass);
+    state = await snapshot(cdp, pass.sessionId);
+    return state.ready && state.sliceLabel === 'Download G-code' && !state.sliceDisabled;
+  }, 'actual slice SSE completion and Download G-code', timeoutMs);
+  assert(state.judgeSlicer === 'slicer ✓' && state.judgePrintTime !== 'slicing…'
+    && state.judgePrintTime !== 'not sliced', 'Slice completion did not render print evidence');
+  assert(requestCount(pass, `/api/runs/${runId}/events?after=${slicingCursor}`) > 0,
+    'Held slicing-state render did not resume from the slicing event cursor');
+  throwIfErrors(pass);
+  console.log('CDP live slice pass: actual SSE completion after the generation cursor reached Download G-code; slicing state stayed non-complete');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
+async function newRunInvalidationPass(cdp) {
+  const runId = ids.ready;
+  const newRunId = 'f'.repeat(32);
+  const releaseCreate = deferred();
+  let createPaused = false;
+  let createReleased = false;
+  const pass = await createPass(cdp, {
+    url: `${base}/?run=${runId}`,
+    intercept: async (event, { errors }, sessionId) => {
+      const url = new URL(event.request.url);
+      if (url.pathname === '/api/runs' && event.request.method === 'POST' && !createReleased) {
+        createReleased = true;
+        createPaused = true;
+        await releaseCreate.promise;
+        await fulfill(cdp, sessionId, event.requestId, {
+          run_id: newRunId,
+          status: 'queued',
+          events_url: `/api/runs/${newRunId}/events`,
+        }, 202);
+        return true;
+      }
+      if (url.pathname === `/api/runs/${newRunId}` && event.request.method === 'GET') {
+        await fulfill(cdp, sessionId, event.requestId, {
+          run_id: newRunId,
+          status: 'generating',
+          receipt: null,
+          last_event_id: 0,
+        });
+        return true;
+      }
+      if (url.pathname === `/api/runs/${newRunId}/events`) {
+        await fulfill(cdp, sessionId, event.requestId, '', 200, 'text/event-stream');
+        return true;
+      }
+      assert(!errors.length, errors.join('\n'));
+      return false;
+    },
+  });
+  await waitForRun(cdp, pass, runId, 'print-ready prior run');
+  let state = await snapshot(cdp, pass.sessionId);
+  assert(state.sliceLabel === 'Download G-code' && state.exportHref?.endsWith('/part.step'),
+    'Prior run was not print-ready with STEP export');
+
+  await evaluate(cdp, pass.sessionId, `document.getElementById('composerInput').value = 'new run while old receipt is visible'`);
+  await click(cdp, pass.sessionId, '#sendBtn');
+  await waitFor(() => createPaused, 'held new-run creation');
+  state = await snapshot(cdp, pass.sessionId);
+  assert(!state.ready && state.sliceDisabled && state.sliceLabel === 'Slice',
+    'New-run submission retained prior dashboard/Slice readiness');
+  assert(!state.exportHref && state.exportDisabled === 'true',
+    'New-run submission retained the prior STEP export');
+  assert(!state.measuredBbox && !state.judgeSlicer && !state.chat.includes('All checks passed'),
+    'New-run submission retained prior measured/slice evidence');
+  await evaluate(cdp, pass.sessionId, `document.getElementById('sliceBtn').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+  await sleep(200);
+  assert(requestCount(pass, '/slice', 'POST') === 0 && requestCount(pass, '/part.gcode') === 0,
+    'Old print-ready receipt attached Slice/G-code to the pending new run');
+  const createRequest = pass.requests.find((request) => request.url === `${base}/api/runs`
+    && request.method === 'POST');
+  assert(JSON.parse(createRequest.postData).parent_run_id === runId,
+    'New run did not preserve the prior run as its parent');
+
+  releaseCreate.resolve();
+  await waitFor(() => requestCount(pass, `/api/runs/${newRunId}/events`) > 0,
+    'new-run SSE subscription');
+  await sleep(300);
+  state = await snapshot(cdp, pass.sessionId);
+  assert(!state.ready && state.sliceDisabled && !state.exportHref && !state.measuredBbox,
+    `Old export/slice/readiness attached to the new run: ${JSON.stringify(state)}`);
+  assert(requestCount(pass, '/slice', 'POST') === 0 && requestCount(pass, '/part.gcode') === 0,
+    'New-run selection requested an old-run slice or G-code artifact');
+  throwIfErrors(pass);
+  console.log('CDP transition pass: new-run submission invalidated prior export, Slice, readiness, and measured evidence');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
+async function staleReconnectPass(cdp) {
+  const staleRunId = 'a'.repeat(32);
+  const selectedRunId = ids.other;
+  const releaseStatus = deferred();
+  let detailRequests = 0;
+  let statusPaused = false;
+  const staleTerminal = {
+    ...payloads.ready,
+    run_id: staleRunId,
+    metadata: { ...payloads.ready.receipt.metadata, title: 'Stale reconnect run' },
+    receipt: { ...payloads.ready.receipt, run_id: staleRunId },
+    last_event_id: 99,
+  };
+  const pass = await createPass(cdp, {
+    url: `${base}/?run=${staleRunId}`,
+    intercept: async (event, { errors }, sessionId) => {
+      const url = new URL(event.request.url);
+      if (url.pathname === `/api/runs/${staleRunId}/events`) {
+        await cdp.send('Fetch.failRequest', {
+          requestId: event.requestId,
+          errorReason: 'ConnectionFailed',
+        }, sessionId);
+        return true;
+      }
+      if (url.pathname === `/api/runs/${staleRunId}` && event.request.method === 'GET') {
+        detailRequests += 1;
+        if (detailRequests === 1) {
+          await fulfill(cdp, sessionId, event.requestId, {
+            run_id: staleRunId,
+            status: 'generating',
+            receipt: null,
+            last_event_id: 1,
+          });
+        } else {
+          statusPaused = true;
+          await releaseStatus.promise;
+          await fulfill(cdp, sessionId, event.requestId, staleTerminal);
+        }
+        return true;
+      }
+      assert(!errors.length, errors.join('\n'));
+      return false;
+    },
+  });
+  await waitFor(() => statusPaused, 'pending stale reconnect-status request', timeoutMs);
+  await waitFor(async () => {
+    throwIfErrors(pass);
+    const state = await snapshot(cdp, pass.sessionId);
+    return state?.sessions.includes(selectedRunId);
+  }, 'sidebar containing the replacement run');
+  await click(cdp, pass.sessionId, `#sessionList .session[data-run-id="${selectedRunId}"]`);
+  await waitForRun(cdp, pass, selectedRunId, 'newly selected run');
+  releaseStatus.resolve();
+  await sleep(700);
+  const state = await snapshot(cdp, pass.sessionId);
+  assert(state.activeRun === selectedRunId && state.partName === payloads.other.receipt.metadata.title,
+    `Stale reconnect status replaced the selected run: ${JSON.stringify(state)}`);
+  assert(state.exportHref === `/api/runs/${selectedRunId}/artifacts/part.step`,
+    'Stale reconnect status changed the selected STEP export');
+  assert(requestCount(pass, `/api/runs/${staleRunId}/artifacts/part.step`) === 0,
+    'Stale reconnect status loaded the old run geometry');
+  throwIfErrors(pass);
+  console.log('CDP reconnect pass: a stale terminal status response could not replace the newly selected run');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
+async function newPartDuringLoadPass(cdp) {
+  const runId = ids.ready;
+  const releaseLoad = deferred();
+  let loadPaused = false;
+  const pass = await createPass(cdp, {
+    url: `${base}/?run=${runId}`,
+    intercept: async (event, { errors }, sessionId) => {
+      const url = new URL(event.request.url);
+      if (url.pathname === `/api/runs/${runId}` && event.request.method === 'GET' && !loadPaused) {
+        loadPaused = true;
+        await releaseLoad.promise;
+      }
+      assert(!errors.length, errors.join('\n'));
+      return false;
+    },
+  });
+  await waitFor(() => loadPaused, 'in-flight loadRun request', timeoutMs);
+  await click(cdp, pass.sessionId, '.new-part');
+  let state = await snapshot(cdp, pass.sessionId);
+  assert(!state.ready && state.sliceDisabled && !state.exportHref && !state.measuredBbox,
+    'New Part did not immediately invalidate the loading run');
+  releaseLoad.resolve();
+  await sleep(700);
+  state = await snapshot(cdp, pass.sessionId);
+  assert(!state.ready && state.sliceDisabled && !state.exportHref && !state.measuredBbox,
+    `Superseded loadRun rendered after New Part: ${JSON.stringify(state)}`);
+  assert(!state.activeRun && state.measuring === 0 && state.judgeSlicer === '',
+    'Superseded loadRun attached run identity or evidence after New Part');
+  assert(requestCount(pass, `/api/runs/${runId}/artifacts/part.step`) === 0,
+    'Superseded loadRun requested STEP after New Part');
+  throwIfErrors(pass);
+  console.log('CDP New Part pass: an in-flight load could not render or attach evidence after New Part');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
+async function receiptlessFailurePass(cdp) {
+  const runId = ids.corrupt;
+  const pass = await createPass(cdp, { url: `${base}/?run=${runId}` });
+  await waitFor(async () => {
+    throwIfErrors(pass);
+    const state = await snapshot(cdp, pass.sessionId);
+    return state?.mode === 'live' && state.status === 'run failed' && state.judgeMessage === 'corrupt receipt';
+  }, 'receipt-less corrupt run failure', timeoutMs);
+  const state = await snapshot(cdp, pass.sessionId);
+  assert(state.measuring === 0 && state.chat.includes('corrupt receipt'),
+    'Receipt-less failure left measuring UI or omitted its failure message');
+  assert(!state.ready && state.sliceDisabled && state.sliceLabel === 'Slice',
+    'Receipt-less failure enabled dashboard or Slice readiness');
+  assert(!state.exportHref && state.exportDisabled === 'true' && !state.measuredBbox,
+    'Receipt-less failure retained STEP export or measured evidence');
+  assert(!state.judgeSlicer && !state.chat.includes('Generated part.step'),
+    'Receipt-less failure fabricated slice or generation success');
+  assert(requestCount(pass, `/api/runs/${runId}/artifacts/part.step`) === 0,
+    'Receipt-less failure requested STEP geometry');
+  throwIfErrors(pass);
+  console.log('CDP failure pass: receipt-less corrupt run rendered its error and kept export/Slice/readiness disabled');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
+async function runAll() {
+  const cdp = await CdpClient.connect(await devToolsEndpoint());
+  await sliceThroughSsePass(cdp);
+  await newRunInvalidationPass(cdp);
+  await staleReconnectPass(cdp);
+  await newPartDuringLoadPass(cdp);
+  await receiptlessFailurePass(cdp);
+  cdp.socket.close();
+}
+
+runAll().catch((error) => {
+  console.error(error.stack || error);
+  process.exit(1);
+});
+NODE
+then
+  cat "${TMP}/api.log" "${TMP}/chromium.log" >&2 || true
+  exit 1
+fi
+
+if rg -q 'Uncaught (TypeError|ReferenceError|SyntaxError)|Uncaught Error:' "${TMP}/chromium.log"; then
+  rg 'Uncaught (TypeError|ReferenceError|SyntaxError)|Uncaught Error:' "${TMP}/chromium.log" >&2
+  exit 1
+fi
+
+printf '%s\n' 'live dashboard smoke passed (cursor-aware SSE slicing, transition invalidation, stale reconnect/load guards, and receipt-less failure)'

@@ -43,6 +43,11 @@ class EventBroker:
                 events.append(RunEvent(**json.loads(line)))
         return events
 
+    def latest_event_id(self, run_id: str) -> int:
+        with self._lock:
+            events = self.read(run_id)
+            return events[-1].id if events else 0
+
     def publish(
         self,
         run_id: str,
@@ -82,11 +87,12 @@ class EventBroker:
         with self._lock:
             events = self.read(run_id)
             replay = [event for event in events if event.id > last_event_id]
-            # Capture terminal state with replay and registration so reconnecting
-            # after the terminal ID cannot leave a stream waiting forever.
-            terminal_consumed = any(
-                event.id <= last_event_id and event.stage in {"completed", "failed"}
-                for event in events
+            # A consumed terminal closes the stream only when no later event
+            # exists. Slicing appends events after a generation terminal, so an
+            # initial cursor at that terminal must replay the new slice events.
+            terminal_consumed = bool(events) and (
+                events[-1].id <= last_event_id
+                and events[-1].stage in {"completed", "failed"}
             )
             self._subscribers.setdefault(run_id, []).append(subscriber)
         return replay, subscriber, terminal_consumed

@@ -102,6 +102,23 @@ def test_replay_and_subscription_are_atomic_with_publish(tmp_path, monkeypatch):
         broker.unsubscribe(run_id, subscriber)
 
 
+def test_stream_replays_events_after_consumed_generation_terminal(tmp_path):
+    broker = EventBroker(tmp_path)
+    run_id = "7" * 32
+    assert broker.latest_event_id(run_id) == 0
+    broker.publish(run_id, "queued", "Waiting")
+    generation_terminal = broker.publish(run_id, "completed", "Generation completed")
+    assert broker.latest_event_id(run_id) == generation_terminal.id
+    slicing = broker.publish(run_id, "slicing", "Slicing")
+    slice_terminal = broker.publish(run_id, "completed", "Slicing completed")
+    assert broker.latest_event_id(run_id) == slice_terminal.id
+
+    frames = list(broker.stream(run_id, last_event_id=generation_terminal.id))
+
+    assert frames == [format_sse(slicing), format_sse(slice_terminal)]
+    assert run_id not in broker._subscribers
+
+
 @pytest.mark.parametrize("stage", ["completed", "failed"])
 def test_stream_replays_persisted_terminal_and_closes(tmp_path, monkeypatch, stage):
     broker = EventBroker(tmp_path)

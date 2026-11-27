@@ -159,6 +159,77 @@ def test_slice_endpoint_uses_existing_run(tmp_path, monkeypatch):
         assert payload["status"] == "completed"
 
 
+def test_events_accept_initial_cursor_after_generation_terminal(tmp_path, monkeypatch):
+    slicing_started = threading.Event()
+    release_slicing = threading.Event()
+
+    def block_slice(results_dir, run_id):
+        slicing_started.set()
+        assert release_slicing.wait(timeout=10)
+
+    monkeypatch.setattr("harness.web.runs.slice_existing_run", block_slice)
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=FakeModel(),
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "20 mm cube"}]},
+        ).json()["run_id"]
+        wait_for_completion(client, run_id)
+        generation_events = client.get(f"/api/runs/{run_id}/events").text
+        generation_terminal_id = max(
+            int(line.removeprefix("id: "))
+            for line in generation_events.splitlines()
+            if line.startswith("id: ")
+        )
+        assert client.get(f"/api/runs/{run_id}").json()["last_event_id"] == (
+            generation_terminal_id
+        )
+        slice_response = client.post(f"/api/runs/{run_id}/slice")
+        assert slice_response.status_code == 202
+        assert slice_response.json()["last_event_id"] == generation_terminal_id
+        assert slicing_started.wait(timeout=5)
+
+        try:
+            with ThreadPoolExecutor(max_workers=1) as requests:
+                pending_events = requests.submit(
+                    client.get,
+                    f"/api/runs/{run_id}/events?after={generation_terminal_id}",
+                    headers={"Last-Event-ID": "0"},
+                )
+                release_slicing.set()
+                events = pending_events.result(timeout=10)
+        finally:
+            release_slicing.set()
+
+        assert events.status_code == 200
+        stages = [
+            json.loads(line.removeprefix("data: "))["stage"]
+            for line in events.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        assert stages == ["slicing", "completed"]
+        ids = [
+            int(line.removeprefix("id: "))
+            for line in events.text.splitlines()
+            if line.startswith("id: ")
+        ]
+        assert ids[0] > generation_terminal_id
+
+        # The header and query cursors combine by taking the later position.
+        consumed = client.get(
+            f"/api/runs/{run_id}/events?after=1",
+            headers={"Last-Event-ID": str(ids[-1])},
+        )
+        assert consumed.text == ""
+        assert client.get(f"/api/runs/{run_id}/events?after=-1").status_code == 400
+        assert client.get(f"/api/runs/{run_id}/events?after=nope").status_code == 400
+
+
 def test_receipt_artifact_is_sanitized(tmp_path):
     app = create_app(
         results_dir=tmp_path,
@@ -289,6 +360,7 @@ def test_structurally_corrupt_receipts_are_failed_and_skipped(tmp_path, contents
             "status": "failed",
             "receipt": None,
             "error": "corrupt receipt",
+            "last_event_id": 0,
         }
         listed = client.get("/api/runs").json()["runs"]
         assert [item["run_id"] for item in listed] == [valid_run_id]

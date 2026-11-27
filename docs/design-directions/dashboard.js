@@ -15,6 +15,8 @@ const state = {
   disposed: false,
   activeRunId: null,
   eventSource: null,
+  eventCursor: 0,
+  runStatus: null,
   messages: [],
 };
 
@@ -203,7 +205,7 @@ function validateReceipt(receipt) {
   return receipt;
 }
 
-function receiptEvidence(receipt) {
+function receiptEvidence(receipt, status = 'completed') {
   const execution = receipt?.execution;
   const measurement = execution?.measurement;
   const dfam = execution?.dfam ?? receipt?.print_verdict?.dfam;
@@ -216,12 +218,13 @@ function receiptEvidence(receipt) {
   const dfamValid = dfam?.dfam_pass === true
     && dfam?.fits_bed === true
     && (dfam.hard_warnings?.length ?? 0) === 0;
-  const sliced = verdict?.slicer?.returncode === 0
+  const sliced = status !== 'slicing' && verdict?.slicer?.returncode === 0
     && Number.isFinite(verdict?.print_time_seconds)
     && Boolean(verdict?.slicer?.stl_sha256)
     && Boolean(verdict?.slicer?.gcode_sha256);
-  const printValid = verdict?.print_ready === true && sliced;
+  const printValid = status !== 'slicing' && verdict?.print_ready === true && sliced;
 
+  if (status === 'slicing') return { label: 'Slicing…', tone: 'pending', kernelValid, sliced, printValid };
   if (execution?.ok !== true) return { label: 'Execution failed', tone: 'fail', kernelValid, sliced, printValid };
   if (!kernelValid) return { label: 'Measurement failed', tone: 'fail', kernelValid, sliced, printValid };
   if (!dfamValid) return { label: 'DfAM checks failed', tone: 'fail', kernelValid, sliced, printValid };
@@ -275,7 +278,7 @@ function renderSidebar(runs) {
   $('sessionCount').textContent = String(list.children.length);
 }
 
-function renderJudgeReceipt(receipt, evidence) {
+function renderJudgeReceipt(receipt, evidence, status) {
   const message = $('judgeMessage');
   message.textContent = 'Generated part.step. Geometry and judge evidence are measured locally.';
 
@@ -301,7 +304,9 @@ function renderJudgeReceipt(receipt, evidence) {
 
   const measurement = receipt.execution?.measurement;
   const volume = formatNumber(measurement?.volume_mm3 / 1000);
-  const duration = formatDuration(receipt.print_verdict?.print_time_seconds);
+  const duration = status === 'slicing'
+    ? 'slicing…'
+    : formatDuration(receipt.print_verdict?.print_time_seconds);
   const code = details.querySelector('.receipt-code');
   code.innerHTML = `
     <div><span class="k">{</span></div>
@@ -314,6 +319,7 @@ function renderJudgeReceipt(receipt, evidence) {
 }
 
 function renderRunFailure(receipt) {
+  ensureJudgeEvidence();
   state.receipt = receipt;
   state.messages = [...(receipt.metadata?.messages || [])];
   const title = receipt.metadata?.title || 'Untitled part';
@@ -336,22 +342,55 @@ function renderRunFailure(receipt) {
   setDashboardReady(false);
 }
 
+function ensureJudgeEvidence() {
+  if ($('judgeMessage') && $('judgeReceipt')) return;
+  const finalMessage = appendMessage('stark', '');
+  finalMessage.querySelector('.bubble').id = 'judgeMessage';
+  const receiptHost = document.createElement('div');
+  receiptHost.id = 'judgeReceipt';
+  finalMessage.querySelector('.message-body').append(receiptHost);
+}
+
+function renderReceiptlessFailure(message) {
+  ensureJudgeEvidence();
+  $('partName').textContent = 'Untitled part';
+  $('partMeta').textContent = 'run failed · no receipt';
+  $('revPill').textContent = 'rev —';
+  $('viewportStatus').textContent = 'run failed';
+  $('viewportStatus').parentElement.dataset.tone = 'fail';
+  $('partChecks').replaceChildren();
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  $('partChecks').dataset.tone = 'fail';
+  $('partChecks').append(dot, document.createTextNode('Run failed'));
+  $('judgeMessage').textContent = message;
+  $('judgeReceipt').replaceChildren();
+  $('chatScroll').replaceChildren();
+  appendMessage('stark', message);
+  $('exportStepBtn').removeAttribute('href');
+  $('exportStepBtn').setAttribute('aria-disabled', 'true');
+  setSliceReady(false);
+  setDashboardReady(false);
+}
+
 function renderChat(receipt) {
   $('chatScroll').replaceChildren();
   const messages = receipt.metadata?.messages || [];
   for (const message of messages) appendMessage(message.role, message.content);
-  if (receipt.execution?.ok === true) {
-    appendMessage('stark', 'Generated part.step. Geometry and judge evidence are measured locally.');
-  } else {
-    const error = receipt.execution?.error;
-    appendMessage('stark', `${error?.code || 'run_failed'}: ${error?.message || 'Generation failed'}`);
-  }
+  const finalMessage = appendMessage('stark', receipt.execution?.ok === true
+    ? 'Generated part.step. Geometry and judge evidence are measured locally.'
+    : `${receipt.execution?.error?.code || 'run_failed'}: ${receipt.execution?.error?.message || 'Generation failed'}`);
+  finalMessage.querySelector('.bubble').id = 'judgeMessage';
+  const receiptHost = document.createElement('div');
+  receiptHost.id = 'judgeReceipt';
+  finalMessage.querySelector('.message-body').append(receiptHost);
 }
 
-function renderReceipt(receipt) {
+function renderReceipt(receipt, status = 'completed') {
+  ensureJudgeEvidence();
   state.receipt = receipt;
   const measurement = receipt.execution?.measurement;
-  const evidence = receiptEvidence(receipt);
+  const evidence = receiptEvidence(receipt, status);
   const title = receipt.metadata?.title || 'Untitled part';
   const box = bboxText(measurement);
 
@@ -378,10 +417,12 @@ function renderReceipt(receipt) {
 
   state.messages = [...(receipt.metadata?.messages || [])];
   $('exportStepBtn').href = artifactUrl(receipt.run_id, 'part.step');
-  renderJudgeReceipt(receipt, evidence);
+  $('exportStepBtn').setAttribute('aria-disabled', 'false');
+  renderJudgeReceipt(receipt, evidence, status);
 }
 
 function clearEvidence() {
+  ensureJudgeEvidence();
   state.receipt = null;
   state.geometryGeneration = null;
   state.mockSliced = false;
@@ -406,7 +447,8 @@ function clearEvidence() {
   $('viewportPrintTime').textContent = 'not sliced';
   $('judgeMessage').textContent = 'Waiting for measured geometry and judge evidence…';
   $('judgeReceipt').replaceChildren();
-  renderSidebar([]);
+  $('exportStepBtn').removeAttribute('href');
+  $('exportStepBtn').setAttribute('aria-disabled', 'true');
 }
 
 function clearViewerError() {
@@ -446,95 +488,140 @@ async function loadSample() {
   }
 }
 
+function isCurrentRun(generation, runId) {
+  return !state.disposed
+    && generation === state.loadGeneration
+    && state.activeRunId === runId;
+}
+
+function beginRunTransition() {
+  closeEventSource();
+  const generation = ++state.loadGeneration;
+  state.activeRunId = null;
+  state.eventCursor = 0;
+  state.runStatus = null;
+  clearEvidence();
+  clearViewerError();
+  setDashboardReady(false);
+  return generation;
+}
+
 async function loadRecentRuns() {
-  const response = await fetch('/api/runs?limit=20');
-  if (!response.ok) return;
-  const payload = await response.json();
-  if (!Array.isArray(payload.runs)) return;
-  renderSidebar(payload.runs);
+  const generation = state.loadGeneration;
+  const runId = state.activeRunId;
+  try {
+    const response = await fetch('/api/runs?limit=20');
+    if (!isCurrentRun(generation, runId)) return;
+    if (!response.ok) return;
+    const payload = await response.json();
+    if (!isCurrentRun(generation, runId)) return;
+    if (Array.isArray(payload.runs)) renderSidebar(payload.runs);
+  } catch {
+    // Sidebar refresh is ancillary to the selected run's evidence.
+  }
 }
 
 async function selectRun(runId) {
   if (state.mode === 'live') await loadRun(runId);
 }
 
-function closeEventSource() {
-  if (state.eventSource) {
-    state.eventSource.close();
-    state.eventSource = null;
-  }
+function closeEventSource(source = state.eventSource) {
+  if (!source) return;
+  source.close();
+  if (state.eventSource === source) state.eventSource = null;
 }
 
-function subscribeToRun(runId) {
+function subscribeToRun(runId, afterEventId = state.eventCursor) {
   closeEventSource();
-  state.activeRunId = runId;
-  const source = new EventSource(`/api/runs/${runId}/events`);
+  if (state.activeRunId !== runId) return null;
+  const cursor = Number.isInteger(afterEventId) && afterEventId >= 0 ? afterEventId : 0;
+  state.eventCursor = cursor;
+  const query = cursor > 0 ? `?after=${cursor}` : '';
+  const source = new EventSource(`/api/runs/${runId}/events${query}`);
   state.eventSource = source;
+  const isCurrent = () => state.eventSource === source && state.activeRunId === runId;
   source.addEventListener('stage', (event) => {
+    if (!isCurrent()) return;
     let payload;
     try {
       payload = JSON.parse(event.data);
     } catch {
       return;
     }
+    if (!isCurrent()) return;
+    const eventId = Number(event.lastEventId || payload.id);
+    if (Number.isInteger(eventId) && eventId >= 0) state.eventCursor = eventId;
+    state.runStatus = payload.stage;
     $('viewportStatus').textContent = payload.message;
     const measuringText = $('chatScroll').querySelector('.measuring .t');
     if (measuringText) measuringText.textContent = payload.message;
-    if (payload.stage === 'completed') {
-      closeEventSource();
-      loadRun(runId).catch(() => {});
-    }
-    if (payload.stage === 'failed') {
-      closeEventSource();
-      loadRun(runId, payload.message).catch(() => {});
+    if (payload.stage === 'slicing') setSliceReady(false, 'Slicing…');
+    if (payload.stage === 'completed' || payload.stage === 'failed') {
+      closeEventSource(source);
+      loadRun(runId, payload.stage === 'failed' ? payload.message : '').catch(() => {});
     }
   });
   source.onerror = () => {
+    if (!isCurrent()) return;
     $('viewportStatus').textContent = 'reconnecting…';
     fetch(`/api/runs/${runId}`)
-      .then((response) => response.ok ? response.json() : null)
+      .then((response) => {
+        if (!isCurrent()) return null;
+        return response.ok ? response.json() : null;
+      })
       .then((payload) => {
+        if (!isCurrent()) return;
         if (payload?.status === 'completed' || payload?.status === 'failed') {
-          closeEventSource();
-          loadRun(runId).catch(() => {});
+          closeEventSource(source);
+          loadRun(runId, payload.error || '').catch(() => {});
         }
       })
       .catch(() => {});
   };
+  return source;
 }
 
-async function createRun() {
+async function createRun(parentRunId, generation) {
+  if (!isCurrentRun(generation, null)) return null;
   const response = await fetch('/api/runs', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       messages: state.messages,
-      parent_run_id: state.activeRunId,
+      parent_run_id: parentRunId,
       slice: false,
     }),
   });
+  if (!isCurrentRun(generation, null)) return null;
   if (!response.ok) throw new Error(`Run creation failed: ${response.status}`);
   const payload = await response.json();
+  if (!isCurrentRun(generation, null)) return null;
   state.activeRunId = payload.run_id;
+  state.runStatus = payload.status;
   subscribeToRun(payload.run_id);
   return payload.run_id;
 }
 
 async function loadRun(runId, eventError = '') {
-  closeEventSource();
+  const generation = beginRunTransition();
   state.activeRunId = runId;
-  const generation = ++state.loadGeneration;
-  clearEvidence();
-  clearViewerError();
-  setDashboardReady(false);
   $('viewportStatus').textContent = 'loading run…';
   try {
     const response = await fetch(`/api/runs/${runId}`);
-    assertCurrentLoad(generation);
+    if (!isCurrentRun(generation, runId)) return null;
     if (!response.ok) throw new Error(`Run request failed: ${response.status}`);
     const payload = await response.json();
-    assertCurrentLoad(generation);
+    if (!isCurrentRun(generation, runId)) return null;
+    state.runStatus = payload.status;
+    state.eventCursor = Number.isInteger(payload.last_event_id) && payload.last_event_id >= 0
+      ? payload.last_event_id
+      : state.eventCursor;
     if (!payload.receipt) {
+      if (payload.status === 'failed') {
+        renderReceiptlessFailure(payload.error || eventError || 'The run failed without a receipt.');
+        await loadRecentRuns();
+        return false;
+      }
       $('viewportStatus').textContent = payload.status || 'run active';
       if (['queued', 'generating', 'executing', 'retrying', 'slicing'].includes(payload.status)) {
         subscribeToRun(runId);
@@ -544,8 +631,8 @@ async function loadRun(runId, eventError = '') {
 
     const receipt = payload.receipt;
     if (receipt.execution?.ok !== true) {
-      renderRunFailure(receipt);
       renderChat(receipt);
+      renderRunFailure(receipt);
       if (eventError) appendMessage('stark', eventError);
       await loadRecentRuns();
       return false;
@@ -554,18 +641,27 @@ async function loadRun(runId, eventError = '') {
     validateReceipt(receipt);
     if (!state.viewer) throw new Error('The CAD viewer is unavailable.');
     await state.viewer.loadStep(artifactUrl(runId, 'part.step'));
-    assertCurrentLoad(generation);
-    renderReceipt(receipt);
+    if (!isCurrentRun(generation, runId)) return null;
     renderChat(receipt);
+    renderReceipt(receipt, payload.status);
     if (eventError) appendMessage('stark', eventError);
     clearViewerError();
     state.geometryGeneration = generation;
-    setSliceReady(true);
     setDashboardReady(true);
+    if (payload.status === 'slicing') {
+      setSliceReady(false, 'Slicing…');
+      appendMessage('stark', 'Slicing with PrusaSlicer…');
+      subscribeToRun(runId);
+    } else {
+      setSliceReady(
+        true,
+        receipt.print_verdict?.print_ready === true ? 'Download G-code' : 'Slice',
+      );
+    }
     await loadRecentRuns();
     return true;
   } catch (error) {
-    if (state.disposed || error?.name === 'AbortError' || generation !== state.loadGeneration) return null;
+    if (!isCurrentRun(generation, runId) || error?.name === 'AbortError') return null;
     setDashboardReady(false);
     showViewerError(error?.message || 'The run could not be loaded.');
     return false;
@@ -688,8 +784,16 @@ function setupChat() {
     const measuring = appendMeasuring();
     try {
       if (state.mode === 'live') {
+        const parentRunId = state.activeRunId;
         state.messages.push({ role: 'user', content });
-        await createRun();
+        const generation = beginRunTransition();
+        try {
+          const runId = await createRun(parentRunId, generation);
+          if (!runId) measuring.remove();
+        } catch (error) {
+          measuring.remove();
+          if (isCurrentRun(generation, null)) showViewerError(error.message);
+        }
       } else {
         await new Promise((resolve) => setTimeout(resolve, 900));
         if (state.disposed) return;
@@ -702,7 +806,7 @@ function setupChat() {
       }
     } catch (error) {
       measuring.remove();
-      showViewerError(error.message);
+      if (state.mode !== 'live') showViewerError(error.message);
     }
   };
 
@@ -716,6 +820,15 @@ function setupChat() {
 }
 
 function downloadGcode() {
+  if (
+    state.mode === 'live'
+    && (
+      !state.activeRunId
+      || state.receipt?.run_id !== state.activeRunId
+      || state.receipt?.print_verdict?.print_ready !== true
+      || state.runStatus === 'slicing'
+    )
+  ) return;
   const href = state.mode === 'live' && state.activeRunId
     ? artifactUrl(state.activeRunId, 'part.gcode')
     : `${SAMPLE_BASE}part.gcode`;
@@ -725,11 +838,12 @@ function downloadGcode() {
   link.click();
 }
 
-function setSliceReady(ready) {
+function setSliceReady(ready, label = null) {
   const button = $('sliceBtn');
   button.disabled = !ready;
   button.setAttribute('aria-disabled', String(!ready));
-  if (!ready) button.querySelector('span').textContent = 'Slice';
+  if (label) button.querySelector('span').textContent = label;
+  else if (!ready) button.querySelector('span').textContent = 'Slice';
 }
 
 function setupActions() {
@@ -737,24 +851,31 @@ function setupActions() {
     const generation = state.loadGeneration;
     if (
       state.disposed || !state.receipt || state.geometryGeneration !== generation
-      || generation !== state.loadGeneration
+      || generation !== state.loadGeneration || state.runStatus === 'slicing'
     ) return;
     if (state.mode === 'live') {
+      if (state.receipt.run_id !== state.activeRunId) return;
       if (state.receipt.print_verdict?.print_ready === true) {
         downloadGcode();
         return;
       }
       if (!state.activeRunId) return;
+      const runId = state.activeRunId;
       $('sliceBtn').disabled = true;
       $('sliceBtn').querySelector('span').textContent = 'Slicing…';
       try {
-        const response = await fetch(`/api/runs/${state.activeRunId}/slice`, { method: 'POST' });
+        const response = await fetch(`/api/runs/${runId}/slice`, { method: 'POST' });
+        if (!isCurrentRun(generation, runId)) return;
         if (!response.ok) throw new Error(`Slice request failed: ${response.status}`);
-        subscribeToRun(state.activeRunId);
+        const payload = await response.json();
+        if (!isCurrentRun(generation, runId)) return;
+        state.runStatus = 'slicing';
+        state.eventCursor = Number.isInteger(payload.last_event_id) && payload.last_event_id >= 0
+          ? payload.last_event_id
+          : state.eventCursor;
+        subscribeToRun(runId);
       } catch (error) {
-        if (state.receipt && state.geometryGeneration === state.loadGeneration) {
-          setSliceReady(true);
-        }
+        if (!isCurrentRun(generation, runId)) return;
         showViewerError(error.message);
       }
       return;
@@ -776,10 +897,8 @@ function setupActions() {
   });
 
   document.querySelector('.new-part').addEventListener('click', () => {
-    closeEventSource();
-    state.activeRunId = null;
+    beginRunTransition();
     state.messages = [];
-    state.receipt = null;
     $('chatScroll').replaceChildren();
     $('composerInput').value = '';
     $('composerInput').focus();
