@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Stark — CAD Viewer Prototype</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/ibm-plex-sans@latest/index.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/ibm-plex-mono@latest/index.css">
 <script type="importmap">
@@ -584,6 +585,7 @@
   const errorBanner = $('errorBanner');
   const errorText = $('errorText');
   let currentFileName = '';
+  let openGeneration = 0;
 
   const viewer = createCadViewer(viewport, {
     onStatus: (status) => {
@@ -599,7 +601,7 @@
 
   function formatNumber(value, digits = 2) {
     return Number.isFinite(value)
-      ? value.toLocaleString(undefined, { maximumFractionDigits: digits })
+      ? value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })
       : '—';
   }
 
@@ -630,20 +632,32 @@
     errorBanner.classList.add('visible');
   }
 
+  function isCurrentOpen(generation) {
+    return generation === openGeneration;
+  }
+
   async function openFile(file) {
     if (!file) return;
+    const generation = ++openGeneration;
+    let ignoredCompletion = false;
     clearError();
     currentFileName = file.name;
     loadingState.classList.add('visible');
     loadingStatus.textContent = 'Reading geometry…';
     try {
       const stats = await viewer.loadFile(file);
+      if (!isCurrentOpen(generation)) return;
       updateStats(file, file.name.split('.').pop().toUpperCase(), stats);
     } catch (error) {
+      if (!isCurrentOpen(generation) || error?.name === 'AbortError') {
+        ignoredCompletion = true;
+        return;
+      }
       console.error(error);
       showError(error?.message || 'The file could not be opened.');
       $('fileState').lastElementChild.textContent = 'Could not read file';
     } finally {
+      if (!isCurrentOpen(generation) || ignoredCompletion) return;
       loadingState.classList.remove('visible');
       fileInput.value = '';
     }
@@ -725,16 +739,22 @@
 
   const sample = new URLSearchParams(location.search).get('sample');
   if (sample) {
+    const generation = ++openGeneration;
     fetch(sample)
       .then((response) => {
+        if (!isCurrentOpen(generation)) throw new DOMException('The sample load was superseded.', 'AbortError');
         if (!response.ok) throw new Error(`Sample request failed: ${response.status}`);
         return response.blob();
       })
       .then((blob) => {
+        if (!isCurrentOpen(generation)) throw new DOMException('The sample load was superseded.', 'AbortError');
         const file = new File([blob], sample.split('/').pop() || 'sample.step', { type: blob.type });
         return openFile(file);
       })
-      .catch((error) => showError(error.message));
+      .catch((error) => {
+        if (!isCurrentOpen(generation) || error?.name === 'AbortError') return;
+        showError(error.message);
+      });
   }
 
   window.__viewerReady = true;

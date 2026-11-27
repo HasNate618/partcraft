@@ -9,6 +9,7 @@ const state = {
   factsVisible: true,
   mockSliced: false,
   loadGeneration: 0,
+  geometryGeneration: null,
   lastError: '',
   disposed: false,
 };
@@ -31,6 +32,165 @@ function formatDuration(seconds) {
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   return `${hours} h ${minutes % 60} min`;
+}
+
+function isRecord(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function requireRecord(value, label) {
+  if (!isRecord(value)) throw new Error(`Invalid receipt: ${label} must be an object.`);
+  return value;
+}
+
+function requireBoolean(value, label) {
+  if (typeof value !== 'boolean') throw new Error(`Invalid receipt: ${label} must be a boolean.`);
+  return value;
+}
+
+function requireFinite(value, label, { positive = false, signed = false } = {}) {
+  if (!Number.isFinite(value) || (!signed && !positive && value < 0) || (positive && value <= 0)) {
+    const expectation = signed ? 'finite' : positive ? 'finite positive' : 'finite non-negative';
+    throw new Error(`Invalid receipt: ${label} must be a ${expectation} number.`);
+  }
+  return value;
+}
+
+function requireVector(value, label, { positive = false, signed = false } = {}) {
+  if (!Array.isArray(value) || value.length !== 3) {
+    throw new Error(`Invalid receipt: ${label} must contain three numbers.`);
+  }
+  value.forEach((entry) => requireFinite(entry, label, { positive, signed }));
+  return value;
+}
+
+function requireWarnings(value, label) {
+  if (!Array.isArray(value) || value.some((warning) => typeof warning !== 'string')) {
+    throw new Error(`Invalid receipt: ${label} must be an array of strings.`);
+  }
+  return value;
+}
+
+function validateDfam(dfam, label) {
+  requireRecord(dfam, label);
+  if (typeof dfam.profile !== 'string' || !dfam.profile.trim()) {
+    throw new Error(`Invalid receipt: ${label}.profile must be a non-empty string.`);
+  }
+  const bbox = requireVector(dfam.bbox_mm, `${label}.bbox_mm`, { positive: true });
+  const bed = requireVector(dfam.bed_mm, `${label}.bed_mm`, { positive: true });
+  const fitsBed = requireBoolean(dfam.fits_bed, `${label}.fits_bed`);
+  const passed = requireBoolean(dfam.dfam_pass, `${label}.dfam_pass`);
+  const warnings = requireWarnings(dfam.hard_warnings, `${label}.hard_warnings`);
+  requireFinite(dfam.minimum_wall_threshold_mm, `${label}.minimum_wall_threshold_mm`, { positive: true });
+  requireFinite(dfam.minimum_hole_threshold_mm, `${label}.minimum_hole_threshold_mm`, { positive: true });
+  for (const field of ['min_wall_mm', 'min_hole_diameter_mm']) {
+    if (dfam[field] != null) requireFinite(dfam[field], `${label}.${field}`);
+  }
+  if (passed !== (warnings.length === 0)) {
+    throw new Error(`Invalid receipt: ${label}.dfam_pass conflicts with its warnings.`);
+  }
+  if (fitsBed !== bbox.every((extent, axis) => extent <= bed[axis] + 1e-6)) {
+    throw new Error(`Invalid receipt: ${label}.fits_bed conflicts with its bounds.`);
+  }
+  return dfam;
+}
+
+function validatePrintVerdict(verdict, dfam) {
+  if (verdict == null) return;
+  requireRecord(verdict, 'print_verdict');
+  const printReady = requireBoolean(verdict.print_ready, 'print_verdict.print_ready');
+  const warnings = requireWarnings(verdict.hard_warnings, 'print_verdict.hard_warnings');
+  validateDfam(verdict.dfam, 'print_verdict.dfam');
+  if (!isRecord(verdict.metrics)) {
+    throw new Error('Invalid receipt: print_verdict.metrics must be an object.');
+  }
+  if (!Number.isInteger(verdict.gcode_bytes) || verdict.gcode_bytes < 0) {
+    throw new Error('Invalid receipt: print_verdict.gcode_bytes must be a non-negative integer.');
+  }
+  if (verdict.print_time_seconds != null) {
+    requireFinite(verdict.print_time_seconds, 'print_verdict.print_time_seconds');
+  }
+  for (const field of ['filament_volume_mm3', 'support_overhead']) {
+    if (verdict[field] != null) requireFinite(verdict[field], `print_verdict.${field}`);
+  }
+
+  const slicer = requireRecord(verdict.slicer, 'print_verdict.slicer');
+  if (!Number.isInteger(slicer.returncode)) {
+    throw new Error('Invalid receipt: print_verdict.slicer.returncode must be an integer.');
+  }
+  for (const field of ['version', 'stdout', 'stderr']) {
+    if (typeof slicer[field] !== 'string') {
+      throw new Error(`Invalid receipt: print_verdict.slicer.${field} must be a string.`);
+    }
+  }
+  for (const field of ['profile_sha256', 'stl_sha256', 'gcode_sha256']) {
+    const hash = slicer[field];
+    if (hash != null && (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash))) {
+      throw new Error(`Invalid receipt: print_verdict.slicer.${field} must be a SHA-256 hash or null.`);
+    }
+  }
+  if (verdict.gcode_bytes > 0 && !slicer.gcode_sha256) {
+    throw new Error('Invalid receipt: non-empty G-code requires a G-code SHA-256 hash.');
+  }
+  if (printReady && (
+    !dfam.dfam_pass || !dfam.fits_bed || warnings.length > 0
+    || !verdict.dfam.dfam_pass || !verdict.dfam.fits_bed || verdict.dfam.hard_warnings.length > 0
+    || slicer.returncode !== 0 || verdict.gcode_bytes === 0
+    || !slicer.stl_sha256 || !slicer.gcode_sha256
+    || !Number.isFinite(verdict.print_time_seconds)
+  )) {
+    throw new Error('Invalid receipt: print_ready conflicts with the print evidence.');
+  }
+}
+
+function validateReceipt(receipt) {
+  requireRecord(receipt, 'root');
+  if (receipt.schema_version !== 3) {
+    throw new Error('Invalid receipt: schema_version must be 3.');
+  }
+  const execution = requireRecord(receipt.execution, 'execution');
+  if (execution.ok !== true) {
+    throw new Error('Invalid receipt: execution was not successful.');
+  }
+  if (typeof execution.step_path !== 'string' || !execution.step_path.trim()) {
+    throw new Error('Invalid receipt: execution.step_path must be a non-empty string.');
+  }
+  const measurement = requireRecord(execution.measurement, 'execution.measurement');
+  if (measurement.valid !== true || measurement.watertight !== true || measurement.solid_count !== 1) {
+    throw new Error('Invalid receipt: execution must contain one valid watertight solid.');
+  }
+  if (measurement.units !== 'mm') {
+    throw new Error('Invalid receipt: measurement units must be millimetres.');
+  }
+  requireFinite(measurement.volume_mm3, 'execution.measurement.volume_mm3', { positive: true });
+  requireFinite(measurement.area_mm2, 'execution.measurement.area_mm2', { positive: true });
+  for (const field of ['face_count', 'hole_count', 'cylinder_count']) {
+    if (!Number.isInteger(measurement[field]) || measurement[field] < 0) {
+      throw new Error(`Invalid receipt: execution.measurement.${field} must be a non-negative integer.`);
+    }
+  }
+  const bbox = requireRecord(measurement.bbox_mm, 'execution.measurement.bbox_mm');
+  const dimensions = ['x', 'y', 'z'].map((axis) =>
+    requireFinite(bbox[axis], `execution.measurement.bbox_mm.${axis}`, { positive: true }));
+  const min = requireVector(bbox.min, 'execution.measurement.bbox_mm.min', { signed: true });
+  const max = requireVector(bbox.max, 'execution.measurement.bbox_mm.max', { signed: true });
+  dimensions.forEach((extent, axis) => {
+    if (Math.abs((max[axis] - min[axis]) - extent) > Math.max(1e-6, extent * 1e-6)) {
+      throw new Error('Invalid receipt: bounding-box dimensions conflict with its limits.');
+    }
+  });
+  if (receipt.metadata != null) {
+    requireRecord(receipt.metadata, 'metadata');
+    if (receipt.metadata.title != null && typeof receipt.metadata.title !== 'string') {
+      throw new Error('Invalid receipt: metadata.title must be a string.');
+    }
+  }
+  const dfam = validateDfam(execution.dfam, 'execution.dfam');
+  if (!Object.hasOwn(receipt, 'print_verdict')) {
+    throw new Error('Invalid receipt: print_verdict is required.');
+  }
+  validatePrintVerdict(receipt.print_verdict, dfam);
+  return receipt;
 }
 
 function receiptEvidence(receipt) {
@@ -167,6 +327,9 @@ function renderReceipt(receipt) {
 
 function clearEvidence() {
   state.receipt = null;
+  state.geometryGeneration = null;
+  state.mockSliced = false;
+  setSliceReady(false);
   $('partName').textContent = 'Mounting plate';
   $('partMeta').textContent = 'part.step · awaiting evidence';
   $('partChecks').replaceChildren();
@@ -208,11 +371,14 @@ async function loadSample() {
     if (!response.ok) throw new Error(`Receipt request failed: ${response.status}`);
     const receipt = await response.json();
     assertCurrentLoad(generation);
+    validateReceipt(receipt);
     if (!state.viewer) throw new Error('The CAD viewer is unavailable.');
     await state.viewer.loadStep(`${SAMPLE_BASE}part.step`);
     assertCurrentLoad(generation);
     renderReceipt(receipt);
     clearViewerError();
+    state.geometryGeneration = generation;
+    setSliceReady(true);
     setDashboardReady(true);
     return true;
   } catch (error) {
@@ -225,6 +391,8 @@ async function loadSample() {
 
 function showViewerError(message) {
   state.lastError = message;
+  state.geometryGeneration = null;
+  setSliceReady(false);
   $('viewerError').textContent = message;
   $('viewerError').classList.add('visible');
   $('viewportStatus').textContent = 'viewer error';
@@ -361,8 +529,20 @@ function downloadGcode() {
   link.click();
 }
 
+function setSliceReady(ready) {
+  const button = $('sliceBtn');
+  button.disabled = !ready;
+  button.setAttribute('aria-disabled', String(!ready));
+  if (!ready) button.querySelector('span').textContent = 'Slice';
+}
+
 function setupActions() {
   $('sliceBtn').addEventListener('click', async () => {
+    const generation = state.loadGeneration;
+    if (
+      state.disposed || !state.receipt || state.geometryGeneration !== generation
+      || generation !== state.loadGeneration
+    ) return;
     if (state.mockSliced) {
       downloadGcode();
       return;
@@ -370,9 +550,12 @@ function setupActions() {
     $('sliceBtn').disabled = true;
     $('sliceBtn').querySelector('span').textContent = 'Slicing…';
     await new Promise((resolve) => setTimeout(resolve, 900));
-    if (state.disposed) return;
+    if (
+      state.disposed || generation !== state.loadGeneration
+      || state.geometryGeneration !== generation || !state.receipt
+    ) return;
     state.mockSliced = true;
-    $('sliceBtn').disabled = false;
+    setSliceReady(true);
     $('sliceBtn').querySelector('span').textContent = 'Download G-code';
   });
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { validateRenderableGeometry } from './geometry-validation.js';
 
 let sharedOcctPromise = null;
 let sharedOcctScript = null;
@@ -130,40 +131,42 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
 
   function validateGeometry(geometry) {
     const positions = geometry.getAttribute('position');
-    if (!positions?.count || positions.count < 3) {
-      throw new Error('The model contains no renderable triangles.');
-    }
-    for (const value of positions.array) {
-      if (!Number.isFinite(value)) {
-        throw new Error('The model contains non-finite vertex coordinates.');
-      }
-    }
     const indices = geometry.getIndex();
-    if (indices && indices.count < 3) {
-      throw new Error('The model contains no renderable triangles.');
-    }
+    const validation = validateRenderableGeometry(positions?.array, indices?.array);
+    geometry.boundingBox = new THREE.Box3(
+      new THREE.Vector3(...validation.bounds.min),
+      new THREE.Vector3(...validation.bounds.max),
+    );
+    geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
+    return validation;
+  }
+
+  function renderableModelBox() {
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    model.traverse((object) => {
+      if (object.isMesh) box.union(object.geometry.boundingBox);
+    });
+    return box;
   }
 
   function validateModel(meshCount, triangleCount) {
     if (meshCount < 1 || triangleCount < 1) {
       throw new Error('The model contains no renderable meshes or triangles.');
     }
-    model.updateMatrixWorld(true);
-    modelBox = new THREE.Box3().setFromObject(model);
+    modelBox = renderableModelBox();
     const size = modelBox.getSize(new THREE.Vector3());
     const bounds = [...modelBox.min.toArray(), ...modelBox.max.toArray(), ...size.toArray()];
     if (modelBox.isEmpty() || bounds.some((value) => !Number.isFinite(value))) {
       throw new Error('The model has empty or non-finite bounds.');
     }
-    if (size.x <= 0 || size.y <= 0 || size.z <= 0) {
+    if (size.x <= 0 && size.y <= 0 && size.z <= 0) {
       throw new Error('The model has degenerate bounds.');
     }
   }
 
   function addMesh(geometry, color = clayColor) {
-    validateGeometry(geometry);
-    geometry.computeBoundingBox();
-    geometry.computeBoundingSphere();
+    const validation = validateGeometry(geometry);
     if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
 
     const material = new THREE.MeshStandardMaterial({
@@ -183,11 +186,11 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
     mesh.add(edges);
     mesh.userData.edges = edges;
     model.add(mesh);
+    return validation;
   }
 
   function normalizeModel() {
-    model.updateMatrixWorld(true);
-    modelBox = new THREE.Box3().setFromObject(model);
+    modelBox = renderableModelBox();
     const size = modelBox.getSize(new THREE.Vector3());
     const maxSize = Math.max(size.x, size.y, size.z) || 1;
     makeGrid(maxSize);
@@ -197,6 +200,9 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
 
   function fit() {
     if (!model || modelBox.isEmpty()) return;
+    const dampingEnabled = controls.enableDamping;
+    controls.enableDamping = false;
+    controls.update();
     const center = modelBox.getCenter(new THREE.Vector3());
     const size = modelBox.getSize(new THREE.Vector3());
     const verticalFov = THREE.MathUtils.degToRad(camera.fov);
@@ -211,6 +217,7 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
     camera.updateProjectionMatrix();
     controls.target.copy(center);
     controls.update();
+    controls.enableDamping = dampingEnabled;
   }
 
   function zoom(factor) {
@@ -282,21 +289,30 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
       for (const source of result.meshes) {
         const positions = source.attributes?.position?.array;
         if (!positions?.length) continue;
+        const indices = source.index?.array ?? source.attributes?.index?.array;
+        const sourceGeometry = validateRenderableGeometry(positions, indices);
         const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        const completeVertexCount = indices == null
+          ? sourceGeometry.completeTriangleCount * 9
+          : positions.length;
+        const completeIndexCount = indices == null ? 0 : sourceGeometry.completeTriangleCount * 3;
+        geometry.setAttribute(
+          'position',
+          new THREE.Float32BufferAttribute(positions.slice(0, completeVertexCount), 3),
+        );
         const normals = source.attributes?.normal?.array;
         if (normals?.length) {
-          geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+          geometry.setAttribute(
+            'normal',
+            new THREE.Float32BufferAttribute(normals.slice(0, completeVertexCount), 3),
+          );
         }
-        const indices = source.index?.array ?? source.attributes?.index?.array;
         if (indices?.length) {
-          geometry.setIndex(new THREE.BufferAttribute(Uint32Array.from(indices), 1));
+          geometry.setIndex(Array.from(indices.slice(0, completeIndexCount)));
         }
-        addMesh(geometry);
+        const validation = addMesh(geometry);
         meshCount += 1;
-        triangleCount += Math.floor(geometry.index
-          ? geometry.index.count / 3
-          : geometry.getAttribute('position').count / 3);
+        triangleCount += validation.triangleCount;
         faceCount += source.brep_faces?.length ?? 0;
       }
       assertActiveLoad(generation);
@@ -318,11 +334,10 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
     model = new THREE.Group();
     model.name = 'STL model';
     scene.add(model);
+    let validation;
     try {
-      addMesh(geometry);
-      validateModel(1, Math.floor(geometry.index
-        ? geometry.index.count / 3
-        : geometry.getAttribute('position').count / 3));
+      validation = addMesh(geometry);
+      validateModel(1, validation.triangleCount);
       normalizeModel();
     } catch (error) {
       clearModel();
@@ -330,9 +345,7 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
     }
     return {
       meshCount: 1,
-      triangleCount: Math.floor(geometry.index
-        ? geometry.index.count / 3
-        : geometry.getAttribute('position').count / 3),
+      triangleCount: validation.triangleCount,
       faceCount: null,
     };
   }
