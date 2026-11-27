@@ -3,11 +3,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 let sharedOcctPromise = null;
+let sharedOcctScript = null;
 
 async function loadOcct() {
   if (!sharedOcctPromise) {
-    sharedOcctPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script');
+    const script = document.createElement('script');
+    sharedOcctScript = script;
+    const promise = new Promise((resolve, reject) => {
       script.src = 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/occt-import-js.js';
       script.onload = () => {
         if (typeof window.occtimportjs !== 'function') {
@@ -21,6 +23,13 @@ async function loadOcct() {
       };
       script.onerror = () => reject(new Error('Could not download the OpenCascade WASM loader.'));
       document.head.appendChild(script);
+    });
+    sharedOcctPromise = promise;
+    promise.catch(() => {
+      if (sharedOcctPromise !== promise) return;
+      sharedOcctPromise = null;
+      script.remove();
+      if (sharedOcctScript === script) sharedOcctScript = null;
     });
   }
   return sharedOcctPromise;
@@ -63,6 +72,7 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
   let modelBox = new THREE.Box3();
   let stats = null;
   let animationFrame = 0;
+  let loadGeneration = 0;
   let disposed = false;
 
   const clayColor = new THREE.Color('#AAB1BA');
@@ -112,7 +122,46 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
     scene.add(axes);
   }
 
+  function assertActiveLoad(generation) {
+    if (disposed || generation !== loadGeneration) {
+      throw new DOMException('The load was superseded or the viewer was disposed.', 'AbortError');
+    }
+  }
+
+  function validateGeometry(geometry) {
+    const positions = geometry.getAttribute('position');
+    if (!positions?.count || positions.count < 3) {
+      throw new Error('The model contains no renderable triangles.');
+    }
+    for (const value of positions.array) {
+      if (!Number.isFinite(value)) {
+        throw new Error('The model contains non-finite vertex coordinates.');
+      }
+    }
+    const indices = geometry.getIndex();
+    if (indices && indices.count < 3) {
+      throw new Error('The model contains no renderable triangles.');
+    }
+  }
+
+  function validateModel(meshCount, triangleCount) {
+    if (meshCount < 1 || triangleCount < 1) {
+      throw new Error('The model contains no renderable meshes or triangles.');
+    }
+    model.updateMatrixWorld(true);
+    modelBox = new THREE.Box3().setFromObject(model);
+    const size = modelBox.getSize(new THREE.Vector3());
+    const bounds = [...modelBox.min.toArray(), ...modelBox.max.toArray(), ...size.toArray()];
+    if (modelBox.isEmpty() || bounds.some((value) => !Number.isFinite(value))) {
+      throw new Error('The model has empty or non-finite bounds.');
+    }
+    if (size.x <= 0 || size.y <= 0 || size.z <= 0) {
+      throw new Error('The model has degenerate bounds.');
+    }
+  }
+
   function addMesh(geometry, color = clayColor) {
+    validateGeometry(geometry);
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
@@ -150,9 +199,11 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
     if (!model || modelBox.isEmpty()) return;
     const center = modelBox.getCenter(new THREE.Vector3());
     const size = modelBox.getSize(new THREE.Vector3());
-    const maxSize = Math.max(size.x, size.y, size.z) || 1;
-    const fov = THREE.MathUtils.degToRad(camera.fov);
-    const distance = (maxSize / (2 * Math.tan(fov / 2))) * 1.55;
+    const verticalFov = THREE.MathUtils.degToRad(camera.fov);
+    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * camera.aspect);
+    const limitingFov = Math.min(verticalFov, horizontalFov);
+    const boundingRadius = size.length() / 2;
+    const distance = (boundingRadius / Math.sin(limitingFov / 2)) * 1.55;
     const direction = new THREE.Vector3(1.15, -1.45, 1.05).normalize();
     camera.position.copy(center).addScaledVector(direction, distance);
     camera.near = Math.max(distance / 500, 0.001);
@@ -201,11 +252,14 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
     });
   }
 
-  async function parseStep(buffer) {
+  async function parseStep(buffer, generation) {
+    assertActiveLoad(generation);
     onStatus('Loading OpenCascade WASM…');
     const occt = await loadOcct();
+    assertActiveLoad(generation);
     onStatus('Tessellating STEP geometry…');
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    assertActiveLoad(generation);
     const result = occt.ReadStepFile(new Uint8Array(buffer), {
       linearUnit: 'millimeter',
       linearDeflectionType: 'bounding_box_ratio',
@@ -221,29 +275,38 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
     model.name = 'STEP model';
     scene.add(model);
 
+    let meshCount = 0;
     let triangleCount = 0;
     let faceCount = 0;
-    for (const source of result.meshes) {
-      const positions = source.attributes?.position?.array;
-      if (!positions?.length) continue;
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      const normals = source.attributes?.normal?.array;
-      if (normals?.length) {
-        geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    try {
+      for (const source of result.meshes) {
+        const positions = source.attributes?.position?.array;
+        if (!positions?.length) continue;
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        const normals = source.attributes?.normal?.array;
+        if (normals?.length) {
+          geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+        }
+        const indices = source.index?.array ?? source.attributes?.index?.array;
+        if (indices?.length) {
+          geometry.setIndex(new THREE.BufferAttribute(Uint32Array.from(indices), 1));
+        }
+        addMesh(geometry);
+        meshCount += 1;
+        triangleCount += Math.floor(geometry.index
+          ? geometry.index.count / 3
+          : geometry.getAttribute('position').count / 3);
+        faceCount += source.brep_faces?.length ?? 0;
       }
-      const indices = source.index?.array ?? source.attributes?.index?.array;
-      if (indices?.length) {
-        geometry.setIndex(new THREE.BufferAttribute(Uint32Array.from(indices), 1));
-      }
-      addMesh(geometry);
-      triangleCount += geometry.index
-        ? geometry.index.count / 3
-        : geometry.getAttribute('position').count / 3;
-      faceCount += source.brep_faces?.length ?? 0;
+      assertActiveLoad(generation);
+      validateModel(meshCount, triangleCount);
+      normalizeModel();
+    } catch (error) {
+      clearModel();
+      throw error;
     }
-    normalizeModel();
-    return { meshCount: result.meshes.length, triangleCount, faceCount };
+    return { meshCount, triangleCount, faceCount };
   }
 
   function parseStl(buffer) {
@@ -255,20 +318,32 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
     model = new THREE.Group();
     model.name = 'STL model';
     scene.add(model);
-    addMesh(geometry);
-    normalizeModel();
+    try {
+      addMesh(geometry);
+      validateModel(1, Math.floor(geometry.index
+        ? geometry.index.count / 3
+        : geometry.getAttribute('position').count / 3));
+      normalizeModel();
+    } catch (error) {
+      clearModel();
+      throw error;
+    }
     return {
       meshCount: 1,
-      triangleCount: geometry.index
+      triangleCount: Math.floor(geometry.index
         ? geometry.index.count / 3
-        : geometry.getAttribute('position').count / 3,
+        : geometry.getAttribute('position').count / 3),
       faceCount: null,
     };
   }
 
-  async function loadBuffer(buffer, extension) {
+  async function loadBuffer(buffer, extension, generation) {
+    assertActiveLoad(generation);
     const started = performance.now();
-    const result = extension === 'stl' ? parseStl(buffer) : await parseStep(buffer);
+    const result = extension === 'stl'
+      ? parseStl(buffer)
+      : await parseStep(buffer, generation);
+    assertActiveLoad(generation);
     const size = modelBox.getSize(new THREE.Vector3());
     stats = { ...result, size, parseMs: performance.now() - started };
     onStatus('Ready to inspect');
@@ -276,23 +351,37 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
   }
 
   async function loadStep(url) {
+    const generation = ++loadGeneration;
+    assertActiveLoad(generation);
     const response = await fetch(url);
+    assertActiveLoad(generation);
     if (!response.ok) throw new Error(`STEP request failed: ${response.status}`);
-    return loadBuffer(await response.arrayBuffer(), 'step');
+    const buffer = await response.arrayBuffer();
+    assertActiveLoad(generation);
+    return loadBuffer(buffer, 'step', generation);
   }
 
   async function loadStl(url) {
+    const generation = ++loadGeneration;
+    assertActiveLoad(generation);
     const response = await fetch(url);
+    assertActiveLoad(generation);
     if (!response.ok) throw new Error(`STL request failed: ${response.status}`);
-    return loadBuffer(await response.arrayBuffer(), 'stl');
+    const buffer = await response.arrayBuffer();
+    assertActiveLoad(generation);
+    return loadBuffer(buffer, 'stl', generation);
   }
 
   async function loadFile(file) {
+    const generation = ++loadGeneration;
+    assertActiveLoad(generation);
     const extension = file.name.split('.').pop()?.toLowerCase();
     if (!['step', 'stp', 'stl'].includes(extension)) {
       throw new Error('Unsupported file. Choose a .step, .stp, or .stl file.');
     }
-    return loadBuffer(await file.arrayBuffer(), extension === 'stl' ? 'stl' : 'step');
+    const buffer = await file.arrayBuffer();
+    assertActiveLoad(generation);
+    return loadBuffer(buffer, extension === 'stl' ? 'stl' : 'step', generation);
   }
 
   function screenshot() {
@@ -335,6 +424,8 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
     getStats: () => stats,
     dispose() {
       disposed = true;
+      loadGeneration += 1;
+      stats = null;
       cancelAnimationFrame(animationFrame);
       resizeObserver.disconnect();
       controls.dispose();

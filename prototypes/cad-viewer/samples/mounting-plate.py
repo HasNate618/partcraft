@@ -7,6 +7,7 @@ This is a UI fixture, not an eval fixture. Run from the repository root:
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -26,6 +27,15 @@ PROMPT = (
     "Mounting plate, 40 by 40 by 6 mm. Four 4 mm through holes on a 20 mm "
     "square pattern, R2 fillet on the top edges."
 )
+
+
+def repository_relative(path: Path) -> str:
+    return path.resolve().relative_to(ROOT).as_posix()
+
+
+def portable_slicer_output(text: str) -> str:
+    """Remove generation-host paths while preserving the slicer's evidence."""
+    return text.replace(f"{ROOT}{os.sep}", "").replace(f"{ROOT.as_posix()}/", "")
 
 
 def build_shape() -> cq.Shape:
@@ -57,6 +67,9 @@ def main() -> None:
     shape.exportStl(str(stl_path), tolerance=0.05, angularTolerance=0.1)
     render_labelled_svg(shape, measurement, svg_path)
     verdict = judge_print(stl_path, dfam, gcode_path)
+    if verdict:
+        for stream in ("stdout", "stderr"):
+            verdict["slicer"][stream] = portable_slicer_output(verdict["slicer"][stream])
 
     execution = {
         "ok": True,
@@ -65,9 +78,9 @@ def main() -> None:
         "dfam": dfam,
         "error": None,
         "stderr": "",
-        "stl_path": str(stl_path),
-        "render_path": str(svg_path),
-        "step_path": str(step_path),
+        "stl_path": repository_relative(stl_path),
+        "render_path": repository_relative(svg_path),
+        "step_path": repository_relative(step_path),
     }
     receipt = {
         "schema_version": 3,

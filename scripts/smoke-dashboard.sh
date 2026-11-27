@@ -29,6 +29,11 @@ SERVER_PID=$!
 SERVER_READY=false
 for _ in $(seq 1 50); do
   if curl --silent --fail "${BASE}/docs/design-directions/dashboard.html" >/dev/null; then
+    if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
+      cat "${TMP}/server.log" >&2
+      printf '%s\n' 'dashboard smoke failed: port is owned by another server' >&2
+      exit 1
+    fi
     SERVER_READY=true
     break
   fi
@@ -65,6 +70,10 @@ const timeoutMs = Number(process.env.SMOKE_TIMEOUT_MS);
 const profile = process.env.SMOKE_PROFILE;
 const expectedBbox = '40.00 × 40.00 × 6.00';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
 
 class CdpClient {
   constructor(socket) {
@@ -148,38 +157,117 @@ async function evaluate(cdp, sessionId, expression) {
   return result.result.value;
 }
 
-async function main() {
-  const cdp = await CdpClient.connect(await devToolsEndpoint());
+async function click(cdp, sessionId, selector) {
+  const point = await evaluate(cdp, sessionId, `(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!element) throw new Error('Missing control: ${selector}');
+    if (element.disabled) throw new Error('Disabled control: ${selector}');
+    const rect = element.getBoundingClientRect();
+    if (!rect.width || !rect.height) throw new Error('Hidden control: ${selector}');
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  })()`);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 }, sessionId);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 }, sessionId);
+}
+
+async function frame(cdp, sessionId) {
+  await sleep(350);
+  return evaluate(cdp, sessionId, `(() => {
+    const source = document.querySelector('#cadViewport canvas');
+    const gl = source.getContext('webgl2') || source.getContext('webgl');
+    if (!gl) throw new Error('Canvas has no WebGL context');
+    const pixels = new Uint8Array(source.width * source.height * 4);
+    gl.readPixels(0, 0, source.width, source.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    let hash = 2166136261;
+    let brightModelPixels = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index] > 90 && pixels[index + 1] > 90 && pixels[index + 2] > 90) {
+        brightModelPixels += 1;
+      }
+      if (index % 16 === 0) {
+        hash ^= pixels[index];
+        hash = Math.imul(hash, 16777619);
+        hash ^= pixels[index + 1];
+        hash = Math.imul(hash, 16777619);
+        hash ^= pixels[index + 2];
+        hash = Math.imul(hash, 16777619);
+      }
+    }
+    return { hash: (hash >>> 0).toString(16), brightModelPixels };
+  })()`);
+}
+
+async function createPass(cdp, blockStep) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-  const exceptions = [];
+  const errors = [];
   const failedStepRequests = [];
   const requests = new Map();
+  let blockedStepRequests = 0;
   cdp.on('Runtime.exceptionThrown', (event) => {
-    exceptions.push(event.exceptionDetails.exception?.description || event.exceptionDetails.text);
+    errors.push(`Uncaught JavaScript: ${event.exceptionDetails.exception?.description || event.exceptionDetails.text}`);
   });
-  cdp.on('Network.requestWillBeSent', (event) => requests.set(event.requestId, event.request.url));
+  cdp.on('Runtime.consoleAPICalled', (event) => {
+    if (event.type === 'error') {
+      errors.push(`Console error: ${event.args.map((arg) => arg.value ?? arg.description).join(' ')}`);
+    }
+  });
+  cdp.on('Log.entryAdded', (event) => {
+    const entry = event.entry;
+    if (entry.level !== 'error') return;
+    if (blockStep && (entry.text.includes('part.step') || entry.source === 'network')) return;
+    errors.push(`Browser log error: ${entry.text}`);
+  });
+  cdp.on('Network.requestWillBeSent', (event) => {
+    requests.set(event.requestId, event.request.url);
+    if (event.request.url.endsWith('/part.step') && blockStep) blockedStepRequests += 1;
+  });
   cdp.on('Network.responseReceived', (event) => {
-    const url = requests.get(event.requestId) || event.response.url;
-    if (url.endsWith('/part.step') && event.response.status >= 400) {
-      failedStepRequests.push(`${url}: HTTP ${event.response.status}`);
+    if (event.response.url.endsWith('/part.step') && event.response.status >= 400) {
+      failedStepRequests.push(`${event.response.url}: HTTP ${event.response.status}`);
     }
   });
   cdp.on('Network.loadingFailed', (event) => {
     const url = requests.get(event.requestId) || '';
-    if (url.endsWith('/part.step')) failedStepRequests.push(`${url}: ${event.errorText}`);
+    if (url.endsWith('/part.step') && !blockStep) {
+      failedStepRequests.push(`${url}: ${event.errorText}`);
+    }
+  });
+  cdp.on('Fetch.requestPaused', async (event) => {
+    try {
+      if (blockStep && event.request.url.endsWith('/part.step')) {
+        await cdp.send('Fetch.failRequest', { requestId: event.requestId, errorReason: 'BlockedByClient' }, sessionId);
+      } else {
+        await cdp.send('Fetch.continueRequest', { requestId: event.requestId }, sessionId);
+      }
+    } catch (error) {
+      errors.push(`Request interception failed: ${error.message}`);
+    }
   });
 
   await cdp.send('Page.enable', {}, sessionId);
   await cdp.send('Runtime.enable', {}, sessionId);
   await cdp.send('Network.enable', {}, sessionId);
+  await cdp.send('Log.enable', {}, sessionId);
+  if (blockStep) {
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*part.step', requestStage: 'Request' }] }, sessionId);
+  }
   await cdp.send('Page.navigate', { url: `${base}/docs/design-directions/dashboard.html?mock=1` }, sessionId);
+  return { targetId, sessionId, errors, failedStepRequests, blockedStepRequests: () => blockedStepRequests };
+}
 
+function throwIfErrors(pass) {
+  if (pass.errors.length) throw new Error(pass.errors.join('\n'));
+}
+
+async function positivePass(cdp) {
+  const pass = await createPass(cdp, false);
+  const { targetId, sessionId } = pass;
   const deadline = Date.now() + timeoutMs;
   let lastState;
   while (Date.now() < deadline) {
-    if (exceptions.length) throw new Error(`Uncaught JavaScript: ${exceptions.join('\n')}`);
-    if (failedStepRequests.length) throw new Error(`STEP loading failed: ${failedStepRequests.join('\n')}`);
+    throwIfErrors(pass);
+    if (pass.failedStepRequests.length) throw new Error(`STEP loading failed: ${pass.failedStepRequests.join('\n')}`);
     try {
       lastState = await evaluate(cdp, sessionId, `(() => {
         const error = document.getElementById('viewerError');
@@ -190,7 +278,13 @@ async function main() {
           measuredBbox: document.getElementById('geometryFacts')?.dataset.measuredBbox,
           viewerError: error?.textContent || '',
           viewerErrorVisible: error?.classList.contains('visible') || false,
-          status: document.getElementById('viewportStatus')?.textContent || ''
+          status: document.getElementById('viewportStatus')?.textContent || '',
+          judgeVolume: document.getElementById('judgeVolume')?.textContent || '',
+          judgePrintTime: document.getElementById('judgePrintTime')?.textContent || '',
+          judgeMessage: document.getElementById('judgeMessage')?.textContent || '',
+          sessionCount: document.getElementById('sessionCount')?.textContent || '',
+          renderedRuns: document.querySelectorAll('#sessionList .session').length,
+          unsupportedTools: document.querySelectorAll('[data-viewer-action="select"], [data-viewer-action="orbit"]').length
         };
       })()`);
     } catch (error) {
@@ -198,47 +292,120 @@ async function main() {
       await sleep(100);
       continue;
     }
-    if (lastState.viewerErrorVisible) {
-      throw new Error(`Dashboard load failed: ${lastState.viewerError || lastState.status}`);
-    }
+    if (lastState.viewerErrorVisible) throw new Error(`Dashboard load failed: ${lastState.viewerError || lastState.status}`);
     if (
       lastState.readyAttribute === 'true'
       && lastState.windowReady
       && lastState.canvasPresent
       && lastState.measuredBbox === expectedBbox
+      && lastState.judgeVolume === '9.16 cm³'
+      && lastState.judgePrintTime === '27 min'
     ) break;
     await sleep(200);
   }
 
-  if (
-    lastState?.readyAttribute !== 'true'
-    || !lastState.windowReady
-    || !lastState.canvasPresent
-    || lastState.measuredBbox !== expectedBbox
-  ) {
-    throw new Error(`Timed out waiting for full dashboard readiness: ${JSON.stringify(lastState)}`);
-  }
+  assert(lastState?.readyAttribute === 'true', `Timed out waiting for full dashboard readiness: ${JSON.stringify(lastState)}`);
+  assert(lastState.windowReady && lastState.canvasPresent, `Incomplete readiness: ${JSON.stringify(lastState)}`);
+  assert(lastState.measuredBbox === expectedBbox, `Wrong measured bbox: ${lastState.measuredBbox}`);
+  assert(lastState.judgeVolume === '9.16 cm³', `Wrong judge volume: ${lastState.judgeVolume}`);
+  assert(lastState.judgePrintTime === '27 min', `Wrong judge print time: ${lastState.judgePrintTime}`);
+  assert(lastState.judgeMessage.includes('part.step'), 'Judge receipt does not name part.step');
+  assert(Number(lastState.sessionCount) === lastState.renderedRuns && lastState.renderedRuns === 1, 'Sidebar count does not match rendered runs');
+  assert(lastState.unsupportedTools === 0, 'Unsupported Select/Orbit controls are still present');
 
-  const modelPixels = await evaluate(cdp, sessionId, `(() => {
-    const source = document.querySelector('#cadViewport canvas');
-    const gl = source.getContext('webgl2') || source.getContext('webgl');
-    if (!gl) throw new Error('Canvas has no WebGL context');
-    const pixels = new Uint8Array(source.width * source.height * 4);
-    gl.readPixels(0, 0, source.width, source.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-    let brightModelPixels = 0;
-    for (let index = 0; index < pixels.length; index += 4) {
-      if (pixels[index] > 90 && pixels[index + 1] > 90 && pixels[index + 2] > 90) {
-        brightModelPixels += 1;
-      }
-    }
-    return brightModelPixels;
-  })()`);
-  if (modelPixels < 500) {
-    throw new Error(`STEP model did not render enough geometry pixels: ${modelPixels}`);
+  const baseline = await frame(cdp, sessionId);
+  assert(baseline.brightModelPixels >= 500, `STEP model did not render enough geometry pixels: ${baseline.brightModelPixels}`);
+
+  await click(cdp, sessionId, '[data-view-mode="wireframe"]');
+  const wireframe = await frame(cdp, sessionId);
+  assert(await evaluate(cdp, sessionId, `document.querySelector('[data-view-mode="wireframe"]').classList.contains('active')`), 'Wireframe control is not active');
+  assert(await evaluate(cdp, sessionId, `!document.querySelector('[data-view-mode="shaded"]').classList.contains('active')`), 'Shaded control remained active');
+  assert(wireframe.hash !== baseline.hash, 'Wireframe did not change rendered output');
+  await click(cdp, sessionId, '[data-view-mode="shaded"]');
+  assert((await frame(cdp, sessionId)).hash === baseline.hash, 'Shaded mode did not restore rendered output');
+
+  await click(cdp, sessionId, '[data-viewer-action="grid"]');
+  const noGrid = await frame(cdp, sessionId);
+  assert(await evaluate(cdp, sessionId, `!document.querySelector('[data-viewer-action="grid"]').classList.contains('active')`), 'Grid control did not become inactive');
+  assert(noGrid.hash !== baseline.hash, 'Grid toggle did not change rendered output');
+  await click(cdp, sessionId, '[data-viewer-action="grid"]');
+  assert((await frame(cdp, sessionId)).hash === baseline.hash, 'Grid did not return to its initial visible state');
+
+  await click(cdp, sessionId, '[data-viewer-action="dimensions"]');
+  assert(await evaluate(cdp, sessionId, `document.getElementById('geometryFacts').hidden`), 'Dimensions remained visible');
+  assert(await evaluate(cdp, sessionId, `!document.querySelector('[data-viewer-action="dimensions"]').classList.contains('active')`), 'Dimensions control remained active');
+  await click(cdp, sessionId, '[data-viewer-action="dimensions"]');
+  assert(await evaluate(cdp, sessionId, `!document.getElementById('geometryFacts').hidden`), 'Dimensions did not become visible');
+  assert(await evaluate(cdp, sessionId, `document.querySelector('[data-viewer-action="dimensions"]').classList.contains('active')`), 'Dimensions control did not become active');
+
+  await click(cdp, sessionId, '[data-viewer-action="zoom-in"]');
+  const zoomedIn = await frame(cdp, sessionId);
+  assert(zoomedIn.hash !== baseline.hash, 'Zoom-in did not change rendered output');
+  await click(cdp, sessionId, '[data-viewer-action="zoom-out"]');
+  const zoomedOut = await frame(cdp, sessionId);
+  assert(zoomedOut.hash !== zoomedIn.hash, 'Zoom-out did not change rendered output');
+  await click(cdp, sessionId, '[data-viewer-action="fit"][title="Fit model"]');
+  assert((await frame(cdp, sessionId)).hash === baseline.hash, 'Fit did not restore the initial camera framing');
+
+  throwIfErrors(pass);
+  assert(pass.failedStepRequests.length === 0, `STEP loading failed: ${pass.failedStepRequests.join('\n')}`);
+  console.log(`CDP positive pass: receipt values, ${baseline.brightModelPixels} model pixels, and all viewer controls verified`);
+  await cdp.send('Target.closeTarget', { targetId });
+}
+
+async function negativePass(cdp) {
+  const pass = await createPass(cdp, true);
+  const { sessionId } = pass;
+  const deadline = Date.now() + timeoutMs;
+  let lastState;
+  while (Date.now() < deadline) {
+    throwIfErrors(pass);
+    lastState = await evaluate(cdp, sessionId, `(() => {
+      const error = document.getElementById('viewerError');
+      return {
+        readyAttribute: document.body?.getAttribute('data-dashboard-ready'),
+        windowReady: window.__dashboardReady === true,
+        errorVisible: error?.classList.contains('visible') || false,
+        errorText: error?.textContent || '',
+        status: document.getElementById('viewportStatus')?.textContent || '',
+        checks: document.getElementById('partChecks')?.textContent || '',
+        measuredBbox: document.getElementById('geometryFacts')?.dataset.measuredBbox || '',
+        bbox: document.getElementById('viewportBbox')?.textContent || '',
+        volume: document.getElementById('viewportVolume')?.textContent || '',
+        judgeMessage: document.getElementById('judgeMessage')?.textContent || '',
+        receiptPresent: Boolean(document.getElementById('judgeReceipt')?.children.length),
+        successChat: [...document.querySelectorAll('.message.stark .bubble')].some((node) => node.textContent.includes('Generated'))
+      };
+    })()`);
+    if (lastState.errorVisible && pass.blockedStepRequests() > 0) break;
+    await sleep(100);
   }
-  if (exceptions.length) throw new Error(`Uncaught JavaScript: ${exceptions.join('\n')}`);
-  if (failedStepRequests.length) throw new Error(`STEP loading failed: ${failedStepRequests.join('\n')}`);
-  console.log(`CDP verified readiness, ${expectedBbox}, and ${modelPixels} rendered model pixels`);
+  assert(lastState?.errorVisible, `Timed out waiting for STEP failure UI: ${JSON.stringify(lastState)}`);
+  assert(lastState.readyAttribute !== 'true' && !lastState.windowReady, 'Failed STEP load set readiness');
+  assert(lastState.status === 'viewer error' && lastState.errorText.length > 0, 'STEP failure did not show the viewer error');
+  assert(!lastState.checks.includes('All checks passed') && !lastState.status.includes('measured solid'), 'Failed STEP load fabricated success status');
+  assert(!lastState.measuredBbox && lastState.bbox === '— × — × — mm' && lastState.volume === '—', 'Failed STEP load displayed measured facts');
+  assert(!lastState.receiptPresent && !lastState.successChat && !lastState.judgeMessage.includes('Generated'), 'Failed STEP load fabricated judge/chat success');
+
+  await evaluate(cdp, sessionId, `document.getElementById('composerInput').value = 'Retry this plate'`);
+  await click(cdp, sessionId, '#sendBtn');
+  const chatDeadline = Date.now() + 10000;
+  let failureMessage = '';
+  while (Date.now() < chatDeadline) {
+    failureMessage = await evaluate(cdp, sessionId, `[...document.querySelectorAll('.message.stark .bubble')].map((node) => node.textContent).find((text) => text.startsWith('Generation failed:')) || ''`);
+    if (failureMessage) break;
+    await sleep(100);
+  }
+  assert(failureMessage.includes(lastState.errorText), `Mock chat failure does not match viewer error: ${failureMessage}`);
+  assert(!await evaluate(cdp, sessionId, `[...document.querySelectorAll('.message.stark .bubble')].some((node) => node.textContent.includes('Generated'))`), 'Mock chat fabricated success after STEP failure');
+  throwIfErrors(pass);
+  console.log('CDP negative pass: blocked STEP kept readiness false, showed errors, and fabricated no success');
+}
+
+async function main() {
+  const cdp = await CdpClient.connect(await devToolsEndpoint());
+  await positivePass(cdp);
+  await negativePass(cdp);
   cdp.socket.close();
 }
 
@@ -253,6 +420,11 @@ then
   exit 1
 fi
 
+if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
+  printf '%s\n' 'dashboard smoke failed: launched server exited during validation' >&2
+  exit 1
+fi
+
 kill "${CHROMIUM_PID}" 2>/dev/null || true
 wait "${CHROMIUM_PID}" 2>/dev/null || true
 CHROMIUM_PID=""
@@ -262,4 +434,4 @@ if rg -q 'Uncaught (TypeError|ReferenceError|SyntaxError)|Uncaught Error:' "${TM
   exit 1
 fi
 
-printf '%s\n' 'dashboard smoke passed'
+printf '%s\n' 'dashboard smoke passed (positive rendering/controls and negative STEP failure)'

@@ -2,7 +2,7 @@
   "attempt_transcripts": [
     {
       "feedback": null,
-      "program": "\"\"\"Generate the dashboard's measured mounting-plate sample.\n\nThis is a UI fixture, not an eval fixture. Run from the repository root:\n    nix develop -c uv run python prototypes/cad-viewer/samples/mounting-plate.py\n\"\"\"\n\nfrom __future__ import annotations\n\nimport json\nimport sys\nfrom pathlib import Path\n\nimport cadquery as cq\n\nROOT = Path(__file__).resolve().parents[3]\nsys.path.insert(0, str(ROOT))\n\nfrom harness.dfam import check_dfam  # noqa: E402\nfrom harness.measure import measure_solid  # noqa: E402\nfrom harness.print_judge import judge_print  # noqa: E402\nfrom harness.render import render_labelled_svg  # noqa: E402\n\nOUT = Path(__file__).resolve().parent\nRUN_ID = \"a\" * 32\nPROMPT = (\n    \"Mounting plate, 40 by 40 by 6 mm. Four 4 mm through holes on a 20 mm \"\n    \"square pattern, R2 fillet on the top edges.\"\n)\n\n\ndef build_shape() -> cq.Shape:\n    part = (\n        cq.Workplane(\"XY\")\n        .box(40, 40, 6, centered=(True, True, False))\n        .faces(\">Z\")\n        .edges()\n        .fillet(2)\n        .faces(\">Z\")\n        .workplane()\n        .pushPoints([(-10, -10), (-10, 10), (10, -10), (10, 10)])\n        .hole(4)\n    )\n    return part.val()\n\n\ndef main() -> None:\n    shape = build_shape()\n    measurement = measure_solid(shape)\n    dfam = check_dfam(shape)\n\n    step_path = OUT / \"part.step\"\n    stl_path = OUT / \"part.stl\"\n    svg_path = OUT / \"part.svg\"\n    gcode_path = OUT / \"part.gcode\"\n\n    shape.exportStep(str(step_path))\n    shape.exportStl(str(stl_path), tolerance=0.05, angularTolerance=0.1)\n    render_labelled_svg(shape, measurement, svg_path)\n    verdict = judge_print(stl_path, dfam, gcode_path)\n\n    execution = {\n        \"ok\": True,\n        \"elapsed_s\": 0.0,\n        \"measurement\": measurement,\n        \"dfam\": dfam,\n        \"error\": None,\n        \"stderr\": \"\",\n        \"stl_path\": str(stl_path),\n        \"render_path\": str(svg_path),\n        \"step_path\": str(step_path),\n    }\n    receipt = {\n        \"schema_version\": 3,\n        \"run_id\": RUN_ID,\n        \"created_at\": \"2026-11-26T00:00:00Z\",\n        \"prompt\": PROMPT,\n        \"metadata\": {\n            \"source\": \"dashboard-mock\",\n            \"title\": \"Mounting plate\",\n            \"messages\": [{\"role\": \"user\", \"content\": PROMPT}],\n            \"parent_run_id\": None,\n        },\n        \"execution\": execution,\n        \"attempts\": [execution],\n        \"attempt_transcripts\": [\n            {\n                \"program\": Path(__file__).read_text(encoding=\"utf-8\"),\n                \"feedback\": None,\n            }\n        ],\n        \"retry\": None,\n        \"print_verdict\": verdict,\n    }\n    (OUT / \"receipt.json\").write_text(\n        json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + \"\\n\",\n        encoding=\"utf-8\",\n    )\n\n    print(f\"wrote {step_path}\")\n    print(f\"bbox_mm={measurement['bbox_mm']}\")\n    print(f\"holes={measurement['hole_count']} faces={measurement['face_count']}\")\n    print(f\"print_ready={verdict['print_ready']}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+      "program": "\"\"\"Generate the dashboard's measured mounting-plate sample.\n\nThis is a UI fixture, not an eval fixture. Run from the repository root:\n    nix develop -c uv run python prototypes/cad-viewer/samples/mounting-plate.py\n\"\"\"\n\nfrom __future__ import annotations\n\nimport json\nimport os\nimport sys\nfrom pathlib import Path\n\nimport cadquery as cq\n\nROOT = Path(__file__).resolve().parents[3]\nsys.path.insert(0, str(ROOT))\n\nfrom harness.dfam import check_dfam  # noqa: E402\nfrom harness.measure import measure_solid  # noqa: E402\nfrom harness.print_judge import judge_print  # noqa: E402\nfrom harness.render import render_labelled_svg  # noqa: E402\n\nOUT = Path(__file__).resolve().parent\nRUN_ID = \"a\" * 32\nPROMPT = (\n    \"Mounting plate, 40 by 40 by 6 mm. Four 4 mm through holes on a 20 mm \"\n    \"square pattern, R2 fillet on the top edges.\"\n)\n\n\ndef repository_relative(path: Path) -> str:\n    return path.resolve().relative_to(ROOT).as_posix()\n\n\ndef portable_slicer_output(text: str) -> str:\n    \"\"\"Remove generation-host paths while preserving the slicer's evidence.\"\"\"\n    return text.replace(f\"{ROOT}{os.sep}\", \"\").replace(f\"{ROOT.as_posix()}/\", \"\")\n\n\ndef build_shape() -> cq.Shape:\n    part = (\n        cq.Workplane(\"XY\")\n        .box(40, 40, 6, centered=(True, True, False))\n        .faces(\">Z\")\n        .edges()\n        .fillet(2)\n        .faces(\">Z\")\n        .workplane()\n        .pushPoints([(-10, -10), (-10, 10), (10, -10), (10, 10)])\n        .hole(4)\n    )\n    return part.val()\n\n\ndef main() -> None:\n    shape = build_shape()\n    measurement = measure_solid(shape)\n    dfam = check_dfam(shape)\n\n    step_path = OUT / \"part.step\"\n    stl_path = OUT / \"part.stl\"\n    svg_path = OUT / \"part.svg\"\n    gcode_path = OUT / \"part.gcode\"\n\n    shape.exportStep(str(step_path))\n    shape.exportStl(str(stl_path), tolerance=0.05, angularTolerance=0.1)\n    render_labelled_svg(shape, measurement, svg_path)\n    verdict = judge_print(stl_path, dfam, gcode_path)\n    if verdict:\n        for stream in (\"stdout\", \"stderr\"):\n            verdict[\"slicer\"][stream] = portable_slicer_output(verdict[\"slicer\"][stream])\n\n    execution = {\n        \"ok\": True,\n        \"elapsed_s\": 0.0,\n        \"measurement\": measurement,\n        \"dfam\": dfam,\n        \"error\": None,\n        \"stderr\": \"\",\n        \"stl_path\": repository_relative(stl_path),\n        \"render_path\": repository_relative(svg_path),\n        \"step_path\": repository_relative(step_path),\n    }\n    receipt = {\n        \"schema_version\": 3,\n        \"run_id\": RUN_ID,\n        \"created_at\": \"2026-11-26T00:00:00Z\",\n        \"prompt\": PROMPT,\n        \"metadata\": {\n            \"source\": \"dashboard-mock\",\n            \"title\": \"Mounting plate\",\n            \"messages\": [{\"role\": \"user\", \"content\": PROMPT}],\n            \"parent_run_id\": None,\n        },\n        \"execution\": execution,\n        \"attempts\": [execution],\n        \"attempt_transcripts\": [\n            {\n                \"program\": Path(__file__).read_text(encoding=\"utf-8\"),\n                \"feedback\": None,\n            }\n        ],\n        \"retry\": None,\n        \"print_verdict\": verdict,\n    }\n    (OUT / \"receipt.json\").write_text(\n        json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + \"\\n\",\n        encoding=\"utf-8\",\n    )\n\n    print(f\"wrote {step_path}\")\n    print(f\"bbox_mm={measurement['bbox_mm']}\")\n    print(f\"holes={measurement['hole_count']} faces={measurement['face_count']}\")\n    print(f\"print_ready={verdict['print_ready']}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
     }
   ],
   "attempts": [
@@ -260,10 +260,10 @@
         "watertight": true
       },
       "ok": true,
-      "render_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.svg",
+      "render_path": "prototypes/cad-viewer/samples/part.svg",
       "stderr": "",
-      "step_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.step",
-      "stl_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.stl"
+      "step_path": "prototypes/cad-viewer/samples/part.step",
+      "stl_path": "prototypes/cad-viewer/samples/part.stl"
     }
   ],
   "created_at": "2026-11-26T00:00:00Z",
@@ -521,10 +521,10 @@
       "watertight": true
     },
     "ok": true,
-    "render_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.svg",
+    "render_path": "prototypes/cad-viewer/samples/part.svg",
     "stderr": "",
-    "step_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.step",
-    "stl_path": "/home/nate/Projects/stark/prototypes/cad-viewer/samples/part.stl"
+    "step_path": "prototypes/cad-viewer/samples/part.step",
+    "stl_path": "prototypes/cad-viewer/samples/part.stl"
   },
   "metadata": {
     "messages": [
@@ -581,11 +581,11 @@
     "print_ready": true,
     "print_time_seconds": 1613,
     "slicer": {
-      "gcode_sha256": "7493158bcceb820c0a09eddde145a1760c6945068b7e8b86aa5ead2cbaf2b1a5",
+      "gcode_sha256": "97ca0a392dad6d8be1b5e52963d291dba024d01b6f0b0ef1080524607e1f88d0",
       "profile_sha256": "21a142e06ab49ae68fc9feaf36695a205d9f6f48461a5b8bc3da5047228eda0d",
       "returncode": 0,
       "stderr": "",
-      "stdout": "10 => Processing triangulated mesh\n20 => Generating perimeters\n30 => Preparing infill\n45 => Making infill\n65 => Searching support spots\n69 => Alert if supports needed\n89 => Calculating overhanging perimeters\n88 => Generating skirt and brim\n90 => Exporting G-code to /home/nate/Projects/stark/prototypes/cad-viewer/samples/part.gcode\nSlicing result exported to /home/nate/Projects/stark/prototypes/cad-viewer/samples/part.gcode\n",
+      "stdout": "10 => Processing triangulated mesh\n20 => Generating perimeters\n30 => Preparing infill\n45 => Making infill\n65 => Searching support spots\n69 => Alert if supports needed\n89 => Calculating overhanging perimeters\n88 => Generating skirt and brim\n90 => Exporting G-code to prototypes/cad-viewer/samples/part.gcode\nSlicing result exported to prototypes/cad-viewer/samples/part.gcode\n",
       "stl_sha256": "6956aeb9f56fb19b4c3522faab0c404b7436ed2156f6a5587d245ae1cfd4c97f",
       "version": "2.9.6+UNKNOWN"
     },
