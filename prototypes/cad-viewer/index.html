@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stark — CAD Viewer Prototype</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/ibm-plex-sans@latest/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/ibm-plex-mono@latest/index.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #0D0F12;
+    --panel: #191C21;
+    --panel-hi: #1E2228;
+    --hairline: #2A2E35;
+    --hairline-soft: #20242A;
+    --accent: #C8A54A;
+    --accent-soft: rgba(200, 165, 74, 0.10);
+    --accent-line: rgba(200, 165, 74, 0.30);
+    --pass: #83C7A3;
+    --fail: #D7847C;
+    --text: #E2E4E7;
+    --text-dim: #979DA6;
+    --text-faint: #626974;
+    --grid-dot: #252930;
+    --r-lg: 12px;
+    --r-md: 8px;
+    --r-sm: 5px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    color-scheme: dark;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 306px;
+    grid-template-rows: 64px minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
+    overflow: hidden;
+  }
+
+  button, input { font: inherit; }
+  button { color: inherit; }
+  .mono { font-family: 'IBM Plex Mono', monospace; font-feature-settings: 'tnum'; }
+  .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-thumb { background: #30353D; border-radius: 99px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  .topbar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 18px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    background: var(--panel);
+  }
+
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark { width: 22px; height: 22px; position: relative; display: grid; place-items: center; }
+  .brand-mark::before,
+  .brand-mark::after {
+    content: '';
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    border: 1.5px solid var(--accent);
+    transform: rotate(45deg);
+  }
+  .brand-mark::after { width: 5px; height: 5px; background: var(--accent); border: 0; }
+  .brand-name { font-size: 17px; font-weight: 600; letter-spacing: 0.015em; }
+  .brand-tag {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    color: var(--text-faint);
+    border: 1px solid var(--hairline);
+    border-radius: 4px;
+    padding: 1px 5px;
+  }
+
+  .topbar-file {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10.5px;
+  }
+  .topbar-file strong { color: var(--text-dim); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar-file .slash { color: #3D434C; }
+
+  .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .local-badge {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-right: 6px;
+    color: var(--text-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+  }
+  .local-badge .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--pass); }
+
+  .btn {
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 11px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    background: #1B1F24;
+    color: var(--text-dim);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .btn:hover { background: #22262C; color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #19160D; font-weight: 600; }
+  .btn.primary:hover { background: #D2B15A; }
+  .btn.icon-only { width: 32px; padding: 0; justify-content: center; }
+
+  .viewport {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    background: #191D22;
+    overflow: hidden;
+  }
+  .viewport.dragging { border-color: var(--accent); }
+  .viewport canvas { display: block; width: 100%; height: 100%; outline: none; }
+
+  .viewport-toolbar {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    display: flex;
+    gap: 6px;
+    z-index: 2;
+  }
+  .segmented {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    background: rgba(17, 20, 24, 0.94);
+  }
+  .segmented button {
+    height: 27px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-faint);
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  .segmented button:hover { color: var(--text); }
+  .segmented button.active { background: #292D34; color: var(--text); }
+
+  .viewport-tools {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: flex;
+    gap: 6px;
+    z-index: 2;
+  }
+  .tool-btn {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    background: rgba(17, 20, 24, 0.94);
+    color: var(--text-faint);
+    cursor: pointer;
+  }
+  .tool-btn:hover { color: var(--text); background: #242930; }
+  .tool-btn.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+
+  .viewport-footer {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 13px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .viewport-hint {
+    color: var(--text-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    line-height: 1.7;
+  }
+  .viewport-hint strong { color: var(--text-dim); font-weight: 400; }
+
+  .zoom-controls {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 34px;
+    padding: 3px 5px;
+    border: 1px solid var(--hairline);
+    border-radius: 99px;
+    background: rgba(17, 20, 24, 0.94);
+    pointer-events: auto;
+  }
+  .zoom-controls button {
+    width: 27px;
+    height: 27px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-faint);
+    cursor: pointer;
+  }
+  .zoom-controls button:hover { color: var(--text); background: #272C33; }
+  .zoom-controls .fit { width: auto; padding: 0 10px; border-radius: 99px; display: flex; gap: 6px; font-size: 10px; }
+  .zoom-controls .fit .icon { color: var(--accent); }
+  .control-divider { width: 1px; height: 15px; margin: 0 3px; background: var(--hairline); }
+
+  .axis-gizmo { width: 54px; height: 54px; opacity: 0.85; }
+
+  .empty-state {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    z-index: 1;
+    background: rgba(25, 29, 34, 0.72);
+  }
+  .empty-state.hidden { display: none; }
+  .empty-card { width: min(360px, calc(100% - 40px)); text-align: center; }
+  .empty-icon {
+    width: 58px;
+    height: 58px;
+    margin: 0 auto 18px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--accent-line);
+    border-radius: 16px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .empty-icon .icon { width: 26px; height: 26px; }
+  .empty-card h1 { font-size: 20px; font-weight: 550; letter-spacing: -0.01em; }
+  .empty-card p { margin: 8px auto 20px; max-width: 300px; color: var(--text-dim); font-size: 12.5px; }
+  .empty-card .formats { margin-top: 13px; color: var(--text-faint); font-family: 'IBM Plex Mono', monospace; font-size: 9.5px; }
+
+  .loading-state {
+    position: absolute;
+    inset: 0;
+    display: none;
+    place-items: center;
+    z-index: 3;
+    background: rgba(13, 15, 18, 0.82);
+  }
+  .loading-state.visible { display: grid; }
+  .loading-card { width: min(320px, calc(100% - 40px)); text-align: center; }
+  .loading-line { height: 2px; margin: 16px auto 12px; background: var(--hairline); overflow: hidden; }
+  .loading-line i { display: block; width: 45%; height: 100%; background: var(--accent); animation: load 1.25s ease-in-out infinite; }
+  @keyframes load { 0% { transform: translateX(-110%); } 100% { transform: translateX(330%); } }
+  .loading-card .status { color: var(--text-dim); font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; }
+
+  .error-banner {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 58px;
+    display: none;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 11px 13px;
+    border: 1px solid rgba(215, 132, 124, 0.35);
+    border-radius: var(--r-md);
+    background: #21191A;
+    color: #DDA39D;
+    font-size: 11.5px;
+    z-index: 4;
+  }
+  .error-banner.visible { display: flex; }
+  .error-banner .icon { margin-top: 1px; color: var(--fail); }
+  .error-banner button { margin-left: auto; border: 0; background: transparent; color: var(--fail); cursor: pointer; }
+
+  .inspector {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .panel {
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 15px 11px;
+    border-bottom: 1px solid var(--hairline-soft);
+    color: var(--text-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .panel-head .badge { letter-spacing: 0; text-transform: none; color: var(--text-dim); }
+  .panel-body { padding: 6px 15px 12px; }
+
+  .file-summary { padding: 14px 15px 15px; }
+  .file-name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-meta { margin-top: 4px; color: var(--text-faint); font-family: 'IBM Plex Mono', monospace; font-size: 9.5px; }
+  .file-state { display: flex; align-items: center; gap: 7px; margin-top: 13px; color: var(--text-dim); font-size: 11px; }
+  .file-state .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--text-faint); }
+  .file-state.loaded .dot { background: var(--pass); }
+
+  .stat-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--hairline-soft);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10.5px;
+  }
+  .stat-row:last-child { border-bottom: 0; }
+  .stat-row .k { color: var(--text-faint); }
+  .stat-row .v { color: var(--text-dim); text-align: right; }
+  .stat-row .v.accent { color: var(--accent); }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 0;
+    color: var(--text-dim);
+    font-size: 11.5px;
+  }
+  .toggle {
+    width: 30px;
+    height: 17px;
+    position: relative;
+    border: 1px solid #3A4049;
+    border-radius: 99px;
+    background: #20242A;
+    cursor: pointer;
+  }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #737B86;
+    transition: transform 150ms ease, background 150ms ease;
+  }
+  .toggle.on { border-color: var(--accent-line); background: var(--accent-soft); }
+  .toggle.on::after { transform: translateX(13px); background: var(--accent); }
+
+  .drop-mini {
+    margin: 12px;
+    padding: 15px 12px;
+    border: 1px dashed #343A43;
+    border-radius: var(--r-md);
+    text-align: center;
+    color: var(--text-faint);
+    font-size: 10.5px;
+  }
+  .drop-mini strong { display: block; margin-bottom: 3px; color: var(--text-dim); font-weight: 500; }
+
+  .note {
+    margin-top: auto;
+    padding: 13px 15px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    color: var(--text-faint);
+    font-size: 10.5px;
+    line-height: 1.65;
+  }
+  .note strong { color: var(--text-dim); font-weight: 500; }
+
+  @media (max-width: 900px) {
+    body { grid-template-columns: minmax(0, 1fr) 260px; }
+    .topbar-file { display: none; }
+    .local-badge { display: none; }
+  }
+
+  @media (max-width: 680px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 58px minmax(300px, 1fr) auto; padding: 8px; gap: 8px; }
+    .topbar { padding: 0 12px; }
+    .brand-tag { display: none; }
+    .topbar-actions .btn span { display: none; }
+    .topbar-actions .btn { width: 32px; padding: 0; justify-content: center; }
+    .inspector { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-height: 280px; overflow-y: auto; }
+    .note { display: none; }
+    .viewport-hint { display: none; }
+    .axis-gizmo { width: 44px; height: 44px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span class="brand-name">stark</span>
+    <span class="brand-tag">cad viewer</span>
+  </div>
+  <div class="topbar-file">
+    <span>workspace</span><span class="slash">/</span><strong id="topFileName">no file loaded</strong>
+  </div>
+  <div class="topbar-actions">
+    <span class="local-badge"><span class="dot"></span>local only</span>
+    <button class="btn icon-only" id="screenshotBtn" title="Save viewport image" disabled>
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="4"/></svg>
+    </button>
+    <button class="btn primary" id="openBtn">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 15v5h14v-5"/></svg>
+      <span>Open file</span>
+    </button>
+  </div>
+</header>
+
+<main class="viewport" id="viewport">
+  <div class="viewport-toolbar">
+    <div class="segmented" aria-label="Render mode">
+      <button class="active" data-mode="shaded">Shaded</button>
+      <button data-mode="wireframe">Wireframe</button>
+    </div>
+  </div>
+
+  <div class="viewport-tools">
+    <button class="tool-btn active" id="gridBtn" title="Toggle grid" aria-label="Toggle grid">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9h16M4 15h16M9 4v16M15 4v16"/></svg>
+    </button>
+    <button class="tool-btn active" id="axesBtn" title="Toggle axes" aria-label="Toggle axes">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M5 19V5m0 14h14M5 19l9-9M5 5l3 3m-3-3L2 8m17 11-3-3m3 3 3-3"/></svg>
+    </button>
+    <button class="tool-btn" id="resetBtn" title="Reset view" aria-label="Reset view">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></svg>
+    </button>
+  </div>
+
+  <div class="empty-state" id="emptyState">
+    <div class="empty-card">
+      <div class="empty-icon">
+        <svg class="icon" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>
+      </div>
+      <h1>Open a part</h1>
+      <p>Drop a STEP or STL file here, or choose one from your device. Geometry stays in this tab.</p>
+      <button class="btn primary" id="emptyOpenBtn">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 15v5h14v-5"/></svg>
+        Choose file
+      </button>
+      <div class="formats">.step · .stp · .stl</div>
+    </div>
+  </div>
+
+  <div class="loading-state" id="loadingState">
+    <div class="loading-card">
+      <div class="mono" style="color:var(--accent);font-size:11px;letter-spacing:0.08em;text-transform:uppercase;">OpenCascade / Three.js</div>
+      <div class="loading-line"><i></i></div>
+      <div class="status" id="loadingStatus">Preparing viewer…</div>
+    </div>
+  </div>
+
+  <div class="error-banner" id="errorBanner">
+    <svg class="icon" viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 9v5m0 3v1"/></svg>
+    <span id="errorText"></span>
+    <button id="dismissError" aria-label="Dismiss error">×</button>
+  </div>
+
+  <div class="viewport-footer">
+    <div class="viewport-hint" id="viewportHint"><strong>Drag to orbit</strong> · right-drag to pan · scroll to zoom</div>
+    <div class="zoom-controls">
+      <button id="zoomOutBtn" title="Zoom out">−</button>
+      <button id="zoomInBtn" title="Zoom in">+</button>
+      <span class="control-divider"></span>
+      <button class="fit" id="fitBtn">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg>
+        Fit
+      </button>
+    </div>
+    <svg class="axis-gizmo" viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <circle cx="30" cy="31" r="4" fill="#5E6671"/>
+      <line x1="30" y1="31" x2="48" y2="40" stroke="#A7746C" stroke-width="1.5"/>
+      <line x1="30" y1="31" x2="12" y2="40" stroke="#718CA3" stroke-width="1.5"/>
+      <line x1="30" y1="31" x2="30" y2="10" stroke="#8DA47F" stroke-width="1.5"/>
+      <g font-family="IBM Plex Mono, monospace" font-size="8">
+        <text x="50" y="44" fill="#C58D85">x</text>
+        <text x="6" y="44" fill="#8AA6C0">y</text>
+        <text x="27" y="7" fill="#A2B894">z</text>
+      </g>
+    </svg>
+  </div>
+</main>
+
+<aside class="inspector">
+  <section class="panel">
+    <div class="panel-head"><span>File</span><span class="badge" id="formatBadge">—</span></div>
+    <div class="file-summary">
+      <div class="file-name" id="fileName">No file loaded</div>
+      <div class="file-meta" id="fileMeta">STEP, STP, or STL</div>
+      <div class="file-state" id="fileState"><span class="dot"></span><span>Waiting for geometry</span></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><span>Geometry</span><span class="badge">mm</span></div>
+    <div class="panel-body">
+      <div class="stat-row"><span class="k">size</span><span class="v" id="statSize">—</span></div>
+      <div class="stat-row"><span class="k">bounds</span><span class="v" id="statBounds">—</span></div>
+      <div class="stat-row"><span class="k">meshes</span><span class="v" id="statMeshes">—</span></div>
+      <div class="stat-row"><span class="k">triangles</span><span class="v accent" id="statTriangles">—</span></div>
+      <div class="stat-row"><span class="k">cad faces</span><span class="v" id="statFaces">—</span></div>
+      <div class="stat-row"><span class="k">parse time</span><span class="v" id="statParse">—</span></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><span>Display</span></div>
+    <div class="panel-body">
+      <div class="toggle-row"><span>Ground grid</span><button class="toggle on" id="gridToggle" aria-label="Toggle ground grid"></button></div>
+      <div class="toggle-row"><span>World axes</span><button class="toggle on" id="axesToggle" aria-label="Toggle world axes"></button></div>
+      <div class="toggle-row"><span>Edge overlay</span><button class="toggle on" id="edgesToggle" aria-label="Toggle edge overlay"></button></div>
+    </div>
+    <div class="drop-mini"><strong>Drop a file anywhere</strong>STEP and STL are processed locally.</div>
+  </section>
+
+  <div class="note">
+    <strong>Viewer, not editor.</strong> STEP topology is tessellated for display. STL is unitless and is interpreted as millimetres. No file is uploaded.
+  </div>
+</aside>
+
+<input type="file" id="fileInput" accept=".step,.stp,.stl" hidden>
+
+<script type="module">
+  import { createCadViewer } from './viewer.js';
+
+  const $ = (id) => document.getElementById(id);
+  const viewport = $('viewport');
+  const fileInput = $('fileInput');
+  const emptyState = $('emptyState');
+  const loadingState = $('loadingState');
+  const loadingStatus = $('loadingStatus');
+  const errorBanner = $('errorBanner');
+  const errorText = $('errorText');
+  let currentFileName = '';
+
+  const viewer = createCadViewer(viewport, {
+    onStatus: (status) => {
+      loadingStatus.textContent = status;
+    },
+  });
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function formatNumber(value, digits = 2) {
+    return Number.isFinite(value)
+      ? value.toLocaleString(undefined, { maximumFractionDigits: digits })
+      : '—';
+  }
+
+  function updateStats(file, format, stats) {
+    $('topFileName').textContent = file.name;
+    $('fileName').textContent = file.name;
+    $('fileMeta').textContent = `${format} · ${formatBytes(file.size)}`;
+    $('formatBadge').textContent = format;
+    $('fileState').classList.add('loaded');
+    $('fileState').lastElementChild.textContent = 'Ready to inspect';
+    $('statSize').textContent =
+      `${formatNumber(stats.size.x)} × ${formatNumber(stats.size.y)} × ` +
+      `${formatNumber(stats.size.z)}`;
+    $('statMeshes').textContent = formatNumber(stats.meshCount, 0);
+    $('statTriangles').textContent = formatNumber(stats.triangleCount, 0);
+    $('statFaces').textContent = stats.faceCount == null
+      ? 'n/a'
+      : formatNumber(stats.faceCount, 0);
+    $('statParse').textContent = `${formatNumber(stats.parseMs, 0)} ms`;
+    $('statBounds').textContent = 'measured by viewer';
+    $('screenshotBtn').disabled = false;
+    emptyState.classList.add('hidden');
+  }
+
+  function showError(message) {
+    loadingState.classList.remove('visible');
+    errorText.textContent = message;
+    errorBanner.classList.add('visible');
+  }
+
+  async function openFile(file) {
+    if (!file) return;
+    clearError();
+    currentFileName = file.name;
+    loadingState.classList.add('visible');
+    loadingStatus.textContent = 'Reading geometry…';
+    try {
+      const stats = await viewer.loadFile(file);
+      updateStats(file, file.name.split('.').pop().toUpperCase(), stats);
+    } catch (error) {
+      console.error(error);
+      showError(error?.message || 'The file could not be opened.');
+      $('fileState').lastElementChild.textContent = 'Could not read file';
+    } finally {
+      loadingState.classList.remove('visible');
+      fileInput.value = '';
+    }
+  }
+
+  function clearError() {
+    errorBanner.classList.remove('visible');
+    errorText.textContent = '';
+  }
+
+  $('openBtn').addEventListener('click', () => fileInput.click());
+  $('emptyOpenBtn').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => openFile(fileInput.files?.[0]));
+  $('dismissError').addEventListener('click', clearError);
+
+  document.querySelectorAll('[data-mode]').forEach((button) => {
+    button.addEventListener('click', () => {
+      viewer.setMode(button.dataset.mode);
+      document.querySelectorAll('[data-mode]').forEach((item) => {
+        item.classList.toggle('active', item === button);
+      });
+    });
+  });
+
+  $('fitBtn').addEventListener('click', () => viewer.fit());
+  $('resetBtn').addEventListener('click', () => viewer.fit());
+  $('zoomInBtn').addEventListener('click', () => viewer.zoom(0.82));
+  $('zoomOutBtn').addEventListener('click', () => viewer.zoom(1.22));
+
+  function bindToggle(buttonId, toolId, setter) {
+    $(buttonId).addEventListener('click', () => {
+      const enabled = $(buttonId).classList.toggle('on');
+      setter(enabled);
+      $(toolId).classList.toggle('active', enabled);
+    });
+  }
+
+  bindToggle('gridToggle', 'gridBtn', (visible) => viewer.setGridVisible(visible));
+  bindToggle('axesToggle', 'axesBtn', (visible) => viewer.setAxesVisible(visible));
+  bindToggle('edgesToggle', 'edgesToggle', (visible) => viewer.setEdgesVisible(visible));
+  $('gridBtn').addEventListener('click', () => $('gridToggle').click());
+  $('axesBtn').addEventListener('click', () => $('axesToggle').click());
+
+  $('screenshotBtn').addEventListener('click', () => {
+    if (!viewer.getStats()) return;
+    const link = document.createElement('a');
+    link.download = `${currentFileName.replace(/\.[^.]+$/, '') || 'stark-view'}.png`;
+    link.href = viewer.screenshot();
+    link.click();
+  });
+
+  ['dragenter', 'dragover'].forEach((name) => {
+    viewport.addEventListener(name, (event) => {
+      event.preventDefault();
+      viewport.classList.add('dragging');
+    });
+  });
+  ['dragleave', 'drop'].forEach((name) => {
+    viewport.addEventListener(name, (event) => {
+      event.preventDefault();
+      viewport.classList.remove('dragging');
+    });
+  });
+  viewport.addEventListener('drop', (event) => openFile(event.dataTransfer?.files?.[0]));
+  window.addEventListener('dragover', (event) => event.preventDefault());
+  window.addEventListener('drop', (event) => event.preventDefault());
+
+  window.addEventListener('keydown', (event) => {
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+    if (event.key.toLowerCase() === 'f') viewer.fit();
+    if (event.key.toLowerCase() === 'w') {
+      const next = document.querySelector('[data-mode].active')?.dataset.mode === 'wireframe'
+        ? 'shaded'
+        : 'wireframe';
+      document.querySelector(`[data-mode="${next}"]`).click();
+    }
+    if (event.key.toLowerCase() === 'g') $('gridToggle').click();
+  });
+
+  const sample = new URLSearchParams(location.search).get('sample');
+  if (sample) {
+    fetch(sample)
+      .then((response) => {
+        if (!response.ok) throw new Error(`Sample request failed: ${response.status}`);
+        return response.blob();
+      })
+      .then((blob) => {
+        const file = new File([blob], sample.split('/').pop() || 'sample.step', { type: blob.type });
+        return openFile(file);
+      })
+      .catch((error) => showError(error.message));
+  }
+
+  window.__viewerReady = true;
+</script>
+</body>
+</html>
