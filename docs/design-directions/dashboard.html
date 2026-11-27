@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stark — Part Workspace</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/ibm-plex-sans@latest/index.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/fontsource/css/ibm-plex-mono@latest/index.css">
+<style>
+  :root {
+    --bg: #0D0F12;
+    --sidebar: #101215;
+    --workspace: var(--bg);
+    --panel: #191C21;
+    --panel-hi: #1E2228;
+    --bubble: #20242A;
+    --hairline: #2A2E35;
+    --hairline-soft: #20242A;
+    --accent: #C8A54A;
+    --accent-soft: rgba(200, 165, 74, 0.10);
+    --accent-line: rgba(200, 165, 74, 0.30);
+    --pass: #83C7A3;
+    --fail: #D7847C;
+    --pending: #C8A54A;
+    --text: #E2E4E7;
+    --text-dim: #979DA6;
+    --text-faint: #626974;
+    --grid-dot: #252930;
+    --hidden-line: #343A43;
+    --r-lg: 12px;
+    --r-md: 8px;
+    --r-sm: 5px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', system-ui, sans-serif;
+    font-size: 13.5px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    color-scheme: dark;
+    display: grid;
+    grid-template-columns: 244px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  button, input { font: inherit; }
+  button { color: inherit; }
+  .mono { font-family: 'IBM Plex Mono', monospace; font-feature-settings: 'tnum'; }
+  .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-thumb { background: #30353D; border-radius: 99px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ============================================================
+     SIDEBAR BRAND
+     ============================================================ */
+  .brand {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 6px 18px;
+  }
+  .brand-mark {
+    width: 22px;
+    height: 22px;
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+  .brand-mark::before,
+  .brand-mark::after {
+    content: '';
+    position: absolute;
+    width: 12px;
+    height: 12px;
+    border: 1.5px solid var(--accent);
+    transform: rotate(45deg);
+  }
+  .brand-mark::after { width: 5px; height: 5px; background: var(--accent); border: 0; }
+  .brand-name { font-size: 17px; font-weight: 600; letter-spacing: 0.015em; }
+  .brand-tag {
+    margin-left: auto;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    color: var(--text-faint);
+    border: 1px solid var(--hairline);
+    border-radius: 4px;
+    padding: 1px 5px;
+  }
+
+  /* ============================================================
+     SIDEBAR
+     ============================================================ */
+  .sidebar {
+    min-height: 0;
+    margin: 12px 0 12px 12px;
+    background: #14171B;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 12px 12px;
+  }
+
+  .new-part {
+    height: 40px;
+    flex: none;
+    border: 1px solid #D3B25B;
+    border-radius: var(--r-md);
+    background: var(--accent);
+    color: #19160D;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .new-part:hover { background: #D2B15A; }
+  .new-part .shortcut {
+    margin-left: auto;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    font-weight: 400;
+    opacity: 0.55;
+  }
+
+  .search {
+    height: 34px;
+    flex: none;
+    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--hairline-soft);
+    border-radius: var(--r-md);
+    padding: 0 10px;
+    color: var(--text-faint);
+    background: #0D0F12;
+  }
+  .search span { font-size: 12px; }
+  .search kbd {
+    margin-left: auto;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+    color: #505660;
+  }
+
+  .side-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 22px 8px 9px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  .side-heading .count { letter-spacing: 0; opacity: 0.7; }
+
+  .sessions { min-height: 0; flex: 1; overflow-y: auto; }
+  .session {
+    position: relative;
+    padding: 11px 11px 11px 13px;
+    border: 1px solid transparent;
+    border-radius: var(--r-md);
+    margin-bottom: 3px;
+    cursor: pointer;
+  }
+  .session:hover { background: #171A1E; }
+  .session.active { background: #1B1E23; border-color: var(--hairline); }
+  .session.active::before {
+    content: '';
+    position: absolute;
+    left: -1px;
+    top: 13px;
+    bottom: 13px;
+    width: 2px;
+    background: var(--accent);
+    border-radius: 0 2px 2px 0;
+  }
+  .session .name { font-size: 13.5px; font-weight: 500; color: #C7CBD1; }
+  .session.active .name { color: var(--text); }
+  .session .sub {
+    margin-top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    color: var(--text-faint);
+  }
+  .session .sub .dot { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+  .dot.ok { background: var(--pass); }
+  .dot.bad { background: var(--fail); }
+  .dot.pending { background: var(--pending); }
+
+  .sidebar-foot {
+    flex: none;
+    margin-top: 12px;
+    padding: 13px 8px 2px;
+    border-top: 1px solid var(--hairline-soft);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--text-faint);
+    font-size: 11px;
+  }
+  .sidebar-foot .avatar {
+    width: 25px;
+    height: 25px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: #24282F;
+    color: var(--text-dim);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+  }
+  .sidebar-foot .local { margin-left: auto; font-family: 'IBM Plex Mono', monospace; font-size: 9px; }
+
+  /* ============================================================
+     WORKSPACE
+     ============================================================ */
+  .workspace {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--workspace);
+  }
+
+  .part-bar {
+    height: 60px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    margin: 12px 12px 0;
+    padding: 0 18px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    background: var(--panel);
+  }
+  .part-title { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .part-icon {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    background: #1D2126;
+    color: var(--accent);
+  }
+  .part-title h1 { font-size: 15px; font-weight: 550; line-height: 1.25; }
+  .part-title p { margin-top: 2px; color: var(--text-faint); font-family: 'IBM Plex Mono', monospace; font-size: 9.5px; }
+  .rev-pill {
+    margin-left: 4px;
+    padding: 2px 7px;
+    border: 1px solid var(--hairline);
+    border-radius: 99px;
+    color: var(--text-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+  }
+  .part-actions { display: flex; gap: 8px; }
+  .part-bar .part-actions { margin-left: 16px; }
+  .part-checks {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-dim);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .part-checks .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--pass);
+  }
+  .btn {
+    height: 32px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 11px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    background: #1B1F24;
+    color: var(--text-dim);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .btn:hover { background: #22262C; color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #19160D; font-weight: 600; }
+  .btn.primary:hover { background: #D2B15A; }
+
+  .split {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 370px;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  /* ============================================================
+     MODEL VIEWPORT
+     ============================================================ */
+  .viewport-column {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .viewport {
+    flex: 1;
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    background: #191D22;
+    overflow: hidden;
+  }
+  .viewport svg.canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .viewport-top {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  .view-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    background: rgba(17, 20, 24, 0.90);
+    pointer-events: auto;
+  }
+  .view-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-faint);
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  .view-tab.active { background: #292D34; color: var(--text); }
+  .view-tab.active .icon { color: var(--accent); }
+  .viewport-status {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    color: var(--text-faint);
+  }
+  .viewport-status .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--pass); }
+
+  .feature-tree {
+    position: absolute;
+    left: 16px;
+    top: 64px;
+    width: 172px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    background: rgba(18, 21, 25, 0.92);
+    overflow: hidden;
+  }
+  .tree-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--hairline-soft);
+    color: var(--text-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .tree-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 28px;
+    padding: 0 10px;
+    color: var(--text-dim);
+    font-size: 10.5px;
+  }
+  .tree-row.root { color: var(--text); background: #1C2025; }
+  .tree-row.child { padding-left: 25px; color: var(--text-faint); }
+  .tree-row .icon { width: 12px; height: 12px; }
+  .tree-row.root .icon { color: var(--accent); }
+  .tree-row .check { margin-left: auto; color: var(--pass); font-size: 9px; }
+
+  .cad-tools {
+    position: absolute;
+    left: 16px;
+    top: 238px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    background: rgba(17, 20, 24, 0.92);
+  }
+  .tool {
+    width: 29px;
+    height: 29px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-faint);
+    cursor: pointer;
+  }
+  .tool:hover { color: var(--text); background: #252A31; }
+  .tool.active { color: var(--accent); background: var(--accent-soft); }
+  .tool-sep { height: 1px; margin: 2px 4px; background: var(--hairline); }
+
+  .viewport-bottom {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 15px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  .part-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    color: var(--text-faint);
+  }
+  .part-facts strong { color: var(--text-dim); font-weight: 400; }
+  .part-facts .measured { color: var(--accent); }
+
+  .view-controls {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 34px;
+    padding: 3px 5px;
+    border: 1px solid var(--hairline);
+    border-radius: 99px;
+    background: rgba(17, 20, 24, 0.94);
+    pointer-events: auto;
+  }
+  .view-controls button {
+    width: 27px;
+    height: 27px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-faint);
+    cursor: pointer;
+  }
+  .view-controls button:hover { color: var(--text); background: #272C33; }
+  .view-controls .mode {
+    width: auto;
+    border-radius: 99px;
+    padding: 0 10px;
+    display: flex;
+    gap: 6px;
+    color: var(--text-dim);
+    font-size: 10px;
+  }
+  .view-controls .mode .icon { color: var(--accent); }
+  .control-divider { width: 1px; height: 15px; margin: 0 3px; background: var(--hairline); }
+
+  .axis-gizmo {
+    position: absolute;
+    right: 18px;
+    bottom: 17px;
+    width: 55px;
+    height: 55px;
+    opacity: 0.85;
+  }
+
+  /* ============================================================
+     CHAT
+     ============================================================ */
+  .chat {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    background: #121519;
+    overflow: hidden;
+  }
+  .chat-head {
+    height: 49px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--hairline-soft);
+    background: #171A1F;
+  }
+  .chat-head .spark { color: var(--accent); }
+  .chat-head h2 { font-size: 12.5px; font-weight: 550; }
+  .chat-head .context {
+    margin-left: auto;
+    color: var(--text-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+  }
+  .chat-head .icon-button {
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-faint);
+    cursor: pointer;
+  }
+  .chat-head .icon-button:hover { background: #24282E; color: var(--text); }
+
+  .chat-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 14px 12px;
+  }
+  .message { display: flex; gap: 9px; margin-bottom: 17px; }
+  .message.user { justify-content: flex-end; padding-left: 34px; }
+  .message.stark { padding-right: 20px; padding-left: 0; }
+
+  .avatar {
+    width: 25px;
+    height: 25px;
+    flex: none;
+    margin-top: 2px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--accent-line);
+    border-radius: 7px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .avatar svg { width: 13px; height: 13px; }
+
+  .message-body { min-width: 0; max-width: 100%; }
+  .who {
+    margin-bottom: 6px;
+    color: var(--text-faint);
+    font-size: 10px;
+    font-weight: 500;
+  }
+  .message.stark .who { color: var(--accent); }
+  .message.user .who { text-align: right; padding-right: 3px; }
+
+  .bubble {
+    border-radius: 4px 12px 12px 12px;
+    border: 1px solid var(--hairline);
+    background: var(--bubble);
+    padding: 11px 13px;
+    color: #D4D7DC;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .message.user .bubble {
+    border-color: var(--accent-line);
+    border-radius: 12px 4px 12px 12px;
+    background: var(--accent-soft);
+    color: #E6DDC5;
+  }
+  .bubble .file { color: var(--accent); font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; }
+
+  .trace {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin-top: 10px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+    color: var(--text-faint);
+  }
+  .trace span { padding: 2px 6px; border: 1px solid var(--hairline); border-radius: 4px; background: #191D22; }
+  .trace .arrow { padding: 0; border: 0; background: transparent; }
+  .trace .ms { color: var(--accent); border-color: var(--accent-line); }
+
+  .receipt {
+    margin-top: 9px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    background: #171B20;
+    overflow: hidden;
+  }
+  .receipt summary {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 10px;
+    color: var(--text-dim);
+    font-size: 10.5px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .receipt summary::-webkit-details-marker { display: none; }
+  .receipt summary .chevron { margin-left: auto; color: var(--text-faint); transition: transform 160ms ease; }
+  .receipt[open] summary .chevron { transform: rotate(180deg); }
+  .receipt-summary { display: flex; gap: 10px; margin-left: 4px; font-family: 'IBM Plex Mono', monospace; font-size: 9px; }
+  .receipt-summary .pass { color: var(--pass); }
+  .receipt-code {
+    padding: 10px 11px;
+    border-top: 1px solid var(--hairline-soft);
+    white-space: pre;
+    overflow-x: auto;
+    color: var(--text-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    line-height: 1.65;
+  }
+  .receipt-code .k { color: #7D8590; }
+  .receipt-code .v { color: var(--accent); }
+
+  .measuring {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 3px 0;
+  }
+  .measuring svg { display: block; }
+  .measuring .t { color: var(--text-dim); font-family: 'IBM Plex Mono', monospace; font-size: 10px; }
+  .dim-line { stroke-dasharray: 84; stroke-dashoffset: 84; animation: measure 1.6s ease-in-out infinite; }
+  @keyframes measure {
+    0% { stroke-dashoffset: 84; }
+    55% { stroke-dashoffset: 0; }
+    100% { stroke-dashoffset: -84; }
+  }
+
+  .composer {
+    flex: none;
+    padding: 10px 12px 13px;
+    background: #121519;
+  }
+  .composer-box {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 9px 9px 9px 13px;
+    border: 1px solid #333841;
+    border-radius: 15px;
+    background: #1C2025;
+  }
+  .composer-box:focus-within { border-color: var(--accent-line); }
+  .composer textarea {
+    flex: 1;
+    min-height: 24px;
+    max-height: 80px;
+    resize: none;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 12px;
+    line-height: 24px;
+  }
+  .composer textarea::placeholder { color: #69717C; }
+  .send {
+    width: 30px;
+    height: 30px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 10px;
+    background: var(--accent);
+    color: #19160D;
+    cursor: pointer;
+  }
+  .send:hover { background: #D2B15A; }
+  .composer-hint {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 7px;
+    padding: 0 2px;
+    color: #555D68;
+    font-size: 9px;
+  }
+  .composer-hint kbd { font-family: 'IBM Plex Mono', monospace; font-size: 8.5px; }
+
+  @media (max-width: 1120px) {
+    body { grid-template-columns: 216px minmax(0, 1fr); }
+    .brand { width: 216px; }
+    .split { grid-template-columns: minmax(0, 1fr) 330px; }
+    .feature-tree { width: 154px; }
+    .header-right .model-badge, .header-divider { display: none; }
+  }
+
+  @media (max-width: 900px) {
+    body { grid-template-columns: 72px minmax(0, 1fr); }
+    .brand { width: auto; justify-content: center; padding: 0 0 14px; }
+    .brand-name, .brand-tag, .side-heading, .session .name, .session .sub, .search span, .search kbd, .new-part .label, .new-part .shortcut, .sidebar-foot .text, .sidebar-foot .local { display: none; }
+    .sidebar { padding: 14px 10px; align-items: center; }
+    .new-part { width: 40px; justify-content: center; padding: 0; }
+    .search { width: 40px; justify-content: center; padding: 0; }
+    .sessions { width: 100%; margin-top: 18px; }
+    .session { height: 42px; padding: 0; display: grid; place-items: center; }
+    .session .name { display: block; width: 7px; height: 7px; border-radius: 2px; background: #434A55; font-size: 0; }
+    .session.active .name { background: var(--accent); }
+    .session .sub { display: none; }
+    .sidebar-foot { padding: 12px 0 0; }
+    .split { grid-template-columns: minmax(0, 1fr) 310px; }
+    .feature-tree { display: none; }
+    .cad-tools { top: 64px; }
+  }
+
+  @media (max-width: 720px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 54px minmax(0, 1fr); }
+    .brand { width: 62px; border-right: 0; }
+    .brand-name { display: none; }
+    .sidebar { display: none; }
+    .part-bar { height: 56px; margin: 8px 8px 0; padding: 0 12px; }
+    .part-actions .btn:not(.primary) { display: none; }
+    .rev-pill { display: none; }
+    .split { grid-template-columns: 1fr; grid-template-rows: minmax(260px, 1fr) minmax(280px, 0.9fr); }
+    .viewport-bottom .part-facts { display: none; }
+  }
+  .cad-viewport { position: absolute; inset: 0; }
+  .cad-viewport canvas { display: block; width: 100%; height: 100%; outline: none; }
+
+  .geometry-facts {
+    position: absolute;
+    top: 64px;
+    left: 16px;
+    width: 184px;
+    padding: 10px 11px;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-md);
+    background: rgba(18, 21, 25, 0.92);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9.5px;
+    color: var(--text-faint);
+    line-height: 1.8;
+  }
+  .geometry-facts strong { color: var(--text-dim); font-weight: 400; }
+  .geometry-facts .measured { color: var(--accent); }
+
+  .viewer-error {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 58px;
+    display: none;
+    padding: 10px 12px;
+    border: 1px solid rgba(215, 132, 124, 0.35);
+    border-radius: var(--r-md);
+    background: #21191A;
+    color: #DDA39D;
+    font-size: 11.5px;
+    z-index: 4;
+  }
+  .viewer-error.visible { display: block; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span class="brand-name">stark</span>
+    <span class="brand-tag">4B · local</span>
+  </div>
+
+  <button class="new-part">
+    <svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    <span class="label">New part</span>
+  </button>
+
+  <div class="search">
+    <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+    <span>Find a part</span>
+  </div>
+
+  <div class="side-heading"><span>Recent parts</span><span class="count">4</span></div>
+
+  <div class="sessions" id="sessionList"></div>
+</aside>
+
+<main class="workspace">
+  <div class="part-bar">
+    <div class="part-title">
+      <span class="part-icon">
+        <svg class="icon" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>
+      </span>
+      <div>
+        <h1 id="partName">Mounting plate</h1>
+        <p id="partMeta">part.step · measured geometry</p>
+      </div>
+      <span class="rev-pill" id="revPill">rev 1</span>
+    </div>
+
+    <div class="part-checks" id="partChecks"><span class="dot"></span>All checks passed</div>
+
+    <div class="part-actions">
+      <a class="btn" id="exportStepBtn" href="/prototypes/cad-viewer/samples/part.step" download>
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 15v5h14v-5"/></svg>
+        Export STEP
+      </a>
+      <button class="btn primary" id="sliceBtn">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M7 8V4h10v4M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M7 14h10v7H7z"/></svg>
+        <span>Slice</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="split">
+    <div class="viewport-column">
+    <!-- ================= VIEWPORT ================= -->
+    <section class="viewport" id="dashboardViewport" aria-label="CAD model viewport">
+      <div id="cadViewport" class="cad-viewport"></div>
+
+      <div class="viewport-top">
+        <div class="view-tabs">
+          <button class="view-tab active" data-view-mode="shaded">
+            <svg class="icon" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5"/></svg>
+            Shaded
+          </button>
+          <button class="view-tab" data-view-mode="wireframe">
+            <svg class="icon" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>
+            Wireframe
+          </button>
+        </div>
+        <div class="viewport-status"><span class="dot"></span><span id="viewportStatus">measured solid</span></div>
+      </div>
+
+      <div class="geometry-facts" id="geometryFacts" data-measured-bbox="">
+        <div><strong>Geometry</strong></div>
+        <div id="factSolid">solid —</div>
+        <div id="factFaces">faces —</div>
+        <div id="factHoles">holes —</div>
+        <div class="measured" id="factBbox">— × — × — mm</div>
+        <div id="factVolume">volume —</div>
+      </div>
+
+      <div class="cad-tools">
+        <button class="tool active" data-viewer-action="select" title="Select">
+          <svg class="icon" viewBox="0 0 24 24"><path d="m5 3 14 10-7 1-3 7L5 3Z"/></svg>
+        </button>
+        <button class="tool" data-viewer-action="orbit" title="Orbit">
+          <svg class="icon" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-30 12 12)"/><path d="M8 4c3-2 7 0 9 4s2 8-1 10"/></svg>
+        </button>
+        <button class="tool" data-viewer-action="measure" title="Measured dimensions">
+          <svg class="icon" viewBox="0 0 24 24"><path d="m4 16 12-12 4 4L8 20l-4-4Z"/><path d="m13 7 2 2m-5 1 2 2m-5 1 2 2"/></svg>
+        </button>
+        <div class="tool-sep"></div>
+        <button class="tool active" data-viewer-action="grid" title="Toggle grid">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9h16M4 15h16M9 4v16M15 4v16"/></svg>
+        </button>
+        <button class="tool active" data-viewer-action="dimensions" title="Toggle measured facts">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M4 7v10M20 7v10M4 12h16M8 9l-4 3 4 3m8-6 4 3-4 3"/></svg>
+        </button>
+      </div>
+
+      <div class="viewport-bottom">
+        <div class="part-facts">
+          <span><strong id="viewportBbox">40 × 40 × 6 mm</strong> · millimeters</span>
+          <span><span class="measured" id="viewportVolume">—</span> · <span id="viewportPrintTime">not sliced</span></span>
+        </div>
+
+        <div class="view-controls">
+          <button data-viewer-action="zoom-out" title="Zoom out">−</button>
+          <button data-viewer-action="zoom-in" title="Zoom in">+</button>
+          <span class="control-divider"></span>
+          <button class="mode" data-viewer-action="fit">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg>
+            Isometric
+          </button>
+          <span class="control-divider"></span>
+          <button data-viewer-action="fit" title="Fit model">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg>
+          </button>
+        </div>
+
+        <svg class="axis-gizmo" viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <circle cx="30" cy="31" r="4" fill="#5E6671"/>
+          <line x1="30" y1="31" x2="48" y2="40" stroke="#A7746C" stroke-width="1.5"/>
+          <line x1="30" y1="31" x2="12" y2="40" stroke="#718CA3" stroke-width="1.5"/>
+          <line x1="30" y1="31" x2="30" y2="10" stroke="#8DA47F" stroke-width="1.5"/>
+          <g font-family="IBM Plex Mono, monospace" font-size="8">
+            <text x="50" y="44" fill="#C58D85">x</text>
+            <text x="6" y="44" fill="#8AA6C0">y</text>
+            <text x="27" y="7" fill="#A2B894">z</text>
+          </g>
+        </svg>
+      </div>
+
+      <div class="viewer-error" id="viewerError" role="alert"></div>
+    </section>
+    </div>
+
+    <!-- ================= CHAT ================= -->
+    <section class="chat" aria-label="Part conversation">
+      <div class="chat-scroll" id="chatScroll">
+        <div class="message user">
+          <div class="message-body">
+            <div class="who">You</div>
+            <div class="bubble">Mounting plate, 40×40, 6 thick. Four M4 thru holes on a 20&nbsp;mm square pattern, R2 fillet on the top edges.</div>
+          </div>
+        </div>
+
+        <div class="message stark">
+          <div class="message-body">
+            <div class="who">stark</div>
+            <div class="bubble">
+              Generated <span class="file">plate.step</span>. Both judges passed.
+              <div class="trace">
+                <span>sketch</span><span class="arrow">→</span><span>extrude</span><span class="arrow">→</span><span>holes ×4</span><span class="arrow">→</span><span>fillet</span><span class="ms">4.8 s</span>
+              </div>
+            </div>
+
+            <details class="receipt">
+              <summary>
+                <svg class="icon" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5"/></svg>
+                Judge receipt
+                <span class="receipt-summary"><span class="pass">kernel ✓</span><span class="pass">slicer ✓</span></span>
+                <svg class="icon chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>
+              </summary>
+              <div class="receipt-code"><span class="k">{</span>
+  <span class="k">"kernel":</span> { <span class="k">"valid_solid":</span> <span class="v">true</span>, <span class="k">"volume_cm3":</span> <span class="v">8.62</span> },
+  <span class="k">"slicer":</span> { <span class="k">"printable":</span> <span class="v">true</span>, <span class="k">"est_time_min":</span> <span class="v">41</span> }
+<span class="k">}</span></div>
+            </details>
+          </div>
+        </div>
+
+        <div class="message user">
+          <div class="message-body">
+            <div class="who">You</div>
+            <div class="bubble">Same plate, but counterbore the holes for M4 socket heads.</div>
+          </div>
+        </div>
+
+        <div class="message stark">
+          <div class="message-body">
+            <div class="who">stark</div>
+            <div class="bubble">
+              <div class="measuring">
+                <svg width="96" height="13" viewBox="0 0 96 13">
+                  <line x1="6" y1="3" x2="6" y2="10" stroke="#626974" stroke-width="1"/>
+                  <line x1="90" y1="3" x2="90" y2="10" stroke="#626974" stroke-width="1"/>
+                  <line class="dim-line" x1="6" y1="6.5" x2="90" y2="6.5" stroke="#C8A54A" stroke-width="1"/>
+                </svg>
+                <span class="t">measuring the revision…</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer">
+        <div class="composer-box">
+          <textarea id="composerInput" rows="1" placeholder="Ask stark to change this part…"></textarea>
+          <button class="send" id="sendBtn" title="Send">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
+          </button>
+        </div>
+        <div class="composer-hint"><span>Changes create a new revision</span></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+  import { initDashboard } from './dashboard.js';
+  initDashboard();
+</script>
+</body>
+</html>
