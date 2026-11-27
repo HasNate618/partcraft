@@ -5,6 +5,7 @@ const SAMPLE_BASE = '/prototypes/cad-viewer/samples/';
 const state = {
   viewer: null,
   receipt: null,
+  mode: 'mock',
   gridVisible: true,
   factsVisible: true,
   mockSliced: false,
@@ -12,6 +13,9 @@ const state = {
   geometryGeneration: null,
   lastError: '',
   disposed: false,
+  activeRunId: null,
+  eventSource: null,
+  messages: [],
 };
 
 function formatNumber(value, digits = 2) {
@@ -32,6 +36,12 @@ function formatDuration(seconds) {
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   return `${hours} h ${minutes % 60} min`;
+}
+
+function artifactUrl(runId, name) {
+  return state.mode === 'live'
+    ? `/api/runs/${runId}/artifacts/${name}`
+    : `${SAMPLE_BASE}${name}`;
 }
 
 function isRecord(value) {
@@ -232,23 +242,34 @@ function assertCurrentLoad(generation) {
   }
 }
 
-function renderSidebar(receipt) {
+function mockRunSummary(receipt) {
+  return {
+    run_id: receipt.run_id,
+    title: receipt.metadata?.title || 'Mounting plate',
+    execution_ok: receipt.execution?.ok === true,
+    print_ready: receipt.print_verdict?.print_ready === true,
+    status: receipt.execution?.ok === true ? 'completed' : 'failed',
+  };
+}
+
+function renderSidebar(runs) {
   const list = $('sessionList');
   list.replaceChildren();
-  if (receipt) {
-    const title = receipt.metadata?.title || 'Mounting plate';
-    const evidence = receiptEvidence(receipt);
+  for (const run of runs) {
     const item = document.createElement('div');
-    item.className = 'session active';
+    item.className = `session${run.run_id === state.activeRunId ? ' active' : ''}`;
+    item.dataset.runId = run.run_id;
+    const ok = run.execution_ok === true;
     item.innerHTML = `
       <div class="name"></div>
       <div class="sub"><span class="dot"></span><span></span></div>
     `;
-    item.querySelector('.name').textContent = title;
-    item.querySelector('.dot').classList.add(evidence.kernelValid ? 'ok' : 'bad');
-    item.querySelector('.sub span:last-child').textContent = evidence.kernelValid
-      ? 'valid solid · measured'
-      : 'geometry loaded · checks failed';
+    item.querySelector('.name').textContent = run.title || 'Untitled part';
+    item.querySelector('.dot').classList.add(ok ? 'ok' : 'bad');
+    item.querySelector('.sub span:last-child').textContent = ok
+      ? `valid solid${run.print_ready ? ' · print ready' : ''}`
+      : run.status && run.status !== 'failed' ? run.status : 'run failed';
+    item.addEventListener('click', () => selectRun(run.run_id));
     list.append(item);
   }
   $('sessionCount').textContent = String(list.children.length);
@@ -292,6 +313,41 @@ function renderJudgeReceipt(receipt, evidence) {
   $('judgeReceipt').replaceChildren(details);
 }
 
+function renderRunFailure(receipt) {
+  state.receipt = receipt;
+  state.messages = [...(receipt.metadata?.messages || [])];
+  const title = receipt.metadata?.title || 'Untitled part';
+  const error = receipt.execution?.error;
+  $('partName').textContent = title;
+  $('partMeta').textContent = 'run failed · no renderable geometry';
+  $('revPill').textContent = 'rev —';
+  $('viewportStatus').textContent = 'run failed';
+  $('viewportStatus').parentElement.dataset.tone = 'fail';
+  $('partChecks').replaceChildren();
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  $('partChecks').dataset.tone = 'fail';
+  $('partChecks').append(dot, document.createTextNode(error?.code || 'Run failed'));
+  $('judgeMessage').textContent = error?.message || 'The run did not produce a valid solid.';
+  $('judgeReceipt').replaceChildren();
+  $('exportStepBtn').removeAttribute('href');
+  $('exportStepBtn').setAttribute('aria-disabled', 'true');
+  setSliceReady(false);
+  setDashboardReady(false);
+}
+
+function renderChat(receipt) {
+  $('chatScroll').replaceChildren();
+  const messages = receipt.metadata?.messages || [];
+  for (const message of messages) appendMessage(message.role, message.content);
+  if (receipt.execution?.ok === true) {
+    appendMessage('stark', 'Generated part.step. Geometry and judge evidence are measured locally.');
+  } else {
+    const error = receipt.execution?.error;
+    appendMessage('stark', `${error?.code || 'run_failed'}: ${error?.message || 'Generation failed'}`);
+  }
+}
+
 function renderReceipt(receipt) {
   state.receipt = receipt;
   const measurement = receipt.execution?.measurement;
@@ -320,8 +376,8 @@ function renderReceipt(receipt) {
   $('viewportVolume').textContent = `${formatNumber(measurement?.volume_mm3 / 1000)} cm³`;
   $('viewportPrintTime').textContent = formatDuration(receipt.print_verdict?.print_time_seconds);
 
-  $('exportStepBtn').href = `${SAMPLE_BASE}part.step`;
-  renderSidebar(receipt);
+  state.messages = [...(receipt.metadata?.messages || [])];
+  $('exportStepBtn').href = artifactUrl(receipt.run_id, 'part.step');
   renderJudgeReceipt(receipt, evidence);
 }
 
@@ -350,7 +406,7 @@ function clearEvidence() {
   $('viewportPrintTime').textContent = 'not sliced';
   $('judgeMessage').textContent = 'Waiting for measured geometry and judge evidence…';
   $('judgeReceipt').replaceChildren();
-  renderSidebar(null);
+  renderSidebar([]);
 }
 
 function clearViewerError() {
@@ -376,6 +432,7 @@ async function loadSample() {
     await state.viewer.loadStep(`${SAMPLE_BASE}part.step`);
     assertCurrentLoad(generation);
     renderReceipt(receipt);
+    renderSidebar([mockRunSummary(receipt)]);
     clearViewerError();
     state.geometryGeneration = generation;
     setSliceReady(true);
@@ -385,6 +442,132 @@ async function loadSample() {
     if (state.disposed || error?.name === 'AbortError' || generation !== state.loadGeneration) return null;
     setDashboardReady(false);
     showViewerError(error?.message || 'The sample could not be loaded.');
+    return false;
+  }
+}
+
+async function loadRecentRuns() {
+  const response = await fetch('/api/runs?limit=20');
+  if (!response.ok) return;
+  const payload = await response.json();
+  if (!Array.isArray(payload.runs)) return;
+  renderSidebar(payload.runs);
+}
+
+async function selectRun(runId) {
+  if (state.mode === 'live') await loadRun(runId);
+}
+
+function closeEventSource() {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
+  }
+}
+
+function subscribeToRun(runId) {
+  closeEventSource();
+  state.activeRunId = runId;
+  const source = new EventSource(`/api/runs/${runId}/events`);
+  state.eventSource = source;
+  source.addEventListener('stage', (event) => {
+    let payload;
+    try {
+      payload = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+    $('viewportStatus').textContent = payload.message;
+    const measuringText = $('chatScroll').querySelector('.measuring .t');
+    if (measuringText) measuringText.textContent = payload.message;
+    if (payload.stage === 'completed') {
+      closeEventSource();
+      loadRun(runId).catch(() => {});
+    }
+    if (payload.stage === 'failed') {
+      closeEventSource();
+      loadRun(runId, payload.message).catch(() => {});
+    }
+  });
+  source.onerror = () => {
+    $('viewportStatus').textContent = 'reconnecting…';
+    fetch(`/api/runs/${runId}`)
+      .then((response) => response.ok ? response.json() : null)
+      .then((payload) => {
+        if (payload?.status === 'completed' || payload?.status === 'failed') {
+          closeEventSource();
+          loadRun(runId).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  };
+}
+
+async function createRun() {
+  const response = await fetch('/api/runs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: state.messages,
+      parent_run_id: state.activeRunId,
+      slice: false,
+    }),
+  });
+  if (!response.ok) throw new Error(`Run creation failed: ${response.status}`);
+  const payload = await response.json();
+  state.activeRunId = payload.run_id;
+  subscribeToRun(payload.run_id);
+  return payload.run_id;
+}
+
+async function loadRun(runId, eventError = '') {
+  closeEventSource();
+  state.activeRunId = runId;
+  const generation = ++state.loadGeneration;
+  clearEvidence();
+  clearViewerError();
+  setDashboardReady(false);
+  $('viewportStatus').textContent = 'loading run…';
+  try {
+    const response = await fetch(`/api/runs/${runId}`);
+    assertCurrentLoad(generation);
+    if (!response.ok) throw new Error(`Run request failed: ${response.status}`);
+    const payload = await response.json();
+    assertCurrentLoad(generation);
+    if (!payload.receipt) {
+      $('viewportStatus').textContent = payload.status || 'run active';
+      if (['queued', 'generating', 'executing', 'retrying', 'slicing'].includes(payload.status)) {
+        subscribeToRun(runId);
+      }
+      return null;
+    }
+
+    const receipt = payload.receipt;
+    if (receipt.execution?.ok !== true) {
+      renderRunFailure(receipt);
+      renderChat(receipt);
+      if (eventError) appendMessage('stark', eventError);
+      await loadRecentRuns();
+      return false;
+    }
+
+    validateReceipt(receipt);
+    if (!state.viewer) throw new Error('The CAD viewer is unavailable.');
+    await state.viewer.loadStep(artifactUrl(runId, 'part.step'));
+    assertCurrentLoad(generation);
+    renderReceipt(receipt);
+    renderChat(receipt);
+    if (eventError) appendMessage('stark', eventError);
+    clearViewerError();
+    state.geometryGeneration = generation;
+    setSliceReady(true);
+    setDashboardReady(true);
+    await loadRecentRuns();
+    return true;
+  } catch (error) {
+    if (state.disposed || error?.name === 'AbortError' || generation !== state.loadGeneration) return null;
+    setDashboardReady(false);
+    showViewerError(error?.message || 'The run could not be loaded.');
     return false;
   }
 }
@@ -494,7 +677,7 @@ function appendMeasuring() {
   return message;
 }
 
-function setupMockChat() {
+function setupChat() {
   const send = async () => {
     if (state.disposed || !state.viewer) return;
     const input = $('composerInput');
@@ -503,14 +686,24 @@ function setupMockChat() {
     input.value = '';
     appendMessage('user', content);
     const measuring = appendMeasuring();
-    await new Promise((resolve) => setTimeout(resolve, 900));
-    if (state.disposed) return;
-    measuring.remove();
-    const loaded = await loadSample();
-    if (loaded === null) return;
-    appendMessage('stark', loaded
-      ? 'Generated part.step. Geometry and judge evidence are measured locally.'
-      : `Generation failed: ${state.lastError || 'the STEP model could not be loaded.'}`);
+    try {
+      if (state.mode === 'live') {
+        state.messages.push({ role: 'user', content });
+        await createRun();
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        if (state.disposed) return;
+        measuring.remove();
+        const loaded = await loadSample();
+        if (loaded === null) return;
+        appendMessage('stark', loaded
+          ? 'Generated part.step. Geometry and judge evidence are measured locally.'
+          : `Generation failed: ${state.lastError || 'the STEP model could not be loaded.'}`);
+      }
+    } catch (error) {
+      measuring.remove();
+      showViewerError(error.message);
+    }
   };
 
   $('sendBtn').addEventListener('click', send);
@@ -523,8 +716,11 @@ function setupMockChat() {
 }
 
 function downloadGcode() {
+  const href = state.mode === 'live' && state.activeRunId
+    ? artifactUrl(state.activeRunId, 'part.gcode')
+    : `${SAMPLE_BASE}part.gcode`;
   const link = document.createElement('a');
-  link.href = `${SAMPLE_BASE}part.gcode`;
+  link.href = href;
   link.download = 'part.gcode';
   link.click();
 }
@@ -543,6 +739,26 @@ function setupActions() {
       state.disposed || !state.receipt || state.geometryGeneration !== generation
       || generation !== state.loadGeneration
     ) return;
+    if (state.mode === 'live') {
+      if (state.receipt.print_verdict?.print_ready === true) {
+        downloadGcode();
+        return;
+      }
+      if (!state.activeRunId) return;
+      $('sliceBtn').disabled = true;
+      $('sliceBtn').querySelector('span').textContent = 'Slicing…';
+      try {
+        const response = await fetch(`/api/runs/${state.activeRunId}/slice`, { method: 'POST' });
+        if (!response.ok) throw new Error(`Slice request failed: ${response.status}`);
+        subscribeToRun(state.activeRunId);
+      } catch (error) {
+        if (state.receipt && state.geometryGeneration === state.loadGeneration) {
+          setSliceReady(true);
+        }
+        showViewerError(error.message);
+      }
+      return;
+    }
     if (state.mockSliced) {
       downloadGcode();
       return;
@@ -560,15 +776,32 @@ function setupActions() {
   });
 
   document.querySelector('.new-part').addEventListener('click', () => {
+    closeEventSource();
+    state.activeRunId = null;
+    state.messages = [];
+    state.receipt = null;
     $('chatScroll').replaceChildren();
     $('composerInput').value = '';
     $('composerInput').focus();
   });
 }
 
+async function detectMode() {
+  if (location.pathname !== '/') return 'mock';
+  try {
+    const response = await fetch('/api/health');
+    if (!response.ok) return 'mock';
+    const health = await response.json();
+    return health.ok ? 'live' : 'mock';
+  } catch {
+    return 'mock';
+  }
+}
+
 export function disposeDashboard() {
   state.disposed = true;
   state.loadGeneration += 1;
+  closeEventSource();
   state.viewer?.dispose();
   state.viewer = null;
   setDashboardReady(false);
@@ -581,13 +814,25 @@ export async function initDashboard() {
   setDashboardReady(false);
   try {
     state.viewer = createCadViewer($('cadViewport'));
+    state.mode = await detectMode();
     setupViewerControls();
-    setupMockChat();
+    setupChat();
     setupActions();
     window.addEventListener('pagehide', (event) => {
       if (!event.persisted) disposeDashboard();
     });
-    return await loadSample();
+    document.body.dataset.dashboardMode = state.mode;
+
+    if (state.mode === 'live') {
+      await loadRecentRuns();
+      const requestedRun = new URLSearchParams(location.search).get('run');
+      if (requestedRun) return loadRun(requestedRun);
+      $('partName').textContent = 'New part';
+      $('partMeta').textContent = 'describe a part to begin';
+      return false;
+    }
+
+    return loadSample();
   } catch (error) {
     state.loadGeneration += 1;
     state.viewer?.dispose();
