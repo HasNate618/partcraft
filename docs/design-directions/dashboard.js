@@ -71,20 +71,30 @@ function renderReceipt(receipt) {
   renderSidebar(receipt);
 }
 
+function clearViewerError() {
+  $('viewerError').textContent = '';
+  $('viewerError').classList.remove('visible');
+}
+
 async function loadSample() {
+  clearViewerError();
+  delete document.body.dataset.dashboardReady;
+  window.__dashboardReady = false;
   $('viewportStatus').textContent = 'loading STEP…';
   try {
     const response = await fetch(`${SAMPLE_BASE}receipt.json`);
     if (!response.ok) throw new Error(`Receipt request failed: ${response.status}`);
     const receipt = await response.json();
     renderReceipt(receipt);
-    const stepLoad = state.viewer.loadStep(`${SAMPLE_BASE}part.step`);
-    document.body.dataset.dashboardReady = 'true';
-    window.__dashboardReady = true;
-    await stepLoad;
+    await state.viewer.loadStep(`${SAMPLE_BASE}part.step`);
+    clearViewerError();
     $('viewportStatus').textContent = 'measured solid';
+    return true;
   } catch (error) {
+    delete document.body.dataset.dashboardReady;
+    window.__dashboardReady = false;
     showViewerError(error.message);
+    return false;
   }
 }
 
@@ -187,7 +197,10 @@ function setupMockChat() {
     await new Promise((resolve) => setTimeout(resolve, 900));
     measuring.remove();
     appendMessage('stark', 'Generated part.step. Geometry and judge evidence are measured locally.');
-    await loadSample();
+    if (await loadSample()) {
+      document.body.dataset.dashboardReady = 'true';
+      window.__dashboardReady = true;
+    }
   };
 
   $('sendBtn').addEventListener('click', send);
@@ -232,7 +245,8 @@ export async function initDashboard() {
   setupViewerControls();
   setupMockChat();
   setupActions();
-  await loadSample();
-  document.body.dataset.dashboardReady = 'true';
-  window.__dashboardReady = true;
+  if (await loadSample()) {
+    document.body.dataset.dashboardReady = 'true';
+    window.__dashboardReady = true;
+  }
 }
