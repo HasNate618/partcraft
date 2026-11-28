@@ -12,6 +12,7 @@ SERVO_SPEC_DICT = {
     "L": 60.0,
     "W": 48.0,
     "T": 4.0,
+    "height": None,
     "arms": {
         "present": True,
         "height": 30.0,
@@ -26,6 +27,7 @@ SERVO_SPEC_DICT = {
             "arrangement": "line",
             "anchor": {"face": "Z+", "offset": [0.0, 0.0]},
             "spacing": 50.0,
+            "direction": "Y",
         },
         {
             "d": 3.4,
@@ -33,6 +35,7 @@ SERVO_SPEC_DICT = {
             "arrangement": "single",
             "anchor": {"face": "X+", "offset": [0.0, 20.0]},
             "spacing": None,
+            "direction": None,
         },
     ],
     "cuts": [],
@@ -140,6 +143,47 @@ def test_sampled_u_bracket_uses_controller_ranges_and_derived_width():
         assert spec.W == spec.arms.gap + 2 * spec.arms.thickness
 
 
+def test_sampled_l_brackets_have_controller_height_range():
+    specs = [sample_spec(random.Random(seed), kind="l_bracket") for seed in range(100)]
+    for spec in specs:
+        assert isinstance(spec.height, int)
+        assert 20 <= spec.height <= 80
+
+
+def test_non_l_bracket_samples_have_no_overall_height():
+    for spec in sample_specs(24, seed=11):
+        if spec.kind == "l_bracket":
+            assert spec.height is not None
+        else:
+            assert spec.height is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "direction"),
+    [("plate", "X"), ("block", "X"), ("u_bracket", "Y")],
+)
+def test_sampled_line_holes_record_controller_direction(kind, direction):
+    lines = [
+        hole
+        for seed in range(100)
+        for hole in sample_spec(random.Random(seed), kind=kind).holes
+        if hole.arrangement == "line"
+    ]
+    assert lines
+    assert {hole.direction for hole in lines} == {direction}
+
+
+def test_sampled_single_holes_have_no_direction():
+    singles = [
+        hole
+        for seed in range(100)
+        for hole in sample_spec(random.Random(seed), kind="plate").holes
+        if hole.arrangement == "single"
+    ]
+    assert singles
+    assert {hole.direction for hole in singles} == {None}
+
+
 def test_every_sample_has_offline_print_defaults():
     for spec in sample_specs(24, seed=11):
         assert spec.units == "mm"
@@ -167,8 +211,10 @@ def test_sampled_hole_sets_are_valid_and_fit_the_part():
             if hole.arrangement == "single":
                 assert hole.count == 1
                 assert hole.spacing is None
+                assert hole.direction is None
             else:
                 assert 2 <= hole.count <= 4
+                assert hole.direction == "X"
                 assert hole.d <= hole.spacing
                 extent = (hole.count - 1) * hole.spacing + hole.d
                 assert extent <= spec.L

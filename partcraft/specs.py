@@ -9,6 +9,7 @@ from typing import Self
 _SUPPORTED_KINDS = ("plate", "block", "l_bracket", "u_bracket")
 _SUPPORTED_FACES = ("X+", "X-", "Y+", "Y-", "Z+", "Z-")
 _SUPPORTED_CUT_TYPES = ("slot", "rect", "pocket")
+_SUPPORTED_DIRECTIONS = ("X", "Y", "Z")
 
 
 def _positive_finite(value: float, field: str) -> None:
@@ -58,13 +59,21 @@ class Anchor:
 
 @dataclass(frozen=True)
 class HoleSpec:
-    """A hole diameter, count, arrangement, and optional position anchor."""
+    """A hole diameter, count, arrangement, and optional position anchor.
+
+    ``direction`` is the in-plane part axis (``X``, ``Y``, or ``Z``) along which
+    a line of holes is spaced. It is required for ``line`` arrangements -- even
+    when the hole has no anchor -- and must be ``None`` for a single hole. When
+    an anchor is present the direction must lie in the anchor face, not along
+    its normal.
+    """
 
     d: float
     count: int
     arrangement: str
     anchor: Anchor | None
     spacing: float | None
+    direction: str | None
 
     def __post_init__(self) -> None:
         _positive_finite(self.d, "hole diameter")
@@ -76,11 +85,23 @@ class HoleSpec:
             if self.spacing is None:
                 raise ValueError("line holes require positive spacing")
             _positive_finite(self.spacing, "hole spacing")
+            if self.direction not in _SUPPORTED_DIRECTIONS:
+                raise ValueError(
+                    f"line holes require a direction in {_SUPPORTED_DIRECTIONS}; "
+                    f"got {self.direction!r}"
+                )
+            if self.anchor is not None and self.direction == self.anchor.face[0]:
+                raise ValueError(
+                    f"hole direction must lie in the {self.anchor.face} anchor face, "
+                    "not along its normal"
+                )
         elif self.arrangement == "single":
             if self.count != 1:
                 raise ValueError("single holes require count == 1")
             if self.spacing is not None:
                 raise ValueError("single holes must not have spacing")
+            if self.direction is not None:
+                raise ValueError("single holes must not have a direction")
         else:
             raise ValueError(f"unsupported hole arrangement: {self.arrangement!r}")
 
@@ -94,6 +115,7 @@ class HoleSpec:
             arrangement=data["arrangement"],
             anchor=None if anchor is None else Anchor.from_dict(anchor),
             spacing=data["spacing"],
+            direction=data["direction"],
         )
 
 
@@ -190,7 +212,28 @@ class PrintSpec:
 
 @dataclass(frozen=True)
 class PartSpec:
-    """An offline reference spec; never consumed by the runtime pipeline."""
+    """An offline reference spec; never consumed by the runtime pipeline.
+
+    Canonical part frames (dimensions in ``units``):
+
+    - plate, block, l_bracket: ``X=L``, ``Y=W``, ``Z=T``. An L-bracket's upright
+      extends the part to an overall ``Z=height``.
+    - u_bracket: ``X=W`` overall width, ``Y=L`` base length, ``Z=T + arms.height``.
+
+    Anchor offsets are in-plane coordinates relative to the anchor face:
+
+    - ``Z+``/``Z-``: ``[x, y]`` from the bounding-box centre; the hole axis is
+      ``±Z``.
+    - ``X+``/``X-``: ``[y, z]``, with ``y`` from the bounding-box centre and ``z``
+      from the bottom face; the hole axis is ``±X``.
+    - ``Y+``/``Y-``: ``[x, z]``, with ``x`` from the bounding-box centre and ``z``
+      from the bottom face; the hole axis is ``±Y``.
+
+    A single anchored hole is centred on the anchor projection. A line hole has
+    ``count`` centres equally spaced by ``spacing`` and centred on the anchor
+    projection, running along its stored ``direction``. Hole-axis sign is ignored
+    because measurements canonicalise coaxial walls.
+    """
 
     kind: str
     use_case: str
@@ -198,6 +241,7 @@ class PartSpec:
     L: float
     W: float
     T: float
+    height: float | None
     arms: ArmsSpec | None
     holes: list[HoleSpec]
     cuts: list[CutSpec]
@@ -213,6 +257,12 @@ class PartSpec:
         _positive_finite(self.L, "L")
         _positive_finite(self.W, "W")
         _positive_finite(self.T, "T")
+        if self.kind == "l_bracket":
+            if self.height is None:
+                raise ValueError("l_bracket requires an overall height")
+            _positive_finite(self.height, "height")
+        elif self.height is not None:
+            raise ValueError("height is only valid for l_bracket")
         if self.kind == "u_bracket":
             if not isinstance(self.arms, ArmsSpec):
                 raise ValueError("u_bracket requires arms")
@@ -230,6 +280,7 @@ class PartSpec:
             L=data["L"],
             W=data["W"],
             T=data["T"],
+            height=data["height"],
             arms=None if arms is None else ArmsSpec.from_dict(arms),
             holes=[HoleSpec.from_dict(hole) for hole in data["holes"]],
             cuts=[CutSpec.from_dict(cut) for cut in data["cuts"]],

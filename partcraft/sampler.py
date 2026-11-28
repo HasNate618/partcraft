@@ -23,6 +23,7 @@ SERVO_SPEC_DICT = {
     "L": 60.0,
     "W": 48.0,
     "T": 4.0,
+    "height": None,
     "arms": {
         "present": True,
         "height": 30.0,
@@ -37,6 +38,7 @@ SERVO_SPEC_DICT = {
             "arrangement": "line",
             "anchor": {"face": "Z+", "offset": [0.0, 0.0]},
             "spacing": 50.0,
+            "direction": "Y",
         },
         {
             "d": 3.4,
@@ -44,6 +46,7 @@ SERVO_SPEC_DICT = {
             "arrangement": "single",
             "anchor": {"face": "X+", "offset": [0.0, 20.0]},
             "spacing": None,
+            "direction": None,
         },
     ],
     "cuts": [],
@@ -59,7 +62,7 @@ SERVO_SPEC_DICT = {
 }
 
 
-def _sample_holes(rng: random.Random, length: int) -> list[dict]:
+def _sample_holes(rng: random.Random, length: int, direction: str) -> list[dict]:
     arrangement = rng.choice(("none", "single", "line"))
     if arrangement == "none":
         return []
@@ -74,6 +77,7 @@ def _sample_holes(rng: random.Random, length: int) -> list[dict]:
                 "arrangement": "single",
                 "anchor": anchor,
                 "spacing": None,
+                "direction": None,
             }
         ]
 
@@ -90,6 +94,7 @@ def _sample_holes(rng: random.Random, length: int) -> list[dict]:
             "arrangement": "line",
             "anchor": anchor,
             "spacing": spacing,
+            "direction": direction,
         }
     ]
 
@@ -99,11 +104,15 @@ def _sample_part(rng: random.Random, kind: str, use_case: str) -> PartSpec:
         length = rng.randint(20, 100)
         width = rng.randint(15, 80)
         thickness = rng.randint(2, 8)
+        height = None
+        direction = "X"
         arms = None
     elif kind == "l_bracket":
         length = rng.randint(25, 100)
         width = rng.randint(20, 80)
         thickness = rng.randint(3, 8)
+        height = rng.randint(20, 80)
+        direction = "X"
         arms = None
     else:
         gap = rng.randint(20, 60)
@@ -112,6 +121,8 @@ def _sample_part(rng: random.Random, kind: str, use_case: str) -> PartSpec:
         length = rng.randint(40, 120)
         thickness = rng.randint(3, 8)
         width = gap + 2 * arm_thickness
+        height = None
+        direction = "Y"
         arms = {
             "present": True,
             "height": arm_height,
@@ -128,8 +139,9 @@ def _sample_part(rng: random.Random, kind: str, use_case: str) -> PartSpec:
             "L": length,
             "W": width,
             "T": thickness,
+            "height": height,
             "arms": arms,
-            "holes": _sample_holes(rng, length),
+            "holes": _sample_holes(rng, length, direction),
             "cuts": [],
             "print": {
                 "intent": True,

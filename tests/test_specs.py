@@ -11,12 +11,15 @@ SERVO_SPEC_DICT = {
     "L": 60.0,
     "W": 48.0,
     "T": 4.0,
+    "height": None,
     "arms": {"present": True, "height": 30.0, "thickness": 4.0, "gap": 40.0, "base": "bottom"},
     "holes": [
         {"d": 3.4, "count": 2, "arrangement": "line",
-         "anchor": {"face": "Z+", "offset": [0.0, 0.0]}, "spacing": 50.0},
+         "anchor": {"face": "Z+", "offset": [0.0, 0.0]}, "spacing": 50.0,
+         "direction": "Y"},
         {"d": 3.4, "count": 1, "arrangement": "single",
-         "anchor": {"face": "X+", "offset": [0.0, 20.0]}, "spacing": None},
+         "anchor": {"face": "X+", "offset": [0.0, 20.0]}, "spacing": None,
+         "direction": None},
     ],
     "cuts": [],
     "print": {"intent": True, "printer": "prusa_mk4_checked-in-profile",
@@ -26,10 +29,87 @@ SERVO_SPEC_DICT = {
 }
 
 
+def plate_spec(**changes) -> dict:
+    data = dict(SERVO_SPEC_DICT, kind="plate", arms=None, height=None, holes=[], notes="")
+    data.update(changes)
+    return data
+
+
 def test_part_spec_json_round_trip():
     spec = PartSpec.from_dict(SERVO_SPEC_DICT)
     assert PartSpec.from_dict(spec.to_dict()) == spec
     assert spec.to_dict() == SERVO_SPEC_DICT
+
+
+def test_l_bracket_round_trips_overall_height():
+    spec = PartSpec.from_dict(plate_spec(kind="l_bracket", height=64.0))
+    assert spec.height == 64.0
+    assert spec.to_dict()["height"] == 64.0
+
+
+def test_l_bracket_requires_overall_height():
+    data = plate_spec(kind="l_bracket")
+    with pytest.raises(ValueError, match="height"):
+        PartSpec.from_dict(data)
+
+
+@pytest.mark.parametrize("height", [0, -1, float("nan"), float("inf")])
+def test_l_bracket_height_must_be_positive_and_finite(height):
+    with pytest.raises(ValueError, match="height"):
+        PartSpec.from_dict(plate_spec(kind="l_bracket", height=height))
+
+
+def test_non_l_bracket_rejects_height():
+    with pytest.raises(ValueError, match="height"):
+        PartSpec.from_dict(plate_spec(height=20.0))
+
+
+def test_line_hole_requires_direction():
+    hole = {"d": 4.0, "count": 2, "arrangement": "line",
+            "anchor": {"face": "Z+", "offset": [0.0, 0.0]},
+            "spacing": 12.0, "direction": None}
+    with pytest.raises(ValueError, match="direction"):
+        PartSpec.from_dict(plate_spec(holes=[hole]))
+
+
+def test_unanchored_line_hole_requires_direction():
+    hole = {"d": 4.0, "count": 2, "arrangement": "line",
+            "anchor": None, "spacing": 12.0, "direction": None}
+    with pytest.raises(ValueError, match="direction"):
+        PartSpec.from_dict(plate_spec(holes=[hole]))
+
+
+def test_line_hole_direction_must_lie_in_anchor_face():
+    hole = {"d": 4.0, "count": 2, "arrangement": "line",
+            "anchor": {"face": "Z+", "offset": [0.0, 0.0]},
+            "spacing": 12.0, "direction": "Z"}
+    with pytest.raises(ValueError, match="direction"):
+        PartSpec.from_dict(plate_spec(holes=[hole]))
+
+
+@pytest.mark.parametrize(
+    ("face", "direction"),
+    [("Z+", "X"), ("Z+", "Y"), ("X-", "Y"), ("Y+", "Z")],
+)
+def test_line_hole_direction_can_lie_in_anchor_face(face, direction):
+    hole = {"d": 4.0, "count": 2, "arrangement": "line",
+            "anchor": {"face": face, "offset": [0.0, 0.0]},
+            "spacing": 12.0, "direction": direction}
+    assert PartSpec.from_dict(plate_spec(holes=[hole])).holes[0].direction == direction
+
+
+@pytest.mark.parametrize("direction", ["Q", "x", "", 3])
+def test_line_hole_direction_is_validated(direction):
+    hole = {"d": 4.0, "count": 2, "arrangement": "line",
+            "anchor": None, "spacing": 12.0, "direction": direction}
+    with pytest.raises(ValueError, match="direction"):
+        PartSpec.from_dict(plate_spec(holes=[hole]))
+
+
+def test_single_hole_rejects_direction():
+    hole = dict(SERVO_SPEC_DICT["holes"][1], direction="X")
+    with pytest.raises(ValueError, match="direction"):
+        PartSpec.from_dict(plate_spec(holes=[hole]))
 
 
 def test_non_u_bracket_rejects_arms():
@@ -45,7 +125,7 @@ def test_invalid_dimensions_and_hole_arrangements_are_rejected():
 
     data = dict(SERVO_SPEC_DICT, holes=[{
         "d": 3.4, "count": 2, "arrangement": "single",
-        "anchor": None, "spacing": None,
+        "anchor": None, "spacing": None, "direction": None,
     }])
     with pytest.raises(ValueError):
         PartSpec.from_dict(data)

@@ -35,12 +35,17 @@ def test_optional_noise_preserves_critical_numbers():
     [
         ("plate", ("length", "width", "thickness")),
         ("block", ("length", "width", "thickness")),
-        ("l_bracket", ("length", "width", "thickness")),
+        ("l_bracket", ("length", "width", "thickness", "height")),
     ],
 )
 def test_flat_family_verbalizers_include_all_dimensions(kind, dimensions):
-    prompt = verbalize(_spec(kind, L=42, W=27, T=5))
-    for label, value in zip(dimensions, (42, 27, 5), strict=True):
+    changes = {"L": 42, "W": 27, "T": 5}
+    values = (42, 27, 5)
+    if kind == "l_bracket":
+        changes["height"] = 64
+        values = (42, 27, 5, 64)
+    prompt = verbalize(_spec(kind, **changes))
+    for label, value in zip(dimensions, values, strict=True):
         assert f"{label} {value} mm" in prompt
 
 
@@ -54,7 +59,7 @@ def test_u_bracket_verbalizer_includes_arms_and_base_but_not_width():
     assert "52 mm" not in prompt
 
 
-def test_verbalizer_describes_empty_single_and_line_holes_with_anchors():
+def test_verbalizer_describes_anchored_holes_in_natural_language():
     single = _spec(
         "plate",
         holes=[
@@ -62,16 +67,20 @@ def test_verbalizer_describes_empty_single_and_line_holes_with_anchors():
                 "d": 3.0,
                 "count": 1,
                 "arrangement": "single",
-                "anchor": {"face": "Y+", "offset": [1.5, -2.0]},
+                "anchor": {"face": "Y+", "offset": [0.0, 20.0]},
                 "spacing": None,
+                "direction": None,
             }
         ],
     )
     prompt = verbalize(single)
     assert "1 hole" in prompt
     assert "3 mm diameter" in prompt
-    assert "Y+" in prompt
-    assert "1.5 mm" in prompt and "-2 mm" in prompt
+    assert "through the right side" in prompt
+    assert "centred along the length" in prompt
+    assert "20 mm above the bottom" in prompt
+    assert "offsets" not in prompt
+    assert "Y+" not in prompt
 
     line = _spec(
         "block",
@@ -82,6 +91,7 @@ def test_verbalizer_describes_empty_single_and_line_holes_with_anchors():
                 "arrangement": "line",
                 "anchor": {"face": "Z-", "offset": [0.0, 2.5]},
                 "spacing": 12.0,
+                "direction": "X",
             }
         ],
     )
@@ -89,10 +99,29 @@ def test_verbalizer_describes_empty_single_and_line_holes_with_anchors():
     assert "3 holes" in prompt
     assert "4 mm diameter" in prompt
     assert "12 mm apart" in prompt
-    assert "Z-" in prompt
-    assert "0 mm" in prompt and "2.5 mm" in prompt
+    assert "through the bottom" in prompt
+    assert "centred along the length" in prompt
+    assert "2.5 mm from the centre across the width" in prompt
+    assert "Z-" not in prompt
 
     assert "no holes" in verbalize(_spec("plate")).lower()
+
+
+def test_u_bracket_anchor_wording_does_not_expose_derived_width():
+    hole = {
+        "d": 4.0,
+        "count": 1,
+        "arrangement": "single",
+        "anchor": {"face": "X+", "offset": [0.0, 20.0]},
+        "spacing": None,
+        "direction": None,
+    }
+    prompt = verbalize(_spec("u_bracket", W=52, holes=[hole]))
+    assert "centred along the base length" in prompt
+    assert "20 mm above the bottom" in prompt
+    assert "48 mm" not in prompt
+    assert "52 mm" not in prompt
+    assert "offsets" not in prompt
 
 
 def test_verbalizer_appends_notes_verbatim():

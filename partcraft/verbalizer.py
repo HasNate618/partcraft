@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 
-from partcraft.specs import HoleSpec, PartSpec
+from partcraft.specs import Anchor, HoleSpec, PartSpec
 
 
 def _number(value: float) -> str:
@@ -15,7 +15,51 @@ def _dimension(value: float, units: str) -> str:
     return f"{_number(value)} {units}"
 
 
-def _describe_hole(hole: HoleSpec, units: str) -> str:
+_AXIS_WORDS = {
+    "u_bracket": {"X": "across the width", "Y": "along the base length"},
+}
+_DEFAULT_AXIS_WORDS = {"X": "along the length", "Y": "across the width"}
+
+_FACE_PHRASES = {
+    "X+": "through the far side",
+    "X-": "through the near side",
+    "Y+": "through the right side",
+    "Y-": "through the left side",
+    "Z+": "through the top",
+    "Z-": "through the bottom",
+}
+
+
+def _centre_offset(value: float, axis: str, units: str) -> str:
+    if value == 0:
+        return f"centred {axis}"
+    return f"{_dimension(value, units)} from the centre {axis}"
+
+
+def _height_offset(value: float, units: str) -> str:
+    if value == 0:
+        return "at the bottom"
+    if value > 0:
+        return f"{_dimension(value, units)} above the bottom"
+    return f"{_dimension(-value, units)} below the bottom"
+
+
+def _anchor_phrase(anchor: Anchor, kind: str, units: str) -> str:
+    axis_words = _AXIS_WORDS.get(kind, _DEFAULT_AXIS_WORDS)
+    first, second = anchor.offset
+    if anchor.face.startswith("Z"):
+        first_word = _centre_offset(first, axis_words["X"], units)
+        second_word = _centre_offset(second, axis_words["Y"], units)
+    elif anchor.face.startswith("X"):
+        first_word = _centre_offset(first, axis_words["Y"], units)
+        second_word = _height_offset(second, units)
+    else:
+        first_word = _centre_offset(first, axis_words["X"], units)
+        second_word = _height_offset(second, units)
+    return f"{_FACE_PHRASES[anchor.face]}, {first_word} and {second_word}"
+
+
+def _describe_hole(hole: HoleSpec, kind: str, units: str) -> str:
     if hole.arrangement == "single":
         description = f"1 hole with {_dimension(hole.d, units)} diameter"
     else:
@@ -24,11 +68,7 @@ def _describe_hole(hole: HoleSpec, units: str) -> str:
             f"spaced {_dimension(hole.spacing, units)} apart"
         )
     if hole.anchor is not None:
-        first, second = hole.anchor.offset
-        description += (
-            f", anchored on the {hole.anchor.face} face at in-plane offsets "
-            f"{_dimension(first, units)} and {_dimension(second, units)}"
-        )
+        description += f", {_anchor_phrase(hole.anchor, kind, units)}"
     return description
 
 
@@ -45,8 +85,9 @@ def verbalize(spec: PartSpec, *, noise: bool = False, rng: random.Random | None 
     elif spec.kind == "l_bracket":
         prompt = (
             f"Create an L-bracket{purpose} with length {_dimension(spec.L, spec.units)}, "
-            f"width {_dimension(spec.W, spec.units)}, and thickness "
-            f"{_dimension(spec.T, spec.units)}."
+            f"width {_dimension(spec.W, spec.units)}, thickness "
+            f"{_dimension(spec.T, spec.units)}, and upright height "
+            f"{_dimension(spec.height, spec.units)}."
         )
     else:
         prompt = (
@@ -59,7 +100,9 @@ def verbalize(spec: PartSpec, *, noise: bool = False, rng: random.Random | None 
         )
 
     if spec.holes:
-        holes = "; ".join(_describe_hole(hole, spec.units) for hole in spec.holes)
+        holes = "; ".join(
+            _describe_hole(hole, spec.kind, spec.units) for hole in spec.holes
+        )
         prompt += f" Hole requirements: {holes}."
     else:
         prompt += " It has no holes."

@@ -14,6 +14,8 @@ def test_servo_spec_verbalizes_and_measured_fixture_matches(tmp_path):
     prompt = verbalize(spec)
     assert "40 mm" in prompt and "50 mm" in prompt
     assert "48 mm" not in prompt
+    line_hole = next(hole for hole in spec.holes if hole.arrangement == "line")
+    assert line_hole.direction == "Y"
 
     program = (FIXTURES / "good" / "servo_mount.py").read_text()
     result = run_program(
@@ -32,7 +34,8 @@ def test_servo_spec_verbalizes_and_measured_fixture_matches(tmp_path):
 
     base_holes = [hole for hole in measurement["holes"] if hole["axis"] == [0.0, 0.0, 1.0]]
     assert len(base_holes) == 2
-    spacing = abs(base_holes[0]["center"][1] - base_holes[1]["center"][1])
+    spacing_axis = "XYZ".index(line_hole.direction)
+    spacing = abs(base_holes[0]["center"][spacing_axis] - base_holes[1]["center"][spacing_axis])
     assert spacing == pytest.approx(50, abs=0.1)
     cross_arm = [hole for hole in measurement["holes"] if hole["axis"] == [1.0, 0.0, 0.0]]
     assert len(cross_arm) == 1
