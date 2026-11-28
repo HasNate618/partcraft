@@ -1,0 +1,555 @@
+"""Deterministic training manifests built from checkpointed curated runs.
+
+Each complete case under ``runs_dir/<case_id>/`` becomes one ``ManifestRecord``
+labelled with exactly one bucket. Buckets, highest precedence first, are:
+
+``failed``
+    No attempt produced an acceptable result: execution never succeeded, or the
+    final attempt did not execute.
+``valid_but_wrong``
+    The final attempt executed but its required spec check failed. These are
+    hard-negative candidates, never ordinary SFT targets.
+``teacher_repaired``
+    An earlier attempt failed a spec or print check and the final attempt
+    reached a correctness-gold result.
+``runtime_repair_pair``
+    An earlier attempt failed with a retryable execution error and the final
+    attempt reached a correctness-gold result.
+``printable_gold``
+    The final attempt executed, passed its spec check, had no slice error, and
+    ``print_ready`` is true.
+``gold``
+    The final attempt executed and passed its spec check with no slice error,
+    but no print verdict was recorded.
+``spec_correct_unprintable``
+    The final attempt executed and passed its spec check but is not print-ready:
+    a print failure or a slice error. Still useful geometry, not a printable
+    SFT target.
+``execution_only``
+    The final attempt executed with no required check failing, but it has no
+    spec (open-ended) or an ``unasserted`` spec check. Correctness was not
+    verified, so this is never a training gold row.
+
+A repair bucket requires the final attempt to reach ``gold``-level correctness
+(execution ok, spec pass, no slice error). A repair that only reaches
+execution-only evidence stays ``execution_only``.
+
+Nothing on the runtime path imports this module. The manifest is a pure
+function of the curated artifacts: records are deduplicated on
+``(spec_hash, prompt_hash, program_hash)``, sorted by ``(family, case_id)``,
+and written as JSONL with sorted keys and a trailing newline, so two builds
+from the same inputs are byte-identical.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+from pathlib import Path
+
+from partcraft.evaluation import (
+    FAMILIES,
+    SPLITS,
+    TIERS,
+    Case,
+    normalize_prompt,
+    numeric_signature,
+)
+from partcraft.retry import RETRYABLE
+
+ATTEMPTS_FILE = "attempts.jsonl"
+INDEX_FILE = "curation.json"
+SIMILARITY_THRESHOLD = 0.92
+
+FAILED = "failed"
+VALID_BUT_WRONG = "valid_but_wrong"
+TEACHER_REPAIRED = "teacher_repaired"
+RUNTIME_REPAIR_PAIR = "runtime_repair_pair"
+PRINTABLE_GOLD = "printable_gold"
+GOLD = "gold"
+SPEC_CORRECT_UNPRINTABLE = "spec_correct_unprintable"
+EXECUTION_ONLY = "execution_only"
+
+# Highest precedence first; a case gets exactly one bucket.
+BUCKETS = (
+    FAILED,
+    VALID_BUT_WRONG,
+    TEACHER_REPAIRED,
+    RUNTIME_REPAIR_PAIR,
+    PRINTABLE_GOLD,
+    GOLD,
+    SPEC_CORRECT_UNPRINTABLE,
+    EXECUTION_ONLY,
+)
+
+# Derived from the authored case-id convention (``dev-plate-001``) only when the
+# caller does not pass the case bank; "open" is the authored open-ended token.
+FAMILY_PREFIXES = {
+    "plate": "plate",
+    "block": "block",
+    "l_bracket": "l_bracket",
+    "u_bracket": "u_bracket",
+    "open": "open_ended",
+    "open_ended": "open_ended",
+}
+
+TEACHER_FIELDS = (
+    "model",
+    "endpoint",
+    "temperature",
+    "seed",
+    "max_tokens",
+    "reasoning_effort",
+    "print_constraints",
+)
+
+
+@dataclass(frozen=True)
+class Classification:
+    """The one bucket a case belongs to, its reasons, and the paired failure."""
+
+    bucket: str
+    reasons: tuple[str, ...]
+    failed_index: int | None = None
+
+
+@dataclass(frozen=True)
+class ManifestRecord:
+    """One curated case as training data, with provenance and bucket reasons.
+
+    ``program`` is ``None`` only when the final attempt produced no extractable
+    program (for example a contract violation); ``failed_program`` and
+    ``feedback`` are set only for repair buckets.
+    """
+
+    case_id: str
+    split: str
+    family: str
+    tier: int
+    bucket: str
+    bucket_reasons: tuple[str, ...]
+    prompt: str
+    program: str | None
+    failed_program: str | None
+    feedback: dict | None
+    spec_hash: str | None
+    prompt_hash: str
+    program_hash: str
+    measurement: dict | None
+    print_verdict: dict | None
+    provenance: dict
+
+    def to_dict(self) -> dict:
+        return {
+            "case_id": self.case_id,
+            "split": self.split,
+            "family": self.family,
+            "tier": self.tier,
+            "bucket": self.bucket,
+            "bucket_reasons": list(self.bucket_reasons),
+            "prompt": self.prompt,
+            "program": self.program,
+            "failed_program": self.failed_program,
+            "feedback": self.feedback,
+            "spec_hash": self.spec_hash,
+            "prompt_hash": self.prompt_hash,
+            "program_hash": self.program_hash,
+            "measurement": self.measurement,
+            "print_verdict": self.print_verdict,
+            "provenance": self.provenance,
+        }
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _number(attempt: dict) -> int | str:
+    return attempt.get("attempt", "?")
+
+
+def _execution(attempt: dict) -> dict:
+    execution = attempt.get("execution")
+    return execution if isinstance(execution, dict) else {}
+
+
+def _execution_ok(attempt: dict) -> bool:
+    return _execution(attempt).get("ok") is True
+
+
+def _error_code(attempt: dict) -> str | None:
+    error = _execution(attempt).get("error")
+    if isinstance(error, dict) and isinstance(error.get("code"), str):
+        return error["code"]
+    return None
+
+
+def _retryable_error(attempt: dict) -> str | None:
+    code = _error_code(attempt)
+    return code if code in RETRYABLE else None
+
+
+def _spec_status(attempt: dict) -> str | None:
+    check = attempt.get("spec_check")
+    if isinstance(check, dict):
+        status = check.get("status")
+        if status in ("pass", "fail", "unasserted"):
+            return status
+    return None
+
+
+def _print_ready(attempt: dict) -> bool | None:
+    verdict = attempt.get("print_verdict")
+    if isinstance(verdict, dict):
+        ready = verdict.get("print_ready")
+        if isinstance(ready, bool):
+            return ready
+    return None
+
+
+def _slice_error(attempt: dict) -> str | None:
+    error = attempt.get("error")
+    if isinstance(error, dict) and error.get("code") == "slice_error":
+        return "slice_error"
+    return None
+
+
+def _program(attempt: dict) -> str | None:
+    program = attempt.get("program")
+    return program if isinstance(program, str) else None
+
+
+def _repair_classification(attempts: Sequence[dict]) -> Classification | None:
+    """Classify a repaired case whose final attempt reached correctness gold."""
+    final_ready = _print_ready(attempts[-1])
+    spec_failure: int | None = None
+    print_failure: int | None = None
+    runtime_failure: int | None = None
+    for index in range(len(attempts) - 2, -1, -1):
+        attempt = attempts[index]
+        if _execution_ok(attempt):
+            status = _spec_status(attempt)
+            if status == "fail" and spec_failure is None:
+                spec_failure = index
+            elif status == "pass" and _print_ready(attempt) is False and print_failure is None:
+                print_failure = index
+        elif _retryable_error(attempt) is not None and runtime_failure is None:
+            runtime_failure = index
+
+    teacher_failure = spec_failure
+    if print_failure is not None and final_ready is True:
+        teacher_failure = (
+            print_failure if teacher_failure is None else max(teacher_failure, print_failure)
+        )
+    if teacher_failure is not None:
+        attempt = attempts[teacher_failure]
+        check = "spec" if _spec_status(attempt) == "fail" else "print"
+        return Classification(
+            TEACHER_REPAIRED,
+            (
+                f"attempt {_number(attempt)} failed the {check} check and a later attempt passed",
+            ),
+            teacher_failure,
+        )
+    if runtime_failure is not None:
+        attempt = attempts[runtime_failure]
+        return Classification(
+            RUNTIME_REPAIR_PAIR,
+            (
+                f"attempt {_number(attempt)} failed with retryable execution error "
+                f"{_retryable_error(attempt)} and a later attempt passed",
+            ),
+            runtime_failure,
+        )
+    return None
+
+
+def classify_attempts(attempts: Sequence[dict]) -> Classification:
+    """Assign one bucket to the ordered attempt sequence of a curated case."""
+    if not attempts:
+        raise ValueError("cannot classify a case with no attempts")
+    final = attempts[-1]
+    number = _number(final)
+
+    if not _execution_ok(final):
+        code = _error_code(final)
+        reason = f"final attempt {number} did not execute"
+        if code is not None:
+            reason += f" ({code})"
+        return Classification(FAILED, (reason,))
+
+    status = _spec_status(final)
+    if status == "fail":
+        return Classification(
+            VALID_BUT_WRONG,
+            (f"final attempt {number} executed but spec_status=fail",),
+        )
+    if status in (None, "unasserted"):
+        label = "no spec" if status is None else "spec_status=unasserted"
+        return Classification(
+            EXECUTION_ONLY,
+            (f"final attempt {number} executed with {label}; correctness not verified",),
+        )
+
+    if _slice_error(final) is not None:
+        return Classification(
+            SPEC_CORRECT_UNPRINTABLE,
+            (
+                f"final attempt {number} executed with spec_status=pass "
+                "but slicing failed (slice_error)",
+            ),
+        )
+    repair = _repair_classification(attempts)
+    if repair is not None:
+        return repair
+    ready = _print_ready(final)
+    if ready is True:
+        return Classification(
+            PRINTABLE_GOLD,
+            (
+                f"final attempt {number} executed with spec_status=pass "
+                "and print_ready=true",
+            ),
+        )
+    if ready is False:
+        return Classification(
+            SPEC_CORRECT_UNPRINTABLE,
+            (
+                f"final attempt {number} executed with spec_status=pass "
+                "but print_ready=false",
+            ),
+        )
+    return Classification(
+        GOLD,
+        (
+            f"final attempt {number} executed with spec_status=pass; "
+            "no print verdict recorded",
+        ),
+    )
+
+
+def _load_index(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path}: corrupt curation index: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: curation index must be a JSON object")
+    return data
+
+
+def _load_attempts(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    attempts = []
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            data = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path}:{line_number}: corrupt attempt record: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError(f"{path}:{line_number}: attempt record must be a JSON object")
+        attempts.append(data)
+    return attempts
+
+
+def _family_from_case_id(case_id: str) -> str:
+    for segment in case_id.lower().split("-"):
+        family = FAMILY_PREFIXES.get(segment)
+        if family is not None:
+            return family
+    raise ValueError(
+        f"cannot derive a family from case id {case_id!r}; pass cases= with the authored case bank"
+    )
+
+
+def _reject_servo(case_id: str, family: str, prompt: str) -> None:
+    if "servo" in case_id.lower() or "servo" in family.lower() or "servo" in prompt.lower():
+        raise ValueError(f"servo case {case_id!r} cannot enter a dataset manifest")
+
+
+def _identity(
+    case_id: str, index: dict, prompt: str, case: Case | None
+) -> tuple[str, int, str]:
+    """Resolve split, tier, and family, preferring the authored case bank."""
+    provenance = index.get("provenance") or {}
+    if case is not None:
+        if case.prompt != prompt:
+            raise ValueError(
+                f"case {case_id!r} prompt does not match the curated prompt"
+            )
+        split, tier, family = case.split, case.tier, case.family
+    else:
+        split = provenance.get("split")
+        tier = provenance.get("tier")
+        family = _family_from_case_id(case_id)
+    if split not in SPLITS:
+        raise ValueError(f"case {case_id!r}: unsupported split {split!r}")
+    if tier not in TIERS:
+        raise ValueError(f"case {case_id!r}: unsupported tier {tier!r}")
+    if family not in FAMILIES:
+        raise ValueError(f"case {case_id!r}: unsupported family {family!r}")
+    _reject_servo(case_id, family, prompt)
+    return split, tier, family
+
+
+def _record(
+    case_id: str,
+    index: dict,
+    attempts: Sequence[dict],
+    case: Case | None,
+) -> ManifestRecord:
+    prompt = attempts[0].get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError(f"case {case_id!r}: curated attempts carry no prompt")
+    split, tier, family = _identity(case_id, index, prompt, case)
+    classification = classify_attempts(attempts)
+    final = attempts[-1]
+    failed_program = None
+    feedback = None
+    if classification.failed_index is not None:
+        failed_program = _program(attempts[classification.failed_index])
+        next_attempt = attempts[classification.failed_index + 1]
+        feedback = next_attempt.get("feedback")
+        if not isinstance(feedback, dict):
+            feedback = None
+    program = _program(final)
+    metadata = final.get("metadata") or {}
+    spec_hash = metadata.get("spec_hash")
+    if spec_hash is None:
+        spec_hash = (index.get("provenance") or {}).get("spec_hash")
+    measurement = _execution(final).get("measurement")
+    print_verdict = final.get("print_verdict")
+    return ManifestRecord(
+        case_id=case_id,
+        split=split,
+        family=family,
+        tier=tier,
+        bucket=classification.bucket,
+        bucket_reasons=classification.reasons,
+        prompt=prompt,
+        program=program,
+        failed_program=failed_program,
+        feedback=feedback,
+        spec_hash=spec_hash if isinstance(spec_hash, str) else None,
+        prompt_hash=_sha256_text(prompt),
+        program_hash=_sha256_text(program or ""),
+        measurement=measurement if isinstance(measurement, dict) else None,
+        print_verdict=print_verdict if isinstance(print_verdict, dict) else None,
+        provenance={field: metadata.get(field) for field in TEACHER_FIELDS},
+    )
+
+
+def _report_skip(case_id: str, reason: str) -> None:
+    print(f"dataset: skipping case {case_id!r}: {reason}", file=sys.stderr)
+
+
+def build_manifest(
+    runs_dir: Path,
+    output_path: Path,
+    *,
+    cases: Sequence[Case] | None = None,
+) -> tuple[ManifestRecord, ...]:
+    """Build, deduplicate, sort, and write the manifest from curated runs.
+
+    Only complete cases with at least one attempt are manifested; anything else
+    is reported on stderr and skipped so a partially curated case can never
+    reach a split guard or a training gate. When ``cases`` is given it is the
+    authoritative identity source and every curated case id must appear in it.
+    """
+    runs_dir = Path(runs_dir)
+    bank = None
+    if cases is not None:
+        bank = {case.case_id: case for case in cases}
+        for case in cases:
+            _reject_servo(case.case_id, case.family, case.prompt)
+
+    collected = []
+    for case_dir in sorted(path for path in runs_dir.iterdir() if path.is_dir()):
+        case_id = case_dir.name
+        if "servo" in case_id.lower():
+            raise ValueError(f"servo case {case_id!r} cannot enter a dataset manifest")
+        index_path = case_dir / INDEX_FILE
+        if not index_path.is_file():
+            _report_skip(case_id, "no curation.json")
+            continue
+        index = _load_index(index_path)
+        if index.get("complete") is not True:
+            _report_skip(case_id, f"curation incomplete (status={index.get('status')!r})")
+            continue
+        attempts = _load_attempts(case_dir / ATTEMPTS_FILE)
+        if not attempts:
+            _report_skip(case_id, "no attempt records")
+            continue
+        case = None
+        if bank is not None:
+            case = bank.get(case_id)
+            if case is None:
+                raise ValueError(
+                    f"case id {case_id!r} is missing from the supplied case bank"
+                )
+        collected.append(_record(case_id, index, attempts, case))
+
+    ordered = tuple(
+        sorted(deduplicate(collected), key=lambda record: (record.family, record.case_id))
+    )
+    _write_manifest(output_path, ordered)
+    return ordered
+
+
+def deduplicate(records: Sequence[ManifestRecord]) -> tuple[ManifestRecord, ...]:
+    """Keep the first record for each exact ``(spec, prompt, program)`` hash."""
+    seen: set[tuple[str | None, str, str]] = set()
+    kept = []
+    for record in records:
+        key = (record.spec_hash, record.prompt_hash, record.program_hash)
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(record)
+    return tuple(kept)
+
+
+def assert_no_split_leakage(
+    train: Sequence[ManifestRecord], held_out: Sequence[ManifestRecord]
+) -> None:
+    """Reject any train/held-out pair that overlaps by prompt, numbers, or wording."""
+    held = [(record, normalize_prompt(record.prompt)) for record in held_out]
+    for train_record in train:
+        train_prompt = normalize_prompt(train_record.prompt)
+        for held_record, held_prompt in held:
+            if train_prompt == held_prompt:
+                raise ValueError(
+                    f"split leakage: train case {train_record.case_id!r} and held-out "
+                    f"case {held_record.case_id!r} have an identical normalized prompt"
+                )
+            if numeric_signature(train_record.family, train_record.prompt) == numeric_signature(
+                held_record.family, held_record.prompt
+            ):
+                raise ValueError(
+                    f"split leakage: train case {train_record.case_id!r} and held-out "
+                    f"case {held_record.case_id!r} have an identical numeric signature"
+                )
+            ratio = SequenceMatcher(None, train_prompt, held_prompt).ratio()
+            if ratio >= SIMILARITY_THRESHOLD:
+                raise ValueError(
+                    f"split leakage: train case {train_record.case_id!r} and held-out "
+                    f"case {held_record.case_id!r} have prompt similarity {ratio:.3f} "
+                    f"at or above {SIMILARITY_THRESHOLD}"
+                )
+
+
+def _write_manifest(output_path: Path, records: Sequence[ManifestRecord]) -> None:
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    text = "".join(
+        json.dumps(record.to_dict(), sort_keys=True, allow_nan=False) + "\n"
+        for record in records
+    )
+    output_path.write_text(text, encoding="utf-8")
