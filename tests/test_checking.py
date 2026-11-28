@@ -568,8 +568,8 @@ def test_per_hole_position_names_distinguish_pass_and_fail():
         W=30,
         T=4,
         holes=[
-            single_hole(d=4.0, anchor=anchored("Z+", (-12.0, 0.0))),
             single_hole(d=4.0, anchor=anchored("Z+", (0.0, 0.0))),
+            single_hole(d=4.0, anchor=anchored("Z+", (12.0, 0.0))),
         ],
     )
     result = check_spec(spec, execute_fixture("plate_two_holes.py"))
@@ -579,10 +579,39 @@ def test_per_hole_position_names_distinguish_pass_and_fail():
         if check.name.startswith("hole_position[")
     }
     assert set(positions) == {"hole_position[0]", "hole_position[1]"}
-    assert positions["hole_position[0]"].status == "pass"
-    assert positions["hole_position[1]"].status == "fail"
+    assert positions["hole_position[0]"].status == "fail"
+    assert positions["hole_position[1]"].status == "pass"
     assert result.status == "fail"
     assert result.passed is False
+
+
+def test_line_position_checks_are_indexed_per_hole():
+    hole = line_hole(
+        d=4.0, count=2, spacing=24.0, direction="X", anchor=anchored("Z+", (0.0, 0.0))
+    )
+    result = check_spec(plate_two_holes_spec(hole), execute_fixture("plate_two_holes.py"))
+    positions = {
+        check.name: check
+        for check in result.checks
+        if check.name.startswith("hole_position[")
+    }
+    assert set(positions) == {"hole_position[0]", "hole_position[1]"}
+    assert positions["hole_position[0]"].status == "pass"
+    assert positions["hole_position[1]"].status == "pass"
+
+
+def test_diameter_checks_consume_matches_in_spec_order():
+    measurement = copy.deepcopy(execute_fixture("plate_four_holes.py"))
+    measurement["holes"][0]["radius"] = 3.0
+    spec = plate_spec(L=80, W=50, T=4, holes=four_hole_pattern())
+    result = check_spec(spec, measurement)
+    diameters = {
+        check.name: check
+        for check in result.checks
+        if check.name.startswith("hole_diameter[")
+    }
+    assert any(check.status == "fail" for check in diameters.values())
+    assert result.status == "fail"
 
 
 def test_check_names_are_unique_for_multiple_holes_and_lines():

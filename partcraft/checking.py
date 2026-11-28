@@ -260,18 +260,31 @@ def _hole_count_check(spec: PartSpec, measurement: dict) -> Check:
     )
 
 
-def _hole_diameter_check(index: int, hole: HoleSpec, measurement: dict) -> Check:
-    measured = sorted(2 * item["radius"] for item in measurement["holes"])
-    matching = [
-        diameter
-        for diameter in measured
-        if abs(diameter - hole.d) <= HOLE_DIAMETER_TOLERANCE_MM
-    ]
-    return Check(
-        name=f"hole_diameter[{index}]",
-        status="pass" if len(matching) >= hole.count else "fail",
-        expected={"count": hole.count, "diameter": hole.d},
-        actual={"count": len(matching), "diameters": measured},
+def _hole_diameter_check(
+    index: int, hole: HoleSpec, remaining: list[float]
+) -> tuple[Check, list[float]]:
+    """Claim up to ``hole.count`` measured diameters, nearest match first."""
+    pool = list(remaining)
+    claimed: list[float] = []
+    while len(claimed) < hole.count:
+        matches = [
+            diameter
+            for diameter in pool
+            if abs(diameter - hole.d) <= HOLE_DIAMETER_TOLERANCE_MM
+        ]
+        if not matches:
+            break
+        nearest = min(matches, key=lambda diameter: abs(diameter - hole.d))
+        pool.remove(nearest)
+        claimed.append(nearest)
+    return (
+        Check(
+            name=f"hole_diameter[{index}]",
+            status="pass" if len(claimed) == hole.count else "fail",
+            expected={"count": hole.count, "diameter": hole.d},
+            actual={"count": len(claimed), "claimed": claimed, "remaining": pool},
+        ),
+        pool,
     )
 
 
@@ -408,18 +421,25 @@ def _expected_centres(hole: HoleSpec, bbox: dict) -> list[tuple[float, float, fl
     return centres
 
 
-def _hole_position_check(index: int, hole: HoleSpec, measurement: dict) -> Check:
-    """Compare only the anchor's in-plane coordinates.
+def _hole_position_checks(
+    first_index: int, hole: HoleSpec, measurement: dict
+) -> list[Check]:
+    """Compare each expected centre's anchor-plane coordinates.
 
     The coordinate along the hole axis is the midpoint of the measured extent;
     the spec records no hole depth, so asserting it would invent information.
+    Each physical hole gets its own index so a line's positions cannot collapse
+    into a single name-keyed fact.
     """
     if hole.anchor is None:
-        return Check(f"hole_position[{index}]", "unasserted", None, None)
+        return [
+            Check(f"hole_position[{first_index + position}]", "unasserted", None, None)
+            for position in range(hole.count)
+        ]
     in_plane = _IN_PLANE_AXES[hole.anchor.face[0]]
-    indices = [_COORDINATE_INDEX[axis] for axis in in_plane]
+    coordinate_indices = [_COORDINATE_INDEX[axis] for axis in in_plane]
     expected = [
-        [centre[index] for index in indices]
+        [centre[coordinate_index] for coordinate_index in coordinate_indices]
         for centre in _expected_centres(hole, measurement["bbox_mm"])
     ]
     candidates = [
@@ -429,25 +449,32 @@ def _hole_position_check(index: int, hole: HoleSpec, measurement: dict) -> Check
         and _axis_matches(measured["axis"], hole.anchor.face[0])
     ]
     used: set[int] = set()
-    matched: list[list[float]] = []
-    for wanted in expected:
-        for index, measured in enumerate(candidates):
-            if index in used:
+    checks: list[Check] = []
+    for offset, wanted in enumerate(expected):
+        actual: list[float] | None = None
+        for candidate_index, measured in enumerate(candidates):
+            if candidate_index in used:
                 continue
-            actual = [measured["center"][coordinate] for coordinate in indices]
+            candidate = [
+                measured["center"][coordinate_index]
+                for coordinate_index in coordinate_indices
+            ]
             if all(
                 abs(value - want) <= HOLE_POSITION_TOLERANCE_MM
-                for value, want in zip(actual, wanted, strict=True)
+                for value, want in zip(candidate, wanted, strict=True)
             ):
-                used.add(index)
-                matched.append(actual)
+                used.add(candidate_index)
+                actual = candidate
                 break
-    return Check(
-        name=f"hole_position[{index}]",
-        status="pass" if len(matched) == len(expected) else "fail",
-        expected=expected,
-        actual=matched,
-    )
+        checks.append(
+            Check(
+                name=f"hole_position[{first_index + offset}]",
+                status="pass" if actual is not None else "fail",
+                expected=[wanted],
+                actual=[] if actual is None else [actual],
+            )
+        )
+    return checks
 
 
 def check_spec(spec: PartSpec, measurement: dict | None) -> SpecCheck:
@@ -556,8 +583,12 @@ def check_spec(spec: PartSpec, measurement: dict | None) -> SpecCheck:
             )
         )
     checks.append(_hole_count_check(spec, measurement))
+    remaining_diameters = sorted(2 * item["radius"] for item in measurement["holes"])
     for index, hole in enumerate(spec.holes):
-        checks.append(_hole_diameter_check(index, hole, measurement))
+        diameter_check, remaining_diameters = _hole_diameter_check(
+            index, hole, remaining_diameters
+        )
+        checks.append(diameter_check)
     for index, hole in enumerate(spec.holes):
         checks.append(_hole_axis_check(index, hole, measurement))
     for index, hole in enumerate(spec.holes):
@@ -566,6 +597,8 @@ def check_spec(spec: PartSpec, measurement: dict | None) -> SpecCheck:
     for index, hole in enumerate(spec.holes):
         if hole.arrangement == "line":
             checks.append(_line_spacing_check(index, hole, measurement))
-    for index, hole in enumerate(spec.holes):
-        checks.append(_hole_position_check(index, hole, measurement))
+    position_index = 0
+    for hole in spec.holes:
+        checks.extend(_hole_position_checks(position_index, hole, measurement))
+        position_index += hole.count
     return _spec_check(checks)
