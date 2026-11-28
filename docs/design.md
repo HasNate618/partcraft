@@ -1,8 +1,9 @@
 # Text-to-CAD student model — design
 
 Date: 2026-11-25
-Status: draft, pending review
-Repo: `PartCraft` (empty at time of writing)
+Revised: 2026-11-28 — freeform requests, vision as a core input, and a bounded self-review loop
+Status: revised draft, pending re-review
+Repo: `PartCraft`
 
 ---
 
@@ -13,11 +14,21 @@ measure honestly how often it succeeds.
 
 The point is portfolio material for an AI/ML role, and the domain is chosen because it has
 **exact oracles**: the CAD kernel can tell you whether the output is a valid solid, and a slicer
-can tell you whether it is printable. At *request* time those are the two judges — the runtime
-reports measured facts and claims nothing more (§8.10). At *eval* time the kernel goes further
-and checks output against hand-authored reference dimensions, because that is the only place a
-numeric reference exists. The project is about verifiable post-training — data curation,
-filtering, evals, failure attribution — rather than demo polish.
+can tell you whether it is printable. Those two judges own **fact**: every number the runtime
+reports is measured by them, and neither is a language model. The model owns **intent**: it
+decides whether the measured part matches what the transcript asked for, and may repair it. Its
+verdict is labelled as a model judgement, recorded verbatim in the run receipt, and never
+promoted into a reported measurement (§8.10, §8.20).
+
+That split is the whole honesty argument, and it costs a second experiment: if a model sits in
+the accept/repair path, the eval has to grade *the judge* — how often is its judgement right,
+and would it say the same thing with the render withheld? A model in the loop whose accuracy is
+unmeasured is a claim, not a control (§8.20).
+
+At *eval* time the kernel goes further and checks output against reference numbers carried by
+provenance: numbers the user typed or confirmed, never numbers the model invented (§8.20). The
+project is about verifiable post-training — data curation, filtering, evals, failure
+attribution — rather than demo polish.
 
 Secondary intent: learn the parts of the ML stack that are hard to learn from tutorials —
 mining failure traces, building an eval that discriminates, and refusing to claim things
@@ -36,35 +47,49 @@ already abandoned prompt-to-geometry for LLM → editable code → kernel. Two b
 the frontier: GUI-driving agents score near zero (ComAct, 2026), and strict engineering briefs
 defeat even GPT-5.5-class pipelines (zero strict passes, FEA-feedback, 2026). The niche left
 open is not another assistant: a small, pinnable, offline-capable generator judged by an
-independent kernel against an interviewed, perturbable spec — with honest failure
+independent kernel against an interviewed, perturbable reference — with honest failure
 attribution no vendor chat exposes. That is this project.
 
 ## 2. What it is
 
 The user experience is one freeform chat and one artifact.
 
-**Runtime (four steps, no schema, no extraction, nothing the user fills in):**
+**Runtime (five steps, no schema, no form, nothing the user fills in):**
 
-1. **Chat.** The user describes the part in their own words. The same model (system prompt
-   only, never trained) asks clarifying questions in plain conversation. The transcript *is*
-   the prompt — the numbers the user gives are already in it.
+1. **Chat.** The user describes the part in their own words, optionally with a photo of the
+   object, a photo of a sketch, or measurements they took themselves. The same model asks
+   clarifying questions in plain conversation and states any default it intends to use before
+   building. The transcript *is* the prompt — the numbers the user gives are already in it.
+   Provenance tags are assigned **offline**, when the transcript is graded (§8.20); the runtime
+   never parses the conversation, and no tag reaches the CLI's report. The interview turns are
+   **part of the fine-tune**, not a system prompt alone: the model learns what is worth asking
+   for each kind of request, from transcripts that begin underspecified.
 2. **Generation.** A LoRA-tuned `Qwen3.5-4B` receives that conversation and emits exactly one
    CadQuery Python program.
 3. **Execution, measurement, retry on kernel failure.** The program runs in a sandboxed
    subprocess under OpenCascade. The harness records validity, solid count, bounding box,
    volume, face/edge counts, and analytic cylinder radii/axes/centres — as JSON, not prose.
    Kernel, syntax, import, API, invalid-solid, and timeout failures retry with a typed error
-packet (≤3 attempts). A part that runs
-   clean but is dimensionally wrong is **not** detected at runtime (see §8.10).
+   packet (≤3 attempts). A part that runs clean but is dimensionally wrong is not detected by the
+   kernel — only the bounded review in step 5 can flag it, at model-grade accuracy (§8.10).
 4. **Print check.** The solid is exported to STL/3MF and judged by a second deterministic
    oracle: a pinned headless slicer (PrusaSlicer CLI) plus DfAM checks derived from our own
    measurements. The verdict is JSON — print time, filament, support material, warnings. The
    student translates that JSON into plain language; it never originates a printability number.
+5. **Self-review, bounded.** The same model — prompted, not separately trained in v1 — reads the
+   **unlabelled** render and the measurement JSON against the transcript and returns one labelled
+   verdict: `accept`, `repair`, or `unclear`. A repair is re-executed and must still pass the
+   deterministic judges; a repair that breaks a part which previously passed is recorded as
+   `repair-regression`. The verdict is stored in the receipt as a model judgement and is never
+   rendered as a measured fact (§8.20). The reviewer is never shown the assertion set it is
+   being graded against, and never shown a render with measured dimensions drawn on it.
 
-**Offline (where the numbers live), not part of the runtime:** a data pipeline that samples
-numeric specs to generate and filter training data, and a frozen eval set of hand-authored,
-number-bearing prompts used to grade every model variant. Both own their reference numbers
-outright, so neither needs the runtime to extract anything.
+**Offline (where the numbers live), not part of the runtime:** a data pipeline that turns sampled
+specs and hand-authored requests into transcript-shaped examples and filters them with the
+kernel, and a frozen eval set whose references come from two strata — hand-authored specs, which
+no model wrote, and transcribed requests whose asserted numbers are tagged by provenance
+(§8.20). Both own their reference numbers outright, so neither needs the runtime to extract
+anything at request time.
 
 The artifact ships as a runnable CLI plus a frozen eval plus a writeup; the beginner-facing
 surface is §8.8. Weights are a component, not the product.
@@ -74,7 +99,7 @@ surface is §8.8. Weights are a component, not the product.
 - **G1** A student that writes CadQuery for a narrow, explicitly parameterized family of
   prismatic parts, with validity and printability measured by deterministic judges.
 - **G2** A harness where the CAD kernel and the slicer — not a language model — are the judges
-  of record.
+  of record **for fact**; the model judges *intent*, labelled, logged and graded (§8.20).
 - **G3** A reproducible data pipeline: sampled numeric specs → teacher generation → kernel
   filtering against those numbers → three buckets (gold, valid-but-wrong, invalid) → SFT, with
   the measurement JSON retained per sample. Numbers are mandatory here and exist by
@@ -82,7 +107,8 @@ surface is §8.8. Weights are a component, not the product.
 - **G4** An eval that counts failures honestly, with every headline metric defined in §8.4.1:
   invalid, timed-out, and contract-violating outputs count as failures; single-shot and
   after-retry results are reported as separate numbers, never merged. Correctness is graded
-  against hand-authored eval specs, which is the only place a numeric reference is needed.
+  against hand-authored specs (the independent anchor) and against numbers the transcript states,
+  tagged by provenance (§8.20).
 - **G5** Reproducibility: pinned versions, seeds, dataset hashes, exact commands, and cost per
   accepted part.
 - **G6** A beginner can go from a plain-language description to a printable part (STEP +
@@ -100,17 +126,20 @@ surface is §8.8. Weights are a component, not the product.
   or downloaded models. Anything outside the table is answered by asking the user to measure.
 - GD&T, tolerance/fit classes (H7 bores), datum schemes, manufacturability guarantees.
 - A tool-calling agent that drives its own loop. That is a second project; see §8.7.
-- **Runtime correctness assertions.** v1 does not extract or machine-check the user's requested
-  numbers at runtime; a part that builds incorrectly is not detected by the system (§8.10).
+- **A hidden spec asserted at runtime.** The runtime never parses the conversation into answers
+  it then checks. The user's stated numbers are checked offline for the eval, and at request time
+  only through the model's labelled review and the user's own eyes on a measured render (§8.10).
 - AI-generated gcode and AI-authored slicer profiles. The slicer is a deterministic judge; the
   best published result that lets an LLM touch profiles (AutoSlice, 2026) needed pinned
   profiles, schema validation, and hardware-specific print validation to work at all. Our model
   explains the slicer's verdict; it never writes toolpaths or settings.
-- General part decomposition. v1 parts fit the bed as one piece. Named multi-component output
-  (an L-bracket as two plates with dowels) is a documented extension, not v1.
+- **Assemblies with mates.** Multi-part requests are in v1 and decompose into sequential
+  single-part jobs (§8.17), but the project does not model relative orientation between parts,
+  emit an assembly file, or verify that two parts mate. Fit is carried by measured numbers only.
 - In-process print monitoring or print rescue. A real category (LLM-3D Print, 2025) but it needs
   instrumented hardware; wrong size for this project.
-- Training the interviewer.
+- **A separate adapter per role.** One adapter trains the generator and the interview turns
+  inside the same transcripts; a reviewer adapter is a later, gated decision (§8.3, §8.20).
 - Reinforcement learning at scale. GRPO is recorded as infeasible at this budget (§6.4). A
   3-step smoke test is allowed and must be labelled as a toy.
 - Commercial licensing. The available data is non-commercial; the weights inherit that.
@@ -123,8 +152,9 @@ Things that would make this a failure even if it technically runs:
   produce the same solid; a single-reference similarity score is not the goal.
 - Discarding non-executing generations from the metric. This is the most common way published
   numbers flatter themselves and it is the first thing a strong interviewer probes.
-- A vision-language model as judge of record. Measured VLM render critique is ~64–68% accurate
-  with 19–27% "Unclear".
+- A vision-language model as judge of **fact**. Measured VLM render critique is ~64–68%
+  accurate with 19–27% "Unclear", so the model may judge *intent* — labelled, logged, and graded
+  — but never a number the report presents as measured (§8.20).
 - A demo that dies without a paid API key.
 - A fine-tune reported without a prompted baseline on the same frozen set.
 - Claiming RL gains from a run that cannot complete one epoch.
@@ -144,16 +174,17 @@ No NVLink, but with a single GPU that is irrelevant. No FP8 (needs ≥8.9); BF16
 
 ### 6.2 Budget shape
 
-Planned split, from measured/extrapolated transfer throughput (~300–700 tok/s at 2k tokens):
+Planned split, from measured/extrapolated transfer throughput (~300–700 tok/s at 2k tokens, and
+noticeably less at 4k with images — the SFT setting; §8.3):
 
 | Item | GPU-hours | Cost |
 |---|---|---|
 | Harness, executor, eval (CPU only) | 0 | $0 |
 | First-hour GPU gate sequence | 1 | $0.47 |
-| SFT, 10k examples × 2k tokens | ~14 | ~$6.60 |
+| SFT, 10k examples × ~3.5k tokens with images | ~24 | ~$11.30 |
 | Eval sweeps + inference | ~2 | ~$1 |
 | Teacher data generation (phase 2) | 0 | ~115M tokens, §6.2.1 |
-| **Total GPU spend** | ~17 | **< $15** |
+| **Total GPU spend** | ~27 | **< $15** |
 
 The fine-tune is cheap. **GPU money is not the binding constraint**; data quality and a
 discriminating eval are. The GPU credits are effectively free and expire anyway, so there is
@@ -176,15 +207,17 @@ named and its price pinned before phase 2 starts, because it is the largest cash
 
 `Qwen3.5-4B`, Apache-2.0. The choice rests on three stated facts and one preference:
 
-- **fits:** BF16 LoRA at 2k tokens lands at ~8–12 GB reserved on 15 GB
+- **fits:** BF16 LoRA at **4k tokens with images** lands at ~12–14 GB reserved on 15 GB; QLoRA
+  (with `visual` and `lm_head` in 16-bit) is the fallback when sequence length forces it (§8.3)
 - **format:** a configurable thinking budget matches the plan-then-code contract
 - **fallback:** `Qwen3-4B` is a drop-in replacement if the gradient gate fails (§8.6)
 
 The preference is cohort familiarity: Qwen3.5 is the current small-model generation. Two
-arguments are deliberately *not* made. The vision tower is unused for *training and generation*
-(§8.3); it is used only by the phase-gated interviewer pass (§8.11), never as a judge. VLM-as-judge
-is an anti-goal (§5). "Strong coding for its size" is an unverified vendor claim (§11). The
-choice stands or falls on the gradient gate below.
+arguments are deliberately *not* made. The vision tower is **loaded, never trained** (§8.3): it
+is core to reading photos and sketches, and freezing it is what keeps the deployed projector
+bit-identical to upstream. And a VLM as judge of *fact* is an anti-goal (§5); as judge of
+*intent*, labelled and graded, it is an experiment (§8.20). "Strong coding for its size" is an
+unverified vendor claim (§11). The choice stands or falls on the gradient gate below.
 
 **Accepted risk:** Qwen3.5 is a hybrid Gated DeltaNet + full-attention model with custom Triton
 kernels. Ampere support is not a first-class test target. There is an open bf16 gradient-correctness
@@ -243,7 +276,7 @@ artifacts. Summary:
 | 1 | **Harness: frontier/teacher generator + kernel checks + measure-then-claim** | Best measured outcomes, strongest hiring signal, lowest cost |
 | 2 | Retrieval over a macro/script library, edit in place | Cheapest quality jump; composes with 1 |
 | 3 | Codegen (CadQuery) single-pass + execution filter | Right representation; insufficient alone |
-| 4 | Render-critique loop | Useful diagnostic, weak as proof |
+| 4 | Render-critique loop as *the* judge | Useful diagnostic, weak as proof — shipped only as a labelled, control-armed second pass inside rank 1 (§8.20) |
 | 5 | LoRA on one sub-skill (repair or parameter extraction) | Good second-order bet after the eval shows the bottleneck |
 | 6 | Narrow command DSL (DeepCAD-style) | High validity, hard ceiling, custom parser |
 | 7 | Constraint/feature-tree recovery | Complements editability; input is a solid, not text |
@@ -283,7 +316,7 @@ style. **The geometry is kept; the prompts are regenerated to match the intervie
 
 ```
 freeform chat (numbers already in the transcript; interviewer = same weights,
-               system prompt only, never trained)
+               interview turns trained, loss masked to assistant turns)
         │
         ▼
 conversation transcript ──> generator (Qwen3.5-4B + LoRA) ──> one CadQuery program
@@ -384,6 +417,13 @@ tolerances.
 (kind, units, L/W/T, hole count/diameter, single watertight solid, print profile) are always
 asserted when present; `notes` and un-anchored hole/cut positions are never asserted, and the
 eval reports the asserted share so a weaker property can never be presented as the headline.
+For a **transcript-derived** reference, the required-field list is the hand-authored checklist per
+request class, not whatever the interview happened to ask (§8.20) — otherwise a field nobody
+asked about produces no assertion and the part cannot fail on it. **Structure is asserted from
+the inventory, not assumed:** solids = 1, plus face/edge/cylinder counts and the bbox axis that
+encodes the part's defining feature, so a topology error carrying correct numbers is still
+visible. Where no structural expectation can be written, the eval says shape is unverified rather
+than staying silent.
 Assertable from the measurement JSON: bbox (L/W/T), volume, solid count = 1, watertight, hole
 count, hole diameter, hole axis, and hole centre *when* the cylinder is recoverable
 unambiguously (a full cylinder, not a partial arc) **and** the spec carries an anchor. Cut
@@ -402,13 +442,15 @@ cheapest to most interesting:
 | `kernel_exception` | OCP/OCCT exception class or a traceback reaching OCP: boolean failure, wire not closed, invalid radius |
 | `invalid_solid` | runs, but `BRepCheck` fails, or solids ≠ 1, or not watertight |
 | `timeout` | exceeds the wall-clock cap |
-| `spec_mismatch` | valid watertight solid that fails ≥1 reference assertion. Eval-only: it is recorded, never used to trigger a runtime retry (§8.10) |
+| `spec_mismatch` | valid watertight solid that fails ≥1 reference assertion. Eval-only: recorded, and never used to trigger a kernel retry — the review may act on it, as a labelled model judgement (§8.20) |
 
 `print.intent: false` skips the print judge — the part may be headed for machining, or the
 user may just not want the verdict. This offline print preference is never recovered from a
 runtime conversation; runtime print behavior is a product setting, not spec extraction.
 
-The fixed taxonomy has seven runtime classes and one eval-only class. It intentionally has
+The fixed taxonomy has seven runtime classes, one eval-only class, and one **review-stage**
+violation (`contract_violation` at the review stage, for a malformed verdict block or a repair
+that introduces a number absent from the transcript — §8.20). It intentionally has
 no separate “ordinary Python bug” class: a plain exception raised by model code outside
 CadQuery/OCP is reported as `contract_violation` at the execute stage, a documented fallback
 that keeps API and kernel failure rates honest. Traceback location, not exception type alone,
@@ -461,20 +503,30 @@ runs; the support-gram figure is a proxy, reported as one.
 
 ### 8.3 Training recipe
 
-- Base `Qwen3.5-4B`, text-only head (do not load the vision tower), **BF16 LoRA** — confirmed
-  by the method audit: full FT needs ~64 GB of optimizer state (impossible on 15 GB); QLoRA
-  is quality-comparable but ~2× slower and its memory savings are unneeded; DoRA/rsLoRA
-  failed a 1,000+-run multi-seed audit on small models; higher ranks buy little at this data
-  scale (a Qwen3.5-4B sweep: r=128 only ~0.002 NLL better than r=16).
+- Base `Qwen3.5-4B` with its **vision tower loaded and frozen** — loaded because photos are a
+  core input, frozen because vision-side updates carry at most ~1.3 pp of target accuracy across
+  four architectures and produce negative off-target effects in most measured configurations. A
+  frozen tower also keeps the deployed `mmproj` bit-identical to upstream (§8.9), which removes
+  the "trained it, deployed it unchanged" failure class entirely.
+- **BF16 LoRA** on the language model, confirmed by the method audit: full FT needs ~64 GB of
+  optimizer state (impossible on 15 GB); DoRA/rsLoRA failed a 1,000+-run multi-seed audit on
+  small models; higher ranks buy little at this data scale (a Qwen3.5-4B sweep: r=128 only
+  ~0.002 NLL better than r=16). **QLoRA is the documented fallback, not a dismissal:** with
+  images in the batch, bf16 LoRA at 4k tokens lands at ~12–14 GB on 15 GB and 8k does not fit,
+  so QLoRA with `visual` and `lm_head` kept in 16-bit is the sanctioned recipe when sequence
+  length forces it. The earlier "memory savings are unneeded" claim was measured text-only and
+  no longer holds.
 - `r=32, alpha=64, dropout 0.05`; try r=64 only if held-out CadQuery metrics improve.
 - **Targets (corrected for the hybrid architecture):** attention `q/k/v/o_proj`, MLP
   `gate/up/down_proj`, **and the GDN layers' `linear_attn.in_proj_qkv`, `in_proj_z`,
   `out_proj`** — 24 of 32 layers are GDN, so attention-only targeting adapts a minority of
   the network. No embeddings or `lm_head` (248k tied vocab: breaks weight tying, costs VRAM,
   blocks fused loss).
-- LR 1e-4 cosine, 3% warmup, seq 2048, effective batch 16 (micro 1 × accum 16), `adamw_8bit`,
-  gradient checkpointing, fused/chunked cross-entropy (the 248k-vocab logits are a memory
-  trap at 2k), 2–3 epochs.
+- LR 1e-4 cosine, 3% warmup, **seq 4096**, effective batch 16 (micro 1 × accum 16),
+  `adamw_8bit`, gradient checkpointing, fused/chunked cross-entropy (the 248k-vocab logits are a
+  memory trap well before 4k), 2–3 epochs. 4096 is not padding: a capped phone photo costs
+  ~1024–1536 visual tokens at one token per 32×32 px, plus the transcript, plus 600–900 tokens
+  of CadQuery. A 12 MP photo uncapped is ~11,900 tokens and must be capped client-side.
 - **Checkpoint selection on held-out CadQuery execution success, not training loss** — a
   published run at this scale peaked at epoch 1 and declined after. Keep a ~5% blind holdout
   the tuner never sees.
@@ -491,11 +543,45 @@ runs; the support-gram figure is a proxy, reported as one.
   which forces more epochs and a smaller ablation surface. Mix proportions:
 
 ```
-60%  teacher gold, harness format          learn the skill
+55%  teacher gold, transcript-shaped       learn the skill and what to ask
 20%  repair pairs, typed kernel error      learn the loop
-10%  valid-but-wrong negatives             learn discrimination
-10%  general / tool-call mix               protect capabilities outside CAD
+10%  valid-but-wrong negatives             contrastive / reviewer input, not SFT
+15%  general / tool-call mix               protect capabilities outside CAD
 ```
+
+Decomposition conversations (§8.17: "X is made of A, B, C — here is A") are drawn from the 55%
+and 15% pools rather than given their own line, but they are **required** in it: multi-part
+requests are v1, and a LoRA trained only on single-body skeletons answers "make me a hinge" with
+a fused blob.
+
+**The unit of a training example is a transcript, not a request.** An example begins with an
+underspecified request, contains the interview turns, and ends with the build; loss is masked to
+assistant turns, so questions and code are learned by the same gradients from the same example.
+Training on fully specified requests while serving interviewed ones is the definitive
+train-inference skew of this design, and it is easy to fall into because sampled specs are
+complete by construction. A fraction of the simulated users in the corpus must be vague, evasive,
+or wrong about a dimension — otherwise the interview being trained has never met a real user.
+
+**The mix is measured in tokens, not samples.** A 1024-visual-token image is roughly half a
+2k-token text sample, so a sample-count ratio understates the visual share. Require **≥20% of
+samples and ≥40% of tokens** to carry an image, and let the **final epoch be image-heavy** — a
+text-only tail is where visual ability is quietly traded away.
+
+**Where the images come from — and the rule that keeps it honest.** Training images are
+**renders of our own parts**: free, unlimited, and with dimensions known by construction, which
+is the only way to reach a 40%-of-tokens image share honestly. Renderer settings are randomized
+(background, lighting, camera angle, clutter) so the model does not learn one tidy grey studio.
+
+Optional and clearly labelled: an **image model on the same GPU** can restyle renders into
+phone-photo or pencil-sketch looks (img2img), which broadens appearance without buying a camera.
+It is used for **training only, never for eval**, because stylization can move geometry — the
+labels still describe the underlying part, so a stylized image that quietly changed the shape is
+a mislabelled example, and nothing in the pipeline can detect it.
+
+**Real photographs are the eval, not the corpus.** A held-out set of our own desk photos with
+caliper-measured dimensions, plus the photographed sketches in §8.4, is what proves the renders
+transferred. Every reported number states which stratum its images came from, because "trained on
+renders, evaluated on photos" is a different claim from "trained on photos".
 
 Two rules: train on the **exact** system prompt and output contract the harness uses at
 inference (train-inference skew is the most likely silent failure of the whole project), and do
@@ -503,13 +589,39 @@ inference (train-inference skew is the most likely silent failure of the whole p
 A third follows from the corpus audit: no external row enters this mix unmapped — fenced block,
 `result`, and millimetre scale are normalised first or the row is dropped (§8.19).
 
+**Counter the prompt-ignoring failure deliberately.** A rigid output contract plus a narrow
+corpus is the one documented degradation that regularization does not fix — measured as a ~37 pp
+collapse when a distractor is introduced. Vary user voice, request phrasing, whether
+measurements appear, and how the part is described, while keeping the fenced-block contract
+fixed.
+
 ### 8.4 Eval
 
-**Input form.** The frozen eval set is a list of **hand-authored prompts with their reference
-numbers attached** — the model receives the prompt as plain text (exactly the form a user's
-conversation produces), and the harness grades the output against numbers we wrote down when
-authoring the prompt. This is the only place a numeric reference is required, and it costs
-nothing: the reference is static text in the repo, not extracted from anything at runtime.
+**Input form.** The frozen eval set has **two strata**, and the headline is reported per stratum.
+
+*Stratum A — hand-authored specs.* Prompts whose reference numbers we wrote down and no model
+authored. This is the anchor: it is the only reference set that is fully independent, and it is
+what makes cross-run comparability possible. It is also small and atypical, and the eval must
+say so.
+
+*Stratum B — transcribed requests.* Freeform requests recorded from real use or written as
+plausible beginner messages, with assertions extracted from the transcript and tagged by
+provenance (§8.20). This is the stratum that carries the freeform claim, so it must be defined
+rather than assumed:
+
+- **Size and sourcing:** n ≥ 60, half recorded from real sessions (with consent, redacted) and
+  half hand-written, labelled which. Recorded transcripts are the only ones that can expose
+  interviewer drift, so the split is reported, not averaged.
+- **No headline pass rate.** B is reported per provenance tier (`user_typed`,
+  `user_confirmed`, and the separate `looked_up` / `vision_read` rows), plus `defaulted-share`.
+  A single aggregate over B is not published, because its denominator is partly model-authored.
+- **Extractor accuracy is published beside it:** agreement against hand labels on a stratified
+  sample of at least 50 transcripts (§8.20). A pass rate whose extractor is unmeasured is not a
+  measurement.
+- **What B cannot show:** fit, ergonomics, or whether the part is the one the user wanted. Those
+  are the empty row of the claim hierarchy.
+
+*Stratum A's set:*
 
 - **Frozen set:** 60–100 hand-authored prompts, split into four tiers: tier 1 blocks/plates/
   holes; tier 2 L-brackets/slots/hole arrays; tier 3 one loft (reported as a documented failure);
@@ -521,18 +633,23 @@ nothing: the reference is static text in the repo, not extracted from anything a
 - **Noise floor:** repeat the eval ≥3 times and report variance; disclose any prompt used during
   development.
 - **Sketch subset (~10–15 hand-drawn or photographed sketches), graded separately.** Pass rates
-  here are expected to be low and are reported as such. The metric that matters is
-  `interview-missing-recall`: given a sketch that omits dimensions, did the interview ask for
-  the values actually needed? A system that asks well and builds from an answered sketch is
+  here are expected to be low and are reported as such. What matters is `interview-missing-recall`
+  against a hand-authored checklist: given a sketch that omits dimensions, did the interview ask
+  for the values actually needed? A system that asks well and builds from an answered sketch is
   working even when its sketch-reading is poor — and that distinction is the point of grading it
   apart from the text tier.
-- **The canonical servo mount is a tier-2 prompt, not just a motif.** The §8.11 example is
-  hand-authored once as a full eval prompt with its reference numbers (gap 40, hole centres
-  50, base hole per the resolved `<size>`), and it doubles as a **sampler expressibility
-  test**: spec → generated geometry → measured gap and hole spacing match within §8.4.1
-  tolerances. If the sampler cannot express the project's own mascot request, the model cannot
-  learn it and the eval cannot grade it — so this test runs in phase 1, before any teacher
-  tokens are spent, and its failure blocks phase 2 rather than degrading a headline silently.
+- **Photo subset, with three controls per case.** Same request with the photo, without the photo,
+  and with a *different* part's photo. This is the row the evidence calls decisive: if accuracy
+  does not collapse when the image is withheld or swapped, the model is answering from priors and
+  the photo eval is lying. Pre-registered: with-image agreement at least 3× the no-image floor.
+- **The canonical servo mount is a tier-2 prompt, not just a motif — once §8.19 settles it.** The
+  §8.11 example is hand-authored once as a full eval prompt with its reference numbers, and it
+  doubles as a **sampler expressibility test**: spec → generated geometry → measured gap and hole
+  spacing match within §8.4.1 tolerances. Its numbers are whatever §8.19 resolves the physical
+  hardware to, not the fixture's current 50 mm / 3.4 mm, which are known to be wrong. If the
+  sampler cannot express the project's own mascot request, the model cannot learn it and the eval
+  cannot grade it — so this test runs in phase 1 and its failure blocks phase 2 rather than
+  degrading a headline silently.
 
 #### 8.4.1 Metric definitions
 
@@ -543,25 +660,25 @@ outputs **always count as failures**; nothing is dropped.
 |---|---|
 | `exec-rate` | fraction where the program ran and produced a non-null shape |
 | `single-shot-pass` | fraction where **one** generation matches the eval prompt's reference numbers within tolerance. This is pass@1; there is no retry in this arm |
-| `harness-pass@3` | fraction where the harness succeeds within 3 attempts for repairable runtime failures (syntax/import/API/kernel/invalid-solid/timeout — dimensional mismatch does not trigger a retry at runtime, §8.10). Reported separately, never merged with the above |
-| `spec-pass \| exec` | fraction of executing outputs that match the eval reference; the complement is "valid but wrong" |
+| `harness-pass@3` | fraction where the harness succeeds within 3 attempts for repairable runtime failures (syntax/import/API/kernel/invalid-solid/timeout). Kernel retries and review-driven repairs are **budgeted and reported separately** (§8.20), never merged |
+| `spec-pass \| exec` | fraction of executing outputs that match the reference, **stratified by assertion provenance** — `user_typed` and `user_confirmed` are the headline; `looked_up`, `vision_read`, and `model_default` are separate rows (§8.20) |
 | `invalid-rate` | fraction failing at or before `invalid_solid` in §8.2's taxonomy |
-| `silent-failure` | **measured in the eval only:** fraction where the runtime's user-facing report says success while the eval's reference numbers disagree. At runtime nothing compares the part to the user's numbers, so the CLI's honest claim is "built, valid, printable" — and this metric quantifies how often that claim coexists with a wrong part |
-| `unasserted` | eval prompts where ≥1 reference assertion could not be evaluated. Reported as a count, never as a pass |
-| `interview-missing-precision` | on free-text requests with a known-required missing field, fraction where the interviewer never asks. Lower is better |
-| `interview-missing-recall` | fraction of required missing fields the interviewer actually asks for |
-| `print-ready rate` | of the frozen-set specs with `print.intent`, the fraction whose STL slices clean with zero hard warnings (bed fit, floating features, sub-minimum walls). Slicer output is the source, never the model |
+| `silent-failure` | **measured in the eval only:** fraction where the runtime's user-facing report says success while the reference numbers disagree. Reported per provenance tier; the extractor's own agreement with hand labels (≥50 transcripts) is published alongside it |
+| `defaulted-share` | fraction of the numbers in an accepted build that were model defaults rather than user-stated. High values mean the "obeys your numbers" claim is thin, and the report must say so |
+| `unasserted` | requests where ≥1 required-field assertion could not be evaluated, against a **hand-authored checklist per request class** — not against whatever the interview happened to ask |
+| `interview-missing-recall` | fraction of the required-field checklist the interviewer actually asks for |
+| `interview-over-ask` | fraction of questions asked that were not on the required-field checklist. Reported beside recall, because asking everything is the failure mode a recall metric alone rewards |
+| `review-false-approve` / `review-false-reject` | the paired review metrics (§8.20). Never reported singly |
+| `repair-regression` | repairs that broke a part which previously passed every deterministic judge |
+| `review-silent-failure` | the runtime reports "reviewed and accepted" while the reference numbers disagree |
+| `print-ready rate` | of the frozen-set requests with `print.intent`, the fraction whose STL slices clean with zero hard warnings (bed fit, floating features, sub-minimum walls). Slicer output is the source, never the model |
 | `support overhead` | median support-material grams at the best orientation, as a share of part grams. A proxy, labelled as one |
-| `p50/p95 latency`, `VRAM`, `$/accepted part` | measured per run; `$/accepted part` uses the actual invoice, not list price |
+| `p50/p95 latency`, `VRAM`, `$/accepted part`, `$/accepted request` | measured per run; `$/accepted part` uses the actual invoice, not list price; `$/accepted request` is the one that matters for a multi-part job (§8.20) |
 
-**On "done precision".** The generator's output contract (§8.2) forbids prose, so the model
-makes no completion claim — and a metric with no source signal is not a metric. This is a
-deliberate choice: banning prose removes the class of unbacked claims that the published
-silent-failure work measures, at the cost of not being able to measure it on the generator.
-Claim quality is therefore measured in the eval, where a reference exists: `silent-failure`
-(runtime says printable while the reference disagrees) and, for the interview half,
-`interview-missing-precision`. If a later version re-admits runtime assertions or prose,
-`done-precision` returns as `P(assertions pass | model claims done)`.
+**On "done precision".** The generator's contract (§8.2) forbids prose, so the single-shot
+model makes no completion claim. That changes with the review turn, which is prose by
+construction (§8.20) — so `done-precision` returns as `P(assertions pass | model claims done)`,
+exactly as this section predicted it would if prose came back.
 
 **Assertion tolerances** (fixed now, because they block phase 0): bbox per dimension
 `±max(0.5 mm, 1%)`; volume `±3%`; hole diameter `±0.1 mm`; hole count exact; solids exactly 1;
@@ -577,6 +694,10 @@ them would flatter the project; loosening them would hide real mistakes.
 4. SFT, single shot
 5. **SFT + naive retry** (resample on failure, no error packet)
 6. **SFT + typed-error retry** (the §8.2 packet)
+7. **SFT + self-review + repair** (§8.20). Without it, the review's contribution is asserted
+   rather than measured. Report its delta against arms 4 *and* 6, so review is not credited with
+   work the deterministic loop did
+8. **base + self-review, no SFT** — separates "review helps" from "review helps *this* SFT"
 
 Arm 5 exists specifically to isolate the project's central claim. Without it, "kernel feedback
 beats nothing" is untested and "typed errors beat blind resampling" is unmeasured. Below ~7B the
@@ -588,31 +709,45 @@ way.
 Two tables, never mixed into one number.
 
 **Primary table (the claim).** BF16 base vs BF16 merged-LoRA, both served **identically** —
-both in vLLM (`--dtype bfloat16 --language-model-only --max-model-len 8192 --enforce-eager
---gpu-memory-utilization 0.85`), or both as BF16 GGUFs in one pinned llama.cpp build; never
-one engine per arm, which confounds kernels and tokenization with the training effect.
+both in vLLM (`--dtype bfloat16 --max-model-len 8192 --enforce-eager
+--gpu-memory-utilization 0.85`, **vision enabled in both arms**; `--language-model-only` would
+drop the tower and measure a configuration the product never runs), or both as BF16 GGUFs in one
+pinned llama.cpp build; never one engine per arm, which confounds kernels and tokenization with
+the training effect.
+
+**Run the primary table in vLLM/HF parity, and reserve llama.cpp for the deployment table.**
+llama.cpp's Qwen-VL preprocessing was materially wrong until 2026-10-19 — it letterboxed images
+and rounded sizes differently from `smart_resize`, giving a worst-token embedding cosine of
+0.0367 on a non-square input and differing image-token counts (312 vs 288). Measuring the
+training effect through a preprocessing bug the size of the effect is not a measurement.
+
 Greedy decoding, same prompts, 3 repeats; report pass counts with Wilson 95% intervals and
 **paired flips** (how many specs changed base→SFT; McNemar or bootstrap) rather than a bare
 delta, because at n≈100 a 1–2 point difference is noise. No speculative decoding in any
 measured arm.
 
-**Deployment table (the artifact).** For each of base and SFT: Q8_0 / Q6_K / Q4_K_M rows in
-one pinned llama.cpp build, both models quantized identically, each row compared to *its own*
-BF16 number, with file size, build hash, tok/s, and imatrix provenance. Labelled deployment
-quality checks, not training evidence — base-BF16 vs SFT-Q4 is never the headline.
-Published evidence says 8-bit is essentially free for code and 4-bit usually within noise,
-but nobody has measured a fine-tuned hybrid 4B on a kernel-judged CAD task, so this table is
-a genuine measurement, not a formality.
+**Deployment table (the artifact).** For each of base and SFT: **Q8_0 / Q5_K_M** rows in one
+pinned llama.cpp build, both models quantized identically, each row compared to *its own* BF16
+number, with file size, build hash, tok/s, and imatrix provenance. Q4_K_M is dropped: on a vision
+model it is the riskiest quant available (measured bimodal failure — 46 of 254 images scored
+zero on total failure while 46 scored perfect), and this model's whole job is reading geometry.
+The **`mmproj` is a fixed F16 component, not a table row** — 672 MB, never quantized, provenance
+recorded, because the same quant type from a different source has produced a completely broken
+projector while the text path stayed fine.
+
+Labelled deployment quality checks, not training evidence. Published evidence says 8-bit is
+essentially free for code and 5-bit usually within noise, but nobody has measured a fine-tuned
+hybrid 4B on a kernel-judged CAD task, so this table is a genuine measurement, not a formality.
 
 ### 8.5 Phases and gates
 
 | Phase | Work | Cost | Gate to proceed |
 |---|---|---|---|
 | 0 | Executor, measurement JSON, sandbox, kernel-error retry, STL export + pinned headless slicer as print judge, labelled-dimension render, **cross-request measurement carry-over (§8.17)** | $0 | 20 hand-written CadQuery scripts execute, measure, and slice; a known-bad script is caught by the kernel; a known-unprintable one (0.4 mm wall) is caught by the print judge; a follow-up request can read a previous run's measurements |
-| 1 | Spec sampler, frozen eval set (prompts + reference numbers), baselines (base model, teacher prompt) | $0 + teacher tokens | Prompted teacher scores well enough (≥70% tier 1) that the task is real |
+| 1 | Spec sampler, frozen eval set (prompts + reference numbers, **both strata** §8.4), baselines (base model, teacher prompt), **prompted self-review loop + its three-condition controls (§8.20)**, **vision preflight: 20 photos + 20 sketches on the base VLM** (half a day, $0) | $0 + teacher tokens | Prompted teacher scores well enough (≥70% tier 1) that the task is real; vision preflight recovers structure and declines to state absolute dimensions |
 | 2 | Data pipeline: teacher generation → filtering → three buckets | teacher tokens | ≥3k gold, ≥1k repair pairs, with measurement JSON attached |
 | 3 | SFT on Qwen3.5-4B | ~$7 GPU | **Adapter gate** (below) |
-| 4 | Conditional: repair adapter / router; **+ §8.11 vision preflight (20 sketches) and interview metrics base-vs-LoRA** | ~$5 | Vision preflight passes or the sketch path ships text-only; interview precision/recall does not regress after SFT |
+| 4 | Conditional: **trained** repair adapter / router (the prompted review loop lands in phase 1, because arms 7 and 8 must exist before the phase-3 claim) | ~$5 | The trained repair adapter beats the prompted review arm or is reported as not earning its place |
 | 5 | Demo (CLI + viewer, beginner surface §8.8), in-repo `results/`, 60-second demo script (§8.18), physical prints, GGUF, writeup | $0 + a few $ filament | Reproducible from a clean clone in <5 commands; every claim in the README has an in-repo table behind it |
 
 **Phase 3 → 4 gate.** Phase 3 trains the repair pairs as part of the first SFT — they are free
@@ -620,8 +755,9 @@ data, since the executor already produces them. Phase 4 is a *second-stage adapt
 on repair*, and it is built only if both hold:
 
 - **(a)** in the SFT model's failure set, `kernel_exception` + `invalid_solid` together account
-  for **≥50% of failures** (§8.2 taxonomy). Note `spec_mismatch` is deliberately absent: with no
-  runtime assertions it produces no retries, so it cannot be a repair-adapter target.
+  for **≥50% of failures** (§8.2 taxonomy). Note `spec_mismatch` is deliberately absent: the
+  kernel does not retry on it, and the prompted review already acts on it as a labelled model
+  judgement (§8.20), so a *trained* repair adapter for it is a separate, later question.
 - **(b)** arm 6 (`SFT + typed-error retry`) beats arm 5 (`SFT + naive retry`) on the same frozen
   set, i.e. typed feedback already demonstrably helps before we spend GPU time teaching it.
 
@@ -640,8 +776,8 @@ Run before committing any remaining budget:
 3. **GDN gradient parity, at the training sequence length.** fla issue #1598 is still open
    with **no published sm_86 result** — this gate is the first measurement on that hardware
    class. Use the issue's script pattern: grads enabled on layer-0 and layer-30
-   `linear_attn.in_proj_qkv` plus the last `self_attn.q_proj`, 2,048 tokens (the SFT setting —
-   Triton chunking differs by length), swap `m.torch_chunk_gated_delta_rule` between the fla
+   `linear_attn.in_proj_qkv` plus the last `self_attn.q_proj`, at the SFT sequence length (§8.3) —
+   Triton chunking differs by length —, swap `m.torch_chunk_gated_delta_rule` between the fla
    dispatch and its `__wrapped__` PyTorch reference, compare against a float32 reference.
    Pass = cosine ≥0.99 **and** two repeats agreeing within 1e-3; A/B TF32 flags and fla 0.6.0
    vs no-fla. Near-zero or negative cosine at layer 0 with clean late layers is the smoking
@@ -650,7 +786,8 @@ Run before committing any remaining budget:
    wall-clock cost is unacceptable. Also watch the first 20 steps of gate 4: a loss curve
    that is flat or non-decreasing while other layers move is the signature of corrupted
    early-layer gradients.
-4. **SFT smoke:** 20 steps. Pass ≥300 tok/s steady, ≤13 GB reserved, monotonically decreasing
+4. **SFT smoke:** 20 steps. Pass ≥300 tok/s steady, ≤14 GB reserved at seq 4096 with images
+   (re-derived; the earlier 13 GB figure was text-only at 2048 — §6.3), monotonically decreasing
    loss outside the first few steps, and coherent samples. A one-step cosine check cannot
    certify thousands of accumulated steps; the loss curve is the second half of this gate.
 5. **GRPO smoke** (optional, labelled toy): `num_generations=2`, 3 steps with the real CadQuery
@@ -705,13 +842,16 @@ supports delta is a proxy, labelled.
 student may only translate, never originate, numbers:
 
 - one rendered view **with the measured dimensions printed on it**, so the user can confirm
-  with their own eyes that the part is the size they asked for. This is the only correctness
-  check on the runtime path, and it is a human one — deliberately (§8.10).
+  with their own eyes that the part is the size they asked for. With step 5's review this is no
+  longer the only check on the runtime path, but it is still the only *authoritative* one — the
+  review is a model judgement (§8.10).
 - a plain-language verdict: "Prints in 4 h 20 m, ~$2.14 of PLA, one warning: a 0.6 mm wall.
   Rotate 90° to halve the supports?" Every number traces to a judge JSON.
 - exports: STEP (editable), STL/3MF (printable), the CadQuery program itself (parametric).
 - **wording guardrail:** the CLI may say built / valid / printable / these are its measured
-  dimensions. It may not say verified, correct, or matches your request.
+  dimensions, and it may report the review as *"a model second pass: accepted"* or *"moved two
+  holes"* — a fact about what happened. It may not say verified, correct, or matches your
+  request, and it may not present a model verdict as a measurement.
 
 Rationale from the novice-print literature: 41% makerspace failure rates with ~26% of failures
 designer-caused (Song & Telenko, 2019); 73% of novice study parts had defects (Budinoff &
@@ -723,60 +863,87 @@ The interview automates the checklist; the print judge makes printability enforc
 
 llama.cpp supports the `qwen35` hybrid architecture (merged 2026-02; `GATED_DELTA_NET` op
 since b8233; community quants of our exact model exist), but the support is young: pin a
-build past the 2026-09-30 LoRA-converter fix (#28324) and the 2026-11-04 bf16 merge fix
-(#31609), record the commit hash, and smoke-test every artifact through the real CadQuery
-harness before publishing. Pipeline:
+build past the 2026-09-30 LoRA-converter fix (#28324), the **2026-10-19 Qwen-VL resize and
+preprocessing parity fix (#30736)**, and the 2026-11-04 bf16 merge fix (#31609), record the
+commit hash, and smoke-test every artifact through the real CadQuery harness before publishing.
+The preprocessing pin is the one that matters most for a photo→code model: the failure is
+silent, and it produces plausible-looking but wrong reads of text and geometry.
+
+**Two artifacts, not one.** llama.cpp keeps multimodal components in a separate `mmproj` GGUF;
+`convert_hf_to_gguf.py` exports a text-only model unless `--mmproj` is passed. Because the vision
+tower and projector are frozen (§8.3), the projector is bit-identical to upstream — so **reuse the
+upstream-published F16 `mmproj`** and never convert or quantize it. That removes the entire
+"trained it, deployed it unchanged" failure class. Pipeline:
 
 1. Merge the PEFT adapter into the **BF16** HF base (never into an NF4/QLoRA base).
 2. Convert to BF16 GGUF (`convert_hf_to_gguf.py`; `--no-mtp` / `--no-lazy` if the known MTP
    block-count or `_reorder_v_heads` crashes appear).
 3. Build the imatrix on code-heavy text that does **not** contain eval prompts.
-4. Quantize once from the single BF16 source: Q8_0 (the recommended download), Q6_K, Q4_K_M.
-5. Validate each artifact in `llama-server` on CUDA (not Mac/Vulkan/SYCL — open corruption
+4. Quantize once from the single BF16 source: Q8_0 (the recommended download), Q5_K_M.
+5. Attach the upstream F16 `mmproj`; set `--image-max-tokens` explicitly and `-ub` to at least
+   twice that budget (the server silently caps image tokens to `n_ubatch/2`); pass `--jinja` for
+   the vision placeholders; disable thinking for deterministic emission.
+6. Validate each artifact in `llama-server` on CUDA (not Mac/Vulkan/SYCL — open corruption
    reports for this architecture), 3 smoke prompts through the harness, then publish with
    SHA256, size, and build id.
 
-Ships: merged GGUFs (primary), the PEFT adapter (optional re-merge path), and the §8.4.2
-deployment table. Never requantize a quant; never estimate what can be measured.
+**Three parity gates, all cheap, all required before any measurement is trusted:**
 
-### 8.10 What was deliberately given up
+- **Token-count parity** on ten held-out images — image-token counts must match the HF processor
+  exactly. This catches resize and rounding bugs in minutes without a GPU.
+- **Embedding parity** — per-token cosine against `get_image_features`; accept mean ≥ 0.99 and
+  worst token ≥ 0.95. A worst token below 0.9 is a preprocessing bug, not a quantization effect.
+- **End-to-end parity** on identical prompts with `temp 0` and thinking disabled.
 
-This is the honest ledger for the decision to run without runtime assertions.
+**At least one image in every parity set must be non-square.** Every preprocessing bug of this
+class is invisible on square inputs, which is precisely why it survived until 2026-10.
 
-**Gained:** no schema, no extraction call, no interviewer-produced JSON, no tolerance
-tuning at request time, and a smaller phase-0 surface. The user's words are the prompt, once.
+Ships: merged GGUFs (primary), the F16 `mmproj`, the PEFT adapter (optional re-merge path), and
+the §8.4.2 deployment table. Never requantize a quant; never estimate what can be measured.
 
-**Given up, with the cost named:**
+### 8.10 What is asserted at runtime, and what was reversed
 
-1. **Retry on wrong dimensions.** Kernel and syntax errors still retry with typed packets, and
-   that is the majority of the fixable failure mass. But a valid, watertight, *incorrect* part
-   does not trigger a retry, because nothing compares it to the request. Research consistently
-   finds this the dominant failure mode — models recover coarse shape and miss parameters — so
-   this is the single largest quality cost of the decision.
-2. **Runtime "matches your request" claims.** The product can promise printable, not correct.
-   §8.8's wording guardrail exists so the CLI cannot imply otherwise.
-3. **Live silent-failure detection.** `silent-failure` survives as an eval metric because the
-   eval owns reference numbers, but a live user gets no such signal — the labelled render is
-   the substitute, and it relies on the user looking.
+This section began as a ledger of what followed from running without runtime assertions. Two of
+those decisions have since been reversed. The ledger is kept rather than rewritten, because the
+reasoning is what makes the reversal checkable.
 
-**What this does not weaken:** the training-data filter and the whole eval ladder still have
-numeric references (sampler-generated and hand-authored respectively), so every published
-number — pass rates, paired flips, baselines, deployment table — remains measurable and
-honest. The decision removes a runtime feature, not the project's evidence base.
+**The part that stands.** The runtime never parses the conversation into a hidden spec and asserts
+against it. There is one source of truth for what was asked (the transcript) and one source for
+what was built (the kernel's measurement JSON), and no extraction step sits between them at
+request time. That is still the design.
 
-**Reversal cost is low.** The executor already records bbox, volume, and cylinder geometry. If
-runtime verification is ever wanted, it is an extraction function plus assertion code on data
-the harness already produces — an afternoon, not a rewrite.
+**Reversed: retry on wrong dimensions.** *Was:* a valid, watertight, incorrect part never
+retriggers generation, and that was named the single largest quality cost of the decision. *Now:*
+the model reviews its own output against the transcript and may repair it (§8.20). The old
+argument was not wrong; the reference moved. With hand-authored specs an assertion was cheap and
+independent, so the only question was whether to hide it. With freeform requests the only
+available reference *is* the transcript, and comparing a transcript to a part is a reading task,
+not a parsing task.
 
-**Considered and rejected: silent retry-only extraction.** A hidden extraction used *solely* to
-trigger a retry — never shown to the user, never blocking, no schema, no form — would restore
-the retry-on-wrong-dimensions loop (item 1 above) at zero UX cost, and it is the obvious middle
-path. It is rejected deliberately, not overlooked: it reintroduces a parsing step on the one
-path the design just made single-source, and a hidden judge that rebuilds the user's part without
-telling them is a worse product behaviour than a visible measured dimension the user can read.
-The chosen trade is stated plainly: **correct-looking parts get caught by the user's eyes on a
-labelled render, not by the system.** Anyone revisiting this should treat it as settled rather
-than as an oversight.
+**Reversed: no model judgement in the output path.** *Was:* "considered and rejected: silent
+retry-only extraction", on the grounds that "a hidden judge that rebuilds the user's part without
+telling them is a worse product behaviour than a visible measured dimension the user can read".
+*Now:* the model may repair, and that objection is answered rather than deleted:
+
+- the review is **not hidden** — its verdict and findings appear in the receipt and in the
+  transcript the user is reading;
+- it is **labelled** — a model judgement is never written into a measured field, and §8.8's
+  wording guardrail extends to it, so the CLI may say "a second pass moved two holes", never
+  "verified" or "matches your request";
+- it is **bounded** — a repair must still pass the deterministic judges, and a repair that breaks
+  a part which previously passed is recorded as `repair-regression`.
+
+What survives from the rejection is the reason for it: the sensor is weak. VLM render critique
+measures ~64–68% accurate with 19–27% "Unclear", and a 4B reviewer sits in the high
+modality-neglect regime, where accuracy can rise while the model stops looking at the image. So
+the review ships as an experiment with a control arm, not as a capability with a claim (§8.20).
+
+**Still given up, unchanged: runtime "matches your request" claims.** The product promises
+printable, and it promises to show what it measured. Correctness is claimed only where a
+reference exists — the eval (§8.20).
+
+**Reversal cost was low, as predicted.** The executor already recorded bbox, volume and cylinder
+geometry, so the review needed a prompt and a second output contract, not a rewrite.
 
 ### 8.11 Prompt style and input modalities
 
@@ -793,7 +960,7 @@ What that single message contains, and what each part requires:
 | Feature | Requirement it creates |
 |---|---|
 | image path | an input-modality policy (below) |
-| "mount" (family never named) | the interview must classify and confirm the family |
+| "mount" (family never named) | nothing — no family has to be named or confirmed; the interview asks what the part does |
 | 4 cm / 5 cm | the two numbers that must survive verbatim into the code |
 | "signle", "needs to arms" | prompts are never cleaned up before training |
 | `<size>` | an unknown the *user* cannot resolve — the interview must ask |
@@ -838,26 +1005,42 @@ kinds, one policy.
 The base model has a vision tower, but **the vision pass is a phase-gated experiment, not an
 assumed capability.** No measurement exists anywhere for what a 4B VLM produces on real
 hand-drawn sketches, and if it yields bad topology then the gap analysis asks the wrong
-questions and the whole flow degrades silently. So: 20 hand sketches through the base VLM first
-(half a day, $0). Pass = it names the right part family and the right *missing* dimensions on a
-majority of them. Fail = the sketch path ships as text-only (user describes it), and the vision
-story is a documented negative result.
+questions and the whole flow degrades silently. So: 20 hand photos and 20 hand sketches through
+the base VLM **before any teacher spend** (half a day, $0). Pass = it recovers the feature
+structure, *and* correctly declines to state absolute dimensions when no reference object is in
+frame. Fail = the photo path ships structure-only and every number is asked for, which is a
+smaller claim but an honest one. The text-only fallback is gone: photos are a primary modality,
+not an optional path.
 
-**Deployment cost, which the first draft of this section ignored:** one 15 GB card serves the
-student in vLLM at `--gpu-memory-utilization 0.85` (~12.75 GB). A 4B VLM in bf16 does not fit in
-the remainder, so "separate process" means either unload/reload per image request (vLLM reload
-latency, tens of seconds) or CPU vision on 6 vCPU (minutes per image). Neither is free. The
-decided plan: **vision runs offline-ish, once per image, before generation**, with the student
-loaded afterwards — a sequential swap, not concurrent serving. If that latency is unacceptable
-the feature is dropped, not made concurrent. §6.3's "vision tower unused in v1" refers to
-*training* and to the student's generation path; this paragraph is the only place vision runs.
+**Deployment cost, which the first draft of this section ignored, is now a non-issue — and that
+is worth stating.** The student *is* the VLM, so one process serves interview, generation and
+review: no swap, no reload, no second model. The real limits are narrower and easier to miss:
+`--image-max-tokens` must be set explicitly (a 12 MP photo is ~11,900 visual tokens at one token
+per 32×32 px), `llama-server` silently caps image tokens to `n_ubatch/2` unless `-ub` is raised,
+and `--jinja` is required for the vision placeholders in the chat template.
 
-**The number rule.** Vision-derived numbers are **candidates, never inputs**. No value reaches
-the generated code unless the user typed it or confirmed it in text. A sketch marked "40" gets
-read as a candidate, then asked back: "is this 40 mm across the outside?" This is the one place
-the design is deliberately distrustful, because misread handwriting and unknown scale are
-silent errors that no runtime check will catch (§8.10) — confirmation in text is the only
-cheap guard.
+**The number rule, tightened.** A photo of an object may contribute **structure only** — what the
+part is, what features it has, what mates with what, roughly how many holes. It may contribute
+**no number at all**, not even a candidate, unless a reference object of known size is in frame.
+
+The reason is measured, not cautious: a ~4B VLM reads absolute dimensions from a cluttered real
+scene at roughly 6–20% within 10% (7B: 20.8%), and on that split a *text-only* model that never
+sees the photo beats every VLM tested. LoRA fine-tuning "patches existing weak channels rather
+than introducing new visual-geometry use". Confirming a hallucinated number in text does not fix
+this — "is this 40 mm across the outside?" invites "sure" from a user who does not know, and the
+guess is then remembered as if it were a measurement — which is why a number keeps the tier of its
+origin and confirmation never upgrades it (§8.20).
+
+**Sketches split the claim.** A *written* numeral is OCR, where this model class is genuinely
+strong, so it becomes a `vision_read` candidate and is asked back for confirmation. Unwritten
+proportions are **ordinal only** — bigger than, twice as wide as — and never become millimetres.
+
+**Reference objects are the one lever that works**, and it is a product decision, not a model
+capability: spontaneous reference use is low (~23%), while with a reference present, accuracy
+within 2 inches rose from 64% to 83%, with four references optimal and five degrading. So the
+interview may **offer** it — "put a coin or a ruler next to it and send another photo, or just
+tell me the width" — and the take-up plus the accuracy delta are reported. It is an offer, never a
+requirement: a hardware dependency in a chat interface is the wrong trade.
 
 **Gap analysis is the vision pass's real job.** Reading the sketch produces a draft — family,
 features, relations, and an explicit list of what is missing (bore diameter, arm spacing,
@@ -927,8 +1110,17 @@ do not do.
    plate score behind a bad bracket score.
 3. **Construction skeleton per family**, which makes candidate filtering, error classification,
    and repair-pair mining tractable.
-4. **A structural hint at generation time** ("this is a U-bracket: base plus two parallel
-   arms"). Conditioning the prompt on family helps; it does not gate anything.
+4. ~~**A structural hint at generation time** ("this is a U-bracket: base plus two parallel
+   arms").~~ **Deleted.** With freeform requests the family frequently does not exist, and a
+   wrong hint is worse than none; the classification is also non-load-bearing by construction, so
+   it cannot justify a prompt line. The receipt still records a matched family when one matches,
+   as a counter.
+
+**What family sampling is for now: grading, not generation.** The change of direction demotes
+families from "what the model is allowed to build" to "where the references come from". The
+sampling grid exists because it is the only way to produce volume whose numbers are known by
+construction, and because it is the one eval stratum no model wrote (§8.20). That is a real
+demotion and it should be read as one.
 
 **The consequence, and the cheap fix.** With runtime assertions removed (§8.10) and families
 unenforced, an out-of-scope request would produce a printable part with a labelled render and
@@ -937,13 +1129,15 @@ uncertainty — hedging in the conversation is noise the user did not ask for, a
 says "I'm guessing" while producing a good part has only made itself less useful. The fix is to
 keep the *output* strictly factual:
 
-- the interview classifies the request against the four families as part of the conversation
-  and **proceeds on a miss without comment** — full attempt, no disclaimer, no self-narration;
-- the classification is written to the **run receipt only**, so scope misses are countable later
-  at zero cost, for the eval and the writeup rather than for the user;
-- the result claims nothing in either direction. It reports measured dimensions and the print
-  verdict, and never says "verified," "correct," or "matches your request." Honesty comes from
-  the report being factual, not from the model performing doubt.
+- the request is matched against the four families **by the harness, not by the interview**, and
+  the model proceeds on a miss without comment — full attempt, no disclaimer, no self-narration;
+- the match is written to the **run receipt only**, so scope misses are countable later at zero
+  cost, for the eval and the writeup rather than for the user;
+- the result claims nothing **beyond what it measured**. It reports measured dimensions, the print
+  verdict, and — when the review ran — a labelled model judgement (*"a model second pass:
+  accepted"*, *"moved two holes"*). It never says "verified," "correct," or "matches your
+  request," and it never presents a model verdict as a measurement. Honesty comes from the report
+  being factual, not from the model performing doubt.
 
 This is the whole difference between "it can attempt anything" and "it claims everything it
 attempts is supported." The first is true and fine. The second would be the project lying.
@@ -958,7 +1152,7 @@ Complex parts are not one question, and the answer differs sharply by *kind* of 
 | More of the same (10 holes, 3 slots) | scales acceptably | same primitives, more lines; difficulty grows gently |
 | Another family (enclosure, standoff, jig) | reachable with work | new skeleton, same primitives — a data + eval problem |
 | New primitives (fillet, chamfer, revolve, loft, shell) | cliff | requires *reference selection* ("fillet this edge, not that one"), the exact failure mode that sinks small models |
-| Assemblies with mates | a different project | measured: frontier-class agents scored **zero strict passes** on assembled multi-part STEP from a free-form brief |
+| Assemblies with mates (relative orientation, mating constraints, assembly files) | a different project | measured: frontier-class agents scored **zero strict passes** on assembled multi-part STEP from a free-form brief. Multi-part *requests* are in v1 and decompose into sequential single-part jobs (§8.17); what is out of scope is verifying that the parts mate |
 | Freeform/organic surfaces | out of reach | not a code-generation problem at this scale |
 
 The measured consensus across four independent 2026 benchmarks is the same: models recover
@@ -972,8 +1166,11 @@ things: (a) examples of it, which the sampler produces cheaply, and (b) a verifi
 which is the real cost. Data *quality and eval discrimination* remain the binding constraint, as
 §6.2 says — those are different claims and this section is about volume and verification. Counting cylinders and reading diameters is easy. Asserting *which* edge got
 filleted, at what radius, and that it was the intended one, is not — and every claim in this
-project rests on verification staying nearly free. Capability expansion is therefore
-verification expansion, and that is where the engineering time goes.
+project rests on verification being cheap per check, not on it being free. A model in the
+review loop changes that arithmetic: verification is now unbounded per retry, because each
+repair costs a generation. So the review's retry budget is capped and reported separately from
+the kernel's (§8.20), and capability expansion is therefore both verification expansion and
+review-cost expansion.
 
 On volume, more data is rarely the answer for an existing capability: 8k clean examples beat
 70k noisy ones in a published CAD fine-tune. Data is added *per new capability*, not per
@@ -1079,8 +1276,13 @@ beginner actually lives in, needs no shape-quality judge (avoiding §5's VLM ant
 measurable with the machinery that already exists. "LoRA may be worse" then becomes visible as
 failed revisions, not as an unmeasurable vibe.
 
-Costs a dozen two-turn prompts in the same sweep. The second-turn behaviour is required
-regardless — see §8.18 — so this tier is nearly free once that exists.
+Costs a dozen two-turn prompts in the same sweep. The second-turn behaviour is now trained rather
+than assumed (§8.3, §8.18), so this tier costs only the prompts.
+
+**This tier is no longer a deferred metric — it is the shape of every freeform request.** Turn 1
+is the interview, turn 2 is the build carrying the user's numbers; the revision tier is the same
+loop with a human-written instruction instead of a transcript. It is graded, and its numbers are
+the strongest provenance tier available (§8.20).
 
 ### 8.17 Mechanisms decompose into parts
 
@@ -1110,15 +1312,17 @@ The parts land inside the existing verification regime (a hinge leaf is a plate 
 pin is a cylinder), and no multi-body output is required — the decomposition is a *sequence*, not
 a single generation.
 
-**This does require one small architectural addition, and it was missing:** a cross-request
-measurement carry-over, so a follow-up part can be sized to a previous part's measured bore. That
-is a run-receipt field plus a prompt line, not a new subsystem — but it must exist before the
-claim is made, and it belongs to phase 0's executor work rather than to hand-waving.
+**This requires one architectural addition, and it was missing:** a cross-request measurement
+carry-over, so a follow-up part can be sized to a previous part's measured bore. It is partly built
+(`carryover_prompt` reads a prior run's measurement JSON), but it is one-parent where reality is
+fan-in, it embeds raw JSON where §8.11 requires speech, and it has no cascade rule. The job
+schema — `job_id` > `part_ordinal` > `run_id`, `informed_by`, verbalized carry-over, and
+invalidation when a consumed measurement changes — is specified in §8.20.
 
-**Training data implication.** Decomposition behavior will not emerge from a LoRA trained on
-four single-body skeletons; asked for a hinge it will plausibly emit a fused blob. So a small set
-of decomposition conversations ("X is made of A, B, C — here is A") goes into the SFT mix, or the
-behavior is dropped from the claims. Either is honest; asserting it untrained is not.
+**Training data implication.** Decomposition behaviour will not emerge from a LoRA trained on
+four single-body skeletons; asked for a hinge it will plausibly emit a fused blob. Decomposition
+conversations ("X is made of A, B, C — here is A") are therefore in the SFT mix, not deferred,
+because multi-part requests are v1.
 
 **Cheap extension: pin-joint hardware.** Bores sized for standard pins join the §8.12 table (M3
 pin, 608 bearing), so the assertion is "a hole of diameter X at position Y" — the same check
@@ -1138,12 +1342,11 @@ engineering problem; nothing here models stress, cycle life, or failure.
 
 Three things the interface work above made obvious, plus the artifact problem.
 
-**Turn 2 is undefined and is the most common real flow.** The generator contract says "exactly
-one fenced block," but a revision transcript already contains a previous block — so prompt
-construction for a second turn is a genuine spec hole, not a metric gap. Revision behaviour is
-untrained and unspecified. Fix, before building: define turn-2 prompt construction (previous
-program + previous measurement JSON + the new instruction), and add a dozen two-turn prompts to
-the eval as tier 4 (§8.16). Cheap, and it measures the loop beginners actually live in.
+**Turn 2 used to be undefined; it is now the point.** The generator contract says "exactly one
+fenced block", but a revision transcript already contains a previous block. Revision is now
+trained rather than assumed: transcripts carry the previous program plus the new instruction,
+loss is masked to the new turn, and tier 4 (§8.16) is the eval that measures it. The self-review
+loop (§8.20) is the same shape with a machine-written instruction instead of a human one.
 
 **Question budget.** No cap and no metric. A model that asks nine questions loses a beginner on
 the third. Fix: log questions-per-request in the run receipt, report median and p95, and hold the
@@ -1158,7 +1361,7 @@ become frustrating ones.
 research outside the repo, in a private session directory no reader can reach. A reader cannot
 verify claims they cannot see. Three additions, all phase 5 and all cheap:
 
-- **In-repo `results/`**: one script dumps every eval run — all six arms, the deployment table,
+- **In-repo `results/`**: one script dumps every eval run — all eight arms, the deployment table,
   run receipts — as JSON plus a generated table. This is the artifact a hiring panel reads.
 - **A written 60-second demo script.** The §8.8 wording guardrail makes the natural money line
   ("it made what I asked!") unsayable, so the demo must be choreographed to impress *within* the
@@ -1169,7 +1372,7 @@ verify claims they cannot see. Three additions, all phase 5 and all cheap:
   makes printability claims visceral to a non-ML reader. Out of pocket, a few dollars of
   filament.
 
-**Afforded by cutting:** the Q6_K deployment row (near-zero information between Q8 and Q4_K_M)
+**Afforded by cutting:** the Q6_K deployment row (near-zero information between Q8_0 and Q5_K_M)
 and the tier-3 loft prompt (one prompt, both arms fail, zero information). Both removals pay for
 the additions above.
 
@@ -1206,12 +1409,134 @@ verified physical interface: published SG90-class mounting spacing is ~27.5 mm w
 while the fixture uses 50 mm and 3.4 mm. No teacher data or eval prompt may be generated from it
 until the intended hardware dimensions are settled.
 
+### 8.20 Freeform grading, provenance, and the review loop
+
+Freeform requests need four things the earlier design did not have: a reference, a claim
+hierarchy, a review contract, and a unit for a multi-part request.
+
+**1. The reference is the transcript — and it is partly model-authored.** The eval asserts
+measured geometry against the numbers that appear in the conversation. That verifies
+*obedience*: the code did what the conversation said. It is broader than family specs, because
+it works on requests nobody authored, and it is circular in one specific way: the interviewer
+announces defaults (§8.16), proposes table values (§8.12), and reads numbers back from sketches
+(§8.11). Those numbers land in the transcript, so a naive scheme has the same weights grading
+themselves — and it rewards an interviewer that announces *fewer* numbers, since fewer
+announcements mean fewer assertions and a higher pass rate.
+
+So assertions are `(value, provenance)` pairs, and the headline is computed only over the strong
+tiers:
+
+| Provenance | Source | In headline |
+|---|---|---|
+| `user_typed` | the user's own message | yes |
+| `user_confirmed` | a value the user **supplies** in answer to a question — never one they merely agree to | yes, reported separately |
+| `looked_up` | §8.12 row, cited | separate row |
+| `vision_read` | a written numeral on a sketch, confirmed | separate row, small n |
+| `model_default` | interviewer invention, announced per §8.16 | **never** — reported as `defaulted-share` |
+
+**A number keeps the tier of its origin, not of its ratification.** An announced default stays
+`model_default` even when the user agrees to it; a confirmed table row stays `looked_up`; a
+confirmed sketch numeral stays `vision_read`. `user_confirmed` requires the user to *supply* the
+value. Without that rule the scheme defeats itself, because §8.16's mechanism *is* the
+interviewer proposing a number — so every ratified default would enter the headline, which is
+exactly what the `model_default` row forbids.
+
+**A repair may introduce no number that is absent from the transcript.** A repair emits a new
+program, and nothing in the scheme above would otherwise catch a dimension the model invented at
+review time: it would enter an accepted build, be asserted by nothing, and be counted by no
+metric. The same rule as the generator's applies at the review stage, and a violation is a
+`contract_violation` there.
+
+This is the single most important addition in the redesign: it converts one unfalsifiable metric
+into four falsifiable ones and removes most of the incentive to under-specify. It also settles the
+"no interviewer-produced JSON" language from the old §8.10 — the model may write a **visible
+brief in prose** in the transcript, and the harness still never parses that brief at request
+time. Extraction happens offline, for grading only, and its own accuracy is a published number:
+extractor-versus-hand-labelled agreement on a stratified sample of at least 50 transcripts.
+
+**Coverage cannot be endogenous.** Under freeform requests a field nobody asked about produces
+no assertion, so the part cannot fail on it. §8.2's required-field rule therefore moves from
+"assert what the spec contains" to "a required-field checklist per request class", authored by
+hand, so that an omission shows up as `unasserted` instead of vanishing.
+
+**2. The claim hierarchy.** The eval's front page is four rows, and the empty one is the point:
+
+| # | Claim | Measured by | Status |
+|---|---|---|---|
+| 1 | one valid watertight solid | kernel | measured |
+| 2 | slices clean, no hard warnings | slicer | measured |
+| 3 | obeys the numbers the user stated or confirmed | kernel vs transcript, by provenance | measured per tier |
+| 4 | it is the part the user **wanted** | — | **not claimed** |
+
+Row 3 is obedience, not fit: a 4B reads absolute dimensions from a cluttered photo at roughly
+6–20% within 10%, so "40 mm between the arms" graded against a transcript says the code obeyed
+the user's belief, not that a servo fits inside it.
+
+**3. What the review may see, and what it must emit.** The reviewer receives the transcript, the
+measurement JSON, and an **unlabelled** rendered view — never a render with measured dimensions
+drawn on it, because `render_labelled_svg` prints the harness's own numbers and agreement with
+them would be evidence of nothing. `render.py` produces SVG, which the multimodal GGUF path cannot
+consume, so the review path needs a rasterized view at a stated resolution.
+
+Review output needs its own contract, because the generator's contract forbids prose:
+
+> **One** fenced `json` block:
+> `{"verdict": "accept" | "repair" | "unclear", "findings": [{"check", "expected", "actual", "basis"}]}`
+>
+> When `verdict` is `repair`, **exactly one** fenced `python` block follows: the corrected program.
+
+A malformed review block is a `contract_violation` at a new stage: it is reported, and it does not
+silently consume the kernel retry budget. `unclear` is a legitimate verdict — forcing 19–27% of
+critique mass into accept/reject converts it into noise — and its behaviour is "report, do not
+retry".
+
+**4. Controls, because the reviewer is a weak sensor.** Three gates, set before training:
+
+- **Three-condition control, not one.** The reviewer receives the transcript, the measurement
+  JSON and an unlabelled render, so "verdict unchanged when the render is withheld" does **not**
+  imply neglect — the measurement JSON already carries the quantities being judged, and an
+  attentive reviewer doing arithmetic *should* be unmoved. Run three conditions: full,
+  render-withheld, and **transcript + program only** (no render, no measurement JSON). Only the
+  third separates "ignores the image" from "the image was redundant". Pre-registered threshold:
+  full-condition agreement at least 3× the transcript-only floor.
+- **Paired review metrics, never one number:** `review-false-approve` (wrong parts passed) and
+  `review-false-reject` (correct parts flagged). A reviewer that approves everything has a
+  perfect false-reject rate and is worthless, and reporting only one of the pair is how that gets
+  flattered. Alongside them: `repair-regression`, `review-noop`, `review-unclear`.
+- **`review-silent-failure`** — the runtime reports "reviewed and accepted" while the reference
+  numbers disagree. This is the failure the architecture uniquely creates, and it is the honest
+  successor to the runtime silent-failure metric that was given up.
+
+With prose now in the output path, `done-precision` returns as §8.4.1 predicted it would:
+`P(assertions pass | model claims done)`.
+
+**A seventh baseline arm is required, not optional.** Arm 4 is single-shot, arm 6 is typed-error
+retry. Without **arm 7 = SFT + review + repair**, the review's contribution is asserted rather
+than measured — the same argument the design already makes for arm 5. Report its delta against
+both arms 4 and 6, so review is not credited with work the deterministic loop did; arm 8
+(base + review, no SFT) separates "review helps" from "review helps *this* SFT".
+
+**5. The unit of a multi-part request.** One program is still one solid, one run, one receipt.
+Above that:
+
+- `job_id` > `part_ordinal` > `run_id`; the job aggregates per-part receipts.
+- Carry-over is a **fan-in**: a pin may need bore measurements from two leaves, so receipts record
+  `informed_by: [run_id...]`, not a single parent.
+- Carry-over text is **verbalized**, never raw JSON — §8.11's register rule forbids JSON prompts,
+  and a follow-up written in the same voice as the first turn is in-distribution while an embedded
+  JSON blob is not.
+- **Cascade invalidation:** if a repair changes any measurement a downstream part consumed, those
+  parts are invalidated and re-run, or the job is reported as inconsistent.
+- Retry budgets are split and reported separately: kernel retries versus review-driven repairs.
+  Mixing them lets `harness-pass@3` average a deterministic-feedback arm with a model-judgement
+  arm.
+
 ## 9. Risks
 
 | Risk | Mitigation |
 |---|---|
 | GDN bf16 gradient corruption on sm_86 | §8.6 gate 3; fallback to `Qwen3-4B` |
-| Runtime cannot detect a wrong-but-valid part | §8.10 ledger; labelled-dimension render; no "verified" wording |
+| The **kernel** cannot detect a wrong-but-valid part | the review's translated verdict, labelled as a model judgement; labelled-dimension render; no "verified" wording; `review-silent-failure` measures how often the pair is wrong together |
 | Train–inference skew | SFT data uses the same system prompt and output contract as the runtime |
 | Silent failures inflate results | Eval grades against hand-authored references while the runtime reports only validity/printability; the gap between them is measured, not hidden |
 | Over-filtering teaches nothing | Keep valid-but-wrong negatives; gold is execution-checked, not geometry-perfect |
@@ -1221,7 +1546,7 @@ until the intended hardware dimensions are settled.
 | Rented instance lost mid-run | Push adapters, eval JSON, and traces to remote storage continuously |
 | Evidence invisible to readers | In-repo `results/` from phase 0 onward; every README claim cites a table (§8.18) |
 | Scope creep outrunning the plan | Any §8.11–§8.18 feature enters the phase table, budget, and risk table or it is not in scope |
-| Unmeasured capability claims (sketch reading, decomposition) | Phase-gated preflights; ship text-only fallback if the preflight fails |
+| Unmeasured capability claims (sketch reading, decomposition) | Phase-gated preflights run before teacher spend, because the text-only fallback is no longer available for the primary photo modality; decomposition conversations are in the SFT mix (§8.17) |
 | License taint | README states non-commercial provenance; per-row license filtering in the corpus |
 | 2026-dated sources are unverified | Depend on measurements we produce locally; cite external numbers as directional only |
 | Slicer profile/CLI drift skews print metrics | Pin slicer version + profile, hash both inputs, re-baseline on any bump |
@@ -1236,6 +1561,9 @@ until the intended hardware dimensions are settled.
 - Whether to use `build123d` for the executor's assertions (explicit objects make checks easier)
   while the model still emits CadQuery.
 - Whether tier 3 is worth including at all, or only as a documented failure case.
+- The physical dimensions of the servo fixture (§8.19) — now scheduled, because §8.4's canonical
+  eval prompt and the sampler-expressibility test both block on it. Settle it in phase 0 or drop
+  the servo motif from the eval.
 - Repo layout, CLI surface, and the viewer.
 
 ## 11. Evidence posture
