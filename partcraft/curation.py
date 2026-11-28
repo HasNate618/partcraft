@@ -1,0 +1,708 @@
+"""Checkpointed offline curation loop over development cases.
+
+``curate_case`` owns the attempt loop. Each attempt asks the teacher for one
+program, executes that response through ``run_program`` (with the harness retry
+disabled so this loop owns retries), checks the measured geometry against the
+offline spec, and slices only after no spec check failed. Every attempt is
+appended to ``case_dir/attempts.jsonl`` and summarised in
+``case_dir/curation.json`` before the next teacher call, so a transport failure
+cannot lose the work already done.
+
+Nothing on the runtime path imports this module.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Protocol
+
+from partcraft.checking import Check, SpecCheck, check_spec
+from partcraft.contract import OutputContractError, extract_program
+from partcraft.evaluation import Case, load_cases, validate_cases
+from partcraft.executor import ExecutionResult
+from partcraft.pipeline import run_program, slice_existing_run
+from partcraft.retry import RETRYABLE
+from partcraft.specs import PartSpec
+from partcraft.teacher import TeacherClient, TeacherConfig, TeacherError, TeacherResponse
+
+VisualCritic = Callable[[Case, dict, Path], str] | None
+
+
+class Teacher(Protocol):
+    """The single teacher seam the curation loop consumes."""
+
+    def complete(
+        self, prompt: str, feedback: dict | None, program: str | None = None
+    ) -> TeacherResponse: ...
+
+
+SCHEMA_VERSION = 1
+ATTEMPTS_FILE = "attempts.jsonl"
+INDEX_FILE = "curation.json"
+
+# Contract violations are repairable offline even though the runtime retry arm
+# treats them as terminal. Every other repairable class comes from the runtime's
+# own taxonomy so the two loops cannot drift.
+REPAIRABLE_EXECUTION_ERRORS = frozenset(RETRYABLE) | {"contract_violation"}
+
+_TRACE_FRAME = re.compile(r'File "([^"]+)", line (\d+)')
+_TEACHER_FIELDS = (
+    "model",
+    "endpoint",
+    "temperature",
+    "seed",
+    "max_tokens",
+    "reasoning_effort",
+    "print_constraints",
+)
+
+
+@dataclass(frozen=True)
+class AttemptRecord:
+    """One checkpointed teacher call and everything the harness learned from it."""
+
+    attempt: int
+    run_id: str
+    prompt: str
+    feedback: dict | None
+    response: str
+    program: str | None
+    execution: ExecutionResult
+    spec_check: SpecCheck | None
+    print_verdict: dict | None
+    usage: dict
+    latency_s: float
+    finish_reason: str | None
+    error: dict | None
+    created_at: str
+    metadata: dict
+
+    def to_dict(self) -> dict:
+        return {
+            "attempt": self.attempt,
+            "run_id": self.run_id,
+            "prompt": self.prompt,
+            "feedback": self.feedback,
+            "response": self.response,
+            "program": self.program,
+            "execution": asdict(self.execution),
+            "spec_check": None if self.spec_check is None else self.spec_check.to_dict(),
+            "print_verdict": self.print_verdict,
+            "usage": self.usage,
+            "latency_s": self.latency_s,
+            "finish_reason": self.finish_reason,
+            "error": self.error,
+            "created_at": self.created_at,
+            "metadata": self.metadata,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> AttemptRecord:
+        execution = data["execution"]
+        return cls(
+            attempt=int(data["attempt"]),
+            run_id=data["run_id"],
+            prompt=data["prompt"],
+            feedback=data.get("feedback"),
+            response=data.get("response", ""),
+            program=data.get("program"),
+            execution=ExecutionResult(
+                ok=execution["ok"],
+                elapsed_s=execution.get("elapsed_s", 0.0),
+                measurement=execution.get("measurement"),
+                dfam=execution.get("dfam"),
+                error=execution.get("error"),
+                stderr=execution.get("stderr", ""),
+                stl_path=execution.get("stl_path"),
+                render_path=execution.get("render_path"),
+                step_path=execution.get("step_path"),
+            ),
+            spec_check=_spec_check_from_dict(data.get("spec_check")),
+            print_verdict=data.get("print_verdict"),
+            usage=data.get("usage") or {},
+            latency_s=data.get("latency_s") or 0.0,
+            finish_reason=data.get("finish_reason"),
+            error=data.get("error"),
+            created_at=data["created_at"],
+            metadata=data.get("metadata") or {},
+        )
+
+
+@dataclass(frozen=True)
+class CurationResult:
+    """The final state of one curated case, whether completed or interrupted."""
+
+    case_id: str
+    split: str
+    tier: int
+    attempts: tuple[AttemptRecord, ...]
+    status: str
+    complete: bool
+    stop_reason: str
+    transport_error: str | None
+    curation_path: Path
+    provenance: dict
+
+    @property
+    def final_spec_check(self) -> SpecCheck | None:
+        return self.attempts[-1].spec_check if self.attempts else None
+
+    @property
+    def final_execution(self) -> ExecutionResult | None:
+        return self.attempts[-1].execution if self.attempts else None
+
+    @property
+    def final_print_verdict(self) -> dict | None:
+        return self.attempts[-1].print_verdict if self.attempts else None
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _spec_hash(spec: PartSpec) -> str:
+    return _sha256_text(json.dumps(spec.to_dict(), sort_keys=True))
+
+
+def _spec_check_from_dict(data: dict | None) -> SpecCheck | None:
+    if data is None:
+        return None
+    return SpecCheck(
+        status=data["status"],
+        passed=data["passed"],
+        checks=tuple(Check(**check) for check in data["checks"]),
+        unasserted=tuple(data["unasserted"]),
+    )
+
+
+def _teacher_settings(teacher: Teacher) -> dict:
+    config = getattr(teacher, "config", None)
+    return {field: getattr(config, field, None) for field in _TEACHER_FIELDS}
+
+
+def _failure_line(error: dict) -> int | None:
+    """Return the last traceback frame that names the generated program."""
+    traceback_text = error.get("traceback")
+    if not isinstance(traceback_text, str):
+        return None
+    lines = [
+        int(line)
+        for path, line in _TRACE_FRAME.findall(traceback_text)
+        if Path(path).name == "program.py"
+    ]
+    return lines[-1] if lines else None
+
+
+def _execution_feedback(error: dict) -> dict:
+    feedback = {
+        "kind": "execution_error",
+        "code": error.get("code"),
+        "message": error.get("message", ""),
+    }
+    if error.get("stage"):
+        feedback["stage"] = error["stage"]
+    line = _failure_line(error)
+    if line is not None:
+        feedback["line"] = line
+    return feedback
+
+
+def _spec_feedback(spec_check: SpecCheck) -> dict:
+    return {
+        "kind": "spec_mismatch",
+        "failures": [
+            {
+                "name": check.name,
+                "expected": check.expected,
+                "actual": check.actual,
+            }
+            for check in spec_check.checks
+            if check.status == "fail"
+        ],
+    }
+
+
+def _print_feedback(verdict: dict) -> dict:
+    return {
+        "kind": "print_warning",
+        "hard_warnings": list(verdict.get("hard_warnings") or []),
+        "stability_warnings": list(verdict.get("stability_warnings") or []),
+    }
+
+
+def _feedback_for(
+    case: Case,
+    record: AttemptRecord,
+    *,
+    can_retry: bool,
+    visual_critic: VisualCritic,
+) -> dict | None:
+    """Select the next repair packet, or ``None`` when the loop should stop."""
+    if record.error is not None:
+        return None
+    execution = record.execution
+    if not execution.ok:
+        error = execution.error or {}
+        if error.get("code") in REPAIRABLE_EXECUTION_ERRORS:
+            return _execution_feedback(error)
+        return None
+    if record.spec_check is not None and record.spec_check.status == "fail":
+        return _spec_feedback(record.spec_check)
+    if (
+        case.spec is not None
+        and case.spec.print.intent
+        and record.print_verdict is not None
+        and record.print_verdict.get("print_ready") is False
+    ):
+        return _print_feedback(record.print_verdict)
+    if can_retry and visual_critic is not None and execution.stl_path:
+        critique = visual_critic(case, execution.to_dict(), Path(execution.stl_path))
+        if critique:
+            return {"kind": "visual_critique", "text": critique}
+    return None
+
+
+def _attempt_outcome(case: Case, record: AttemptRecord) -> str:
+    if record.error is not None or not record.execution.ok:
+        return "failed"
+    if record.spec_check is not None and record.spec_check.status == "fail":
+        return "failed"
+    if case.spec is not None and case.spec.print.intent:
+        verdict = record.print_verdict
+        if not isinstance(verdict, dict) or verdict.get("print_ready") is not True:
+            return "failed"
+    return "success"
+
+
+def _append_attempt(path: Path, record: AttemptRecord) -> None:
+    """Append one complete JSON line; the file is append-only evidence."""
+    data = (json.dumps(record.to_dict(), sort_keys=True, allow_nan=False) + "\n").encode()
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        written = os.write(descriptor, data)
+        if written != len(data):
+            raise OSError(f"short write to {path}: {written} of {len(data)} bytes")
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def _write_index(path: Path, payload: dict) -> None:
+    """Replace the index atomically so no truncated JSON file can survive."""
+    text = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with temporary.open("w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _load_index(path: Path) -> dict | None:
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path}: corrupt curation index: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: curation index must be a JSON object")
+    return data
+
+
+def _load_attempts(path: Path) -> list[AttemptRecord]:
+    if not path.exists():
+        return []
+    records = []
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            data = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path}:{line_number}: corrupt attempt record: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError(f"{path}:{line_number}: attempt record must be a JSON object")
+        if data.get("attempt") != len(records) + 1:
+            raise ValueError(
+                f"{path}:{line_number}: attempt number {data.get('attempt')!r} "
+                f"is not {len(records) + 1}"
+            )
+        records.append(AttemptRecord.from_dict(data))
+    return records
+
+
+def _index_payload(
+    case: Case,
+    *,
+    attempts: Sequence[AttemptRecord],
+    status: str,
+    complete: bool,
+    stop_reason: str,
+    transport_error: str | None,
+    transport_errors: list[dict],
+    provenance: dict,
+    case_dir: Path,
+) -> dict:
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "case_id": case.case_id,
+        "split": case.split,
+        "tier": case.tier,
+        "status": status,
+        "complete": complete,
+        "stop_reason": stop_reason,
+        "transport_error": transport_error,
+        "transport_errors": transport_errors,
+        "attempt_count": len(attempts),
+        "attempts": [
+            {
+                "attempt": record.attempt,
+                "run_id": record.run_id,
+                "receipt": str(case_dir / "runs" / record.run_id / "receipt.json"),
+                "code_hash": record.metadata.get("code_hash"),
+                "created_at": record.created_at,
+            }
+            for record in attempts
+        ],
+        "provenance": {**provenance, "updated_at": _now()},
+    }
+
+
+def _result_from_index(
+    case: Case, attempts: list[AttemptRecord], index: dict, index_path: Path
+) -> CurationResult:
+    declared = index.get("attempt_count")
+    if isinstance(declared, int) and declared != len(attempts):
+        raise ValueError(
+            f"{index_path} records {declared} attempts but the checkpoint has {len(attempts)}"
+        )
+    return CurationResult(
+        case_id=case.case_id,
+        split=case.split,
+        tier=case.tier,
+        attempts=tuple(attempts),
+        status=index.get("status", "failed"),
+        complete=bool(index.get("complete")),
+        stop_reason=index.get("stop_reason", "unknown"),
+        transport_error=index.get("transport_error"),
+        curation_path=index_path,
+        provenance=index.get("provenance", {}),
+    )
+
+
+def _execute_attempt(
+    case: Case,
+    response: TeacherResponse,
+    feedback: dict | None,
+    attempt_number: int,
+    *,
+    case_dir: Path,
+    started_at: str,
+    prompt_hash: str,
+    spec_hash: str | None,
+    teacher_settings: dict,
+) -> AttemptRecord:
+    run_id = f"harness-attempt-{attempt_number}"
+    try:
+        program = extract_program(response.content)
+    except OutputContractError:
+        program = None
+    code_hash = None if program is None else _sha256_text(program)
+    metadata = {
+        "arm": "curation",
+        "case_id": case.case_id,
+        "split": case.split,
+        "tier": case.tier,
+        "attempt": attempt_number,
+        "run_id": run_id,
+        "started_at": started_at,
+        "prompt_hash": prompt_hash,
+        "spec_hash": spec_hash,
+        "code_hash": code_hash,
+        **teacher_settings,
+    }
+    saved = run_program(
+        response.content,
+        prompt=case.prompt,
+        results_dir=case_dir,
+        metadata=metadata,
+        slice_part=False,
+        max_attempts=1,
+        typed=True,
+        model_output=True,
+        run_id=run_id,
+    )
+    execution = saved["execution"]
+    spec_check = None
+    if case.spec is not None and execution.ok:
+        spec_check = check_spec(case.spec, execution.measurement)
+
+    print_verdict = None
+    error = None
+    if execution.ok and (spec_check is None or spec_check.status != "fail"):
+        try:
+            receipt = slice_existing_run(case_dir, run_id)
+            print_verdict = receipt.get("print_verdict")
+        except Exception as exc:  # noqa: BLE001 - a slicer failure is attempt evidence
+            error = {"code": "slice_error", "message": f"{type(exc).__name__}: {exc}"}
+    return AttemptRecord(
+        attempt=attempt_number,
+        run_id=run_id,
+        prompt=case.prompt,
+        feedback=feedback,
+        response=response.content,
+        program=program,
+        execution=execution,
+        spec_check=spec_check,
+        print_verdict=print_verdict,
+        usage=response.usage,
+        latency_s=response.latency_s,
+        finish_reason=response.finish_reason,
+        error=error,
+        created_at=_now(),
+        metadata=metadata,
+    )
+
+
+def curate_case(
+    case: Case,
+    teacher: Teacher,
+    *,
+    results_dir: Path,
+    max_attempts: int = 3,
+    visual_critic: VisualCritic = None,
+    resume: bool = False,
+) -> CurationResult:
+    """Curate one development case with checkpointed offline repair attempts.
+
+    ``teacher`` supplies ``complete(prompt, feedback, program=None)``. The loop
+    never re-calls an attempt already present in ``attempts.jsonl``. A case is
+    complete unless the teacher failed before a response arrived; pass
+    ``resume=True`` to continue such a case. The frozen eval split is rejected
+    here rather than by CLI convention.
+    """
+    if case.split != "dev":
+        raise ValueError(
+            f"case {case.case_id!r} has split {case.split!r}; curation only accepts dev cases"
+        )
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be at least 1")
+
+    case_dir = Path(results_dir) / "runs" / case.case_id
+    attempts_path = case_dir / ATTEMPTS_FILE
+    index_path = case_dir / INDEX_FILE
+
+    if resume:
+        index = _load_index(index_path)
+        attempts = _load_attempts(attempts_path)
+        if index is not None and index.get("complete"):
+            return _result_from_index(case, attempts, index, index_path)
+    else:
+        if index_path.exists() or (attempts_path.exists() and attempts_path.stat().st_size > 0):
+            raise FileExistsError(
+                f"{case_dir} already has curation evidence; pass resume=True to continue"
+            )
+        index = None
+        attempts = []
+
+    case_dir.mkdir(parents=True, exist_ok=True)
+    prompt_hash = _sha256_text(case.prompt)
+    spec_hash = None if case.spec is None else _spec_hash(case.spec)
+    teacher_settings = _teacher_settings(teacher)
+    provenance = {
+        "case_id": case.case_id,
+        "split": case.split,
+        "tier": case.tier,
+        "prompt_hash": prompt_hash,
+        "spec_hash": spec_hash,
+        "teacher": type(teacher).__name__,
+        **teacher_settings,
+        "created_at": (index or {}).get("provenance", {}).get("created_at") or _now(),
+    }
+    transport_errors = list((index or {}).get("transport_errors", []))
+    status = "running"
+    stop_reason = "in_progress"
+    transport_error: str | None = None
+    final_status = "failed"
+    complete = False
+    try:
+        attempt_number = len(attempts) + 1
+        next_feedback = (
+            _feedback_for(
+                case,
+                attempts[-1],
+                can_retry=len(attempts) < max_attempts,
+                visual_critic=visual_critic,
+            )
+            if attempts
+            else None
+        )
+        while attempt_number <= max_attempts:
+            started_at = _now()
+            try:
+                response = teacher.complete(
+                    case.prompt,
+                    next_feedback,
+                    None if not attempts else attempts[-1].response,
+                )
+            except TeacherError as exc:
+                text = f"{type(exc).__name__}: {exc}"
+                transport_error = text
+                transport_errors.append({"at": _now(), "error": text})
+                status = "transport_error"
+                stop_reason = "teacher_error"
+                break
+            record = _execute_attempt(
+                case,
+                response,
+                next_feedback,
+                attempt_number,
+                case_dir=case_dir,
+                started_at=started_at,
+                prompt_hash=prompt_hash,
+                spec_hash=spec_hash,
+                teacher_settings=teacher_settings,
+            )
+            attempts.append(record)
+            _append_attempt(attempts_path, record)
+            _write_index(
+                index_path,
+                _index_payload(
+                    case,
+                    attempts=attempts,
+                    status="running",
+                    complete=False,
+                    stop_reason="in_progress",
+                    transport_error=None,
+                    transport_errors=transport_errors,
+                    provenance=provenance,
+                    case_dir=case_dir,
+                ),
+            )
+            next_feedback = _feedback_for(
+                case,
+                record,
+                can_retry=attempt_number < max_attempts,
+                visual_critic=visual_critic,
+            )
+            if next_feedback is None:
+                status = _attempt_outcome(case, record)
+                stop_reason = "success" if status == "success" else "non_retryable_error"
+                break
+            if attempt_number >= max_attempts:
+                status = _attempt_outcome(case, record)
+                stop_reason = "success" if status == "success" else "attempts_exhausted"
+                break
+            attempt_number += 1
+        else:
+            if attempts:
+                status = _attempt_outcome(case, attempts[-1])
+                stop_reason = "success" if status == "success" else "attempts_exhausted"
+            elif transport_error is None:
+                status = "failed"
+                stop_reason = "non_retryable_error"
+    finally:
+        final_status = "failed" if status == "running" else status
+        complete = status != "running" and final_status != "transport_error"
+        _write_index(
+            index_path,
+            _index_payload(
+                case,
+                attempts=attempts,
+                status=final_status,
+                complete=complete,
+                stop_reason=stop_reason,
+                transport_error=transport_error,
+                transport_errors=transport_errors,
+                provenance=provenance,
+                case_dir=case_dir,
+            ),
+        )
+
+    return CurationResult(
+        case_id=case.case_id,
+        split=case.split,
+        tier=case.tier,
+        attempts=tuple(attempts),
+        status=final_status,
+        complete=complete,
+        stop_reason=stop_reason,
+        transport_error=transport_error,
+        curation_path=index_path,
+        provenance=provenance,
+    )
+
+
+def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="curate_dataset",
+        description="Curate development cases with a checkpointed teacher repair loop.",
+    )
+    parser.add_argument("--cases", type=Path, required=True, help="JSONL case file.")
+    parser.add_argument("--results-dir", type=Path, required=True, help="Curation root directory.")
+    parser.add_argument("--model", required=True, help="Teacher model identifier.")
+    parser.add_argument("--endpoint", required=True, help="OpenAI-compatible endpoint.")
+    parser.add_argument("--resume", action="store_true", help="Continue interrupted cases.")
+    parser.add_argument("--max-attempts", type=int, default=3, help="Attempts per case.")
+    parser.add_argument("--temperature", type=float, default=0.2)
+    parser.add_argument("--seed", type=int, default=20261127)
+    parser.add_argument("--max-tokens", type=int, default=49152)
+    parser.add_argument("--reasoning-effort", default=None)
+    parser.add_argument(
+        "--print-constraints",
+        action="store_true",
+        help="Opt in to printer guidance in the teacher prompt.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the curation loop over one case file and return a process status."""
+    args = _parse_args(argv)
+    cases = load_cases(args.cases)
+    validate_cases(cases)
+    teacher = TeacherClient(
+        TeacherConfig(
+            endpoint=args.endpoint,
+            model=args.model,
+            temperature=args.temperature,
+            seed=args.seed,
+            max_tokens=args.max_tokens,
+            reasoning_effort=args.reasoning_effort,
+            print_constraints=args.print_constraints,
+        )
+    )
+    transport_failures = 0
+    for case in cases:
+        result = curate_case(
+            case,
+            teacher,
+            results_dir=args.results_dir,
+            max_attempts=args.max_attempts,
+            visual_critic=None,
+            resume=args.resume,
+        )
+        if result.transport_error:
+            transport_failures += 1
+        print(f"{case.case_id}: {result.status} ({len(result.attempts)} attempts)")
+    return 1 if transport_failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

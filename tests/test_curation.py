@@ -1,0 +1,435 @@
+"""Tests for the checkpointed offline curation loop."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from partcraft.contract import extract_program
+from partcraft.curation import curate_case
+from partcraft.evaluation import Case
+from partcraft.specs import PartSpec
+from partcraft.teacher import TeacherResponse, TeacherTransportError
+
+
+def print_spec(intent: bool = False) -> dict:
+    return {
+        "intent": intent,
+        "printer": "prusa_mk4_checked-in-profile",
+        "material": "PLA",
+        "bed": [250.0, 210.0, 210.0],
+        "mating": None,
+    }
+
+
+def plate_spec(**changes) -> PartSpec:
+    data = {
+        "kind": "plate",
+        "use_case": "a plain plate",
+        "units": "mm",
+        "L": 40.0,
+        "W": 25.0,
+        "T": 4.0,
+        "height": None,
+        "arms": None,
+        "holes": [],
+        "cuts": [],
+        "print": print_spec(),
+        "notes": "",
+        "missing": [],
+    }
+    data.update(changes)
+    return PartSpec.from_dict(data)
+
+
+def hole_spec(*, anchored: bool) -> PartSpec:
+    return plate_spec(
+        holes=[
+            {
+                "d": 5.0,
+                "count": 1,
+                "arrangement": "single",
+                "anchor": None if not anchored else {"face": "Z+", "offset": [0.0, 0.0]},
+                "spacing": None,
+                "direction": None,
+            }
+        ]
+    )
+
+
+def make_case(spec: PartSpec | None = None, *, split: str = "dev") -> Case:
+    return Case(
+        case_id="dev-plate-test",
+        split=split,
+        tier=1,
+        family="plate" if spec is not None else "open_ended",
+        assertable=spec is not None,
+        spec=spec,
+        prompt="Make a 40 mm by 25 mm plate that is 4 mm thick.",
+    )
+
+
+def fenced(code: str) -> str:
+    return f"```python\n{code}```\n"
+
+
+def plate_program(length: float = 40.0, width: float = 25.0, thickness: float = 4.0) -> str:
+    return fenced(
+        "import cadquery as cq\n"
+        f"result = cq.Workplane('XY').box({length}, {width}, {thickness}, "
+        "centered=(True, True, False))\n"
+    )
+
+
+def drilled_plate_program() -> str:
+    return fenced(
+        "import cadquery as cq\n"
+        "result = cq.Workplane('XY').box(40, 25, 4, centered=(True, True, False))"
+        ".faces('>Z').workplane().hole(5)\n"
+    )
+
+
+class TransportFailure(TeacherTransportError):
+    """A scripted teacher failure before a usable response arrives."""
+
+
+class ScriptedTeacher:
+    """Return scripted responses in order and count calls across invocations."""
+
+    def __init__(self, responses, config=None) -> None:
+        self.responses = list(responses)
+        self.config = config
+        self.calls = 0
+        self.requests: list[dict] = []
+
+    def complete(self, prompt: str, feedback: dict | None, program: str | None = None):
+        self.requests.append({"prompt": prompt, "feedback": feedback, "program": program})
+        index = self.calls
+        self.calls += 1
+        if index >= len(self.responses):
+            raise AssertionError(f"unexpected teacher call {self.calls}")
+        item = self.responses[index]
+        if isinstance(item, BaseException):
+            raise item
+        return TeacherResponse(
+            content=item,
+            usage={"prompt_tokens": 10, "completion_tokens": 20},
+            latency_s=0.01,
+            finish_reason="stop",
+            seed_sent=True,
+        )
+
+
+def casing(tmp_path: Path) -> Path:
+    return tmp_path / "runs" / "dev-plate-test"
+
+
+def read_index(tmp_path: Path) -> dict:
+    return json.loads((casing(tmp_path) / "curation.json").read_text())
+
+
+def attempt_lines(tmp_path: Path) -> list[str]:
+    return (casing(tmp_path) / "attempts.jsonl").read_text().splitlines()
+
+
+def test_spec_mismatch_triggers_offline_repair(tmp_path):
+    teacher = ScriptedTeacher([plate_program(length=50.0), plate_program()])
+
+    result = curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert result.status == "success"
+    assert result.final_spec_check.passed
+    assert result.attempts[0].spec_check.status == "fail"
+    assert result.attempts[1].feedback["kind"] == "spec_mismatch"
+    assert teacher.calls == 2
+    assert teacher.requests[1]["program"] == plate_program(length=50.0)
+
+
+def test_transport_failure_preserves_prior_attempt_and_resumes(tmp_path):
+    teacher = ScriptedTeacher(
+        [plate_program(length=50.0), TransportFailure("connection lost"), plate_program()]
+    )
+
+    first = curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=3)
+    assert first.transport_error
+    assert len(first.attempts) == 1
+    before = attempt_lines(tmp_path)
+    assert len(before) == 1
+
+    resumed = curate_case(
+        make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=3, resume=True
+    )
+    assert len(resumed.attempts) == 2
+    assert resumed.status == "success"
+    assert teacher.calls == 3
+    assert attempt_lines(tmp_path)[0] == before[0]
+
+
+def test_contract_violation_is_repaired(tmp_path):
+    teacher = ScriptedTeacher(["prose without a fenced block", plate_program()])
+
+    result = curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert result.attempts[0].execution.error["code"] == "contract_violation"
+    assert result.attempts[1].feedback["kind"] == "execution_error"
+    assert "line" not in result.attempts[1].feedback
+    assert result.final_spec_check.passed
+
+
+def test_print_warning_triggers_one_repair_when_print_intent_is_true(tmp_path):
+    case = make_case(plate_spec(T=0.4, print=print_spec(intent=True)))
+    teacher = ScriptedTeacher([plate_program(thickness=0.4), plate_program(thickness=0.4)])
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert result.attempts[0].print_verdict["print_ready"] is False
+    assert result.attempts[1].feedback["kind"] == "print_warning"
+    assert teacher.calls == 2
+
+
+def test_print_warning_does_not_repair_when_print_intent_is_false(tmp_path):
+    case = make_case(plate_spec(T=0.4))
+    teacher = ScriptedTeacher([plate_program(thickness=0.4)])
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert result.attempts[0].print_verdict["print_ready"] is False
+    assert teacher.calls == 1
+    assert result.status == "success"
+
+
+def test_unasserted_spec_check_does_not_trigger_retry(tmp_path):
+    teacher = ScriptedTeacher([drilled_plate_program()])
+
+    result = curate_case(
+        make_case(hole_spec(anchored=False)), teacher, results_dir=tmp_path, max_attempts=2
+    )
+
+    assert result.attempts[0].spec_check.status == "unasserted"
+    assert result.final_spec_check.status == "unasserted"
+    assert teacher.calls == 1
+
+
+def test_execution_feedback_carries_the_failing_source_line(tmp_path):
+    failing = fenced(
+        "import cadquery as cq\n"
+        "box = cq.Workplane('XY')\n"
+        "result = box.notARealMethod()\n"
+    )
+    teacher = ScriptedTeacher([failing, plate_program()])
+
+    result = curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert result.attempts[0].execution.error["code"] == "api_hallucination"
+    assert result.attempts[1].feedback["line"] == 3
+
+
+def test_eval_split_case_is_refused(tmp_path):
+    teacher = ScriptedTeacher([plate_program()])
+
+    with pytest.raises(ValueError, match="eval"):
+        curate_case(
+            make_case(plate_spec(), split="eval"), teacher, results_dir=tmp_path, max_attempts=1
+        )
+
+    assert not casing(tmp_path).exists()
+    assert teacher.calls == 0
+
+
+def test_resume_false_over_existing_case_directory_raises(tmp_path):
+    teacher = ScriptedTeacher([plate_program()])
+    curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=1)
+    before = attempt_lines(tmp_path)
+
+    with pytest.raises(FileExistsError, match="resume"):
+        curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=1)
+
+    assert attempt_lines(tmp_path) == before
+
+
+def test_curation_json_records_transport_error_and_attempts_survive(tmp_path):
+    teacher = ScriptedTeacher(
+        [plate_program(length=50.0), TransportFailure("quota exhausted"), plate_program()]
+    )
+    curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=3)
+
+    index = read_index(tmp_path)
+    assert index["status"] == "transport_error"
+    assert index["complete"] is False
+    assert "quota exhausted" in index["transport_error"]
+    assert index["attempt_count"] == 1
+    assert len(attempt_lines(tmp_path)) == 1
+
+    curate_case(
+        make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=3, resume=True
+    )
+
+    index = read_index(tmp_path)
+    assert index["status"] == "success"
+    assert index["complete"] is True
+    assert index["transport_error"] is None
+    assert "quota exhausted" in index["transport_errors"][0]["error"]
+    assert index["attempt_count"] == 2
+    assert len(attempt_lines(tmp_path)) == 2
+
+
+def test_completed_resume_returns_stored_result_without_teacher_call(tmp_path):
+    teacher = ScriptedTeacher([plate_program()])
+    first = curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=1)
+    calls = teacher.calls
+
+    second = curate_case(
+        make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=1, resume=True
+    )
+
+    assert teacher.calls == calls
+    assert second.status == first.status == "success"
+    assert len(second.attempts) == 1
+
+
+def test_visual_critic_runs_only_after_deterministic_pass(tmp_path):
+    seen: list[tuple[dict, Path]] = []
+
+    def critic(case, execution, stl_path):
+        seen.append((execution, stl_path))
+        return "the upright looks too thin near the base"
+
+    teacher = ScriptedTeacher([plate_program(), plate_program()])
+    result = curate_case(
+        make_case(plate_spec()),
+        teacher,
+        results_dir=tmp_path,
+        max_attempts=2,
+        visual_critic=critic,
+    )
+
+    assert len(seen) == 1
+    assert isinstance(seen[0][0], dict)
+    assert seen[0][1].is_file()
+    assert result.attempts[1].feedback["kind"] == "visual_critique"
+    assert result.status == "success"
+
+
+def test_visual_critic_cannot_make_a_failing_part_pass(tmp_path):
+    called: list[str] = []
+
+    def critic(case, execution, stl_path):
+        called.append(case.case_id)
+        return "try again"
+
+    teacher = ScriptedTeacher([plate_program(length=50.0), plate_program(length=50.0)])
+    result = curate_case(
+        make_case(plate_spec()),
+        teacher,
+        results_dir=tmp_path,
+        max_attempts=2,
+        visual_critic=critic,
+    )
+
+    assert called == []
+    assert result.final_spec_check.passed is False
+    assert result.status == "failed"
+
+
+def test_artifacts_record_provenance_hashes_and_attempt_history(tmp_path):
+    config = SimpleNamespace(
+        model="test-model",
+        endpoint="http://test.invalid/v1",
+        temperature=0.2,
+        seed=7,
+        max_tokens=99,
+        reasoning_effort="low",
+        print_constraints=False,
+    )
+    program = plate_program()
+    teacher = ScriptedTeacher([program], config=config)
+
+    result = curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=1)
+
+    receipt_path = casing(tmp_path) / "runs" / "harness-attempt-1" / "receipt.json"
+    receipt = json.loads(receipt_path.read_text())
+    metadata = receipt["metadata"]
+    assert metadata["arm"] == "curation"
+    assert metadata["case_id"] == "dev-plate-test"
+    assert metadata["split"] == "dev"
+    assert metadata["tier"] == 1
+    assert metadata["model"] == "test-model"
+    assert metadata["endpoint"] == "http://test.invalid/v1"
+    assert metadata["temperature"] == 0.2
+    assert metadata["seed"] == 7
+    assert metadata["max_tokens"] == 99
+    assert metadata["reasoning_effort"] == "low"
+    assert metadata["prompt_hash"] == hashlib.sha256(
+        b"Make a 40 mm by 25 mm plate that is 4 mm thick."
+    ).hexdigest()
+    assert metadata["spec_hash"] == hashlib.sha256(
+        json.dumps(make_case(plate_spec()).spec.to_dict(), sort_keys=True).encode()
+    ).hexdigest()
+    assert metadata["code_hash"] == hashlib.sha256(extract_program(program).encode()).hexdigest()
+    assert metadata["started_at"]
+    assert receipt["attempt_transcripts"][0]["program"] == program
+
+    index = read_index(tmp_path)
+    assert index["provenance"]["model"] == "test-model"
+    assert index["provenance"]["prompt_hash"] == metadata["prompt_hash"]
+    assert index["attempts"][0]["run_id"] == "harness-attempt-1"
+    assert index["attempts"][0]["code_hash"] == metadata["code_hash"]
+    assert result.attempts[0].run_id == "harness-attempt-1"
+    assert result.curation_path == casing(tmp_path) / "curation.json"
+
+
+def test_harness_run_ids_are_deterministic(tmp_path):
+    first_dir = tmp_path / "first"
+    second_dir = tmp_path / "second"
+    for results_dir in (first_dir, second_dir):
+        curate_case(
+            make_case(plate_spec()),
+            ScriptedTeacher([plate_program()]),
+            results_dir=results_dir,
+            max_attempts=1,
+        )
+
+    for results_dir in (first_dir, second_dir):
+        receipt = (
+            casing(results_dir) / "runs" / "harness-attempt-1" / "receipt.json"
+        )
+        assert receipt.is_file()
+
+
+def test_curation_is_not_imported_by_runtime_modules():
+    package = Path(__file__).resolve().parents[1] / "partcraft"
+    offenders = []
+    for path in package.rglob("*.py"):
+        if path.name == "curation.py":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "from partcraft.curation" in text or "import curation" in text:
+            offenders.append(str(path.relative_to(package.parent)))
+    assert offenders == []
+
+
+def test_import_opens_no_network_connection():
+    repository = Path(__file__).resolve().parents[1]
+    script = (
+        "import socket\n"
+        "def deny(*args, **kwargs):\n"
+        "    raise AssertionError('network access during import')\n"
+        "socket.socket.connect = deny\n"
+        "socket.socket.connect_ex = deny\n"
+        "socket.create_connection = deny\n"
+        "import partcraft.curation\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=repository,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr
