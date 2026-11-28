@@ -260,24 +260,24 @@ def _hole_count_check(spec: PartSpec, measurement: dict) -> Check:
     )
 
 
-def _hole_diameter_check(spec: PartSpec, measurement: dict) -> Check:
-    expected = sorted(hole.d for hole in spec.holes for _ in range(hole.count))
-    actual = sorted(2 * hole["radius"] for hole in measurement["holes"])
-    fits = len(expected) == len(actual) and all(
-        abs(measured - wanted) <= HOLE_DIAMETER_TOLERANCE_MM
-        for measured, wanted in zip(actual, expected, strict=True)
-    )
+def _hole_diameter_check(index: int, hole: HoleSpec, measurement: dict) -> Check:
+    measured = sorted(2 * item["radius"] for item in measurement["holes"])
+    matching = [
+        diameter
+        for diameter in measured
+        if abs(diameter - hole.d) <= HOLE_DIAMETER_TOLERANCE_MM
+    ]
     return Check(
-        name="hole_diameter",
-        status="pass" if fits else "fail",
-        expected=expected,
-        actual=actual,
+        name=f"hole_diameter[{index}]",
+        status="pass" if len(matching) >= hole.count else "fail",
+        expected={"count": hole.count, "diameter": hole.d},
+        actual={"count": len(matching), "diameters": measured},
     )
 
 
-def _hole_axis_check(hole: HoleSpec, measurement: dict) -> Check:
+def _hole_axis_check(index: int, hole: HoleSpec, measurement: dict) -> Check:
     if hole.anchor is None:
-        return Check("hole_axis", "unasserted", None, None)
+        return Check(f"hole_axis[{index}]", "unasserted", None, None)
     axis = hole.anchor.face[0]
     matching = [
         measured
@@ -294,7 +294,7 @@ def _hole_axis_check(hole: HoleSpec, measurement: dict) -> Check:
         ],
     }
     return Check(
-        name="hole_axis",
+        name=f"hole_axis[{index}]",
         status="pass" if len(matching) >= hole.count else "fail",
         expected=expected,
         actual=actual,
@@ -322,54 +322,59 @@ def _line_group(hole: HoleSpec, measurement: dict) -> list[dict] | None:
 
 
 def _line_cross_indices(hole: HoleSpec) -> list[int]:
-    direction_index = "XYZ".index(hole.direction)
-    if hole.anchor is None:
-        # Without an anchor the hole plane is unknown, so collinearity is
-        # asserted on every coordinate orthogonal to the line direction.
-        return [index for index in range(3) if index != direction_index]
+    """Return the anchored line's in-plane axes perpendicular to its direction."""
     in_plane = _IN_PLANE_AXES[hole.anchor.face[0]]
     return [
         _COORDINATE_INDEX[axis] for axis in in_plane if axis != hole.direction.lower()
     ]
 
 
-def _line_direction_check(hole: HoleSpec, measurement: dict) -> Check:
+def _line_direction_check(index: int, hole: HoleSpec, measurement: dict) -> Check:
     group = _line_group(hole, measurement)
     if group is None:
-        return Check("hole_line_direction", "unasserted", hole.direction, None)
-    direction_index = "XYZ".index(hole.direction)
+        return Check(f"hole_line_direction[{index}]", "unasserted", hole.direction, None)
     centres = [measured["center"] for measured in group]
-    along = max(point[direction_index] for point in centres) - min(
-        point[direction_index] for point in centres
-    )
-    across = max(
-        max(point[index] for point in centres) - min(point[index] for point in centres)
-        for index in _line_cross_indices(hole)
-    )
+    spreads = [
+        max(point[coordinate] for point in centres)
+        - min(point[coordinate] for point in centres)
+        for coordinate in range(3)
+    ]
+    if hole.anchor is None:
+        # Hole depth is not in the spec, so the axial coordinate may differ
+        # between centres. A 3D line therefore varies along at most one axis;
+        # at least two of the three spreads must agree.
+        collinear = sum(
+            spread <= HOLE_POSITION_TOLERANCE_MM for spread in spreads
+        ) >= 2
+    else:
+        collinear = all(
+            spreads[coordinate] <= HOLE_POSITION_TOLERANCE_MM
+            for coordinate in _line_cross_indices(hole)
+        )
     return Check(
-        name="hole_line_direction",
-        status="pass" if across <= HOLE_POSITION_TOLERANCE_MM else "fail",
+        name=f"hole_line_direction[{index}]",
+        status="pass" if collinear else "fail",
         expected=hole.direction,
-        actual={"along_mm": along, "across_mm": across},
+        actual={"spreads_mm": spreads},
     )
 
 
-def _line_spacing_check(hole: HoleSpec, measurement: dict) -> Check:
+def _line_spacing_check(index: int, hole: HoleSpec, measurement: dict) -> Check:
     group = _line_group(hole, measurement)
     if group is None:
-        return Check("hole_spacing", "unasserted", hole.spacing, None)
+        return Check(f"hole_spacing[{index}]", "unasserted", hole.spacing, None)
     direction_index = "XYZ".index(hole.direction)
     ordered = sorted(group, key=lambda measured: measured["center"][direction_index])
     spacings = [
-        ordered[index + 1]["center"][direction_index]
-        - ordered[index]["center"][direction_index]
-        for index in range(len(ordered) - 1)
+        ordered[position + 1]["center"][direction_index]
+        - ordered[position]["center"][direction_index]
+        for position in range(len(ordered) - 1)
     ]
     fits = len(spacings) == hole.count - 1 and all(
         abs(spacing - hole.spacing) <= HOLE_POSITION_TOLERANCE_MM for spacing in spacings
     )
     return Check(
-        name="hole_spacing",
+        name=f"hole_spacing[{index}]",
         status="pass" if fits else "fail",
         expected=hole.spacing,
         actual=spacings,
@@ -403,14 +408,14 @@ def _expected_centres(hole: HoleSpec, bbox: dict) -> list[tuple[float, float, fl
     return centres
 
 
-def _hole_position_check(hole: HoleSpec, measurement: dict) -> Check:
+def _hole_position_check(index: int, hole: HoleSpec, measurement: dict) -> Check:
     """Compare only the anchor's in-plane coordinates.
 
     The coordinate along the hole axis is the midpoint of the measured extent;
     the spec records no hole depth, so asserting it would invent information.
     """
     if hole.anchor is None:
-        return Check("hole_position", "unasserted", None, None)
+        return Check(f"hole_position[{index}]", "unasserted", None, None)
     in_plane = _IN_PLANE_AXES[hole.anchor.face[0]]
     indices = [_COORDINATE_INDEX[axis] for axis in in_plane]
     expected = [
@@ -438,7 +443,7 @@ def _hole_position_check(hole: HoleSpec, measurement: dict) -> Check:
                 matched.append(actual)
                 break
     return Check(
-        name="hole_position",
+        name=f"hole_position[{index}]",
         status="pass" if len(matched) == len(expected) else "fail",
         expected=expected,
         actual=matched,
@@ -551,15 +556,16 @@ def check_spec(spec: PartSpec, measurement: dict | None) -> SpecCheck:
             )
         )
     checks.append(_hole_count_check(spec, measurement))
-    checks.append(_hole_diameter_check(spec, measurement))
-    for hole in spec.holes:
-        checks.append(_hole_axis_check(hole, measurement))
-    for hole in spec.holes:
+    for index, hole in enumerate(spec.holes):
+        checks.append(_hole_diameter_check(index, hole, measurement))
+    for index, hole in enumerate(spec.holes):
+        checks.append(_hole_axis_check(index, hole, measurement))
+    for index, hole in enumerate(spec.holes):
         if hole.arrangement == "line":
-            checks.append(_line_direction_check(hole, measurement))
-    for hole in spec.holes:
+            checks.append(_line_direction_check(index, hole, measurement))
+    for index, hole in enumerate(spec.holes):
         if hole.arrangement == "line":
-            checks.append(_line_spacing_check(hole, measurement))
-    for hole in spec.holes:
-        checks.append(_hole_position_check(hole, measurement))
+            checks.append(_line_spacing_check(index, hole, measurement))
+    for index, hole in enumerate(spec.holes):
+        checks.append(_hole_position_check(index, hole, measurement))
     return _spec_check(checks)

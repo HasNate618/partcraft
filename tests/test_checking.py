@@ -339,7 +339,7 @@ def test_wrong_hole_diameter_fails():
     result = check_spec(spec, execute_fixture("plate_four_holes.py"))
     assert result.status == "fail"
     assert any(
-        check.name == "hole_diameter" and check.status == "fail"
+        check.name == "hole_diameter[0]" and check.status == "fail"
         for check in result.checks
     )
 
@@ -351,7 +351,7 @@ def test_wrong_hole_axis_fails():
     result = check_spec(spec, execute_fixture("plate_two_holes.py"))
     assert result.status == "fail"
     assert any(
-        check.name == "hole_axis" and check.status == "fail" for check in result.checks
+        check.name == "hole_axis[0]" and check.status == "fail" for check in result.checks
     )
 
 
@@ -365,7 +365,7 @@ def test_oblique_hole_axis_fails():
     result = check_spec(spec, measurement)
     assert result.status == "fail"
     assert any(
-        check.name == "hole_axis" and check.status == "fail" for check in result.checks
+        check.name == "hole_axis[0]" and check.status == "fail" for check in result.checks
     )
 
 
@@ -378,7 +378,8 @@ def test_wrong_line_spacing_fails():
     result = check_spec(plate_two_holes_spec(hole), execute_fixture("plate_two_holes.py"))
     assert result.status == "fail"
     assert any(
-        check.name == "hole_spacing" and check.status == "fail" for check in result.checks
+        check.name == "hole_spacing[0]" and check.status == "fail"
+        for check in result.checks
     )
 
 
@@ -386,20 +387,32 @@ def test_wrong_line_direction_fails():
     hole = line_hole(spacing=24.0, direction="Y", anchor=anchored("Z+", (0.0, 0.0)))
     result = check_spec(plate_two_holes_spec(hole), execute_fixture("plate_two_holes.py"))
     assert result.status == "fail"
-    assert any(
-        check.name == "hole_line_direction" and check.status == "fail"
-        for check in result.checks
-    )
+    checks = {check.name: check for check in result.checks}
+    assert checks["hole_line_direction[0]"].status == "fail"
+    # Direction is still guarded by spacing even though the line checks are
+    # separate facts.
+    assert checks["hole_spacing[0]"].status == "fail"
 
 
 def test_unanchored_line_asserts_direction_and_spacing():
     hole = line_hole(spacing=24.0, direction="X", anchor=None)
     result = check_spec(plate_two_holes_spec(hole), execute_fixture("plate_two_holes.py"))
     checks = {check.name: check for check in result.checks}
-    assert checks["hole_line_direction"].status == "pass"
-    assert checks["hole_spacing"].status == "pass"
-    assert checks["hole_axis"].status == "unasserted"
-    assert "hole_axis" in result.unasserted
+    assert checks["hole_line_direction[0]"].status == "pass"
+    assert checks["hole_spacing[0]"].status == "pass"
+    assert checks["hole_axis[0]"].status == "unasserted"
+    assert "hole_axis[0]" in result.unasserted
+
+
+def test_unanchored_line_direction_allows_depth_difference():
+    measurement = copy.deepcopy(execute_fixture("plate_two_holes.py"))
+    measurement["holes"][1]["center"] = [-12.0, 0.0, 3.0]
+    hole = line_hole(d=4.0, count=2, spacing=24.0, direction="X", anchor=None)
+    result = check_spec(plate_two_holes_spec(hole), measurement)
+    checks = {check.name: check for check in result.checks}
+    assert checks["hole_line_direction[0]"].status == "pass"
+    # The centres do not advance along X, so spacing still guards the direction.
+    assert checks["hole_spacing[0]"].status == "fail"
 
 
 def test_ambiguous_unanchored_line_group_is_unasserted():
@@ -408,9 +421,9 @@ def test_ambiguous_unanchored_line_group_is_unasserted():
     result = check_spec(spec, execute_fixture("plate_four_holes.py"))
     checks = {check.name: check for check in result.checks}
     assert checks["hole_count"].status == "fail"
-    assert checks["hole_line_direction"].status == "unasserted"
-    assert checks["hole_spacing"].status == "unasserted"
-    assert {"hole_line_direction", "hole_spacing"} <= set(result.unasserted)
+    assert checks["hole_line_direction[0]"].status == "unasserted"
+    assert checks["hole_spacing[0]"].status == "unasserted"
+    assert {"hole_line_direction[0]", "hole_spacing[0]"} <= set(result.unasserted)
 
 
 def test_plate_fixture_matches_spec():
@@ -423,9 +436,9 @@ def test_plate_fixture_matches_spec():
 def test_unanchored_position_is_unasserted_not_pass():
     spec = plate_spec(holes=[single_hole(anchor=None)])
     result = check_spec(spec, execute_fixture("plate.py"))
-    assert "hole_position" in result.unasserted
+    assert "hole_position[0]" in result.unasserted
     assert not any(
-        check.name == "hole_position" and check.status == "pass"
+        check.name == "hole_position[0]" and check.status == "pass"
         for check in result.checks
     )
 
@@ -441,7 +454,7 @@ def test_wrong_hole_position_fails():
     result = check_spec(spec, execute_fixture("block_bore.py"))
     assert result.status == "fail"
     assert any(
-        check.name == "hole_position" and check.status == "fail"
+        check.name == "hole_position[0]" and check.status == "fail"
         for check in result.checks
     )
 
@@ -479,7 +492,7 @@ def test_missing_anchor_reports_unasserted_status():
     result = check_spec(spec, execute_fixture("block_bore.py"))
     assert result.status == "unasserted"
     assert not result.passed
-    assert {"hole_axis", "hole_position"} <= set(result.unasserted)
+    assert {"hole_axis[0]", "hole_position[0]"} <= set(result.unasserted)
 
 
 def test_unasserted_names_are_deduplicated_and_sorted():
@@ -494,7 +507,12 @@ def test_unasserted_names_are_deduplicated_and_sorted():
     )
     result = check_spec(spec, execute_fixture("plate_two_holes.py"))
     assert result.status == "unasserted"
-    assert result.unasserted == ("hole_axis", "hole_position")
+    assert result.unasserted == (
+        "hole_axis[0]",
+        "hole_axis[1]",
+        "hole_position[0]",
+        "hole_position[1]",
+    )
 
 
 def test_servo_mount_fixture_matches_spec():
@@ -525,8 +543,65 @@ def test_checks_follow_documented_order():
         "bbox_z",
         "bbox_dimensions",
         "hole_count",
-        "hole_diameter",
     ]
+
+
+def test_per_hole_check_names_are_indexed_in_spec_order():
+    spec = part_spec(
+        kind="block",
+        L=40,
+        W=30,
+        T=12,
+        holes=[single_hole(d=8.0, anchor=anchored("Z+", (0.0, 0.0)))],
+    )
+    result = check_spec(spec, execute_fixture("block_bore.py"))
+    assert [check.name for check in result.checks][-3:] == [
+        "hole_diameter[0]",
+        "hole_axis[0]",
+        "hole_position[0]",
+    ]
+
+
+def test_per_hole_position_names_distinguish_pass_and_fail():
+    spec = plate_spec(
+        L=50,
+        W=30,
+        T=4,
+        holes=[
+            single_hole(d=4.0, anchor=anchored("Z+", (-12.0, 0.0))),
+            single_hole(d=4.0, anchor=anchored("Z+", (0.0, 0.0))),
+        ],
+    )
+    result = check_spec(spec, execute_fixture("plate_two_holes.py"))
+    positions = {
+        check.name: check
+        for check in result.checks
+        if check.name.startswith("hole_position[")
+    }
+    assert set(positions) == {"hole_position[0]", "hole_position[1]"}
+    assert positions["hole_position[0]"].status == "pass"
+    assert positions["hole_position[1]"].status == "fail"
+    assert result.status == "fail"
+    assert result.passed is False
+
+
+def test_check_names_are_unique_for_multiple_holes_and_lines():
+    spec = plate_spec(
+        L=80,
+        W=50,
+        T=4,
+        holes=[
+            line_hole(
+                d=5.0, spacing=60.0, direction="X", anchor=anchored("Z+", (0.0, -18.0))
+            ),
+            line_hole(
+                d=5.0, spacing=60.0, direction="X", anchor=anchored("Z+", (0.0, 18.0))
+            ),
+        ],
+    )
+    result = check_spec(spec, execute_fixture("plate_four_holes.py"))
+    names = [check.name for check in result.checks]
+    assert len(names) == len(set(names))
 
 
 def test_result_to_dict_is_json_serialisable():
