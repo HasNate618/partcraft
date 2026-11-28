@@ -14,6 +14,8 @@ import pytest
 
 from partcraft import curation
 from partcraft.evaluation import (
+    PILOT_GATE_EXEC_RATE,
+    PILOT_GATE_TIER1_SPEC_PASS,
     PILOT_SEED,
     Case,
     build_pilot_plan,
@@ -34,6 +36,11 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", deny)
     monkeypatch.setattr(socket.socket, "connect_ex", deny)
     monkeypatch.setattr(socket, "create_connection", deny)
+
+
+def test_socket_fixture_denies_a_real_connection_attempt():
+    with pytest.raises(AssertionError, match="network access during pilot reporting tests"):
+        socket.create_connection(("127.0.0.1", 9))
 
 
 def record(**changes) -> dict:
@@ -146,7 +153,7 @@ def test_empty_input_yields_none_rates_not_zero():
 
     assert report["cases"] == 0
     for key in (
-        "exec_rate",
+        "exec_rate_evidence_weighted",
         "first_spec_pass_rate",
         "final_spec_pass_rate",
         "repair_used_rate",
@@ -158,7 +165,9 @@ def test_empty_input_yields_none_rates_not_zero():
         "completion_tokens",
         "latency_p50_s",
         "latency_p95_s",
-        "tier1_final_spec_pass_rate",
+        "tier1_final_spec_pass_rate_evidence_weighted",
+        "gate_exec_rate",
+        "gate_tier1_final_spec_pass_rate",
     ):
         assert report[key] is None, key
     assert report["error_classes"] == {}
@@ -183,9 +192,9 @@ def test_reports_per_family_and_per_tier():
     )
 
     assert report["families"]["plate"]["cases"] == 2
-    assert report["families"]["plate"]["exec_rate"] == pytest.approx(1 / 2)
+    assert report["families"]["plate"]["exec_rate_evidence_weighted"] == pytest.approx(1 / 2)
     assert report["families"]["u_bracket"]["final_spec_pass_rate"] == pytest.approx(0.0)
-    assert report["tiers"][1]["exec_rate"] == pytest.approx(1 / 2)
+    assert report["tiers"][1]["exec_rate_evidence_weighted"] == pytest.approx(1 / 2)
     assert report["tiers"][2]["error_classes"] == {"spec_mismatch": 1}
 
 
@@ -210,12 +219,51 @@ def test_report_reports_percentiles_tokens_errors_and_unasserted_counts():
 
 
 def test_gate_requires_all_four_conditions():
-    assert summarize_pilot(gate_records())["gate_passed"] is True
+    passed = summarize_pilot(gate_records())
+    assert passed["gate_passed"] is True
+    assert passed["gate_exec_rate"] == passed["exec_rate_evidence_weighted"]
+    assert (
+        passed["gate_tier1_final_spec_pass_rate"]
+        == passed["tier1_final_spec_pass_rate_evidence_weighted"]
+    )
 
     assert summarize_pilot(gate_records(tier1_pass=6))["gate_passed"] is False
     assert summarize_pilot(gate_records(exec_pass=17))["gate_passed"] is False
     assert summarize_pilot(gate_records(unasserted=1))["gate_passed"] is False
     assert summarize_pilot(gate_records(receipt_complete=False))["gate_passed"] is False
+
+
+def test_gate_counts_absent_evidence_as_not_passed():
+    records = []
+    for index in range(40):
+        if index < 26:
+            exec_ok = True
+            final_pass = True
+        elif index < 30:
+            exec_ok = False
+            final_pass = None
+        else:
+            exec_ok = True
+            final_pass = False
+        records.append(
+            record(
+                case_id=f"pilot-{index:03d}",
+                tier=1,
+                family="plate",
+                exec=exec_ok,
+                first_spec_pass=final_pass,
+                final_spec_pass=final_pass,
+                receipt_complete=True,
+                unasserted_count=0,
+            )
+        )
+
+    report = summarize_pilot(records)
+
+    assert report["tier1_final_spec_pass_rate_evidence_weighted"] == pytest.approx(26 / 36)
+    assert report["gate_tier1_final_spec_pass_rate"] == pytest.approx(26 / 40)
+    assert report["gate_exec_rate"] == pytest.approx(36 / 40)
+    assert report["gate_passed"] is False
 
 
 def test_gate_uses_final_spec_pass_not_first_attempt():
@@ -353,7 +401,9 @@ def test_load_pilot_records_scores_completed_pilot_results(tmp_path):
     case_dir = tmp_path / "runs" / case.case_id
     receipt_dir = case_dir / "runs" / "harness-attempt-1"
     receipt_dir.mkdir(parents=True)
-    (receipt_dir / "receipt.json").write_text("{}", encoding="utf-8")
+    (receipt_dir / "receipt.json").write_text(
+        json.dumps({"run_id": "harness-attempt-1"}), encoding="utf-8"
+    )
     attempts = [
         {
             "attempt": 1,
@@ -385,6 +435,77 @@ def test_load_pilot_records_scores_completed_pilot_results(tmp_path):
     assert records[0]["latency_s"] == pytest.approx(0.5)
 
 
+def test_receipt_must_parse_as_a_non_empty_dict(tmp_path):
+    case = Case("pilot-open-002", "dev", 2, "open_ended", False, None, "Build a stand.")
+    case_dir = tmp_path / "runs" / case.case_id
+    receipt_dir = case_dir / "runs" / "harness-attempt-1"
+    receipt_dir.mkdir(parents=True)
+    (receipt_dir / "receipt.json").write_text("", encoding="utf-8")
+    (case_dir / "attempts.jsonl").write_text(
+        json.dumps(
+            {
+                "attempt": 1,
+                "run_id": "harness-attempt-1",
+                "execution": {"ok": True, "measurement": None, "error": None},
+                "print_verdict": {"print_ready": True},
+                "usage": {},
+                "latency_s": 0.5,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (case_dir / "curation.json").write_text(
+        json.dumps({"complete": True, "transport_error": None}),
+        encoding="utf-8",
+    )
+
+    records = load_pilot_records(tmp_path, [case])
+
+    assert records[0]["receipt_complete"] is False
+
+
+def test_missing_attempts_with_a_transport_error_yields_a_degraded_record(tmp_path):
+    _, spec = sample_pilot_specs(seed=PILOT_SEED, per_family=1)[0]
+    case = case_from_spec(
+        spec,
+        case_id="pilot-plate-empty",
+        split="dev",
+        tier=1,
+        prompt=verbalize(spec, noise=False),
+    )
+    case_dir = tmp_path / "runs" / case.case_id
+    case_dir.mkdir(parents=True)
+    (case_dir / "curation.json").write_text(
+        json.dumps(
+            {
+                "case_id": case.case_id,
+                "tier": 1,
+                "family": "plate",
+                "complete": False,
+                "transport_error": "quota exhausted",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    records = load_pilot_records(tmp_path, [case])
+    report = summarize_pilot(records)
+
+    assert records[0]["exec"] is None
+    assert records[0]["spec_pass"] is None
+    assert records[0]["first_spec_pass"] is None
+    assert records[0]["final_spec_pass"] is None
+    assert records[0]["repair_used"] is False
+    assert records[0]["attempt_count"] == 0
+    assert records[0]["receipt_complete"] is False
+    assert records[0]["transport_failure"] is True
+    assert records[0]["tier"] == 1
+    assert records[0]["family"] == "plate"
+    assert report["transport_failures"] == 1
+    assert report["gate_passed"] is False
+
+
 def test_report_writer_emits_summary_json_and_measured_tables(tmp_path):
     summary_path = tmp_path / "summary.json"
     doc_path = tmp_path / "teacher-pilot.md"
@@ -403,3 +524,14 @@ def test_report_writer_emits_summary_json_and_measured_tables(tmp_path):
     assert "GO/NO-GO" in document
     assert "First-attempt spec pass rate" in document
     assert "Final spec pass rate" in document
+
+
+def test_gate_table_uses_the_configured_thresholds(tmp_path):
+    summary_path = tmp_path / "summary.json"
+    doc_path = tmp_path / "teacher-pilot.md"
+
+    write_pilot_report(gate_records(), summary_path=summary_path, doc_path=doc_path)
+
+    document = doc_path.read_text(encoding="utf-8")
+    assert f"{PILOT_GATE_TIER1_SPEC_PASS * 100:.1f}%" in document
+    assert f"{PILOT_GATE_EXEC_RATE * 100:.1f}%" in document

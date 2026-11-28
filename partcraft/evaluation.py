@@ -366,7 +366,7 @@ def _metrics(records: Sequence[dict]) -> dict:
     )
     return {
         "cases": len(records),
-        "exec_rate": _rate(_bools(records, "exec")),
+        "exec_rate_evidence_weighted": _rate(_bools(records, "exec")),
         "first_spec_pass_rate": _rate(_bools(records, "first_spec_pass")),
         "final_spec_pass_rate": _rate(_bools(records, "final_spec_pass")),
         "repair_used_rate": _rate(repairs),
@@ -392,6 +392,13 @@ def _grouped(records: Sequence[dict], key: str, predicate) -> dict:
     return {value: _metrics(groups[value]) for value in sorted(groups)}
 
 
+def _gate_rate(records: Sequence[dict], key: str) -> float | None:
+    """Rate over every record, counting absent evidence as not passed."""
+    if not records:
+        return None
+    return sum(1 for record in records if record.get(key) is True) / len(records)
+
+
 def summarize_pilot(records: Sequence[dict]) -> dict:
     """Summarise scored pilot records without merging first and final attempts.
 
@@ -399,10 +406,13 @@ def summarize_pilot(records: Sequence[dict]) -> dict:
     separate ``first_spec_pass`` and ``final_spec_pass`` fields. ``repair_used``
     is read when present and otherwise derived from ``attempt_count > 1``.
     Rates use only records that carry boolean evidence; a group with no evidence
-    reports ``None`` rather than 0 or 1. Percentiles use the nearest rank without
-    interpolation. ``gate_passed`` is measured, never assumed: tier-1 final spec
-    pass >= 70%, overall execution >= 90%, every case receipt-complete, and zero
-    required unasserted fields on every case.
+    reports ``None`` rather than 0 or 1. Those display rates are suffixed
+    ``_evidence_weighted`` where they are also gate conditions. Gate conditions
+    instead count every record and treat absent evidence as not passed, exposed as
+    ``gate_exec_rate`` and ``gate_tier1_final_spec_pass_rate``. Percentiles use the
+    nearest rank without interpolation. ``gate_passed`` is measured, never assumed:
+    tier-1 final spec pass >= 70%, overall execution >= 90%, every case
+    receipt-complete, and zero required unasserted fields on every case.
     """
     records = list(records)
     metrics = _metrics(records)
@@ -411,7 +421,11 @@ def summarize_pilot(records: Sequence[dict]) -> dict:
     receipts_complete = bool(records) and all(
         record.get("receipt_complete") is True for record in records
     )
-    metrics["tier1_final_spec_pass_rate"] = _rate(_bools(tier1, "final_spec_pass"))
+    metrics["tier1_final_spec_pass_rate_evidence_weighted"] = _rate(
+        _bools(tier1, "final_spec_pass")
+    )
+    metrics["gate_exec_rate"] = _gate_rate(records, "exec")
+    metrics["gate_tier1_final_spec_pass_rate"] = _gate_rate(tier1, "final_spec_pass")
     metrics["receipts_complete"] = receipts_complete
     metrics["unasserted_evidence_complete"] = len(unasserted_values) == len(records)
     metrics["gate_thresholds"] = {
@@ -421,10 +435,10 @@ def summarize_pilot(records: Sequence[dict]) -> dict:
         "unasserted_total": 0,
     }
     metrics["gate_passed"] = (
-        metrics["tier1_final_spec_pass_rate"] is not None
-        and metrics["tier1_final_spec_pass_rate"] >= PILOT_GATE_TIER1_SPEC_PASS
-        and metrics["exec_rate"] is not None
-        and metrics["exec_rate"] >= PILOT_GATE_EXEC_RATE
+        metrics["gate_tier1_final_spec_pass_rate"] is not None
+        and metrics["gate_tier1_final_spec_pass_rate"] >= PILOT_GATE_TIER1_SPEC_PASS
+        and metrics["gate_exec_rate"] is not None
+        and metrics["gate_exec_rate"] >= PILOT_GATE_EXEC_RATE
         and receipts_complete
         and metrics["unasserted_evidence_complete"]
         and metrics["unasserted_total"] == 0
@@ -609,6 +623,14 @@ def _read_jsonl(path: Path) -> list[dict]:
     return records
 
 
+def _receipt_is_complete(path: Path) -> bool:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(data, dict) and bool(data)
+
+
 def _receipts_complete(case_dir: Path, index: dict, attempts: Sequence[dict]) -> bool:
     if index.get("complete") is not True:
         return False
@@ -616,9 +638,32 @@ def _receipts_complete(case_dir: Path, index: dict, attempts: Sequence[dict]) ->
         run_id = attempt.get("run_id")
         if not isinstance(run_id, str) or not run_id:
             return False
-        if not (case_dir / "runs" / run_id / "receipt.json").is_file():
+        if not _receipt_is_complete(case_dir / "runs" / run_id / "receipt.json"):
             return False
     return True
+
+
+def _degraded_record(case: Case, index: dict) -> dict:
+    """Represent a case whose first teacher call never produced an attempt."""
+    tier = index.get("tier")
+    if not isinstance(tier, int) or isinstance(tier, bool):
+        tier = case.tier
+    family = index.get("family")
+    if not isinstance(family, str) or not family:
+        family = case.family
+    return {
+        "case_id": case.case_id,
+        "tier": tier,
+        "family": family,
+        "exec": None,
+        "spec_pass": None,
+        "first_spec_pass": None,
+        "final_spec_pass": None,
+        "repair_used": False,
+        "attempt_count": 0,
+        "receipt_complete": False,
+        "transport_failure": True,
+    }
 
 
 def load_pilot_records(results_dir: Path, cases: Sequence[Case]) -> list[dict]:
@@ -626,8 +671,10 @@ def load_pilot_records(results_dir: Path, cases: Sequence[Case]) -> list[dict]:
 
     The records have the same shape as ``score_case`` plus the pilot-only fields
     ``repair_used``, ``usage``, ``latency_s``, ``transport_failure``, and
-    ``receipt_complete``. A missing case directory is an error: a report must
-    never silently drop a pilot case.
+    ``receipt_complete``. A missing ``curation.json`` is an error. A case whose
+    first teacher call failed before producing an attempt is represented as a
+    degraded record so a transport failure fails the gate instead of aborting the
+    report.
     """
     records = []
     for case in cases:
@@ -639,7 +686,8 @@ def load_pilot_records(results_dir: Path, cases: Sequence[Case]) -> list[dict]:
         index = _read_json(index_path)
         attempts = _read_jsonl(attempts_path) if attempts_path.is_file() else []
         if not attempts:
-            raise ValueError(f"{case.case_id}: pilot case has no attempt records")
+            records.append(_degraded_record(case, index))
+            continue
         final = attempts[-1]
         receipt = {
             "execution": final.get("execution"),
@@ -682,11 +730,12 @@ def _format_value(value: object) -> str:
 
 
 def _metrics_table(metrics: dict) -> list[str]:
+    exec_rate = _format_rate(metrics["exec_rate_evidence_weighted"])
     return [
         "| Metric | Value |",
         "|---|---|",
         f"| Cases | {metrics['cases']} |",
-        f"| Execution rate | {_format_rate(metrics['exec_rate'])} |",
+        f"| Execution rate (evidence-weighted) | {exec_rate} |",
         f"| First-attempt spec pass rate | {_format_rate(metrics['first_spec_pass_rate'])} |",
         f"| Final spec pass rate | {_format_rate(metrics['final_spec_pass_rate'])} |",
         f"| Repair usage rate | {_format_rate(metrics['repair_used_rate'])} |",
@@ -704,13 +753,14 @@ def _metrics_table(metrics: dict) -> list[str]:
 
 def _group_table(groups: dict) -> list[str]:
     lines = [
-        "| Group | Cases | Execution | First spec pass | Final spec pass "
+        "| Group | Cases | Execution (evidence-weighted) | First spec pass | Final spec pass "
         "| Repair used | Repair success | Print-ready |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for name, metrics in groups.items():
+        exec_rate = _format_rate(metrics["exec_rate_evidence_weighted"])
         lines.append(
-            f"| {name} | {metrics['cases']} | {_format_rate(metrics['exec_rate'])} "
+            f"| {name} | {metrics['cases']} | {exec_rate} "
             f"| {_format_rate(metrics['first_spec_pass_rate'])} "
             f"| {_format_rate(metrics['final_spec_pass_rate'])} "
             f"| {_format_rate(metrics['repair_used_rate'])} "
@@ -726,6 +776,10 @@ def _yes_no(value: bool) -> str:
 
 def _markdown(summary: dict) -> str:
     error_classes = summary["error_classes"]
+    tier1_threshold = summary["gate_thresholds"]["tier1_final_spec_pass_rate"]
+    exec_threshold = summary["gate_thresholds"]["exec_rate"]
+    tier1_measured = summary["gate_tier1_final_spec_pass_rate"]
+    exec_measured = summary["gate_exec_rate"]
     unasserted_pass = (
         summary["unasserted_evidence_complete"] and summary["unasserted_total"] == 0
     )
@@ -762,12 +816,14 @@ def _markdown(summary: dict) -> str:
             "",
             "| Condition | Threshold | Measured | Passed |",
             "|---|---|---|---|",
-            "| Tier-1 final spec pass | 70.0% "
-            f"| {_format_rate(summary['tier1_final_spec_pass_rate'])} "
-            f"| {_yes_no((summary['tier1_final_spec_pass_rate'] or 0) >= 0.70)} |",
-            "| Overall execution | 90.0% "
-            f"| {_format_rate(summary['exec_rate'])} "
-            f"| {_yes_no((summary['exec_rate'] or 0) >= 0.90)} |",
+            "| Tier-1 final spec pass | "
+            f"{_format_rate(tier1_threshold)} "
+            f"| {_format_rate(tier1_measured)} "
+            f"| {_yes_no(tier1_measured is not None and tier1_measured >= tier1_threshold)} |",
+            "| Overall execution | "
+            f"{_format_rate(exec_threshold)} "
+            f"| {_format_rate(exec_measured)} "
+            f"| {_yes_no(exec_measured is not None and exec_measured >= exec_threshold)} |",
             "| Complete receipts | every case "
             f"| {_yes_no(summary['receipts_complete'])} "
             f"| {_yes_no(summary['receipts_complete'])} |",

@@ -411,6 +411,7 @@ def _index_payload(
         "case_id": case.case_id,
         "split": case.split,
         "tier": case.tier,
+        "family": case.family,
         "status": status,
         "complete": complete,
         "stop_reason": stop_reason,
