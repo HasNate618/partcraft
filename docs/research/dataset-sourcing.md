@@ -15,7 +15,7 @@ reproduced; **[inferred]** = this note's reasoning.
 
 | Resource | What it is | Verdict |
 |---|---|---|
-| `gudo7208/CAD-Coder` | 250k synthetic Text2CAD-derived text→CadQuery pairs; 8,177-row "high" SFT split | Auxiliary exposure only, as a tested ablation |
+| `gudo7208/CAD-Coder` | Text→CadQuery triplets with an 8,177-row "high" split. The mirror's "250k" headline matches neither published corpus (110k triplets + 1.5k CoT, or 163,671 image–code pairs), while the 8,177 rows match the 8k SFT tier of arXiv 2505.19713 | Auxiliary exposure only, as a tested ablation |
 | Text-to-CadQuery paper (arXiv 2505.06507) | The pipeline behind that corpus: teacher, execution feedback, visual check | Pipeline precedent; judge too weak for us |
 | `jmwright/cadquery-llm-skill` | Prompting reference for CadQuery idioms and failure modes | Candidate teacher context; not data |
 | `cadquery_training_final.jsonl` (Kaggle, 181 rows) | Scraped CQ-editor/community snippets with short prompts | Not usable as a corpus; salvage candidates only |
@@ -26,6 +26,13 @@ and how a candidate is rejected, which is why they are recorded before the pilot
 after.
 
 ## 2. CAD-Coder, measured
+
+**Two unrelated papers share this name**, which is the source of the inflated corpus figures seen
+in circulation: arXiv 2505.14646 (Doris et al., image → CadQuery) releases GenCAD-Code with
+163,671 scripts paired with five renders each, and arXiv 2505.19713 (Guan et al., text →
+CadQuery) releases 110k text–CadQuery–3D triplets plus 1.5k CoT samples. The latter SFTs on only
+8,000 of them, the tier selected by Chamfer distance. See
+[`3d-coder-training-survey.md`](3d-coder-training-survey.md) for both, with sources.
 
 The "high" split is the only part used for SFT by its authors. **[card]**
 

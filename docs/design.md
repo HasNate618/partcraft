@@ -589,6 +589,34 @@ inference (train-inference skew is the most likely silent failure of the whole p
 A third follows from the corpus audit: no external row enters this mix unmapped — fenced block,
 `result`, and millimetre scale are normalised first or the row is dropped (§8.19).
 
+**Where this recipe sits against the published ones, and where it is behind.** A survey of
+twelve CAD-code systems ([`docs/research/3d-coder-training-survey.md`](research/3d-coder-training-survey.md))
+puts the SFT corpora between 3.9k and 1M examples, with the closest precedent being a
+Qwen3.5-**4B** QLoRA run on 7,956 executed examples that moved geometric pass@1 from 8.3% to
+91.7% on one RTX 4090. Rank choices in that population run r=8 to r=256. Of the four that used
+images at all, three froze the encoder outright; the fourth trained one on 2D sketches rather than
+solids. Freezing is what §8.3 already does, and nothing in the survey is a counter-example.
+
+**The one place the field is ahead is the stage after SFT.** Every published system reporting
+strong geometric validity in 2025–26 follows its SFT with a verification-driven stage: cadrille
+adds DPO then a GRPO variant with an explicit invalidity penalty and drives image-side
+invalid-rate from 7.7 to 0.1; Guan et al. SFT on 8,000 of 110,000 selected by Chamfer distance
+and then spend 7 h on SFT against 146 h on GRPO; BlenderLLM runs four self-improvement rounds on
+8k seeds; PLLM rejection-samples against an executor with LoRA r=8 over six iterations and no
+ground-truth labels at all.
+
+PLLM's shape is the cheap one, and **this pipeline already produces its inputs**: the `gold` and
+`printable_gold` buckets are a rejection-sampled corpus by construction. A round is roughly two
+hours of LoRA on the rented card with no teacher spend and no new annotation. It is scheduled as
+the second branch of phase 4 (§8.5).
+
+Two cautions travel with it. The Qwen3.5-4B precedent audited 6,110 generated items and found
+3,969 defective, so generated yield is low and the plan must measure it on the first 100 rather
+than at item 3,000. And no published CAD-code filter asserts against sampled dimension specs;
+they check executability, BRep validity, Chamfer distance, or volume difference. That is where
+this project's contribution actually lies, and it is why no external benchmark number can be
+borrowed for it.
+
 **Counter the prompt-ignoring failure deliberately.** A rigid output contract plus a narrow
 corpus is the one documented degradation that regularization does not fix — measured as a ~37 pp
 collapse when a distractor is introduced. Vary user voice, request phrasing, whether
@@ -747,7 +775,7 @@ hybrid 4B on a kernel-judged CAD task, so this table is a genuine measurement, n
 | 1 | Spec sampler, frozen eval set (prompts + reference numbers, **both strata** §8.4), baselines (base model, teacher prompt), **prompted self-review loop + its three-condition controls (§8.20)**, **vision preflight: 20 photos + 20 sketches on the base VLM** (half a day, $0) | $0 + teacher tokens | Prompted teacher scores well enough (≥70% tier 1) that the task is real; vision preflight recovers structure and declines to state absolute dimensions |
 | 2 | Data pipeline: teacher generation → filtering → three buckets | teacher tokens | ≥3k gold, ≥1k repair pairs, with measurement JSON attached |
 | 3 | SFT on Qwen3.5-4B | ~$7 GPU | **Adapter gate** (below) |
-| 4 | Conditional: **trained** repair adapter / router (the prompted review loop lands in phase 1, because arms 7 and 8 must exist before the phase-3 claim) | ~$5 | The trained repair adapter beats the prompted review arm or is reported as not earning its place |
+| 4 | Conditional: **trained** repair adapter / router, **or** one or two rejection-sampled self-training rounds in PLLM's shape (§8.3). The prompted review loop itself landed in phase 1, because arms 7 and 8 must exist before the phase-3 claim | ~$5–7 | Whichever branch is attempted beats its own comparator, or is reported as not earning its place |
 | 5 | Demo (CLI + viewer, beginner surface §8.8), in-repo `results/`, 60-second demo script (§8.18), physical prints, GGUF, writeup | $0 + a few $ filament | Reproducible from a clean clone in <5 commands; every claim in the README has an in-repo table behind it |
 
 **Phase 3 → 4 gate.** Phase 3 trains the repair pairs as part of the first SFT — they are free
@@ -764,6 +792,14 @@ on repair*, and it is built only if both hold:
 If (a) or (b) fails, skip to phase 5 and report the harness result. If the **prompted base model
 already reaches ≥80% on tier 1**, the SFT delta is uninformative: report that plainly, and pivot
 the model work to whichever failure classes remain rather than to tier 1.
+
+**Phase 4's second branch.** Self-training and the repair adapter compete for the same $5–7 and are
+not both required. Run the self-training round when the SFT model's residual failures are ones the
+judge can already recognise and score (a part that executes but misses asserted numbers, or one
+that passes geometry and fails printability), because those are exactly what rejection sampling
+converts into training signal. Run the repair adapter when residual failures are kernel errors that
+the typed packet does not fix. Report either against arm 6, and report a branch that was not
+attempted as not attempted.
 
 ### 8.6 First-hour GPU gate
 
@@ -1403,6 +1439,14 @@ The rulings:
   (workplane `centerOption`, index selectors, unclosed wires, `cutBlind` direction, fillet radii)
   but two runnable examples is not a policy, and its anti-boolean rule is stricter than our
   families need.
+- **What the published CAD-code systems actually do.** Twelve were surveyed in
+  [`docs/research/3d-coder-training-survey.md`](research/3d-coder-training-survey.md). Three
+  findings bear on this design. Their SFT corpora span 3.9k to 1M examples, so 3–10k is inside
+  the field, not below it. Every mature system adds a verification-driven stage after SFT, which
+  §8.3 schedules. And **none of them uses slicer or printability feedback** in training or
+  filtering: every published verifier is a CAD kernel, a Chamfer distance, or a VLM judge. That
+  absence is either an opportunity or a warning that it does not help, and this project cannot
+  tell which until `print-ready rate` (§8.4.1) is measured against the geometry-only label.
 
 **Open blocker, recorded rather than resolved.** The servo fixture is a harness test, not a
 verified physical interface: published SG90-class mounting spacing is ~27.5 mm with ~2 mm holes,
