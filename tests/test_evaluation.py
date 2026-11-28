@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from partcraft.evaluation import (
+    NUMBER_RE,
     Case,
     case_from_spec,
     load_cases,
@@ -341,6 +342,12 @@ def test_validate_cases_rejects_family_that_disagrees_with_spec():
         validate_cases([case])
 
 
+def test_validate_cases_rejects_a_non_spec_object():
+    case = Case("x", "dev", 1, "plate", True, "x", "Make a plate.")
+    with pytest.raises(ValueError, match="x: spec must be a PartSpec"):
+        validate_cases([case])
+
+
 def test_validate_cases_rejects_empty_prompt():
     case = Case("x", "dev", 1, "plate", True, plate_spec(), "   ")
     with pytest.raises(ValueError, match="prompt"):
@@ -372,7 +379,6 @@ DEV_PATH = CASES_DIR / "dev.jsonl"
 DEV_OPEN_PATH = CASES_DIR / "dev_open_ended.jsonl"
 EVAL_PATH = CASES_DIR / "eval.jsonl"
 EVAL_OPEN_PATH = CASES_DIR / "eval_open_ended.jsonl"
-NUMBER = re.compile(r"[-+]?\d+(?:\.\d+)?")
 
 
 def dev_cases() -> tuple[Case, ...]:
@@ -415,15 +421,62 @@ def expected_prompt_numbers(spec: PartSpec) -> set[float]:
             numbers.add(hole.spacing)
         if hole.anchor is not None:
             numbers.update(abs(value) for value in hole.anchor.offset if value)
-    for cut in spec.cuts:
-        numbers.update({cut.L, cut.W, cut.depth})
-        if cut.anchor is not None:
-            numbers.update(abs(value) for value in cut.anchor.offset if value)
     return {float(value) for value in numbers}
 
 
 def prompt_numbers(prompt: str) -> set[float]:
-    return {float(token) for token in NUMBER.findall(prompt)}
+    return {float(token) for token in NUMBER_RE.findall(prompt)}
+
+
+def hole_centres(spec: PartSpec, hole) -> list[tuple[float, float, float]]:
+    """Resolve a hole group to part-frame centres (z is measured from the bottom)."""
+    first, second = hole.anchor.offset
+    if hole.arrangement == "single":
+        deltas = [0.0]
+    else:
+        deltas = [
+            (index - (hole.count - 1) / 2) * hole.spacing for index in range(hole.count)
+        ]
+    face = hole.anchor.face[0]
+    centres = []
+    for delta in deltas:
+        x = y = z = 0.0
+        if face == "Z":
+            x, y = first, second
+            if hole.direction == "X":
+                x += delta
+            elif hole.direction == "Y":
+                y += delta
+        elif face == "X":
+            y, z = first, second
+            if hole.direction == "Y":
+                y += delta
+            elif hole.direction == "Z":
+                z += delta
+        else:
+            x, z = first, second
+            if hole.direction == "X":
+                x += delta
+            elif hole.direction == "Z":
+                z += delta
+        centres.append((x, y, z))
+    return centres
+
+
+def part_half_extents(spec: PartSpec) -> tuple[float, float]:
+    if spec.kind == "u_bracket":
+        return spec.W / 2, spec.L / 2
+    return spec.L / 2, spec.W / 2
+
+
+def face_z_range(spec: PartSpec, face: str) -> tuple[float, float] | None:
+    if face == "Z":
+        return None
+    if spec.kind == "u_bracket" and face == "X":
+        return spec.T, spec.T + spec.arms.height
+    if spec.kind == "l_bracket" and face == "X":
+        return 0.0, spec.height
+    return 0.0, spec.T
 
 
 def test_case_files_have_the_exact_planned_counts():
@@ -444,6 +497,12 @@ def test_assertable_family_strata_are_exact():
             case.family == "open_ended" and not case.assertable and case.spec is None
             for case in load_cases(path)
         )
+
+
+def test_no_case_spec_asserts_a_cut():
+    for case in all_cases():
+        if case.spec is not None:
+            assert not case.spec.cuts, case.case_id
 
 
 def test_tier_coverage_has_tier_two_per_family_and_four_tier_three_cases():
@@ -477,6 +536,65 @@ def test_every_prompt_states_exactly_its_spec_numbers():
         assert prompt_numbers(case.prompt) == expected_prompt_numbers(
             case.spec
         ), case.case_id
+
+
+def test_prompts_contain_no_hedge_words():
+    hedge_words = ("roughly", "about", "approximately", "around", "rough")
+    for case in all_cases():
+        lowered = case.prompt.lower()
+        for word in hedge_words:
+            assert not re.search(rf"\b{word}\b", lowered), (case.case_id, word)
+
+
+def test_every_anchored_hole_lies_inside_its_part_extent():
+    audited = 0
+    for case in all_cases():
+        if case.spec is None:
+            continue
+        spec = case.spec
+        x_limit, y_limit = part_half_extents(spec)
+        for hole in spec.holes:
+            if hole.anchor is None:
+                continue
+            radius = hole.d / 2
+            face = hole.anchor.face[0]
+            z_range = face_z_range(spec, face)
+            for x, y, z in hole_centres(spec, hole):
+                if face == "Z":
+                    assert abs(x) + radius <= x_limit + 1e-9, case.case_id
+                    assert abs(y) + radius <= y_limit + 1e-9, case.case_id
+                elif face == "X":
+                    assert abs(y) + radius <= y_limit + 1e-9, case.case_id
+                    assert z - radius >= z_range[0] - 1e-9, case.case_id
+                    assert z + radius <= z_range[1] + 1e-9, case.case_id
+                else:
+                    assert abs(x) + radius <= x_limit + 1e-9, case.case_id
+                    assert z - radius >= z_range[0] - 1e-9, case.case_id
+                    assert z + radius <= z_range[1] + 1e-9, case.case_id
+                audited += 1
+    assert audited >= 50
+
+
+def test_plate_and_block_cross_bores_leave_two_mm_of_material():
+    checked = 0
+    for case in all_cases():
+        if case.spec is None or case.spec.kind not in ("plate", "block"):
+            continue
+        spec = case.spec
+        for hole in spec.holes:
+            if hole.anchor is None or hole.anchor.face[0] not in ("X", "Y"):
+                continue
+            radius = hole.d / 2
+            face = hole.anchor.face[0]
+            for x, y, z in hole_centres(spec, hole):
+                if face == "X":
+                    assert abs(y) + radius <= spec.W / 2 - 2.0 + 1e-9, case.case_id
+                else:
+                    assert abs(x) + radius <= spec.L / 2 - 2.0 + 1e-9, case.case_id
+                assert z - radius >= 2.0 - 1e-9, case.case_id
+                assert spec.T - z - radius >= 2.0 - 1e-9, case.case_id
+                checked += 1
+    assert checked >= 5
 
 
 def test_u_bracket_prompts_never_state_the_derived_overall_width():
@@ -532,10 +650,21 @@ def test_dev_and_eval_prompts_do_not_leak_by_hash_number_or_wording():
             assert ratio < 0.92, (dev_case.case_id, eval_case.case_id, ratio)
 
 
-def test_leakage_guards_actually_catch_a_near_duplicate():
-    dev = "Please make a 44 mm long plate, 26 mm wide and 4 mm thick."
-    held_out = "Could you make a 44 mm long plate, 26 mm wide and 4 mm thick."
-    assert normalize_prompt(dev) == normalize_prompt(held_out)
+def test_leakage_guard_catches_a_near_duplicate_with_one_changed_number():
+    dev = "Make a 60 mm by 40 mm plate that is 5 mm thick, with no holes."
+    held_out = "Make a 60 mm by 41 mm plate that is 5 mm thick, with no holes."
+    assert normalize_prompt(dev) != normalize_prompt(held_out)
+    assert numeric_signature("plate", dev) != numeric_signature("plate", held_out)
+    assert (
+        SequenceMatcher(None, normalize_prompt(dev), normalize_prompt(held_out)).ratio()
+        >= 0.92
+    )
+
+
+def test_leakage_guard_catches_a_changed_word_with_identical_numbers():
+    dev = "Make a 90 mm by 30 mm plate that is 3 mm thick, with no holes."
+    held_out = "Make a 90 mm by 30 mm plate that is 3 mm thick, without holes."
+    assert normalize_prompt(dev) != normalize_prompt(held_out)
     assert numeric_signature("plate", dev) == numeric_signature("plate", held_out)
     assert (
         SequenceMatcher(None, normalize_prompt(dev), normalize_prompt(held_out)).ratio()

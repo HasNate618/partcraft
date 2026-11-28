@@ -37,7 +37,7 @@ TIERS = (1, 2, 3)
 ASSERTABLE_FAMILIES = ("plate", "block", "l_bracket", "u_bracket")
 FAMILIES = (*ASSERTABLE_FAMILIES, "open_ended")
 
-_NUMBER = re.compile(r"[-+]?\d+(?:\.\d+)?")
+NUMBER_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
 _POLITENESS = re.compile(r"^(?:please|could you|kindly)\b[,\s]*")
 
 
@@ -130,6 +130,8 @@ def validate_cases(cases: Sequence[Case]) -> None:
             )
         if not isinstance(case.prompt, str) or not case.prompt.strip():
             raise ValueError(f"{case.case_id}: prompt must be a non-empty string")
+        if case.spec is not None and not isinstance(case.spec, PartSpec):
+            raise ValueError(f"{case.case_id}: spec must be a PartSpec or None")
         if "servo" in case.family.lower() or "servo" in case.case_id.lower():
             raise ValueError(f"{case.case_id}: servo cases are harness-only")
         if "servo" in case.prompt.lower():
@@ -166,7 +168,7 @@ def normalize_prompt(text: str) -> str:
 
 def numeric_signature(family: str, prompt: str) -> tuple[str, tuple[str, ...]]:
     """Return the family and the numeric tokens of a normalized prompt."""
-    return (family, tuple(_NUMBER.findall(normalize_prompt(prompt))))
+    return (family, tuple(NUMBER_RE.findall(normalize_prompt(prompt))))
 
 
 def _execution_ok(execution: object) -> bool | None:
