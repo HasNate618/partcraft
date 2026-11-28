@@ -13,8 +13,9 @@ labelled with exactly one bucket. Buckets, highest precedence first, are:
     An earlier attempt failed a spec or print check and the final attempt
     reached a correctness-gold result.
 ``runtime_repair_pair``
-    An earlier attempt failed with a retryable execution error and the final
-    attempt reached a correctness-gold result.
+    An earlier attempt failed with a repairable execution error (the runtime
+    retry taxonomy plus the offline-repairable contract violation) and the
+    final attempt reached a correctness-gold result.
 ``printable_gold``
     The final attempt executed, passed its spec check, had no slice error, and
     ``print_ready`` is true.
@@ -31,8 +32,9 @@ labelled with exactly one bucket. Buckets, highest precedence first, are:
     verified, so this is never a training gold row.
 
 A repair bucket requires the final attempt to reach ``gold``-level correctness
-(execution ok, spec pass, no slice error). A repair that only reaches
-execution-only evidence stays ``execution_only``.
+(execution ok, spec pass, no slice error) or ``printable_gold``; a final print
+failure is ``spec_correct_unprintable``, never a repair. A repair that only
+reaches execution-only evidence stays ``execution_only``.
 
 Nothing on the runtime path imports this module. The manifest is a pure
 function of the curated artifacts: records are deduplicated on
@@ -86,16 +88,22 @@ BUCKETS = (
     EXECUTION_ONLY,
 )
 
-# Derived from the authored case-id convention (``dev-plate-001``) only when the
-# caller does not pass the case bank; "open" is the authored open-ended token.
+# The authored case ids use ``dev-lbracket-001``/``dev-ubracket-001`` and
+# ``dev-open-001``; splitting on "-" is why the bracket keys carry no
+# underscore. Used only when the caller does not pass the case bank.
 FAMILY_PREFIXES = {
     "plate": "plate",
     "block": "block",
-    "l_bracket": "l_bracket",
-    "u_bracket": "u_bracket",
+    "lbracket": "l_bracket",
+    "ubracket": "u_bracket",
     "open": "open_ended",
     "open_ended": "open_ended",
 }
+
+# The curation loop repairs contract violations offline, so a repaired contract
+# failure is a runtime repair pair even though the runtime retry arm is
+# terminal for it. ``retry.RETRYABLE`` stays runtime-only.
+REPAIRABLE_EXECUTION_ERRORS = frozenset(RETRYABLE) | {"contract_violation"}
 
 TEACHER_FIELDS = (
     "model",
@@ -188,9 +196,9 @@ def _error_code(attempt: dict) -> str | None:
     return None
 
 
-def _retryable_error(attempt: dict) -> str | None:
+def _repairable_error(attempt: dict) -> str | None:
     code = _error_code(attempt)
-    return code if code in RETRYABLE else None
+    return code if code in REPAIRABLE_EXECUTION_ERRORS else None
 
 
 def _spec_status(attempt: dict) -> str | None:
@@ -226,6 +234,10 @@ def _program(attempt: dict) -> str | None:
 def _repair_classification(attempts: Sequence[dict]) -> Classification | None:
     """Classify a repaired case whose final attempt reached correctness gold."""
     final_ready = _print_ready(attempts[-1])
+    if final_ready is False:
+        # The final attempt did not pass the print check, so it reached neither
+        # gold nor printable_gold; routing belongs to the print branch.
+        return None
     spec_failure: int | None = None
     print_failure: int | None = None
     runtime_failure: int | None = None
@@ -237,7 +249,7 @@ def _repair_classification(attempts: Sequence[dict]) -> Classification | None:
                 spec_failure = index
             elif status == "pass" and _print_ready(attempt) is False and print_failure is None:
                 print_failure = index
-        elif _retryable_error(attempt) is not None and runtime_failure is None:
+        elif _repairable_error(attempt) is not None and runtime_failure is None:
             runtime_failure = index
 
     teacher_failure = spec_failure
@@ -260,8 +272,8 @@ def _repair_classification(attempts: Sequence[dict]) -> Classification | None:
         return Classification(
             RUNTIME_REPAIR_PAIR,
             (
-                f"attempt {_number(attempt)} failed with retryable execution error "
-                f"{_retryable_error(attempt)} and a later attempt passed",
+                f"attempt {_number(attempt)} failed with repairable execution error "
+                f"{_repairable_error(attempt)} and a later attempt passed",
             ),
             runtime_failure,
         )
@@ -369,8 +381,8 @@ def _family_from_case_id(case_id: str) -> str:
     )
 
 
-def _reject_servo(case_id: str, family: str, prompt: str) -> None:
-    if "servo" in case_id.lower() or "servo" in family.lower() or "servo" in prompt.lower():
+def _reject_servo(case_id: str, family: str) -> None:
+    if "servo" in case_id.lower() or "servo" in family.lower():
         raise ValueError(f"servo case {case_id!r} cannot enter a dataset manifest")
 
 
@@ -393,9 +405,9 @@ def _identity(
         raise ValueError(f"case {case_id!r}: unsupported split {split!r}")
     if tier not in TIERS:
         raise ValueError(f"case {case_id!r}: unsupported tier {tier!r}")
+    _reject_servo(case_id, family)
     if family not in FAMILIES:
         raise ValueError(f"case {case_id!r}: unsupported family {family!r}")
-    _reject_servo(case_id, family, prompt)
     return split, tier, family
 
 
@@ -460,15 +472,19 @@ def build_manifest(
 
     Only complete cases with at least one attempt are manifested; anything else
     is reported on stderr and skipped so a partially curated case can never
-    reach a split guard or a training gate. When ``cases`` is given it is the
-    authoritative identity source and every curated case id must appear in it.
+    reach a split guard or a training gate. A servo case id or family aborts
+    the build, while a prompt that mentions "servo" only skips that case. When
+    ``cases`` is given it is the authoritative identity source and every
+    curated case id must appear in it.
     """
     runs_dir = Path(runs_dir)
+    if not runs_dir.is_dir():
+        raise ValueError(f"{runs_dir}: no curated case directories")
     bank = None
     if cases is not None:
         bank = {case.case_id: case for case in cases}
         for case in cases:
-            _reject_servo(case.case_id, case.family, case.prompt)
+            _reject_servo(case.case_id, case.family)
 
     collected = []
     for case_dir in sorted(path for path in runs_dir.iterdir() if path.is_dir()):
@@ -486,6 +502,10 @@ def build_manifest(
         attempts = _load_attempts(case_dir / ATTEMPTS_FILE)
         if not attempts:
             _report_skip(case_id, "no attempt records")
+            continue
+        prompt = attempts[0].get("prompt")
+        if isinstance(prompt, str) and "servo" in prompt.lower():
+            _report_skip(case_id, "prompt mentions servo")
             continue
         case = None
         if bank is not None:

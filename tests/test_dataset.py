@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
+import sys
 from difflib import SequenceMatcher
 from pathlib import Path
 from types import SimpleNamespace
@@ -296,6 +298,50 @@ def test_print_failure_repaired_by_a_later_print_pass_is_teacher_repaired():
     assert classify_attempts([print_failed, print_repaired]).bucket == "teacher_repaired"
 
 
+def test_print_failing_final_attempt_is_not_a_teacher_repair():
+    spec_failed = attempt_record(1, spec_status="fail", print_ready=None)
+    final_print_failed = attempt_record(
+        2,
+        print_ready=False,
+        feedback={"kind": "spec_mismatch"},
+        program=REPAIRED_PROGRAM,
+    )
+
+    classification = classify_attempts([spec_failed, final_print_failed])
+
+    assert classification.bucket == "spec_correct_unprintable"
+    assert classification.failed_index is None
+    assert any("print_ready=false" in reason for reason in classification.reasons)
+
+
+def test_contract_violation_repair_is_runtime_repair_pair():
+    contract_failed = attempt_record(
+        1,
+        execution_ok=False,
+        spec_status=None,
+        print_ready=None,
+        program=None,
+        failure_code="contract_violation",
+    )
+    repaired = attempt_record(
+        2,
+        feedback={"kind": "execution_error", "code": "contract_violation"},
+        program=REPAIRED_PROGRAM,
+    )
+
+    classification = classify_attempts([contract_failed, repaired])
+
+    assert classification.bucket == "runtime_repair_pair"
+    assert classification.failed_index == 0
+
+
+def test_gold_is_spec_correct_with_no_print_verdict():
+    classification = classify_attempts([attempt_record(1, print_ready=None)])
+
+    assert classification.bucket == "gold"
+    assert classification.bucket != "printable_gold"
+
+
 def test_all_failed_attempts_land_in_failed():
     failed_one = attempt_record(
         1, execution_ok=False, spec_status=None, print_ready=None, failure_code="syntax_error"
@@ -493,6 +539,37 @@ def test_unknown_case_id_prefix_raises_without_a_case_bank(tmp_path):
         build_manifest(runs, tmp_path / "manifest.jsonl")
 
 
+def test_family_fallback_resolves_the_authored_case_ids(tmp_path):
+    runs = tmp_path / "runs"
+    write_case(runs, "dev-lbracket-001", [attempt_record(1, program="l bracket program")])
+    write_case(runs, "dev-open-001", [attempt_record(1, spec_status=None, program="open program")])
+    write_case(runs, "dev-ubracket-001", [attempt_record(1, program="u bracket program")])
+
+    records = build_manifest(runs, tmp_path / "manifest.jsonl")
+
+    assert [(record.case_id, record.family) for record in records] == [
+        ("dev-lbracket-001", "l_bracket"),
+        ("dev-open-001", "open_ended"),
+        ("dev-ubracket-001", "u_bracket"),
+    ]
+
+
+def test_missing_runs_dir_raises_value_error(tmp_path):
+    with pytest.raises(ValueError, match="no curated case directories"):
+        build_manifest(tmp_path / "absent", tmp_path / "manifest.jsonl")
+
+
+def test_servo_prompt_is_skipped_instead_of_aborting_the_build(tmp_path, capsys):
+    runs = tmp_path / "runs"
+    write_case(runs, "dev-plate-001", [attempt_record(1, prompt="Make a servo mount plate.")])
+
+    records = build_manifest(runs, tmp_path / "manifest.jsonl")
+
+    assert records == ()
+    stderr = capsys.readouterr().err
+    assert "dev-plate-001" in stderr and "servo" in stderr
+
+
 def test_exact_duplicate_eval_prompt_blocks_train_split():
     train = [
         manifest_record(
@@ -638,11 +715,37 @@ def test_deduplicate_preserves_order():
 
 def test_dataset_is_not_imported_by_runtime_modules():
     package = Path(__file__).resolve().parents[1] / "partcraft"
+    forbidden = (
+        "from partcraft import dataset",
+        "from partcraft.dataset",
+        "import partcraft.dataset",
+        'import_module("partcraft.dataset")',
+        "import_module('partcraft.dataset')",
+    )
     offenders = []
     for path in package.rglob("*.py"):
         if path.name == "dataset.py":
             continue
         text = path.read_text(encoding="utf-8")
-        if "from partcraft.dataset" in text or "import dataset" in text:
+        if any(pattern in text for pattern in forbidden):
             offenders.append(str(path.relative_to(package.parent)))
     assert offenders == []
+
+
+def test_runtime_entrypoint_imports_no_dataset_module():
+    repository = Path(__file__).resolve().parents[1]
+    script = (
+        "import sys\n"
+        "import partcraft.pipeline\n"
+        "import partcraft.web.app\n"
+        "assert 'partcraft.dataset' not in sys.modules, "
+        "'the runtime path imported partcraft.dataset'\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=repository,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr
