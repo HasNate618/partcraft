@@ -150,6 +150,15 @@ def test_spec_mismatch_triggers_offline_repair(tmp_path):
     assert teacher.calls == 2
     assert teacher.requests[1]["program"] == plate_program(length=50.0)
 
+    index = read_index(tmp_path)
+    failed, passed = index["attempts"]
+    assert failed["execution_ok"] is True
+    assert failed["spec_status"] == "fail"
+    assert failed["print_ready"] is None
+    assert passed["execution_ok"] is True
+    assert passed["spec_status"] == "pass"
+    assert passed["print_ready"] is True
+
 
 def test_transport_failure_preserves_prior_attempt_and_resumes(tmp_path):
     teacher = ScriptedTeacher(
@@ -262,6 +271,7 @@ def test_curation_json_records_transport_error_and_attempts_survive(tmp_path):
     index = read_index(tmp_path)
     assert index["status"] == "transport_error"
     assert index["complete"] is False
+    assert index["stop_reason"] == "teacher_error"
     assert "quota exhausted" in index["transport_error"]
     assert index["attempt_count"] == 1
     assert len(attempt_lines(tmp_path)) == 1
@@ -273,6 +283,7 @@ def test_curation_json_records_transport_error_and_attempts_survive(tmp_path):
     index = read_index(tmp_path)
     assert index["status"] == "success"
     assert index["complete"] is True
+    assert index["stop_reason"] == "success"
     assert index["transport_error"] is None
     assert "quota exhausted" in index["transport_errors"][0]["error"]
     assert index["attempt_count"] == 2
@@ -291,6 +302,56 @@ def test_completed_resume_returns_stored_result_without_teacher_call(tmp_path):
     assert teacher.calls == calls
     assert second.status == first.status == "success"
     assert len(second.attempts) == 1
+
+
+def test_unexpected_exception_leaves_an_interrupted_resumable_index(tmp_path):
+    teacher = ScriptedTeacher(
+        [
+            plate_program(length=50.0),
+            RuntimeError("unexpected execution failure"),
+            plate_program(),
+        ]
+    )
+
+    with pytest.raises(RuntimeError, match="unexpected execution failure"):
+        curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=3)
+
+    index = read_index(tmp_path)
+    assert index["status"] == "failed"
+    assert index["complete"] is False
+    assert index["stop_reason"] == "interrupted"
+    assert index["attempt_count"] == 1
+    assert len(attempt_lines(tmp_path)) == 1
+    assert teacher.calls == 2
+
+    resumed = curate_case(
+        make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=3, resume=True
+    )
+
+    assert teacher.calls == 3
+    assert [record.attempt for record in resumed.attempts] == [1, 2]
+    assert resumed.status == "success"
+    final_index = read_index(tmp_path)
+    assert final_index["complete"] is True
+    assert final_index["stop_reason"] == "success"
+
+
+def test_resume_refuses_mismatched_spec_provenance(tmp_path):
+    teacher = ScriptedTeacher([plate_program()])
+    curate_case(make_case(plate_spec()), teacher, results_dir=tmp_path, max_attempts=1)
+    calls = teacher.calls
+
+    with pytest.raises(ValueError, match="dev-plate-test.*spec_hash"):
+        curate_case(
+            make_case(plate_spec(L=41.0)),
+            teacher,
+            results_dir=tmp_path,
+            max_attempts=1,
+            resume=True,
+        )
+
+    assert teacher.calls == calls
+    assert len(attempt_lines(tmp_path)) == 1
 
 
 def test_visual_critic_runs_only_after_deterministic_pass(tmp_path):
@@ -380,6 +441,9 @@ def test_artifacts_record_provenance_hashes_and_attempt_history(tmp_path):
     assert index["provenance"]["prompt_hash"] == metadata["prompt_hash"]
     assert index["attempts"][0]["run_id"] == "harness-attempt-1"
     assert index["attempts"][0]["code_hash"] == metadata["code_hash"]
+    assert index["attempts"][0]["execution_ok"] is True
+    assert index["attempts"][0]["spec_status"] == "pass"
+    assert index["attempts"][0]["print_ready"] is True
     assert result.attempts[0].run_id == "harness-attempt-1"
     assert result.curation_path == casing(tmp_path) / "curation.json"
 

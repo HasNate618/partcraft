@@ -347,6 +347,46 @@ def _load_attempts(path: Path) -> list[AttemptRecord]:
     return records
 
 
+def _checkpoint_identity(
+    attempts: Sequence[AttemptRecord], index: dict | None
+) -> dict:
+    """Return the prompt/spec hashes that produced the checkpointed attempts."""
+    provenance = (index or {}).get("provenance") or {}
+    first_metadata = attempts[0].metadata or {}
+    prompt_hash = provenance.get("prompt_hash") or first_metadata.get("prompt_hash")
+    if "spec_hash" in provenance:
+        spec_hash = provenance["spec_hash"]
+    else:
+        spec_hash = first_metadata.get("spec_hash")
+    return {"prompt_hash": prompt_hash, "spec_hash": spec_hash}
+
+
+def _assert_checkpoint_identity(
+    case: Case,
+    attempts: Sequence[AttemptRecord],
+    index: dict | None,
+    prompt_hash: str,
+    spec_hash: str | None,
+) -> None:
+    """Refuse to mix a resumed case with a different prompt or spec."""
+    stored = _checkpoint_identity(attempts, index)
+    for field, expected in (("prompt_hash", prompt_hash), ("spec_hash", spec_hash)):
+        actual = stored[field]
+        if actual != expected:
+            raise ValueError(
+                f"case {case.case_id!r} checkpoint {field} {actual!r} "
+                f"does not match the requested {expected!r}"
+            )
+
+
+def _print_ready(verdict: dict | None) -> bool | None:
+    if isinstance(verdict, dict):
+        ready = verdict.get("print_ready")
+        if isinstance(ready, bool):
+            return ready
+    return None
+
+
 def _index_payload(
     case: Case,
     *,
@@ -377,6 +417,11 @@ def _index_payload(
                 "receipt": str(case_dir / "runs" / record.run_id / "receipt.json"),
                 "code_hash": record.metadata.get("code_hash"),
                 "created_at": record.created_at,
+                "execution_ok": record.execution.ok,
+                "spec_status": (
+                    None if record.spec_check is None else record.spec_check.status
+                ),
+                "print_ready": _print_ready(record.print_verdict),
             }
             for record in attempts
         ],
@@ -507,10 +552,14 @@ def curate_case(
     case_dir = Path(results_dir) / "runs" / case.case_id
     attempts_path = case_dir / ATTEMPTS_FILE
     index_path = case_dir / INDEX_FILE
+    prompt_hash = _sha256_text(case.prompt)
+    spec_hash = None if case.spec is None else _spec_hash(case.spec)
 
     if resume:
         index = _load_index(index_path)
         attempts = _load_attempts(attempts_path)
+        if attempts:
+            _assert_checkpoint_identity(case, attempts, index, prompt_hash, spec_hash)
         if index is not None and index.get("complete"):
             return _result_from_index(case, attempts, index, index_path)
     else:
@@ -522,8 +571,6 @@ def curate_case(
         attempts = []
 
     case_dir.mkdir(parents=True, exist_ok=True)
-    prompt_hash = _sha256_text(case.prompt)
-    spec_hash = None if case.spec is None else _spec_hash(case.spec)
     teacher_settings = _teacher_settings(teacher)
     provenance = {
         "case_id": case.case_id,
@@ -618,8 +665,11 @@ def curate_case(
                 status = "failed"
                 stop_reason = "non_retryable_error"
     finally:
-        final_status = "failed" if status == "running" else status
-        complete = status != "running" and final_status != "transport_error"
+        interrupted = status == "running"
+        final_status = "failed" if interrupted else status
+        complete = not interrupted and final_status != "transport_error"
+        if interrupted:
+            stop_reason = "interrupted"
         _write_index(
             index_path,
             _index_payload(
