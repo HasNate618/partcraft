@@ -1,0 +1,434 @@
+"""Tests for the offline teacher client and repair feedback formatter."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+from partcraft import teacher
+from partcraft.teacher import (
+    TeacherClient,
+    TeacherConfig,
+    TeacherHTTPError,
+    TeacherTransportError,
+    build_system_prompt,
+    format_feedback,
+)
+
+# SHA-256 of the exact SYSTEM text used by the eight-design comparison run at
+# /tmp/teacher-pilot/eight_model_compare.py. The comparison is the reason the
+# prompt is fixed, so the literal text is pinned rather than re-typed here.
+COMPARISON_SYSTEM_SHA256 = "898832fe58cf9db10ad96b404dd672671fc381a867b2edbb9d25ecb22478241d"
+# SHA-256 of SYSTEM + PRINT_CONSTRAINTS from /tmp/teacher-pilot/pilot.py.
+COMPARISON_PRINT_SHA256 = "c060ae6171044a64f067529da959a4d585bc7591f343b440a05ccc9897d3bf8e"
+
+CONTRACT_REMINDER = "exactly one ```python"
+
+
+def fake_response(content: str = "```python\nresult = None\n```") -> dict:
+    return {
+        "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 12, "completion_tokens": 24},
+    }
+
+
+def http_status(status: int, body: str = "provider rejected request") -> TeacherHTTPError:
+    return TeacherHTTPError(status, body)
+
+
+def make_client(**overrides) -> TeacherClient:
+    settings = {"endpoint": "http://test.invalid/v1", "model": "test-model"}
+    settings.update(overrides)
+    return TeacherClient(TeacherConfig(**settings))
+
+
+def test_default_system_prompt_has_no_printer_constraints():
+    prompt = build_system_prompt()
+    for text in ("250 x 210 x 210", "0.4 mm nozzle", "minimum wall", "minimum hole"):
+        assert text not in prompt
+    assert "shrink" not in prompt.lower()
+
+
+def test_default_system_prompt_matches_comparison_run_text():
+    prompt = build_system_prompt()
+    assert hashlib.sha256(prompt.encode()).hexdigest() == COMPARISON_SYSTEM_SHA256
+
+
+def test_print_prompt_is_explicit_opt_in():
+    prompt = build_system_prompt(print_constraints=True)
+    assert "250 x 210 x 210" in prompt
+    # The source wraps this sentence across two lines; normalize the wrap
+    # without changing the verbatim prompt text.
+    assert "Do not silently shrink" in " ".join(prompt.split())
+    assert hashlib.sha256(prompt.encode()).hexdigest() == COMPARISON_PRINT_SHA256
+
+
+def test_print_prompt_extends_default_prompt():
+    assert build_system_prompt(print_constraints=True).startswith(build_system_prompt())
+
+
+def test_execution_feedback_reports_class_stage_line_and_message():
+    text = format_feedback(
+        {
+            "kind": "execution_error",
+            "code": "api_hallucination",
+            "stage": "execute",
+            "line": 12,
+            "message": "Workplane has no attribute 'translate'",
+        }
+    )
+    for fragment in (
+        "api_hallucination",
+        "execute",
+        "12",
+        "Workplane has no attribute 'translate'",
+        CONTRACT_REMINDER,
+    ):
+        assert fragment in text
+
+
+def test_execution_feedback_omits_absent_stage_and_line():
+    text = format_feedback({"kind": "execution_error", "code": "timeout", "message": "too slow"})
+    assert "Stage:" not in text
+    assert "Failing source line:" not in text
+
+
+def test_spec_feedback_names_expected_and_actual():
+    text = format_feedback(
+        {
+            "kind": "spec_mismatch",
+            "failures": [{"name": "cross_bore_height", "expected": 30.0, "actual": 14.17}],
+        }
+    )
+    assert "cross_bore_height" in text
+    assert "expected 30" in text
+    assert "actual 14.17" in text
+    assert CONTRACT_REMINDER in text
+
+
+def test_spec_feedback_lists_every_failed_check():
+    text = format_feedback(
+        {
+            "kind": "spec_mismatch",
+            "failures": [
+                {"name": "bbox z = 60", "expected": 60.0, "actual": 54.0},
+                {"name": "hole count", "expected": 3, "actual": 2},
+            ],
+        }
+    )
+    check_lines = [line for line in text.splitlines() if line.startswith("- ")]
+    assert len(check_lines) == 2
+    assert any("bbox z = 60" in line and "54" in line for line in check_lines)
+    assert any("hole count" in line and "3" in line and "2" in line for line in check_lines)
+
+
+def test_print_feedback_reports_hard_and_stability_warnings():
+    text = format_feedback(
+        {
+            "kind": "print_warning",
+            "hard_warnings": ["minimum measured wall 0.80 mm is below 1.2 mm"],
+            "stability_warnings": ["object is not manifold"],
+        }
+    )
+    assert "0.80" in text
+    assert "object is not manifold" in text
+    assert "must not be shrunk to fit" in text
+    assert CONTRACT_REMINDER in text
+
+
+def test_visual_feedback_is_advisory():
+    text = format_feedback(
+        {"kind": "visual_critique", "text": "the upright looks too thin near the base"}
+    )
+    assert "advisory" in text
+    assert "must not override" in text
+    assert "the upright looks too thin near the base" in text
+    assert CONTRACT_REMINDER in text
+
+
+def test_unknown_feedback_kind_is_rejected():
+    with pytest.raises(ValueError):
+        format_feedback({"kind": "mystery"})
+
+
+def test_complete_sends_previous_program(monkeypatch):
+    client = make_client()
+    captured = {}
+    monkeypatch.setattr(
+        client, "_post", lambda payload: captured.update(payload) or fake_response()
+    )
+    program = "```python\nresult = None\n```"
+    feedback = {
+        "kind": "spec_mismatch",
+        "failures": [{"name": "hole count", "expected": 2, "actual": 1}],
+    }
+
+    response = client.complete("prompt", feedback, program)
+
+    messages = captured["messages"]
+    assert [message["role"] for message in messages] == ["system", "user", "assistant", "user"]
+    assert messages[0]["content"] == build_system_prompt()
+    assert messages[1] == {"role": "user", "content": "prompt"}
+    assert messages[2] == {"role": "assistant", "content": program}
+    assert messages[3]["content"] == format_feedback(feedback)
+    assert response.content == "```python\nresult = None\n```"
+    assert response.usage == {"prompt_tokens": 12, "completion_tokens": 24}
+    assert response.finish_reason == "stop"
+    assert response.seed_sent is True
+    assert response.latency_s >= 0
+
+
+def test_complete_without_program_has_no_assistant_turn(monkeypatch):
+    client = make_client()
+    captured = {}
+    monkeypatch.setattr(
+        client, "_post", lambda payload: captured.update(payload) or fake_response()
+    )
+    client.complete("prompt", None)
+    assert [message["role"] for message in captured["messages"]] == ["system", "user"]
+
+
+def test_complete_uses_print_prompt_when_configured(monkeypatch):
+    client = make_client(print_constraints=True)
+    captured = {}
+    monkeypatch.setattr(
+        client, "_post", lambda payload: captured.update(payload) or fake_response()
+    )
+    client.complete("prompt", None)
+    assert "250 x 210 x 210" in captured["messages"][0]["content"]
+
+
+def test_complete_defaults_missing_usage_and_finish_reason(monkeypatch):
+    client = make_client()
+    monkeypatch.setattr(client, "_post", lambda payload: {"choices": [{"message": {}}]})
+    response = client.complete("prompt", None)
+    assert response.content == ""
+    assert response.usage == {}
+    assert response.finish_reason is None
+
+
+def test_complete_sends_configured_sampling_fields(monkeypatch):
+    client = make_client(temperature=0.5, seed=7, max_tokens=99, reasoning_effort="low")
+    captured = {}
+    monkeypatch.setattr(
+        client, "_post", lambda payload: captured.update(payload) or fake_response()
+    )
+    client.complete("prompt", None)
+    assert captured["model"] == "test-model"
+    assert captured["temperature"] == 0.5
+    assert captured["seed"] == 7
+    assert captured["max_tokens"] == 99
+    assert captured["reasoning_effort"] == "low"
+
+
+def test_400_drops_reasoning_effort_then_seed(monkeypatch):
+    client = make_client(reasoning_effort="low")
+    monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.0)
+    seen = []
+
+    def post(payload):
+        seen.append(dict(payload))
+        if len(seen) == 1:
+            raise http_status(400, "reasoning_effort is not supported")
+        if len(seen) == 2:
+            raise http_status(400, "seed is not supported")
+        return fake_response()
+
+    monkeypatch.setattr(client, "_post", post)
+    response = client.complete("prompt", None)
+
+    assert len(seen) == 3
+    assert "reasoning_effort" in seen[0]
+    assert "reasoning_effort" not in seen[1] and "seed" in seen[1]
+    assert "reasoning_effort" not in seen[2] and "seed" not in seen[2]
+    assert response.seed_sent is False
+
+
+def test_400_without_reasoning_drops_seed(monkeypatch):
+    client = make_client()
+    seen = []
+
+    def post(payload):
+        seen.append(dict(payload))
+        if len(seen) == 1:
+            raise http_status(400, "seed is not supported")
+        return fake_response()
+
+    monkeypatch.setattr(client, "_post", post)
+    response = client.complete("prompt", None)
+
+    assert len(seen) == 2
+    assert "seed" in seen[0] and "seed" not in seen[1]
+    assert response.seed_sent is False
+
+
+def test_400_without_optional_fields_is_not_retried(monkeypatch):
+    client = make_client(seed=None)
+    calls = []
+
+    def post(payload):
+        calls.append(payload)
+        raise http_status(400, "bad request")
+
+    monkeypatch.setattr(client, "_post", post)
+    with pytest.raises(TeacherHTTPError) as caught:
+        client.complete("prompt", None)
+    assert caught.value.status == 400
+    assert len(calls) == 1
+
+
+def test_transport_retry_calls_post_three_times(monkeypatch):
+    client = make_client()
+    monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.0)
+    calls = []
+
+    def flaky(payload):
+        calls.append(payload)
+        if len(calls) < 3:
+            raise urllib.error.URLError("temporary transport failure")
+        return fake_response()
+
+    monkeypatch.setattr(client, "_post", flaky)
+    assert client.complete("prompt", None).content
+    assert len(calls) == 3
+
+
+def test_exhausted_transport_failure_raises_without_credentials(monkeypatch):
+    client = make_client()
+    monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.0)
+    calls = []
+
+    def failing(payload):
+        calls.append(payload)
+        raise urllib.error.URLError("connection refused")
+
+    monkeypatch.setattr(client, "_post", failing)
+    with pytest.raises(TeacherTransportError) as caught:
+        client.complete("prompt", None)
+
+    text = str(caught.value).lower()
+    assert "connection refused" in text
+    assert len(calls) == 3
+    for secret in ("authorization", "x-bf-vk", "api-key", "bearer"):
+        assert secret not in text
+
+
+def test_exhausted_server_error_carries_status_and_body(monkeypatch):
+    client = make_client()
+    monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.0)
+    calls = []
+
+    def failing(payload):
+        calls.append(payload)
+        raise http_status(503, "upstream model unavailable")
+
+    monkeypatch.setattr(client, "_post", failing)
+    with pytest.raises(TeacherHTTPError) as caught:
+        client.complete("prompt", None)
+
+    assert caught.value.status == 503
+    assert "upstream model unavailable" in caught.value.body
+    assert len(calls) == 3
+
+
+def test_429_is_not_retried(monkeypatch):
+    client = make_client()
+    monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.0)
+    calls = []
+
+    def limited(payload):
+        calls.append(payload)
+        raise http_status(429, "quota exhausted")
+
+    monkeypatch.setattr(client, "_post", limited)
+    with pytest.raises(TeacherHTTPError) as caught:
+        client.complete("prompt", None)
+    assert caught.value.status == 429
+    assert len(calls) == 1
+
+
+def test_post_truncates_error_body_and_never_returns_headers(monkeypatch):
+    client = make_client()
+    body = "x" * 1000
+    request_headers = {
+        "Authorization": "Bearer sk-secret-value",
+        "x-bf-vk": "vk-secret-value",
+    }
+
+    def failing_urlopen(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 500, "boom", request_headers, io.BytesIO(body.encode())
+        )
+
+    monkeypatch.setattr(teacher.urllib.request, "urlopen", failing_urlopen)
+    with pytest.raises(TeacherHTTPError) as caught:
+        client._post({"model": "test-model"})
+
+    assert caught.value.status == 500
+    assert len(caught.value.body) == 400
+    assert "sk-secret-value" not in str(caught.value)
+    assert "vk-secret-value" not in str(caught.value)
+
+
+def test_post_sends_only_json_content_type(monkeypatch):
+    client = make_client()
+    captured = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps(fake_response()).encode()
+
+    def fake_urlopen(request, timeout):
+        captured["request"] = request
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(teacher.urllib.request, "urlopen", fake_urlopen)
+    assert client._post({"model": "test-model"})["choices"]
+
+    headers = {key.lower(): value for key, value in captured["request"].header_items()}
+    assert headers == {"content-type": "application/json"}
+    assert captured["timeout"] == 1200
+
+
+def test_client_uses_chat_completions_path():
+    client = make_client(endpoint="http://test.invalid/v1")
+    assert client._url == "http://test.invalid/v1/chat/completions"
+    full = make_client(endpoint="http://test.invalid/v1/chat/completions")
+    assert full._url == "http://test.invalid/v1/chat/completions"
+
+
+def test_import_opens_no_network_connection():
+    repository = Path(__file__).resolve().parents[1]
+    # Patch connection methods, not the socket class: importing urllib.request
+    # imports ssl, which subclasses socket.socket.
+    script = (
+        "import socket\n"
+        "def deny(*args, **kwargs):\n"
+        "    raise AssertionError('network access during import')\n"
+        "socket.socket.connect = deny\n"
+        "socket.socket.connect_ex = deny\n"
+        "socket.create_connection = deny\n"
+        "import partcraft.teacher\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=repository,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert completed.returncode == 0, completed.stderr
