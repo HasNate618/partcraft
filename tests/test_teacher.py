@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import subprocess
@@ -402,6 +403,66 @@ def test_post_sends_only_json_content_type(monkeypatch):
     headers = {key.lower(): value for key, value in captured["request"].header_items()}
     assert headers == {"content-type": "application/json"}
     assert captured["timeout"] == 1200
+
+
+def test_incomplete_read_is_a_retried_transport_error(monkeypatch):
+    client = make_client()
+    monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.0)
+    calls = []
+
+    class TruncatedResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            raise http.client.IncompleteRead(b"partial-body", 4096)
+
+    def fake_urlopen(request, timeout):
+        calls.append(request.full_url)
+        return TruncatedResponse()
+
+    monkeypatch.setattr(teacher.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(TeacherTransportError) as caught:
+        client.complete("prompt", None)
+
+    assert len(calls) == 3
+    text = str(caught.value).lower()
+    assert "more expected" in text
+    for secret in ("authorization", "x-bf-vk", "bearer", "sk-"):
+        assert secret not in text
+
+
+def test_invalid_json_body_is_a_retried_transport_error(monkeypatch):
+    client = make_client()
+    monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.0)
+    calls = []
+
+    class BadJsonResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b"{not json"
+
+    def fake_urlopen(request, timeout):
+        calls.append(request.full_url)
+        return BadJsonResponse()
+
+    monkeypatch.setattr(teacher.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(TeacherTransportError) as caught:
+        client.complete("prompt", None)
+
+    assert len(calls) == 3
+    text = str(caught.value).lower()
+    assert "invalid json response" in text
+    for secret in ("authorization", "x-bf-vk", "bearer", "sk-"):
+        assert secret not in text
 
 
 def test_client_uses_chat_completions_path():

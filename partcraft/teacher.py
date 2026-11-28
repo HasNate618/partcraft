@@ -7,6 +7,7 @@ opt-in so the default prompt never asks the model to fit a printer bed.
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -226,18 +227,17 @@ class TeacherClient:
         if feedback is not None:
             messages.append({"role": "user", "content": format_feedback(feedback)})
         variants = _payload_variants(self._payload(messages))
-        last: TeacherHTTPError | None = None
-        for variant in variants:
+        for variant in variants[:-1]:
             try:
                 reply, latency = self._post_with_retries(variant)
             except TeacherHTTPError as exc:
-                if exc.status == 400 and variant is not variants[-1]:
-                    last = exc
+                if exc.status == 400:
                     continue
                 raise
             return _response(reply, latency, seed_sent="seed" in variant)
-        assert last is not None
-        raise last
+        final = variants[-1]
+        reply, latency = self._post_with_retries(final)
+        return _response(reply, latency, seed_sent="seed" in final)
 
     def _payload(self, messages: list[dict]) -> dict:
         payload = {
@@ -256,9 +256,8 @@ class TeacherClient:
         last: Exception | None = None
         retryable = (
             TeacherTransportError,
-            urllib.error.URLError,
-            TimeoutError,
-            ConnectionError,
+            OSError,
+            http.client.HTTPException,
             json.JSONDecodeError,
         )
         for attempt in range(_POST_ATTEMPTS):
@@ -275,7 +274,6 @@ class TeacherClient:
                 return reply, time.monotonic() - started
             if attempt + 1 < _POST_ATTEMPTS:
                 time.sleep(_RETRY_BACKOFF_S * (attempt + 1))
-        assert last is not None
         if isinstance(last, TeacherError):
             raise last
         raise TeacherTransportError(
@@ -301,6 +299,10 @@ class TeacherClient:
         except urllib.error.URLError as exc:
             raise TeacherTransportError(f"transport failure: {exc.reason}") from None
         except (TimeoutError, ConnectionError) as exc:
+            raise TeacherTransportError(f"transport failure: {exc}") from None
+        except http.client.HTTPException as exc:
+            raise TeacherTransportError(f"transport failure: {exc}") from None
+        except OSError as exc:
             raise TeacherTransportError(f"transport failure: {exc}") from None
         try:
             return json.loads(raw)
