@@ -26,7 +26,14 @@ from typing import Protocol
 
 from partcraft.checking import Check, SpecCheck, check_spec
 from partcraft.contract import OutputContractError, extract_program
-from partcraft.evaluation import Case, load_cases, validate_cases
+from partcraft.evaluation import (
+    Case,
+    build_pilot_plan,
+    load_cases,
+    load_pilot_records,
+    validate_cases,
+    write_pilot_report,
+)
 from partcraft.executor import ExecutionResult
 from partcraft.pipeline import run_program, slice_existing_run
 from partcraft.retry import RETRYABLE
@@ -702,12 +709,12 @@ def curate_case(
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="curate_dataset",
-        description="Curate development cases with a checkpointed teacher repair loop.",
+        description="Curate development cases, print the pilot plan, or write the pilot report.",
     )
-    parser.add_argument("--cases", type=Path, required=True, help="JSONL case file.")
-    parser.add_argument("--results-dir", type=Path, required=True, help="Curation root directory.")
-    parser.add_argument("--model", required=True, help="Teacher model identifier.")
-    parser.add_argument("--endpoint", required=True, help="OpenAI-compatible endpoint.")
+    parser.add_argument("--cases", type=Path, help="JSONL case file.")
+    parser.add_argument("--results-dir", type=Path, help="Curation root directory.")
+    parser.add_argument("--model", help="Teacher model identifier.")
+    parser.add_argument("--endpoint", help="OpenAI-compatible endpoint.")
     parser.add_argument("--resume", action="store_true", help="Continue interrupted cases.")
     parser.add_argument("--max-attempts", type=int, default=3, help="Attempts per case.")
     parser.add_argument("--temperature", type=float, default=0.2)
@@ -719,12 +726,60 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Opt in to printer guidance in the teacher prompt.",
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--pilot-plan",
+        action="store_true",
+        help="Print the deterministic 100-request pilot plan and exit.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print the pilot plan without constructing a teacher and exit.",
+    )
+    parser.add_argument(
+        "--pilot-report",
+        action="store_true",
+        help="Write summary.json and measured Markdown tables from pilot results.",
+    )
+    parser.add_argument("--summary-out", type=Path, default=None)
+    parser.add_argument("--doc-out", type=Path, default=None)
+    args = parser.parse_args(argv)
+    if args.pilot_report:
+        for name, attr in (("--cases", "cases"), ("--results-dir", "results_dir")):
+            if getattr(args, attr) is None:
+                parser.error(f"{name} is required with --pilot-report")
+    elif not (args.pilot_plan or args.dry_run):
+        for name, attr in (
+            ("--cases", "cases"),
+            ("--results-dir", "results_dir"),
+            ("--model", "model"),
+            ("--endpoint", "endpoint"),
+        ):
+            if getattr(args, attr) is None:
+                parser.error(f"the following arguments are required: {name}")
+    return args
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the curation loop over one case file and return a process status."""
+    """Run the curation loop, print the pilot plan, or write the pilot report."""
     args = _parse_args(argv)
+    if args.pilot_plan or args.dry_run:
+        print(json.dumps(build_pilot_plan(), indent=2, sort_keys=True))
+        return 0
+    if args.pilot_report:
+        cases = load_cases(args.cases)
+        validate_cases(cases)
+        records = load_pilot_records(args.results_dir, cases)
+        summary_path = args.summary_out or args.results_dir / "summary.json"
+        doc_path = args.doc_out or Path("docs/research/teacher-pilot.md")
+        summary = write_pilot_report(
+            records,
+            summary_path=summary_path,
+            doc_path=doc_path,
+        )
+        print(f"pilot report: gate_passed={summary['gate_passed']} -> {summary_path}")
+        return 0
+
     cases = load_cases(args.cases)
     validate_cases(cases)
     teacher = TeacherClient(

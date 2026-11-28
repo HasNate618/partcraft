@@ -1,4 +1,4 @@
-"""Thin command-line entry point for the checkpointed curation loop."""
+"""Thin command-line entry point for curation, pilot planning, and reporting."""
 
 from __future__ import annotations
 
