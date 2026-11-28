@@ -11,7 +11,7 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-PROFILE_PATH = Path(__file__).with_name("profiles") / "stark-default.ini"
+PROFILE_PATH = Path(__file__).with_name("profiles") / "partcraft-default.ini"
 
 PART_ROLES = {
     "Perimeter",
@@ -160,6 +160,30 @@ def parse_summary(text: str) -> dict:
     }
 
 
+def parse_stability_warnings(text: str) -> list[str]:
+    """Extract issue names from PrusaSlicer's print-stability warning block."""
+    lines = text.splitlines()
+    warnings: list[str] = []
+    in_block = False
+    for raw_line in lines:
+        line = raw_line.strip()
+        lowered = line.lower()
+        if "detected print stability issues" in lowered:
+            in_block = True
+            continue
+        if not in_block:
+            continue
+        if lowered.startswith("consider enabling supports"):
+            break
+        if not line or lowered.endswith(".stl"):
+            continue
+        for issue in line.split(","):
+            issue = issue.strip()
+            if issue and issue not in warnings:
+                warnings.append(issue)
+    return warnings
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -180,7 +204,7 @@ def slice_stl(stl_path: Path, output_gcode: Path, *, timeout_s: int = 120) -> di
     if executable is None:
         raise RuntimeError("prusa-slicer is not on PATH; enter `nix-shell shell.nix`")
     output_gcode.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="stark-slicer-") as directory:
+    with tempfile.TemporaryDirectory(prefix="partcraft-slicer-") as directory:
         config_home = Path(directory)
         command = [
             executable,
@@ -223,16 +247,22 @@ def judge_print(stl_path: Path, dfam: dict, output_gcode: Path) -> dict:
     metrics = parse_gcode(output_gcode.read_text()) if gcode_exists else {}
     summary = parse_summary(output_gcode.read_text()) if gcode_exists else {}
     warnings.extend(summary.get("warnings", []))
+    stability_warnings = []
     for stream_name in ("stdout", "stderr"):
         for line in sliced[stream_name].splitlines():
             if "outside of the print volume" in line.lower():
                 warnings.append(line.strip())
+        for issue in parse_stability_warnings(sliced[stream_name]):
+            if issue not in stability_warnings:
+                stability_warnings.append(issue)
+    warnings.extend(f"PrusaSlicer stability: {issue}" for issue in stability_warnings)
 
     return {
         "print_ready": (
             sliced["returncode"] == 0 and gcode_exists and dfam.get("dfam_pass", False)
         ) and not warnings,
         "hard_warnings": warnings,
+        "stability_warnings": stability_warnings,
         "gcode_bytes": output_gcode.stat().st_size if gcode_exists else 0,
         "dfam": dfam,
         "metrics": metrics,

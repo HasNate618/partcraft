@@ -3,9 +3,9 @@ from pathlib import Path
 
 import cadquery as cq
 
-from harness.executor import execute
-from harness.measure import measure_solid
-from harness.render import render_labelled_svg
+from partcraft.executor import execute
+from partcraft.measure import measure_solid
+from partcraft.render import render_labelled_svg
 
 SVG_NS = {"svg": "http://www.w3.org/2000/svg"}
 

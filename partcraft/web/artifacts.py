@@ -61,5 +61,5 @@ def sanitize_receipt(receipt: dict, run_id: str, results_dir: Path) -> dict:
     for field in ("stdout", "stderr"):
         if isinstance(slicer.get(field), str) and roots:
             pattern = "|".join(re.escape(root) for root in roots)
-            slicer[field] = re.sub(pattern, "[stark-results]", slicer[field])
+            slicer[field] = re.sub(pattern, "[partcraft-results]", slicer[field])
     return safe

@@ -2,10 +2,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MODEL_PORT="${STARK_LIVE_MODEL_PORT:-8778}"
-API_PORT="${STARK_LIVE_API_PORT:-8779}"
+MODEL_PORT="${PARTCRAFT_LIVE_MODEL_PORT:-8778}"
+API_PORT="${PARTCRAFT_LIVE_API_PORT:-8779}"
 BASE="http://127.0.0.1:${API_PORT}"
-TIMEOUT_MS="${STARK_LIVE_SMOKE_TIMEOUT_MS:-120000}"
+TIMEOUT_MS="${PARTCRAFT_LIVE_SMOKE_TIMEOUT_MS:-120000}"
 TMP="$(mktemp -d)"
 PIDS=()
 
@@ -22,10 +22,11 @@ cd "${ROOT}"
 python3 scripts/fake-model-server.py --port "${MODEL_PORT}" >"${TMP}/model.log" 2>&1 &
 PIDS+=("$!")
 
-STARK_RESULTS_DIR="${TMP}/results" \
-STARK_MODEL_BASE_URL="http://127.0.0.1:${MODEL_PORT}/v1" \
-STARK_MODEL="fake-cad-model" \
-nix develop -c uv run uvicorn harness.web.app:create_app \
+PARTCRAFT_RESULTS_DIR="${TMP}/results" \
+PARTCRAFT_MODEL_BASE_URL="http://127.0.0.1:${MODEL_PORT}/v1" \
+PARTCRAFT_MODEL="fake-cad-model" \
+PARTCRAFT_MODEL_LABEL="Fake CAD Model" \
+nix develop -c uv run uvicorn partcraft.web.app:create_app \
   --factory --host 127.0.0.1 --port "${API_PORT}" \
   >"${TMP}/api.log" 2>&1 &
 PIDS+=("$!")
@@ -226,7 +227,7 @@ class CdpClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`CDP command timed out: ${method}`));
-      }, 15000);
+      }, 30000);
       this.pending.set(id, { resolve, reject, timer });
       this.socket.send(JSON.stringify(payload));
     });
@@ -277,18 +278,23 @@ async function snapshot(cdp, sessionId) {
     const exportStep = document.getElementById('exportStepBtn');
     return {
       mode: document.body.dataset.dashboardMode || '',
+      brand: document.querySelector('.brand-name')?.textContent || '',
+      modelLabel: document.getElementById('sidebarModel')?.textContent || '',
+      subtitle: document.querySelector('.brand-subtitle')?.textContent || '',
       ready: document.body.dataset.dashboardReady === 'true' && window.__dashboardReady === true,
       partName: document.getElementById('partName').textContent,
       partMeta: document.getElementById('partMeta').textContent,
       status: document.getElementById('viewportStatus').textContent,
       checks: document.getElementById('partChecks').textContent,
       measuredBbox: document.getElementById('geometryFacts').dataset.measuredBbox || '',
-      judgeMessage: document.getElementById('judgeMessage')?.textContent || [...document.querySelectorAll('#chatScroll .message.stark .bubble')].at(-1)?.textContent || '',
+      judgeMessage: document.getElementById('judgeMessage')?.textContent || [...document.querySelectorAll('#chatScroll .message.assistant .bubble')].at(-1)?.textContent || '',
       judgeSlicer: document.getElementById('judgeSlicerStatus')?.textContent || '',
       judgePrintTime: document.getElementById('judgePrintTime')?.textContent || '',
       printTime: document.getElementById('viewportPrintTime')?.textContent || '',
       viewerError: document.getElementById('viewerError')?.textContent || '',
       chat: [...document.querySelectorAll('#chatScroll .bubble')].map((node) => node.textContent).join('\\n'),
+      assistantBubbles: document.querySelectorAll('#chatScroll .message.assistant .bubble').length,
+      assistantLabels: [...document.querySelectorAll('#chatScroll .message.assistant .who')].map((node) => node.textContent),
       measuring: document.querySelectorAll('#chatScroll .measuring').length,
       sliceDisabled: slice.disabled,
       sliceLabel: slice.querySelector('span').textContent,
@@ -297,6 +303,7 @@ async function snapshot(cdp, sessionId) {
       activeRun: document.querySelector('#sessionList .session.active')?.dataset.runId || '',
       activeRuns: document.querySelectorAll('#sessionList .session.active').length,
       sessions: [...document.querySelectorAll('#sessionList .session')].map((node) => node.dataset.runId),
+      sidebarTitles: [...document.querySelectorAll('#sessionList .session .name')].map((node) => node.textContent),
       sidebarStatuses: [...document.querySelectorAll('#sessionList .session .sub span:last-child')].map((node) => node.textContent),
     };
   })()`);
@@ -384,6 +391,78 @@ async function waitForRun(cdp, pass, runId, label) {
   throw new Error(`Timed out waiting for ${label}: ${JSON.stringify(lastState)}`);
 }
 
+async function modelSettingsPass(cdp) {
+  const pass = await createPass(cdp, { url: `${base}/`, mockNetwork: false });
+  await waitFor(async () => {
+    throwIfErrors(pass);
+    const state = await snapshot(cdp, pass.sessionId);
+    return state?.mode === 'live';
+  }, 'model settings dashboard startup', timeoutMs);
+  const initial = await evaluate(cdp, pass.sessionId, `({
+    brandMark: Boolean(document.querySelector('.brand-mark')),
+    subtitle: Boolean(document.querySelector('.brand-subtitle')),
+    settingsVisible: !document.getElementById('modelSettingsBtn').hidden,
+  })`);
+  assert(!initial.brandMark && !initial.subtitle && initial.settingsVisible,
+    `Sidebar cleanup or settings entry failed: ${JSON.stringify(initial)}`);
+
+  await click(cdp, pass.sessionId, '#modelSettingsBtn');
+  await waitFor(() => evaluate(cdp, pass.sessionId, `document.getElementById('modelSettingsDialog').open`),
+    'model settings dialog');
+  await waitFor(() => evaluate(cdp, pass.sessionId,
+    `document.getElementById('modelOptions').options.length > 0`), 'provider model list');
+  await evaluate(cdp, pass.sessionId, `(() => {
+    document.getElementById('modelApiKey').value = 'smoke-secret';
+    document.getElementById('modelApiKey').dispatchEvent(new Event('input', { bubbles: true }));
+    document.getElementById('modelSettingsForm').requestSubmit();
+  })()`);
+  await waitFor(() => evaluate(cdp, pass.sessionId,
+    `!document.getElementById('modelSettingsDialog').open && document.getElementById('sidebarModel').textContent === 'fake-cad-model'`),
+    'model settings save');
+  const savedResponse = await fetch(`${base}/api/settings`);
+  const savedText = await savedResponse.text();
+  const saved = JSON.parse(savedText);
+  assert(saved.model === 'fake-cad-model' && saved.api_key_configured === true,
+    `Saved model settings were incorrect: ${savedText}`);
+  assert(!savedText.includes('smoke-secret'), 'Settings API disclosed the API key');
+  const settingsPath = path.join(fixtures, 'results', 'dashboard-settings.json');
+  const stored = fs.readFileSync(settingsPath, 'utf8');
+  assert(!stored.includes('smoke-secret'), 'API key was persisted to disk');
+  assert((fs.statSync(settingsPath).mode & 0o777) === 0o600,
+    'Model settings file permissions were not restricted');
+
+  await click(cdp, pass.sessionId, '#modelSettingsBtn');
+  await waitFor(() => evaluate(cdp, pass.sessionId, `document.getElementById('modelSettingsDialog').open`),
+    'model settings reopen');
+  await waitFor(() => evaluate(cdp, pass.sessionId,
+    `document.getElementById('modelSettingsStatus').dataset.tone === 'ok' && !document.getElementById('refreshModels').disabled`),
+    'reopened model settings refresh');
+  await evaluate(cdp, pass.sessionId, `(() => {
+    window.__modelEndpoint = document.getElementById('modelEndpoint').value;
+    document.getElementById('modelEndpoint').value = 'http://127.0.0.1:1/v1';
+    document.getElementById('refreshModels').click();
+  })()`);
+  await waitFor(() => evaluate(cdp, pass.sessionId,
+    `document.getElementById('modelSettingsStatus').dataset.tone === 'fail' && document.getElementById('modelSettingsStatus').textContent.includes('manually')`),
+    'manual model fallback');
+  await evaluate(cdp, pass.sessionId, `(() => {
+    document.getElementById('modelEndpoint').value = window.__modelEndpoint;
+    document.getElementById('modelId').value = 'fake-cad-model';
+    document.getElementById('clearApiKey').click();
+    document.getElementById('modelSettingsForm').requestSubmit();
+  })()`);
+  await waitFor(() => evaluate(cdp, pass.sessionId, `!document.getElementById('modelSettingsDialog').open`),
+    'API key clear save');
+  const clearedResponse = await fetch(`${base}/api/settings`);
+  const cleared = await clearedResponse.json();
+  assert(cleared.api_key_configured === false, 'Clear key did not remove the in-memory key');
+  assert(!fs.readFileSync(settingsPath, 'utf8').includes('smoke-secret'),
+    'Clearing the key left it on disk');
+  throwIfErrors(pass);
+  console.log('CDP model settings pass: sidebar cleanup, provider selector, memory-only key, persistence, and manual fallback verified');
+  await cdp.send('Target.closeTarget', { targetId: pass.targetId });
+}
+
 async function unmockedSubmissionPass(cdp) {
   const content = 'unmocked browser cube submission';
   const pass = await createPass(cdp, { url: `${base}/`, mockNetwork: false });
@@ -392,6 +471,21 @@ async function unmockedSubmissionPass(cdp) {
     const state = await snapshot(cdp, pass.sessionId);
     return state?.mode === 'live';
   }, 'unmocked live dashboard startup', timeoutMs);
+  await evaluate(cdp, pass.sessionId, `(() => {
+    window.__streamSnapshots = [];
+    const chat = document.getElementById('chatScroll');
+    window.__streamObserver?.disconnect();
+    window.__streamObserver = new MutationObserver(() => {
+      const tokens = chat.querySelector('.stream-tokens');
+      if (tokens?.textContent) {
+        window.__streamSnapshots.push({
+          text: tokens.textContent,
+          assistants: chat.querySelectorAll('.message.assistant .bubble').length,
+        });
+      }
+    });
+    window.__streamObserver.observe(chat, { childList: true, subtree: true, characterData: true });
+  })()`);
   await evaluate(cdp, pass.sessionId,
     `document.getElementById('composerInput').value = ${JSON.stringify(content)}`);
   await click(cdp, pass.sessionId, '#sendBtn');
@@ -409,7 +503,7 @@ async function unmockedSubmissionPass(cdp) {
   const runId = pass.sseEvents.find((event) => event.run_id)?.run_id;
   assert(runId, 'Real SSE events did not identify the browser-created run');
   const stages = pass.sseEvents.filter((event) => event.run_id === runId).map((event) => event.stage);
-  for (const stage of ['queued', 'generating', 'executing', 'completed']) {
+  for (const stage of ['queued', 'generating', 'delta', 'executing', 'completed']) {
     assert(stages.includes(stage), `Real SSE omitted ${stage}: ${stages.join(', ')}`);
   }
   assert(stages.indexOf('generating') < stages.indexOf('executing')
@@ -417,10 +511,27 @@ async function unmockedSubmissionPass(cdp) {
     `Real SSE stages were out of order: ${stages.join(', ')}`);
   await waitForRun(cdp, pass, runId, 'unmocked browser-created geometry');
   const state = await snapshot(cdp, pass.sessionId);
+  assert(state.brand === 'PartCraft', `Wrong dashboard brand: ${state.brand}`);
+  assert(state.modelLabel === 'Fake CAD Model', `Model label did not come from health: ${state.modelLabel}`);
+  assert(state.subtitle === '', `Sidebar subtitle should be removed: ${state.subtitle}`);
   assert(state.chat.includes(content) && state.chat.includes('Generated part.step'),
     `Real submission did not update chat through completion: ${JSON.stringify(state)}`);
   assert(state.measuring === 0 && state.sliceLabel === 'Slice' && !state.sliceDisabled,
     'Real submission did not finish measuring with Slice available');
+  assert(state.assistantBubbles === 1,
+    `Completed turn rendered duplicate assistant bubbles: ${JSON.stringify(state)}`);
+  assert(state.assistantLabels.length === 1 && state.assistantLabels[0] === 'Fake CAD Model',
+    `Assistant label did not use the model name: ${JSON.stringify(state.assistantLabels)}`);
+  const streamSnapshots = await evaluate(cdp, pass.sessionId, `window.__streamSnapshots`);
+  assert(streamSnapshots.length > 0 && streamSnapshots.every((entry) => entry.assistants === 1),
+    `Model tokens did not stream into one assistant bubble: ${JSON.stringify(streamSnapshots)}`);
+  await waitFor(async () => {
+    const current = await snapshot(cdp, pass.sessionId);
+    return current?.sidebarTitles.includes('20 mm cube');
+  }, 'async session naming sidebar update', timeoutMs);
+  const namedState = await snapshot(cdp, pass.sessionId);
+  assert(namedState.sidebarTitles.includes('20 mm cube'),
+    `Async session naming did not update the sidebar: ${JSON.stringify(namedState.sidebarTitles)}`);
   assert(state.exportHref === `/api/runs/${runId}/artifacts/part.step`,
     'Real completion did not expose the run-scoped STEP export');
   const detail = await (await fetch(`${base}/api/runs/${runId}`)).json();
@@ -453,11 +564,16 @@ async function unmockedModelFailurePass(cdp) {
     `Fake-model failure produced unexpected SSE stages: ${stages.join(', ')}`);
   assert(stages.indexOf('generating') < stages.indexOf('failed'),
     `Fake-model failure stages were out of order: ${stages.join(', ')}`);
-  await waitFor(async () => {
+  const failureDeadline = Date.now() + timeoutMs;
+  let failureState;
+  while (Date.now() < failureDeadline) {
     throwIfErrors(pass);
-    const state = await snapshot(cdp, pass.sessionId);
-    return state?.status === 'run failed' && state.checks.includes('model_empty_response');
-  }, 'real failed receipt rendering', timeoutMs);
+    failureState = await snapshot(cdp, pass.sessionId);
+    if (failureState?.status === 'run failed' && failureState.checks.includes('model_empty_response')) break;
+    await sleep(100);
+  }
+  assert(failureState?.status === 'run failed' && failureState.checks.includes('model_empty_response'),
+    `Real failed receipt did not render: ${JSON.stringify(failureState)}`);
   const state = await snapshot(cdp, pass.sessionId);
   assert(state.checks.includes('model_empty_response') && state.checks.includes('generate'),
     `Failed receipt omitted its real code/stage: ${JSON.stringify(state)}`);
@@ -518,11 +634,14 @@ async function initialSliceFinalityPass(cdp) {
   throwIfErrors(pass);
 
   const events = pass.sseEvents.filter((event) => event.run_id === runId);
-  const stages = events.map((event) => event.stage);
+  const stages = events.filter((event) => event.stage !== 'delta').map((event) => event.stage);
+  assert(events.some((event) => event.stage === 'delta'),
+    'Initial slice SSE omitted streamed model output');
   assert(JSON.stringify(stages) === JSON.stringify([
     'queued', 'generating', 'executing', 'completed', 'slicing', 'completed',
   ]), `Initial slice SSE stages were out of order: ${stages.join(', ')}`);
-  assert(events[3].terminal === false && events[5].terminal === true,
+  const finalityEvents = events.filter((event) => event.stage !== 'delta');
+  assert(finalityEvents[3].terminal === false && finalityEvents[5].terminal === true,
     `Initial slice SSE had incorrect finality: ${JSON.stringify(events)}`);
   assert(requestCount(pass, `/api/runs/${runId}/events`) === 1,
     'Initial slice SSE closed or reconnected after non-terminal generation completion');
@@ -1232,6 +1351,7 @@ async function runAll() {
   await newPartDuringLoadPass(cdp);
   await detailErrorIsolationPass(cdp);
   await receiptlessFailurePass(cdp);
+  await modelSettingsPass(cdp);
   cdp.socket.close();
 }
 

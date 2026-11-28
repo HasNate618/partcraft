@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from harness.receipt import dump_evidence
+from partcraft.receipt import dump_evidence
 
 
 def main() -> None:

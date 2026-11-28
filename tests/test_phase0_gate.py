@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from harness.executor import execute
-from harness.pipeline import run_program
-from harness.receipt import dump_evidence
-from harness.retry import execute_with_retry
+from partcraft.executor import execute
+from partcraft.pipeline import run_program
+from partcraft.receipt import dump_evidence
+from partcraft.retry import execute_with_retry
 
 FIXTURES = Path(__file__).parent / "fixtures"
 GOOD = sorted((FIXTURES / "good").glob("*.py"))

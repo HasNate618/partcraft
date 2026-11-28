@@ -2,8 +2,14 @@ import math
 
 import pytest
 
-from harness.executor import execute
-from harness.print_judge import extrusion_roles, judge_print, parse_gcode, parse_summary
+from partcraft.executor import execute
+from partcraft.print_judge import (
+    extrusion_roles,
+    judge_print,
+    parse_gcode,
+    parse_stability_warnings,
+    parse_summary,
+)
 
 
 def test_absolute_extrusion_is_grouped_by_role():
@@ -88,10 +94,10 @@ def test_judge_requires_both_clean_slice_and_dfam_pass(tmp_path, monkeypatch):
         "M82\nG92 E0\n;TYPE:Perimeter\nG1 X1 Y1 E1\n"
     )
     monkeypatch.setattr(
-        "harness.print_judge.slice_stl",
+        "partcraft.print_judge.slice_stl",
         lambda *a, **k: {"returncode": 0, "stdout": "", "stderr": ""},
     )
-    monkeypatch.setattr("harness.print_judge.slicer_version", lambda: "PrusaSlicer-test")
+    monkeypatch.setattr("partcraft.print_judge.slicer_version", lambda: "PrusaSlicer-test")
     passing = {"dfam_pass": True, "hard_warnings": []}
     failed = {"dfam_pass": False, "hard_warnings": ["thin wall"]}
 
@@ -104,6 +110,61 @@ def test_judge_requires_both_clean_slice_and_dfam_pass(tmp_path, monkeypatch):
     not_ready = judge_print(tmp_path / "part.stl", failed, gcode)
     assert not_ready["print_ready"] is False
     assert not_ready["hard_warnings"] == ["thin wall"]
+
+
+def test_stability_warning_block_is_parsed():
+    output = """69 => Alert if supports needed
+print warning: Detected print stability issues:
+
+part.stl
+Floating object part, Floating bridge anchors, Long bridging extrusions
+
+Consider enabling supports.
+89 => Calculating overhanging perimeters
+"""
+    assert parse_stability_warnings(output) == [
+        "Floating object part",
+        "Floating bridge anchors",
+        "Long bridging extrusions",
+    ]
+
+
+def test_judge_surfaces_stability_warnings_and_rejects_print_ready(tmp_path, monkeypatch):
+    gcode = tmp_path / "part.gcode"
+    (tmp_path / "part.stl").write_bytes(b"stub stl for hashing")
+    gcode.write_text(
+        "; filament used [cm3] = 1\n"
+        "; estimated printing time (normal mode) = 2m 0s\n"
+        "M82\nG92 E0\n;TYPE:Perimeter\nG1 X1 Y1 E1\n"
+    )
+    monkeypatch.setattr(
+        "partcraft.print_judge.slice_stl",
+        lambda *a, **k: {
+            "returncode": 0,
+            "stdout": (
+                "print warning: Detected print stability issues:\n\n"
+                "part.stl\n"
+                "Floating object part, Floating bridge anchors\n\n"
+                "Consider enabling supports.\n"
+            ),
+            "stderr": "",
+        },
+    )
+    monkeypatch.setattr("partcraft.print_judge.slicer_version", lambda: "PrusaSlicer-test")
+
+    verdict = judge_print(
+        tmp_path / "part.stl", {"dfam_pass": True, "hard_warnings": []}, gcode
+    )
+
+    assert verdict["print_ready"] is False
+    assert verdict["stability_warnings"] == [
+        "Floating object part",
+        "Floating bridge anchors",
+    ]
+    assert verdict["hard_warnings"] == [
+        "PrusaSlicer stability: Floating object part",
+        "PrusaSlicer stability: Floating bridge anchors",
+    ]
 
 
 @pytest.mark.parametrize(

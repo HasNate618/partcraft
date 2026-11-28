@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from harness.executor import execute
-from harness.pipeline import run_program, slice_existing_run
+from partcraft.executor import execute
+from partcraft.pipeline import run_program, slice_existing_run
 
 FIXTURE = Path(__file__).parent / "fixtures" / "good" / "plate.py"
 
@@ -48,7 +48,7 @@ def test_slice_existing_run_updates_receipt(tmp_path, monkeypatch):
         output_gcode.write_text("; fake gcode\n")
         return verdict
 
-    monkeypatch.setattr("harness.pipeline.judge_print", fake_judge)
+    monkeypatch.setattr("partcraft.pipeline.judge_print", fake_judge)
 
     receipt = slice_existing_run(tmp_path, result["run_id"])
     assert receipt["print_verdict"] == verdict

@@ -1,8 +1,8 @@
-# stark
+# PartCraft
 
-A deterministic harness for generated CadQuery programs. The long-term goal is a small
-fine-tuned model that writes editable CAD; the kernel and slicer decide whether its output is a
-valid solid and printable.
+Generate and validate 3D-printable parts with AI. PartCraft is a deterministic harness for
+generated CadQuery programs: the model writes editable CAD, while the kernel and slicer decide
+whether its output is a valid solid and printable.
 
 The current milestone is the CPU-only harness. **Phase 0 is complete:** 20 checked-in parts
 execute, measure, render, and slice print-ready; bad and unprintable fixtures are rejected;
@@ -40,7 +40,7 @@ passes `model_output=False`:
 ```sh
 nix develop -c uv run python - <<'PY'
 from pathlib import Path
-from harness.pipeline import run_program
+from partcraft.pipeline import run_program
 
 program = (
     "```python\n"
@@ -56,7 +56,7 @@ PY
 ```
 
 Regenerate the checked-in evidence tables with `make evidence`. Reproduce the 20-fixture
-phase-0 run with `nix develop -c uv run python -m harness.phase0`.
+phase-0 run with `nix develop -c uv run python -m partcraft.phase0`.
 
 The subprocess has a scrubbed environment, a temporary working directory, wall-clock/CPU/memory
 limits, and a JSON-only protocol. It isolates accidents; it is **not** a hardened sandbox for
@@ -73,9 +73,9 @@ callback:
 nix develop -c uv run python - <<'PY'
 from pathlib import Path
 
-from harness.backends import CallbackBackend, as_generator
-from harness.sampler import sample_specs
-from harness.verbalizer import verbalize
+from partcraft.backends import CallbackBackend, as_generator
+from partcraft.sampler import sample_specs
+from partcraft.verbalizer import verbalize
 
 specs = sample_specs(4, seed=7)
 for spec in specs:
@@ -99,22 +99,30 @@ The dashboard is a local-only web surface around the existing harness. Start the
 open `http://127.0.0.1:8000`:
 
 ```sh
-nix develop -c uv run uvicorn harness.web.app:create_app \
+nix develop -c uv run uvicorn partcraft.web.app:create_app \
   --factory --host 127.0.0.1 --port 8000
 ```
 
 The backend expects an OpenAI-compatible model server. Defaults:
 
-- `STARK_MODEL_BASE_URL=http://127.0.0.1:11434/v1`
-- `STARK_MODEL=inkling2-mini-fast-vl`
-- `STARK_RESULTS_DIR=results`
-- `STARK_MAX_ATTEMPTS=3`
-- `STARK_MAX_CONCURRENT_RUNS=1`
-- `STARK_MODEL_TIMEOUT_SECONDS=180`
+- `PARTCRAFT_MODEL_BASE_URL=http://127.0.0.1:11434/v1`
+- `PARTCRAFT_MODEL=qwen3.5-4b-cad`
+- `PARTCRAFT_MODEL_LABEL=Qwen3.5 4B CAD`
+- `PARTCRAFT_MODEL_API_KEY` (optional; kept in memory only)
+- `PARTCRAFT_RESULTS_DIR=results`
+- `PARTCRAFT_MAX_ATTEMPTS=3`
+- `PARTCRAFT_MAX_CONCURRENT_RUNS=1`
+- `PARTCRAFT_MODEL_TIMEOUT_SECONDS=180`
 
 Generated CadQuery still runs through the bounded subprocess executor. That boundary isolates
 accidents; it is not a hardened sandbox for adversarial code. Do not expose this service on a
 public interface.
+
+Use **Model settings** at the bottom of the sidebar to change the endpoint, optional API key,
+or model without restarting. The model selector reads the provider's `/models` response and
+still accepts a manually entered model ID. Endpoint and model persist in
+`<PARTCRAFT_RESULTS_DIR>/dashboard-settings.json`; the API key stays in memory and is never
+returned by the API or written to disk. Settings changes are rejected while a run is active.
 
 Run the deterministic browser smoke test without a real model:
 

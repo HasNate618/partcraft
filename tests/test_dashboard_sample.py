@@ -5,7 +5,7 @@ from pathlib import Path
 import cadquery as cq
 import pytest
 
-from harness.measure import measure_solid
+from partcraft.measure import measure_solid
 
 SAMPLES = Path(__file__).parents[1] / "prototypes" / "cad-viewer" / "samples"
 ROOT = Path(__file__).parents[1]

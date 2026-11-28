@@ -19,6 +19,12 @@ const state = {
   eventCursor: 0,
   runStatus: null,
   messages: [],
+  modelLabel: 'PartCraft',
+  modelSettings: null,
+  modelKeyConfigured: false,
+  modelKeyCleared: false,
+  modelListRequest: 0,
+  streamMessage: null,
 };
 
 function formatNumber(value, digits = 2) {
@@ -366,7 +372,7 @@ function renderRunFailure(receipt) {
 
 function ensureJudgeEvidence() {
   if ($('judgeMessage') && $('judgeReceipt')) return;
-  const finalMessage = appendMessage('stark', '');
+  const finalMessage = appendMessage('assistant', '');
   finalMessage.querySelector('.bubble').id = 'judgeMessage';
   const receiptHost = document.createElement('div');
   receiptHost.id = 'judgeReceipt';
@@ -375,6 +381,7 @@ function ensureJudgeEvidence() {
 
 function resetTranscript() {
   state.messages = [];
+  state.streamMessage = null;
   $('chatScroll').replaceChildren();
 }
 
@@ -394,7 +401,7 @@ function renderReceiptlessFailure(message) {
   $('judgeMessage').textContent = message;
   $('judgeReceipt').replaceChildren();
   $('chatScroll').replaceChildren();
-  appendMessage('stark', message);
+  appendMessage('assistant', message);
   $('exportStepBtn').removeAttribute('href');
   $('exportStepBtn').setAttribute('aria-disabled', 'true');
   setSliceReady(false);
@@ -405,7 +412,7 @@ function renderChat(receipt) {
   $('chatScroll').replaceChildren();
   const messages = receipt.metadata?.messages || [];
   for (const message of messages) appendMessage(message.role, message.content);
-  const finalMessage = appendMessage('stark', receipt.execution?.ok === true
+  const finalMessage = appendMessage('assistant', receipt.execution?.ok === true
     ? 'Generated part.step. Geometry and judge evidence are measured locally.'
     : `${receipt.execution?.error?.code || 'run_failed'}: ${receipt.execution?.error?.message || 'Generation failed'}`);
   finalMessage.querySelector('.bubble').id = 'judgeMessage';
@@ -452,7 +459,6 @@ function renderReceipt(receipt, status = 'completed') {
 }
 
 function clearEvidence() {
-  ensureJudgeEvidence();
   state.receipt = null;
   state.geometryGeneration = null;
   state.mockSliced = false;
@@ -475,8 +481,8 @@ function clearEvidence() {
   $('viewportBbox').textContent = '— × — × — mm';
   $('viewportVolume').textContent = '—';
   $('viewportPrintTime').textContent = 'not sliced';
-  $('judgeMessage').textContent = 'Waiting for measured geometry and judge evidence…';
-  $('judgeReceipt').replaceChildren();
+  if ($('judgeMessage')) $('judgeMessage').textContent = 'Waiting for measured geometry and judge evidence…';
+  $('judgeReceipt')?.replaceChildren();
   $('exportStepBtn').removeAttribute('href');
   $('exportStepBtn').setAttribute('aria-disabled', 'true');
 }
@@ -562,6 +568,14 @@ async function loadRecentRuns() {
   }
 }
 
+function scheduleSidebarRefresh() {
+  for (const delay of [250, 1000, 2500]) {
+    setTimeout(() => {
+      if (!state.disposed) loadRecentRuns();
+    }, delay);
+  }
+}
+
 async function selectRun(runId) {
   if (state.mode === 'live') await loadRun(runId);
 }
@@ -598,9 +612,14 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
     if (!isCurrent()) return;
     const eventId = Number(event.lastEventId || payload.id);
     if (Number.isInteger(eventId) && eventId >= 0) state.eventCursor = eventId;
+    if (payload.stage === 'delta') {
+      updateAssistantDelta(state.streamMessage, payload.message);
+      return;
+    }
     state.runStatus = payload.stage;
     const measuringText = $('chatScroll').querySelector('.measuring .t');
     if (measuringText) measuringText.textContent = payload.message;
+    updateAssistantStage(state.streamMessage, payload.message);
     if (payload.stage === 'slicing') {
       setSliceReady(false, 'Slicing…');
       if (state.receipt?.run_id === runId) renderReceipt(state.receipt, 'slicing');
@@ -609,7 +628,7 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
     $('viewportStatus').textContent = payload.message;
     if (isTerminalEvent(payload)) {
       closeEventSource(source);
-      loadRun(runId, payload.stage === 'failed' ? payload.message : '').catch(() => {});
+      loadRun(runId, payload.stage === 'failed' ? payload.message : '', true).catch(() => {});
     }
   });
   source.onerror = () => {
@@ -624,7 +643,7 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
         if (!isCurrent()) return;
         if (payload?.status === 'completed' || payload?.status === 'failed') {
           closeEventSource(source);
-          loadRun(runId, payload.error || '').catch(() => {});
+          loadRun(runId, payload.error || '', Boolean(state.streamMessage)).catch(() => {});
         }
       })
       .catch(() => {});
@@ -632,7 +651,7 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
   return source;
 }
 
-async function createRun(parentRunId, generation) {
+async function createRun(parentRunId, generation, measuring) {
   if (!isCurrentRun(generation, null)) return null;
   const response = await fetch('/api/runs', {
     method: 'POST',
@@ -649,14 +668,16 @@ async function createRun(parentRunId, generation) {
   if (!isCurrentRun(generation, null)) return null;
   state.activeRunId = payload.run_id;
   state.runStatus = payload.status;
+  if (measuring?.isConnected) beginAssistantStream(measuring);
   syncActiveSidebar();
   loadRecentRuns();
+  scheduleSidebarRefresh();
   subscribeToRun(payload.run_id);
   return payload.run_id;
 }
 
-async function loadRun(runId, eventError = '') {
-  resetTranscript();
+async function loadRun(runId, eventError = '', preserveStream = false) {
+  if (!preserveStream || !state.streamMessage) resetTranscript();
   const generation = beginRunTransition();
   state.activeRunId = runId;
   syncActiveSidebar();
@@ -689,9 +710,18 @@ async function loadRun(runId, eventError = '') {
 
     const receipt = payload.receipt;
     if (receipt.execution?.ok !== true) {
-      renderChat(receipt);
+      const error = receipt.execution?.error;
+      const stage = typeof error?.stage === 'string' && error.stage.trim()
+        ? error.stage
+        : 'unknown stage';
+      const failure = `${error?.code || 'run_failed'} · ${stage}: ${error?.message || 'Generation failed'}`;
+      if (preserveStream && state.streamMessage) {
+        finalizeAssistantStream(state.streamMessage, eventError || failure);
+      } else {
+        renderChat(receipt);
+      }
       renderRunFailure(receipt);
-      if (eventError) appendMessage('stark', eventError);
+      if (eventError && !preserveStream) appendMessage('assistant', eventError);
       await loadRecentRuns();
       return false;
     }
@@ -700,15 +730,23 @@ async function loadRun(runId, eventError = '') {
     if (!state.viewer) throw new Error('The CAD viewer is unavailable.');
     await state.viewer.loadStep(artifactUrl(runId, 'part.step'));
     if (!isCurrentRun(generation, runId)) return null;
-    renderChat(receipt);
+    const completion = 'Generated part.step. Geometry and judge evidence are measured locally.';
+    if (preserveStream && state.streamMessage) {
+      finalizeAssistantStream(
+        state.streamMessage,
+        eventError ? `${completion}\n${eventError}` : completion,
+      );
+    } else {
+      renderChat(receipt);
+    }
     renderReceipt(receipt, payload.status);
-    if (eventError) appendMessage('stark', eventError);
+    if (eventError && !preserveStream) appendMessage('assistant', eventError);
     clearViewerError();
     state.geometryGeneration = generation;
     setDashboardReady(true);
     if (payload.status === 'slicing') {
       setSliceReady(false, 'Slicing…');
-      appendMessage('stark', 'Slicing with PrusaSlicer…');
+      updateAssistantStage(state.streamMessage, 'Slicing with PrusaSlicer…');
       subscribeToRun(runId);
     } else {
       setSliceReady(
@@ -815,7 +853,7 @@ function appendMessage(role, content) {
   body.className = 'message-body';
   const who = document.createElement('div');
   who.className = 'who';
-  who.textContent = role === 'user' ? 'You' : 'stark';
+  who.textContent = role === 'user' ? 'You' : state.modelLabel;
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
   bubble.textContent = content;
@@ -828,10 +866,10 @@ function appendMessage(role, content) {
 
 function appendMeasuring() {
   const message = document.createElement('div');
-  message.className = 'message stark';
+  message.className = 'message assistant';
   message.innerHTML = `
     <div class="message-body">
-      <div class="who">stark</div>
+      <div class="who"></div>
       <div class="bubble">
         <div class="measuring">
           <svg width="96" height="13" viewBox="0 0 96 13">
@@ -844,9 +882,60 @@ function appendMeasuring() {
       </div>
     </div>
   `;
+  message.querySelector('.who').textContent = state.modelLabel;
   $('chatScroll').append(message);
   $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
   return message;
+}
+
+function beginAssistantStream(measuring) {
+  const message = measuring?.isConnected
+    ? measuring
+    : appendMessage('assistant', '');
+  const bubble = message.querySelector('.bubble');
+  bubble.replaceChildren();
+  const stage = document.createElement('div');
+  stage.className = 'stream-stage';
+  stage.textContent = 'Processing…';
+  const tokens = document.createElement('pre');
+  tokens.className = 'stream-tokens';
+  bubble.append(stage, tokens);
+  message.dataset.streaming = 'true';
+  state.streamMessage = message;
+  $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
+  return message;
+}
+
+function updateAssistantStage(message, text) {
+  const stage = message?.querySelector('.stream-stage');
+  if (stage) stage.textContent = text;
+}
+
+function updateAssistantDelta(message, text) {
+  const tokens = message?.querySelector('.stream-tokens');
+  if (!tokens) return;
+  tokens.textContent += text;
+  $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
+}
+
+function finalizeAssistantStream(message, content) {
+  const finalMessage = message?.isConnected
+    ? message
+    : appendMessage('assistant', content);
+  const bubble = finalMessage.querySelector('.bubble');
+  bubble.replaceChildren();
+  bubble.id = 'judgeMessage';
+  bubble.textContent = content;
+  delete finalMessage.dataset.streaming;
+  let receiptHost = finalMessage.querySelector('#judgeReceipt');
+  if (!receiptHost) {
+    receiptHost = document.createElement('div');
+    receiptHost.id = 'judgeReceipt';
+    finalMessage.querySelector('.message-body').append(receiptHost);
+  }
+  state.streamMessage = null;
+  $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
+  return finalMessage;
 }
 
 function setupChat() {
@@ -864,24 +953,23 @@ function setupChat() {
         state.messages.push({ role: 'user', content });
         const generation = beginRunTransition();
         try {
-          const runId = await createRun(parentRunId, generation);
-          if (!runId) measuring.remove();
+          const runId = await createRun(parentRunId, generation, measuring);
+          if (!runId && measuring.isConnected) measuring.remove();
         } catch (error) {
-          measuring.remove();
+          finalizeAssistantStream(measuring, error.message);
           if (isCurrentRun(generation, null)) showViewerError(error.message);
         }
       } else {
         await new Promise((resolve) => setTimeout(resolve, 900));
         if (state.disposed) return;
-        measuring.remove();
         const loaded = await loadSample();
         if (loaded === null) return;
-        appendMessage('stark', loaded
+        finalizeAssistantStream(measuring, loaded
           ? 'Generated part.step. Geometry and judge evidence are measured locally.'
           : `Generation failed: ${state.lastError || 'the STEP model could not be loaded.'}`);
       }
     } catch (error) {
-      measuring.remove();
+      if (measuring.isConnected) finalizeAssistantStream(measuring, error.message);
       if (state.mode !== 'live') showViewerError(error.message);
     }
   };
@@ -982,9 +1070,170 @@ function setupActions() {
   document.querySelector('.new-part').addEventListener('click', () => {
     beginRunTransition();
     state.messages = [];
+    state.streamMessage = null;
     $('chatScroll').replaceChildren();
     $('composerInput').value = '';
     $('composerInput').focus();
+  });
+}
+
+function applyModelLabel(label, available = null) {
+  const modelLabel = typeof label === 'string' && label.trim() ? label.trim() : 'PartCraft';
+  state.modelLabel = modelLabel;
+  const sidebarModel = $('sidebarModel');
+  if (sidebarModel) sidebarModel.textContent = modelLabel;
+  document.querySelectorAll('.message.assistant .who').forEach((node) => {
+    node.textContent = modelLabel;
+  });
+  $('composerInput').placeholder = `Ask ${modelLabel} to change this part…`;
+  const dot = $('modelHealthDot');
+  if (dot) {
+    dot.className = 'dot';
+    if (available === true) dot.classList.add('ok');
+    else if (available === false) dot.classList.add('bad');
+    else dot.classList.add('pending');
+  }
+}
+
+function setModelSettingsStatus(text, tone = '') {
+  const status = $('modelSettingsStatus');
+  status.textContent = text;
+  status.dataset.tone = tone;
+}
+
+function modelDraftPayload() {
+  const key = $('modelApiKey').value;
+  return {
+    base_url: $('modelEndpoint').value.trim(),
+    model: $('modelId').value.trim(),
+    api_key: key || (state.modelKeyCleared ? '' : null),
+  };
+}
+
+async function modelRequestError(response, fallback) {
+  const payload = await response.json().catch(() => null);
+  return typeof payload?.detail === 'string' ? payload.detail : fallback;
+}
+
+async function refreshModelOptions() {
+  const requestId = ++state.modelListRequest;
+  $('refreshModels').disabled = true;
+  setModelSettingsStatus('Loading models…');
+  try {
+    const response = await fetch('/api/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(modelDraftPayload()),
+    });
+    if (!response.ok) {
+      throw new Error(await modelRequestError(response, 'Could not load models.'));
+    }
+    const payload = await response.json();
+    if (requestId !== state.modelListRequest) return;
+    const models = Array.isArray(payload.models)
+      ? payload.models.filter((model) => typeof model === 'string' && model.trim())
+      : [];
+    const options = $('modelOptions');
+    options.replaceChildren();
+    const selected = $('modelId').value.trim();
+    [...new Set([...models, ...(selected ? [selected] : [])])].forEach((model) => {
+      const option = document.createElement('option');
+      option.value = model;
+      options.append(option);
+    });
+    if (!models.length) throw new Error('The endpoint returned no models.');
+    if (selected && !models.includes(selected)) {
+      setModelSettingsStatus('Model list loaded. The current model is not listed; manual IDs are allowed.', 'ok');
+    } else {
+      setModelSettingsStatus(`${models.length} model${models.length === 1 ? '' : 's'} available.`, 'ok');
+    }
+  } catch (error) {
+    if (requestId === state.modelListRequest) {
+      setModelSettingsStatus(`${error.message} Enter a model ID manually if needed.`, 'fail');
+    }
+  } finally {
+    if (requestId === state.modelListRequest) $('refreshModels').disabled = false;
+  }
+}
+
+async function openModelSettings() {
+  const dialog = $('modelSettingsDialog');
+  if (dialog.open) return;
+  state.modelKeyConfigured = false;
+  state.modelKeyCleared = false;
+  $('modelApiKey').value = '';
+  $('clearApiKey').disabled = true;
+  setModelSettingsStatus('Loading settings…');
+  dialog.showModal();
+  try {
+    const response = await fetch('/api/settings');
+    if (!response.ok) throw new Error(await modelRequestError(response, 'Could not load settings.'));
+    const settings = await response.json();
+    state.modelSettings = settings;
+    state.modelKeyConfigured = settings.api_key_configured === true;
+    $('modelEndpoint').value = settings.model_base_url || '';
+    $('modelId').value = settings.model || '';
+    $('clearApiKey').disabled = !state.modelKeyConfigured;
+    await refreshModelOptions();
+  } catch (error) {
+    setModelSettingsStatus(error.message, 'fail');
+  }
+}
+
+function closeModelSettings() {
+  $('modelSettingsDialog').close();
+}
+
+function setupModelSettings() {
+  $('modelSettingsBtn').addEventListener('click', openModelSettings);
+  $('closeModelSettings').addEventListener('click', closeModelSettings);
+  $('cancelModelSettings').addEventListener('click', closeModelSettings);
+  $('refreshModels').addEventListener('click', refreshModelOptions);
+  $('clearApiKey').addEventListener('click', () => {
+    $('modelApiKey').value = '';
+    state.modelKeyConfigured = false;
+    state.modelKeyCleared = true;
+    $('clearApiKey').disabled = true;
+    setModelSettingsStatus('The API key will be cleared when you save.');
+  });
+  $('modelApiKey').addEventListener('input', () => {
+    state.modelKeyCleared = false;
+    $('clearApiKey').disabled = !$('modelApiKey').value && !state.modelKeyConfigured;
+  });
+  $('modelSettingsDialog').addEventListener('click', (event) => {
+    if (event.target === $('modelSettingsDialog')) closeModelSettings();
+  });
+  $('modelSettingsForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!$('modelSettingsForm').reportValidity()) return;
+    $('saveModelSettings').disabled = true;
+    setModelSettingsStatus('Saving…');
+    try {
+      const response = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(modelDraftPayload()),
+      });
+      if (!response.ok) {
+        throw new Error(await modelRequestError(response, 'Could not save settings.'));
+      }
+      const settings = await response.json();
+      state.modelSettings = settings;
+      state.modelKeyConfigured = settings.api_key_configured === true;
+      applyModelLabel(settings.model_label || settings.model, null);
+      setModelSettingsStatus('Model settings saved.', 'ok');
+      closeModelSettings();
+      fetch('/api/health')
+        .then((healthResponse) => healthResponse.ok ? healthResponse.json() : null)
+        .then((health) => {
+          if (health?.ok) applyModelLabel(health.model_label || health.model, health.model_available);
+        })
+        .catch(() => {});
+    } catch (error) {
+      setModelSettingsStatus(error.message, 'fail');
+    } finally {
+      $('saveModelSettings').disabled = false;
+    }
   });
 }
 
@@ -994,7 +1243,16 @@ async function detectMode() {
     const response = await fetch('/api/health');
     if (!response.ok) return 'mock';
     const health = await response.json();
-    return health.ok ? 'live' : 'mock';
+    if (!health.ok) return 'mock';
+    const modelLabel = typeof health.model_label === 'string' && health.model_label.trim()
+      ? health.model_label.trim()
+      : typeof health.model === 'string' && health.model.trim()
+        ? health.model.trim()
+        : 'PartCraft';
+    state.modelLabel = modelLabel;
+    applyModelLabel(modelLabel, health.model_available);
+    $('modelSettingsBtn').hidden = false;
+    return 'live';
   } catch {
     return 'mock';
   }
@@ -1006,6 +1264,7 @@ export function disposeDashboard() {
   closeEventSource();
   state.viewer?.dispose();
   state.viewer = null;
+  state.streamMessage = null;
   setDashboardReady(false);
 }
 
@@ -1017,6 +1276,7 @@ export async function initDashboard() {
   try {
     state.viewer = createCadViewer($('cadViewport'));
     state.mode = await detectMode();
+    setupModelSettings();
     setupViewerControls();
     setupChat();
     setupActions();
@@ -1029,6 +1289,7 @@ export async function initDashboard() {
       await loadRecentRuns();
       const requestedRun = new URLSearchParams(location.search).get('run');
       if (requestedRun) return loadRun(requestedRun);
+      resetTranscript();
       $('partName').textContent = 'New part';
       $('partMeta').textContent = 'describe a part to begin';
       return false;

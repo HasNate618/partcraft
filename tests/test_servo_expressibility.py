@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from harness.pipeline import run_program
-from harness.sampler import servo_mount_spec
-from harness.verbalizer import verbalize
+from partcraft.pipeline import run_program
+from partcraft.sampler import servo_mount_spec
+from partcraft.verbalizer import verbalize
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

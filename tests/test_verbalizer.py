@@ -3,9 +3,9 @@ import re
 
 import pytest
 
-from harness.sampler import servo_mount_spec
-from harness.specs import PartSpec
-from harness.verbalizer import verbalize
+from partcraft.sampler import servo_mount_spec
+from partcraft.specs import PartSpec
+from partcraft.verbalizer import verbalize
 
 
 def _spec(kind: str, **changes) -> PartSpec:

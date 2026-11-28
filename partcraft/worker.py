@@ -16,10 +16,10 @@ from pathlib import Path
 REPO_ROOT = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(REPO_ROOT))
 
-from harness.dfam import check_dfam  # noqa: E402
-from harness.errors import ErrorInfo  # noqa: E402
-from harness.measure import measure_solid, result_shape  # noqa: E402
-from harness.render import render_labelled_svg  # noqa: E402
+from partcraft.dfam import check_dfam  # noqa: E402
+from partcraft.errors import ErrorInfo  # noqa: E402
+from partcraft.measure import measure_solid, result_shape  # noqa: E402
+from partcraft.render import render_labelled_svg  # noqa: E402
 
 RECEIPT_PATH = Path(sys.argv[4])
 
@@ -153,6 +153,16 @@ def main() -> int:
             raise ValueError(
                 "result is not a valid watertight solid "
                 f"(valid={measurement['valid']}, watertight={measurement['watertight']})"
+            )
+        if measurement["volume_mm3"] <= 1e-9:
+            raise ValueError(
+                "result must have positive volume; "
+                f"measured {measurement['volume_mm3']:.12g} mm^3"
+            )
+        if any(measurement["bbox_mm"][axis] <= 1e-9 for axis in ("x", "y", "z")):
+            raise ValueError(
+                "result must have nonzero thickness on every axis; "
+                f"measured bbox {measurement['bbox_mm']}"
             )
         dfam = check_dfam(shape)
     except Exception as exc:

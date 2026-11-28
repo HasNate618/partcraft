@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from harness.web.app import create_app
-from harness.web.artifacts import sanitize_receipt
-from harness.web.model import ModelError
+from partcraft.web.app import Settings, create_app
+from partcraft.web.artifacts import sanitize_receipt
+from partcraft.web.model import ModelError
 
 
 class FakeModel:
@@ -18,6 +18,35 @@ class FakeModel:
 
     def generate(self, messages, feedback=None):
         return "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(20, 20, 20)\n```"
+
+
+class ConfigurableFakeModel(FakeModel):
+    def __init__(self, **config):
+        self.config = config
+
+    def list_models(self):
+        return ["alpha", self.config["model"]]
+
+
+class StreamingFakeModel(FakeModel):
+    def generate_stream(self, messages, feedback=None):
+        yield "```python\n"
+        yield "import cadquery as cq\n"
+        yield "result = cq.Workplane('XY').box(20, 20, 20)\n```"
+
+    def name_session(self, messages):
+        return "20 mm cube"
+
+
+class BlockingNameModel(StreamingFakeModel):
+    def __init__(self):
+        self.naming_started = threading.Event()
+        self.release_naming = threading.Event()
+
+    def name_session(self, messages):
+        self.naming_started.set()
+        assert self.release_naming.wait(timeout=10)
+        return "20 mm cube"
 
 
 class BlockingModel(FakeModel):
@@ -64,6 +93,157 @@ def event_stages(client, run_id):
     return [event["stage"] for event in event_payloads(client, run_id)]
 
 
+def test_model_identity_defaults(tmp_path, monkeypatch):
+    monkeypatch.delenv("PARTCRAFT_MODEL", raising=False)
+    monkeypatch.delenv("PARTCRAFT_MODEL_LABEL", raising=False)
+
+    settings = Settings.from_env()
+    assert settings.model == "qwen3.5-4b-cad"
+    assert settings.model_label == "Qwen3.5 4B CAD"
+
+    app = create_app(results_dir=tmp_path, model_client=FakeModel())
+    assert app.title == "PartCraft"
+    with TestClient(app) as client:
+        health = client.get("/api/health").json()
+    assert health["model"] == "qwen3.5-4b-cad"
+    assert health["model_label"] == "Qwen3.5 4B CAD"
+
+
+def test_runtime_model_settings_persist_without_api_key(tmp_path, monkeypatch):
+    created = []
+
+    def factory(**config):
+        client = ConfigurableFakeModel(**config)
+        created.append(client)
+        return client
+
+    monkeypatch.setattr("partcraft.web.app.OpenAIModelClient", factory)
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://old.test/v1",
+        model="old-model",
+        model_api_key="initial-secret",
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/settings",
+            json={
+                "base_url": "http://new.test/v1",
+                "model": "new-model",
+                "api_key": "new-secret",
+            },
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["model_base_url"] == "http://new.test/v1"
+        assert payload["model"] == "new-model"
+        assert payload["api_key_configured"] is True
+        assert "new-secret" not in response.text
+        assert created[-1].config["api_key"] == "new-secret"
+        health = client.get("/api/health").json()
+        assert health["model"] == "new-model"
+        assert health["model_label"] == "new-model"
+        assert "new-secret" not in json.dumps(health)
+
+        preserved = client.post(
+            "/api/settings",
+            json={"base_url": "http://new.test/v1", "model": "new-model"},
+        )
+        assert preserved.status_code == 200
+        assert created[-1].config["api_key"] == "new-secret"
+        cleared = client.post(
+            "/api/settings",
+            json={
+                "base_url": "http://new.test/v1",
+                "model": "new-model",
+                "api_key": "",
+            },
+        )
+        assert cleared.status_code == 200
+        assert cleared.json()["api_key_configured"] is False
+        assert created[-1].config["api_key"] is None
+
+    stored = (tmp_path / "dashboard-settings.json").read_text(encoding="utf-8")
+    assert "new.test" in stored and "new-model" in stored
+    assert "secret" not in stored
+
+    restarted = create_app(results_dir=tmp_path)
+    with TestClient(restarted) as client:
+        payload = client.get("/api/settings").json()
+        assert payload["model_base_url"] == "http://new.test/v1"
+        assert payload["model"] == "new-model"
+        assert payload["api_key_configured"] is False
+
+
+def test_model_listing_uses_current_or_draft_settings(tmp_path, monkeypatch):
+    created = []
+
+    def factory(**config):
+        client = ConfigurableFakeModel(**config)
+        created.append(client)
+        return client
+
+    monkeypatch.setattr("partcraft.web.app.OpenAIModelClient", factory)
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="current",
+        model_api_key="current-secret",
+    )
+    with TestClient(app) as client:
+        assert client.get("/api/models").json() == {"models": ["alpha", "current"]}
+        response = client.post(
+            "/api/models",
+            json={
+                "base_url": "http://draft.test/v1",
+                "model": "draft",
+                "api_key": "draft-secret",
+            },
+        )
+        assert response.status_code == 200
+        assert response.json() == {"models": ["alpha", "draft"]}
+        assert created[-1].config["base_url"] == "http://draft.test/v1"
+        assert created[-1].config["api_key"] == "draft-secret"
+        settings = client.get("/api/settings").json()
+        assert settings["model"] == "current"
+        assert "draft-secret" not in json.dumps(settings)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"base_url": "file:///tmp/models", "model": "x"},
+        {"base_url": "http://user:pass@model.test/v1", "model": "x"},
+        {"base_url": "http://model.test/v1?key=secret", "model": "x"},
+        {"base_url": "http://model.test/v1", "model": ""},
+    ],
+)
+def test_model_settings_reject_invalid_values(tmp_path, payload):
+    app = create_app(results_dir=tmp_path, model_client=FakeModel())
+    with TestClient(app) as client:
+        assert client.post("/api/settings", json=payload).status_code == 422
+
+
+def test_model_settings_reject_changes_during_active_run(tmp_path):
+    model = BlockingModel()
+    app = create_app(results_dir=tmp_path, model_client=model)
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "make a cube"}]},
+        ).json()["run_id"]
+        assert model.started.wait(timeout=5)
+        try:
+            response = client.post(
+                "/api/settings",
+                json={"base_url": "http://new.test/v1", "model": "new-model"},
+            )
+            assert response.status_code == 409
+        finally:
+            model.release.set()
+        assert wait_for_completion(client, run_id)["status"] == "completed"
+
+
 def test_api_generates_and_serves_step(tmp_path):
     app = create_app(
         results_dir=tmp_path,
@@ -100,6 +280,65 @@ def test_api_generates_and_serves_step(tmp_path):
         assert listed[0]["run_id"] == run_id
 
 
+def test_streaming_model_publishes_deltas_and_names_session(tmp_path):
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=StreamingFakeModel(),
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "make a cube"}]},
+        ).json()["run_id"]
+        payload = wait_for_completion(client, run_id)
+        assert payload["status"] == "completed"
+        events = event_payloads(client, run_id)
+        deltas = [event for event in events if event["stage"] == "delta"]
+        assert "".join(event["message"] for event in deltas) == (
+            "```python\nimport cadquery as cq\n"
+            "result = cq.Workplane('XY').box(20, 20, 20)\n```"
+        )
+        assert all(event["terminal"] is False for event in deltas)
+        assert events[-1]["stage"] == "completed"
+        assert events[-1]["terminal"] is True
+        for _ in range(100):
+            listed = client.get("/api/runs").json()["runs"][0]
+            if listed["title"] == "20 mm cube":
+                break
+            time.sleep(0.02)
+        assert listed["title"] == "20 mm cube"
+        assert payload["receipt"]["metadata"]["title"] == "20 mm cube"
+
+
+def test_session_naming_does_not_block_generation(tmp_path):
+    model = BlockingNameModel()
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=model,
+    )
+    with TestClient(app) as client:
+        try:
+            run_id = client.post(
+                "/api/runs",
+                json={"messages": [{"role": "user", "content": "make a cube"}]},
+            ).json()["run_id"]
+            assert model.naming_started.wait(timeout=5)
+            payload = wait_for_completion(client, run_id)
+            assert payload["status"] == "completed"
+        finally:
+            model.release_naming.set()
+        for _ in range(100):
+            listed = client.get("/api/runs").json()["runs"][0]
+            if listed["title"] == "20 mm cube":
+                break
+            time.sleep(0.02)
+        assert listed["title"] == "20 mm cube"
+
+
 def test_initial_slice_persists_geometry_before_managed_slicing(tmp_path, monkeypatch):
     def fake_judge(stl_path, dfam, output_gcode):
         output_gcode.write_text("; managed initial slice\nG1 X10 Y10 E1\n", encoding="utf-8")
@@ -109,7 +348,7 @@ def test_initial_slice_persists_geometry_before_managed_slicing(tmp_path, monkey
             "gcode_bytes": output_gcode.stat().st_size,
         }
 
-    monkeypatch.setattr("harness.pipeline.judge_print", fake_judge)
+    monkeypatch.setattr("partcraft.pipeline.judge_print", fake_judge)
     app = create_app(
         results_dir=tmp_path,
         model_base_url="http://model.test/v1",
@@ -149,7 +388,7 @@ def test_initial_slice_stream_stays_open_and_status_stays_slicing(tmp_path, monk
         slicing_started.set()
         assert release_slicing.wait(timeout=10)
 
-    monkeypatch.setattr("harness.web.runs.slice_existing_run", block_slice)
+    monkeypatch.setattr("partcraft.web.runs.slice_existing_run", block_slice)
     app = create_app(
         results_dir=tmp_path,
         model_base_url="http://model.test/v1",
@@ -232,7 +471,7 @@ def test_initial_slice_failure_preserves_successful_geometry_receipt(tmp_path, m
         assert receipt["print_verdict"] is None
         raise error
 
-    monkeypatch.setattr("harness.web.runs.slice_existing_run", fail_slice)
+    monkeypatch.setattr("partcraft.web.runs.slice_existing_run", fail_slice)
     app = create_app(
         results_dir=tmp_path,
         model_base_url="http://model.test/v1",
@@ -351,7 +590,7 @@ def test_slice_endpoint_uses_existing_run(tmp_path, monkeypatch):
         model_client=FakeModel(),
     )
     monkeypatch.setattr(
-        "harness.web.runs.slice_existing_run",
+        "partcraft.web.runs.slice_existing_run",
         lambda results_dir, run_id: {"print_verdict": {"print_ready": True}},
     )
     with TestClient(app) as client:
@@ -434,7 +673,7 @@ def test_events_accept_initial_cursor_after_generation_terminal(tmp_path, monkey
         slicing_started.set()
         assert release_slicing.wait(timeout=10)
 
-    monkeypatch.setattr("harness.web.runs.slice_existing_run", block_slice)
+    monkeypatch.setattr("partcraft.web.runs.slice_existing_run", block_slice)
     app = create_app(
         results_dir=tmp_path,
         model_base_url="http://model.test/v1",
@@ -546,10 +785,10 @@ def test_receipt_artifact_is_sanitized(tmp_path, monkeypatch, relative):
             f"/api/runs/{run_id}/artifacts/part.step"
         )
         assert payload["print_verdict"]["slicer"]["stdout"] == (
-            f"Saving G-code to [stark-results]/runs/{run_id}/part.gcode"
+            f"Saving G-code to [partcraft-results]/runs/{run_id}/part.gcode"
         )
         assert payload["print_verdict"]["slicer"]["stderr"] == (
-            f"Read STL from [stark-results]/runs/{run_id}/part.stl"
+            f"Read STL from [partcraft-results]/runs/{run_id}/part.stl"
         )
         assert f"{configured_root}/runs/" in receipt_path.read_text(encoding="utf-8")
 
@@ -569,7 +808,7 @@ def test_receipt_sanitization_guards_dot_results_path(tmp_path, monkeypatch):
 
     assert safe["print_verdict"]["slicer"]["stdout"] == "scale 1.2 at ./runs/part.gcode"
     assert safe["print_verdict"]["slicer"]["stderr"] == (
-        "Read STL from [stark-results]/runs/part.stl"
+        "Read STL from [partcraft-results]/runs/part.stl"
     )
 
 
@@ -669,7 +908,7 @@ def test_concurrent_slice_requests_admit_only_one(tmp_path, monkeypatch):
         slicing_started.set()
         assert release_slicing.wait(timeout=10)
 
-    monkeypatch.setattr("harness.web.runs.slice_existing_run", block_slice)
+    monkeypatch.setattr("partcraft.web.runs.slice_existing_run", block_slice)
     app = create_app(
         results_dir=tmp_path,
         model_base_url="http://model.test/v1",
@@ -710,7 +949,7 @@ def test_slice_failure_does_not_override_receipt_status(tmp_path, monkeypatch):
     def fail_slice(results_dir, run_id):
         raise RuntimeError("slicer unavailable")
 
-    monkeypatch.setattr("harness.web.runs.slice_existing_run", fail_slice)
+    monkeypatch.setattr("partcraft.web.runs.slice_existing_run", fail_slice)
     app = create_app(
         results_dir=tmp_path,
         model_base_url="http://model.test/v1",

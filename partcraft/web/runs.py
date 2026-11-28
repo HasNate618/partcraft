@@ -1,25 +1,27 @@
-"""Background orchestration around the existing Stark harness."""
+"""Background orchestration around the existing PartCraft pipeline."""
 
 from __future__ import annotations
 
+import json
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from harness.executor import ExecutionResult
-from harness.pipeline import run_program, slice_existing_run, validate_slice_inputs
-from harness.receipt import load_receipt, save_receipt
-from harness.web.artifacts import (
+from partcraft.executor import ExecutionResult
+from partcraft.pipeline import run_program, slice_existing_run, validate_slice_inputs
+from partcraft.receipt import load_receipt, save_receipt
+from partcraft.web.artifacts import (
     ALLOWED_ARTIFACTS,
     artifact_path,
     artifact_url,
     valid_run_id,
 )
-from harness.web.events import EventBroker
-from harness.web.model import ModelError
+from partcraft.web.events import EventBroker
+from partcraft.web.model import ModelError
 
 ACTIVE_STATUSES = frozenset({"queued", "generating", "executing", "retrying", "slicing"})
 
@@ -44,9 +46,12 @@ class RunManager:
         self.model_client = model_client
         self._events = events
         self.max_attempts = max_attempts
-        self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="stark-run")
+        self._executor = ThreadPoolExecutor(
+            max_workers=max_workers, thread_name_prefix="partcraft-run"
+        )
         self._status: dict[str, str] = {}
         self._run_metadata: dict[str, dict] = {}
+        self._retired_clients: list[ModelClient] = []
         self._lock = threading.Lock()
 
     def _set_status(self, run_id: str, status: str) -> None:
@@ -56,6 +61,16 @@ class RunManager:
     def _get_status(self, run_id: str) -> str | None:
         with self._lock:
             return self._status.get(run_id)
+
+    def has_active_runs(self) -> bool:
+        with self._lock:
+            return any(status in ACTIVE_STATUSES for status in self._status.values())
+
+    def set_model_client(self, client: ModelClient) -> None:
+        with self._lock:
+            if client is not self.model_client:
+                self._retired_clients.append(self.model_client)
+            self.model_client = client
 
     def _load_valid_receipt(self, run_id: str) -> dict:
         if not valid_run_id(run_id):
@@ -94,6 +109,54 @@ class RunManager:
         )
         return first.strip()[:60]
 
+    def _metadata_title(self, run_id: str, messages: list[dict[str, str]]) -> str:
+        with self._lock:
+            return self._run_metadata.get(run_id, {}).get("title") or self._title(messages)
+
+    def _name_session(self, run_id: str, messages: list[dict[str, str]]) -> None:
+        name = getattr(self.model_client, "name_session", None)
+        if name is None:
+            return
+        try:
+            title = name(messages)
+        except Exception:
+            return
+        if not isinstance(title, str):
+            return
+        title = " ".join(title.strip().split())
+        if not title or len(title) > 60:
+            return
+        with self._lock:
+            metadata = self._run_metadata.get(run_id)
+            if metadata is not None:
+                metadata["title"] = title
+        receipt_path = self.results_dir / "runs" / run_id / "receipt.json"
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                receipt = load_receipt(self.results_dir, run_id)
+                break
+            except KeyError:
+                if time.monotonic() >= deadline:
+                    return
+                time.sleep(0.05)
+            except (OSError, ValueError):
+                return
+        metadata = receipt.get("metadata")
+        if not isinstance(metadata, dict):
+            metadata = {}
+            receipt["metadata"] = metadata
+        metadata["title"] = title
+        temporary = receipt_path.with_name(f".receipt.{uuid.uuid4().hex}.tmp")
+        try:
+            temporary.write_text(
+                json.dumps(receipt, indent=2, sort_keys=True, allow_nan=False) + "\n",
+                encoding="utf-8",
+            )
+            temporary.replace(receipt_path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
     def create(
         self,
         *,
@@ -114,6 +177,13 @@ class RunManager:
             self._status[run_id] = "queued"
             self._run_metadata[run_id] = metadata
         self._events.publish(run_id, "queued", "Run queued", attempt=None)
+        if getattr(self.model_client, "name_session", None) is not None:
+            threading.Thread(
+                target=self._name_session,
+                args=(run_id, messages),
+                name=f"partcraft-name-{run_id[:8]}",
+                daemon=True,
+            ).start()
         self._executor.submit(
             self._run,
             run_id=run_id,
@@ -154,7 +224,7 @@ class RunManager:
             execution=execution,
             metadata={
                 "source": "web",
-                "title": self._title(messages),
+                "title": self._metadata_title(run_id, messages),
                 "messages": messages,
                 "parent_run_id": parent_run_id,
             },
@@ -183,7 +253,7 @@ class RunManager:
                 "Retrying with typed harness feedback" if feedback else "Generating CadQuery",
                 attempt=attempt,
             )
-            response = self.model_client.generate(messages, feedback)
+            response = self._generate_with_stream(run_id, messages, feedback, attempt)
             self._set_status(run_id, "executing")
             self._events.publish(run_id, "executing", "Executing and measuring", attempt=attempt)
             return response
@@ -195,7 +265,7 @@ class RunManager:
                 results_dir=self.results_dir,
                 metadata={
                     "source": "web",
-                    "title": self._title(messages),
+                    "title": self._metadata_title(run_id, messages),
                     "messages": messages,
                     "parent_run_id": parent_run_id,
                 },
@@ -244,6 +314,47 @@ class RunManager:
                 self._save_failure(run_id, prompt, exc, messages, parent_run_id)
             self._set_status(run_id, "failed")
             self._events.publish(run_id, "failed", str(exc), attempt=attempt or None, terminal=True)
+
+    def _generate_with_stream(
+        self,
+        run_id: str,
+        messages: list[dict[str, str]],
+        feedback: dict | None,
+        attempt: int,
+    ) -> str:
+        with self._lock:
+            model_client = self.model_client
+        stream = getattr(model_client, "generate_stream", None)
+        if stream is None:
+            return model_client.generate(messages, feedback)
+        parts: list[str] = []
+        buffer: list[str] = []
+        buffer_size = 0
+        for piece in stream(messages, feedback):
+            if not isinstance(piece, str) or not piece:
+                continue
+            parts.append(piece)
+            buffer.append(piece)
+            buffer_size += len(piece)
+            if buffer_size >= 48:
+                self._events.publish(
+                    run_id,
+                    "delta",
+                    "".join(buffer),
+                    attempt=attempt,
+                    terminal=False,
+                )
+                buffer = []
+                buffer_size = 0
+        if buffer:
+            self._events.publish(
+                run_id,
+                "delta",
+                "".join(buffer),
+                attempt=attempt,
+                terminal=False,
+            )
+        return "".join(parts)
 
     def get(self, run_id: str) -> dict | None:
         try:
@@ -384,10 +495,20 @@ class RunManager:
         return self._events.stream(run_id, last_event_id=last_event_id)
 
     def model_health(self) -> bool:
-        return self.model_client.health()
+        with self._lock:
+            model_client = self.model_client
+        return model_client.health()
 
     def close(self) -> None:
         self._executor.shutdown(wait=True)
-        close = getattr(self.model_client, "close", None)
-        if close:
-            close()
+        with self._lock:
+            clients = [self.model_client, *self._retired_clients]
+            self._retired_clients.clear()
+        seen: set[int] = set()
+        for model_client in clients:
+            if id(model_client) in seen:
+                continue
+            seen.add(id(model_client))
+            close = getattr(model_client, "close", None)
+            if close:
+                close()

@@ -2,8 +2,8 @@ import random
 
 import pytest
 
-from harness.sampler import sample_spec, sample_specs, servo_mount_spec
-from harness.specs import PartSpec
+from partcraft.sampler import sample_spec, sample_specs, servo_mount_spec
+from partcraft.specs import PartSpec
 
 SERVO_SPEC_DICT = {
     "kind": "u_bracket",

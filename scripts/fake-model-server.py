@@ -15,6 +15,37 @@ PROGRAM = (
 FAILURE_MARKER = "[fake-model-failure]"
 
 
+def session_name(messages):
+    latest = next(
+        (
+            message.get("content", "")
+            for message in reversed(messages)
+            if message.get("role") == "user"
+        ),
+        "",
+    )
+    lowered = latest.lower()
+    if "bottle" in lowered:
+        return "Water bottle with lid"
+    if "cube" in lowered:
+        return "20 mm cube"
+    return "Test part"
+
+
+def send_sse(handler, pieces):
+    body = "".join(
+        "data: " + json.dumps({"choices": [{"delta": {"content": piece}}]}) + "\n\n"
+        for piece in pieces
+    ) + "data: [DONE]\n\n"
+    encoded = body.encode()
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.send_header("Cache-Control", "no-cache")
+    handler.send_header("Content-Length", str(len(encoded)))
+    handler.end_headers()
+    handler.wfile.write(encoded)
+
+
 class Handler(BaseHTTPRequestHandler):
     failure_marker = FAILURE_MARKER
 
@@ -51,6 +82,30 @@ class Handler(BaseHTTPRequestHandler):
             and self.failure_marker in message["content"]
             for message in messages
         )
+        naming = any(
+            isinstance(message, dict)
+            and message.get("role") == "system"
+            and isinstance(message.get("content"), str)
+            and message["content"].startswith("Name the CAD part described by the user.")
+            for message in messages
+        )
+        if naming:
+            self._json(
+                200,
+                {
+                    "choices": [
+                        {
+                            "message": {"role": "assistant", "content": session_name(messages)},
+                            "finish_reason": "stop",
+                        }
+                    ]
+                },
+            )
+            return
+        if payload.get("stream") is True and not failed:
+            pieces = [PROGRAM[index:index + 24] for index in range(0, len(PROGRAM), 24)]
+            send_sse(self, pieces)
+            return
         self._json(
             200,
             {

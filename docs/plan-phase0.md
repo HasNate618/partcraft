@@ -21,8 +21,8 @@ gradient gate fails → Qwen3-4B fallback), the eval table gains a column and no
 ## Repo layout after phase 0
 
 ```
-stark/
-  harness/
+PartCraft/
+  partcraft/
     executor.py      # run one CadQuery program, sandboxed, timed
     measure.py       # solid -> measurement JSON
     dfam.py          # measured wall/hole/bed checks
@@ -34,7 +34,7 @@ stark/
     pipeline.py     # execute -> judges -> artifacts -> receipt
     dump.py         # receipts -> deterministic evidence tables
     phase0.py       # reproduce the 20-fixture evidence run
-    profiles/stark-default.ini
+    profiles/partcraft-default.ini
   tests/
     fixtures/
       good/         # 20 hand-written scripts, 5 per family
@@ -99,7 +99,7 @@ stark/
 - Export: the executor already has the solid; `result.val().exportStl(...)` at a fixed
   tolerance. STL is for the slicer only, never the product surface.
 - `print_judge.py`: pinned PrusaSlicer 2.9.6 from nixpkgs, with a checked-in
-  `harness/profiles/stark-default.ini` (0.4 mm nozzle, 1.75 mm PLA filament, 250×210×210 mm
+  `partcraft/profiles/partcraft-default.ini` (0.4 mm nozzle, 1.75 mm PLA filament, 250×210×210 mm
   bed). Every verdict records the slicer version plus SHA-256 hashes of the profile, STL, and
   G-code. Headless CLI, isolated user-config directory, no ambient profiles.
 - Verdict JSON: `fits_bed` (inside DfAM), `gcode_bytes` (via the hashed artifact),
@@ -140,7 +140,7 @@ stark/
   by run id; a follow-up request can pull a prior run's measurement JSON (e.g. the leaf's
   measured bore) into its prompt. Deliberately a file store, not a database — v1 is one user,
   one machine.
-- `results/` dump script: a single `make evidence` (or `python -m harness.dump`) that
+- `results/` dump script: a single `make evidence` (or `python -m partcraft.dump`) that
   regenerates the summary tables from receipts, so no table in the repo is ever hand-typed.
   **Resolved:** `pipeline.run_program` is the stable one-call interface. It writes STL, SVG,
   G-code, and `receipt.json` into `results/runs/<id>/`. `load_measurement` and
@@ -172,7 +172,7 @@ A pytest suite, runnable from a clean clone:
 Passing that suite *is* the phase-0 exit. No GPU, no model, no teacher API has been touched.
 
 **Verification commands:** `make test`, `make lint`, and
-`nix develop -c uv run python -m harness.phase0`. The last command recreates the 20 persisted
+`nix develop -c uv run python -m partcraft.phase0`. The last command recreates the 20 persisted
 fixture runs and regenerates the evidence tables.
 
 ## What phase 1 inherits untouched

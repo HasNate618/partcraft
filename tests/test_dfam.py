@@ -1,7 +1,7 @@
 import cadquery as cq
 import pytest
 
-from harness.dfam import check_dfam
+from partcraft.dfam import check_dfam
 
 
 def test_plate_wall_and_bed_checks():

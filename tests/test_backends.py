@@ -1,4 +1,4 @@
-from harness.backends import CallbackBackend, as_generator
+from partcraft.backends import CallbackBackend, as_generator
 
 
 def test_backend_adapter_forwards_prompt_and_feedback():

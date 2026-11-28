@@ -2,7 +2,7 @@
 
 Date: 2026-11-25
 Status: draft, pending review
-Repo: `stark` (empty at time of writing)
+Repo: `PartCraft` (empty at time of writing)
 
 ---
 
@@ -680,6 +680,19 @@ Two core-v1 additions, both CPU-only and free.
    orientation only. Re-slicing 2–4 rotations, selecting the best candidate, and adding a
    tipping/footprint check are required before “support overhead at the best orientation” is
    reported; until then support overhead is explicitly as-designed, not best-orientation.
+5. **Solid validity includes positive volume and nonzero thickness.** OpenCascade can report a
+   zero-volume revolved surface as a valid closed solid; the executor rejects it before export.
+6. **Slicer stability warnings are hard print warnings.** PrusaSlicer's “Detected print stability
+   issues” block is parsed into named `stability_warnings`, copied into `hard_warnings`, and makes
+   `print_ready` false even when G-code was produced.
+
+**The printer profile is verification-only unless the request explicitly targets it.** Open-ended
+teacher prompts contain no bed dimensions, nozzle limits, minimum walls, or minimum holes. Those
+constraints are added only for a request that asks to fit the checked-in printer. Geometry
+correctness and printability are separate judgments: an oversized or thin part may be a correct
+model and still fail `print_ready`. The generator must not silently shrink or remove requested
+features to satisfy the profile; the harness reports the print failure and the user decides whether
+to split, reorient, rescale, or use another printer.
 
 Precedent: `prusaslicer-mcp` (2026) does inspect/slice/suggest-orientation exactly this way;
 AutoSlice (2026) demonstrated LLM + deterministic slicer end-to-end with physical prints;

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from harness.executor import execute
-from harness.receipt import carryover_prompt, dump_evidence, load_measurement, save_receipt
+from partcraft.executor import execute
+from partcraft.receipt import carryover_prompt, dump_evidence, load_measurement, save_receipt
 
 
 def _plate_execution():

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import random
 
-from harness.specs import PartSpec
+from partcraft.specs import PartSpec
 
 _KINDS = ("plate", "block", "l_bracket", "u_bracket")
 _HOLE_DIAMETERS = (2.5, 3.0, 3.4, 4.0, 5.0, 6.0)

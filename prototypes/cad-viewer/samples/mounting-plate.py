@@ -16,10 +16,10 @@ import cadquery as cq
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 
-from harness.dfam import check_dfam  # noqa: E402
-from harness.measure import measure_solid  # noqa: E402
-from harness.print_judge import judge_print  # noqa: E402
-from harness.render import render_labelled_svg  # noqa: E402
+from partcraft.dfam import check_dfam  # noqa: E402
+from partcraft.measure import measure_solid  # noqa: E402
+from partcraft.print_judge import judge_print  # noqa: E402
+from partcraft.render import render_labelled_svg  # noqa: E402
 
 OUT = Path(__file__).resolve().parent
 RUN_ID = "a" * 32

@@ -13,8 +13,8 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from harness.contract import OutputContractError, extract_program
-from harness.errors import ErrorInfo
+from partcraft.contract import OutputContractError, extract_program
+from partcraft.errors import ErrorInfo
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKER = Path(__file__).with_name("worker.py")
@@ -74,7 +74,7 @@ def execute(
             return ExecutionResult(
                 False, time.monotonic() - started, None, None, error.to_dict(), "", None
             )
-    with tempfile.TemporaryDirectory(prefix="stark-exec-") as directory:
+    with tempfile.TemporaryDirectory(prefix="partcraft-exec-") as directory:
         workdir = Path(directory)
         stl_path = Path(stl_path).resolve() if stl_path is not None else None
         if export_stl and stl_path is None:

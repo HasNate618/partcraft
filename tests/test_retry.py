@@ -1,4 +1,4 @@
-from harness.retry import execute_with_retry
+from partcraft.retry import execute_with_retry
 
 GOOD = "import cadquery as cq\nresult = cq.Workplane('XY').box(10, 10, 10)\n"
 BAD_API = "import cadquery as cq\nresult = cq.Workplane('XY').notARealMethod()\n"

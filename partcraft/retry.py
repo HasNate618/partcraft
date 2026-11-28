@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.executor import ExecutionResult, execute
+from partcraft.executor import ExecutionResult, execute
 
 # Syntax/import/API/kernel/invalid-solid/timeout errors are repairable. A broken
 # output contract or an eval-only spec mismatch is not feedback for regeneration.

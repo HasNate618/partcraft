@@ -7,10 +7,10 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from harness.executor import execute
-from harness.print_judge import judge_print
-from harness.receipt import load_receipt, save_receipt
-from harness.retry import execute_with_retry
+from partcraft.executor import execute
+from partcraft.print_judge import judge_print
+from partcraft.receipt import load_receipt, save_receipt
+from partcraft.retry import execute_with_retry
 
 Generate = Callable[[str, dict | None], str]
 

@@ -1,8 +1,9 @@
-"""FastAPI application factory for the local Stark dashboard."""
+"""FastAPI application factory for the local PartCraft dashboard."""
 
 from __future__ import annotations
 
 import os
+import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,16 +12,21 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from harness.web.artifacts import (
+from partcraft.web.artifacts import (
     ALLOWED_ARTIFACTS,
     artifact_path,
     sanitize_receipt,
     valid_run_id,
 )
-from harness.web.events import EventBroker
-from harness.web.model import OpenAIModelClient
-from harness.web.runs import ModelClient, RunManager
-from harness.web.schemas import CreateRunRequest
+from partcraft.web.events import EventBroker
+from partcraft.web.model import ModelError, OpenAIModelClient
+from partcraft.web.runs import ModelClient, RunManager
+from partcraft.web.schemas import (
+    CreateRunRequest,
+    ModelEndpointRequest,
+    ModelSettingsRequest,
+)
+from partcraft.web.settings import load_model_settings, save_model_settings
 
 ROOT = Path(__file__).resolve().parents[2]
 DASHBOARD = ROOT / "docs" / "design-directions" / "dashboard.html"
@@ -32,6 +38,8 @@ class Settings:
     results_dir: Path
     model_base_url: str
     model: str
+    model_label: str
+    model_api_key: str | None
     model_timeout_s: float
     max_attempts: int
     max_concurrent_runs: int
@@ -39,14 +47,16 @@ class Settings:
     @classmethod
     def from_env(cls) -> Settings:
         return cls(
-            results_dir=Path(os.environ.get("STARK_RESULTS_DIR", "results")),
+            results_dir=Path(os.environ.get("PARTCRAFT_RESULTS_DIR", "results")),
             model_base_url=os.environ.get(
-                "STARK_MODEL_BASE_URL", "http://127.0.0.1:11434/v1"
+                "PARTCRAFT_MODEL_BASE_URL", "http://127.0.0.1:11434/v1"
             ),
-            model=os.environ.get("STARK_MODEL", "inkling2-mini-fast-vl"),
-            model_timeout_s=float(os.environ.get("STARK_MODEL_TIMEOUT_SECONDS", "180")),
-            max_attempts=int(os.environ.get("STARK_MAX_ATTEMPTS", "3")),
-            max_concurrent_runs=int(os.environ.get("STARK_MAX_CONCURRENT_RUNS", "1")),
+            model=os.environ.get("PARTCRAFT_MODEL", "qwen3.5-4b-cad"),
+            model_label=os.environ.get("PARTCRAFT_MODEL_LABEL", "Qwen3.5 4B CAD"),
+            model_api_key=os.environ.get("PARTCRAFT_MODEL_API_KEY") or None,
+            model_timeout_s=float(os.environ.get("PARTCRAFT_MODEL_TIMEOUT_SECONDS", "180")),
+            max_attempts=int(os.environ.get("PARTCRAFT_MAX_ATTEMPTS", "3")),
+            max_concurrent_runs=int(os.environ.get("PARTCRAFT_MAX_CONCURRENT_RUNS", "1")),
         )
 
 
@@ -55,24 +65,57 @@ def create_app(
     results_dir: Path | None = None,
     model_base_url: str | None = None,
     model: str | None = None,
+    model_label: str | None = None,
+    model_api_key: str | None = None,
     model_timeout_s: float | None = None,
     max_attempts: int | None = None,
     max_concurrent_runs: int | None = None,
     model_client: ModelClient | None = None,
 ) -> FastAPI:
     env = Settings.from_env()
+    stored = load_model_settings(results_dir or env.results_dir)
+    selected_base_url = (
+        model_base_url
+        if model_base_url is not None
+        else stored.get("base_url") or env.model_base_url
+    )
+    selected_model = model if model is not None else stored.get("model") or env.model
+    selected_label = (
+        model_label
+        if model_label is not None
+        else selected_model
+        if model is None and stored.get("model")
+        else env.model_label
+    )
     settings = Settings(
         results_dir=results_dir or env.results_dir,
-        model_base_url=model_base_url or env.model_base_url,
-        model=model or env.model,
-        model_timeout_s=model_timeout_s or env.model_timeout_s,
-        max_attempts=max_attempts or env.max_attempts,
-        max_concurrent_runs=max_concurrent_runs or env.max_concurrent_runs,
+        model_base_url=selected_base_url,
+        model=selected_model,
+        model_label=selected_label,
+        model_api_key=model_api_key if model_api_key is not None else env.model_api_key,
+        model_timeout_s=(
+            model_timeout_s if model_timeout_s is not None else env.model_timeout_s
+        ),
+        max_attempts=max_attempts if max_attempts is not None else env.max_attempts,
+        max_concurrent_runs=(
+            max_concurrent_runs
+            if max_concurrent_runs is not None
+            else env.max_concurrent_runs
+        ),
     )
-    client = model_client or OpenAIModelClient(
+
+    def make_model_client(*, base_url: str, model: str, api_key: str | None):
+        return OpenAIModelClient(
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            timeout_s=settings.model_timeout_s,
+        )
+
+    client = model_client or make_model_client(
         base_url=settings.model_base_url,
         model=settings.model,
-        timeout_s=settings.model_timeout_s,
+        api_key=settings.model_api_key,
     )
     event_broker = EventBroker(settings.results_dir)
     manager = RunManager(
@@ -88,8 +131,24 @@ def create_app(
         yield
         manager.close()
 
-    app = FastAPI(title="Stark CAD Dashboard", lifespan=lifespan)
+    app = FastAPI(title="PartCraft", lifespan=lifespan)
     app.state.manager = manager
+    runtime_model = {
+        "base_url": settings.model_base_url,
+        "model": settings.model,
+        "label": settings.model_label,
+        "api_key": settings.model_api_key,
+    }
+    runtime_lock = threading.Lock()
+
+    def public_model_settings() -> dict:
+        return {
+            "model_base_url": runtime_model["base_url"],
+            "model": runtime_model["model"],
+            "model_label": runtime_model["label"],
+            "api_key_configured": bool(runtime_model["api_key"]),
+        }
+
     app.mount("/prototypes", StaticFiles(directory=ROOT / "prototypes"), name="prototypes")
 
     @app.get("/")
@@ -104,11 +163,79 @@ def create_app(
     def health():
         return {
             "ok": True,
-            "model_base_url": settings.model_base_url,
-            "model": settings.model,
+            **public_model_settings(),
             "model_available": manager.model_health(),
             "results_dir": str(settings.results_dir),
         }
+
+    @app.get("/api/settings")
+    def get_model_settings():
+        return public_model_settings()
+
+    @app.post("/api/settings")
+    def update_model_settings(payload: ModelSettingsRequest):
+        with runtime_lock:
+            if manager.has_active_runs():
+                raise HTTPException(409, "finish the active run before changing model settings")
+            api_key = (
+                runtime_model["api_key"]
+                if payload.api_key is None
+                else payload.api_key or None
+            )
+            try:
+                save_model_settings(
+                    settings.results_dir,
+                    base_url=payload.base_url,
+                    model=payload.model,
+                )
+            except OSError as exc:
+                raise HTTPException(500, "could not save model settings") from exc
+            replacement = make_model_client(
+                base_url=payload.base_url,
+                model=payload.model,
+                api_key=api_key,
+            )
+            manager.set_model_client(replacement)
+            runtime_model.update(
+                {
+                    "base_url": payload.base_url,
+                    "model": payload.model,
+                    "label": payload.model,
+                    "api_key": api_key,
+                }
+            )
+            return public_model_settings()
+
+    @app.get("/api/models")
+    def list_models():
+        with runtime_lock:
+            model_client = manager.model_client
+        try:
+            return {"models": model_client.list_models()}
+        except ModelError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        except AttributeError as exc:
+            raise HTTPException(503, "model listing is unavailable") from exc
+
+    @app.post("/api/models")
+    def list_draft_models(payload: ModelEndpointRequest):
+        with runtime_lock:
+            current_model = runtime_model["model"]
+            current_key = runtime_model["api_key"]
+        api_key = current_key if payload.api_key is None else payload.api_key or None
+        draft = make_model_client(
+            base_url=payload.base_url,
+            model=payload.model or current_model,
+            api_key=api_key,
+        )
+        try:
+            return {"models": draft.list_models()}
+        except ModelError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        finally:
+            close = getattr(draft, "close", None)
+            if close:
+                close()
 
     @app.post("/api/runs", status_code=202)
     def create_run(payload: CreateRunRequest):

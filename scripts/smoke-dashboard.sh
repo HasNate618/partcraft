@@ -2,9 +2,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${STARK_SMOKE_PORT:-8766}"
+PORT="${PARTCRAFT_SMOKE_PORT:-8766}"
 BASE="http://127.0.0.1:${PORT}"
-TIMEOUT_MS="${STARK_SMOKE_TIMEOUT_MS:-120000}"
+TIMEOUT_MS="${PARTCRAFT_SMOKE_TIMEOUT_MS:-120000}"
 TMP="$(mktemp -d)"
 SERVER_PID=""
 CHROMIUM_PID=""
@@ -356,6 +356,11 @@ async function positivePass(cdp) {
           judgePrintTime: document.getElementById('judgePrintTime')?.textContent || '',
           judgeMessage: document.getElementById('judgeMessage')?.textContent || '',
           sessionCount: document.getElementById('sessionCount')?.textContent || '',
+          brand: document.querySelector('.brand-name')?.textContent || '',
+          brandMark: Boolean(document.querySelector('.brand-mark')),
+          modelLabel: document.getElementById('sidebarModel')?.textContent || '',
+          subtitle: document.querySelector('.brand-subtitle')?.textContent || '',
+          settingsHidden: document.getElementById('modelSettingsBtn')?.hidden !== false,
           renderedRuns: document.querySelectorAll('#sessionList .session').length,
           unsupportedTools: document.querySelectorAll('[data-viewer-action="select"], [data-viewer-action="orbit"]').length,
           sliceDisabled: document.getElementById('sliceBtn')?.disabled ?? true,
@@ -386,6 +391,9 @@ async function positivePass(cdp) {
   assert(lastState.judgeVolume === '9.16 cm³', `Wrong judge volume: ${lastState.judgeVolume}`);
   assert(lastState.judgePrintTime === '27 min', `Wrong judge print time: ${lastState.judgePrintTime}`);
   assert(lastState.judgeMessage.includes('part.step'), 'Judge receipt does not name part.step');
+  assert(lastState.brand === 'PartCraft', `Wrong dashboard brand: ${lastState.brand}`);
+  assert(!lastState.brandMark && lastState.subtitle === '' && lastState.settingsHidden,
+    `Sidebar cleanup regressed: ${JSON.stringify(lastState)}`);
   assert(Number(lastState.sessionCount) === lastState.renderedRuns && lastState.renderedRuns === 1, 'Sidebar count does not match rendered runs');
   assert(lastState.unsupportedTools === 0, 'Unsupported Select/Orbit controls are still present');
   assert(!lastState.sliceDisabled && lastState.sliceLabel === 'Slice', 'Slice was not enabled by current measured evidence');
@@ -496,7 +504,7 @@ async function negativePass(cdp) {
         volume: document.getElementById('viewportVolume')?.textContent || '',
         judgeMessage: document.getElementById('judgeMessage')?.textContent || '',
         receiptPresent: Boolean(document.getElementById('judgeReceipt')?.children.length),
-        successChat: [...document.querySelectorAll('.message.stark .bubble')].some((node) => node.textContent.includes('Generated')),
+        successChat: [...document.querySelectorAll('.message.assistant .bubble')].some((node) => node.textContent.includes('Generated')),
         sliceDisabled: document.getElementById('sliceBtn')?.disabled ?? true,
         sliceLabel: document.getElementById('sliceBtn')?.querySelector('span')?.textContent || ''
       };
@@ -523,12 +531,12 @@ async function negativePass(cdp) {
   const chatDeadline = Date.now() + 10000;
   let failureMessage = '';
   while (Date.now() < chatDeadline) {
-    failureMessage = await evaluate(cdp, sessionId, `[...document.querySelectorAll('.message.stark .bubble')].map((node) => node.textContent).find((text) => text.startsWith('Generation failed:')) || ''`);
+    failureMessage = await evaluate(cdp, sessionId, `[...document.querySelectorAll('.message.assistant .bubble')].map((node) => node.textContent).find((text) => text.startsWith('Generation failed:')) || ''`);
     if (failureMessage) break;
     await sleep(100);
   }
   assert(failureMessage.includes(lastState.errorText), `Mock chat failure does not match viewer error: ${failureMessage}`);
-  assert(!await evaluate(cdp, sessionId, `[...document.querySelectorAll('.message.stark .bubble')].some((node) => node.textContent.includes('Generated'))`), 'Mock chat fabricated success after STEP failure');
+  assert(!await evaluate(cdp, sessionId, `[...document.querySelectorAll('.message.assistant .bubble')].some((node) => node.textContent.includes('Generated'))`), 'Mock chat fabricated success after STEP failure');
   throwIfErrors(pass);
   console.log('CDP negative pass: only the blocked STEP error was accepted; Slice stayed disabled and fabricated no G-code readiness');
 }
@@ -559,7 +567,7 @@ async function malformedReceiptPasses(cdp) {
       measuredBbox: document.getElementById('geometryFacts').dataset.measuredBbox || '',
       receiptCount: document.getElementById('judgeReceipt').children.length,
       judgeMessage: document.getElementById('judgeMessage').textContent,
-      successChat: [...document.querySelectorAll('.message.stark .bubble')].some((node) => node.textContent.includes('Generated')),
+      successChat: [...document.querySelectorAll('.message.assistant .bubble')].some((node) => node.textContent.includes('Generated')),
       sliceDisabled: document.getElementById('sliceBtn').disabled,
       sliceLabel: document.getElementById('sliceBtn').querySelector('span').textContent,
     }))()`);

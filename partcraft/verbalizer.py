@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 
-from harness.specs import HoleSpec, PartSpec
+from partcraft.specs import HoleSpec, PartSpec
 
 
 def _number(value: float) -> str:

@@ -8,7 +8,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from harness.executor import ExecutionResult
+from partcraft.executor import ExecutionResult
 
 SCHEMA_VERSION = 3
 
@@ -141,7 +141,7 @@ def dump_evidence(results_dir: Path) -> list[Path]:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     json_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     lines = [
-        "# stark evidence",
+        "# PartCraft evidence",
         "",
         f"Runs: {total}  ",
         f"Execution rate: {summary['exec_rate']}  ",

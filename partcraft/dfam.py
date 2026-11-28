@@ -11,7 +11,7 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.TopAbs import TopAbs_IN, TopAbs_ON
 
-from harness.measure import cylinder_inventory, hole_inventory
+from partcraft.measure import cylinder_inventory, hole_inventory
 
 
 def _inside_uv(face: cq.Face, u: float, v: float, tolerance: float = 1e-7) -> bool:
@@ -103,7 +103,7 @@ def check_dfam(
             f"{min_hole_diameter_mm:g} mm"
         )
     return {
-        "profile": "stark-default-0.4mm-PLA",
+        "profile": "partcraft-default-0.4mm-PLA",
         "bed_mm": list(bed_mm),
         "bbox_mm": list(dimensions),
         "fits_bed": fits_bed,

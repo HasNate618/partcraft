@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Protocol, runtime_checkable
 
-from harness.pipeline import Generate
+from partcraft.pipeline import Generate
 
 
 @runtime_checkable

@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from harness.specs import Anchor, ArmsSpec, CutSpec, HoleSpec, PartSpec, PrintSpec
+from partcraft.specs import Anchor, ArmsSpec, CutSpec, HoleSpec, PartSpec, PrintSpec
 
 SERVO_SPEC_DICT = {
     "kind": "u_bracket",

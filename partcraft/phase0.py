@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from harness.pipeline import run_program
-from harness.receipt import dump_evidence, load_receipt
+from partcraft.pipeline import run_program
+from partcraft.receipt import dump_evidence, load_receipt
 
 
 def main() -> None:

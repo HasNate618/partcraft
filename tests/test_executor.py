@@ -4,10 +4,10 @@ from typing import get_args
 import cadquery as cq
 import pytest
 
-from harness import executor as executor_module
-from harness.errors import ErrorCode
-from harness.executor import execute
-from harness.measure import measure_solid, result_shape
+from partcraft import executor as executor_module
+from partcraft.errors import ErrorCode
+from partcraft.executor import execute
+from partcraft.measure import measure_solid, result_shape
 
 FIXTURES = Path(__file__).parent / "fixtures" / "good"
 
@@ -230,6 +230,46 @@ result = cq.Solid.makeSolid(cq.Shell.makeShell(faces[:-1]))
     outcome = execute(program)
     assert not outcome.ok
     assert outcome.error["code"] == "invalid_solid"
+
+
+def test_zero_volume_revolved_surface_is_rejected_before_export(tmp_path):
+    program = """
+import cadquery as cq
+body_r = 35.0
+body_h = 145.0
+shoulder_h = 20.0
+neck_h = 15.0
+lip_h = 5.0
+wall = 2.2
+bottom_t = 3.0
+neck_r = 16.0
+lip_r = 18.0
+inner_body_r = body_r - wall
+inner_neck_r = neck_r - wall
+shoulder_top = body_h + shoulder_h
+neck_top = shoulder_top + neck_h
+lip_top = neck_top + lip_h
+profile = [
+    (0.0, 0.0), (body_r, 0.0), (body_r, body_h),
+    (neck_r, shoulder_top), (neck_r, neck_top),
+    (lip_r, neck_top), (lip_r, lip_top),
+    (inner_neck_r, lip_top), (inner_neck_r, shoulder_top),
+    (inner_body_r, body_h), (inner_body_r, bottom_t), (0.0, bottom_t),
+]
+result = (
+    cq.Workplane("XZ")
+    .polyline(profile)
+    .close()
+    .revolve(360.0, cq.Vector(0, 0, 0), cq.Vector(0, 0, 1))
+)
+"""
+    stl_path = tmp_path / "degenerate.stl"
+    outcome = execute(program, export_stl=True, stl_path=stl_path)
+    assert not outcome.ok
+    assert outcome.error["code"] == "invalid_solid"
+    assert outcome.error["stage"] == "measure"
+    assert "positive volume" in outcome.error["message"]
+    assert not stl_path.exists()
 
 
 def test_timeout():

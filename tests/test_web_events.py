@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from harness.web.events import EventBroker, format_sse
+from partcraft.web.events import EventBroker, format_sse
 
 
 def test_publish_persists_and_replays(tmp_path):

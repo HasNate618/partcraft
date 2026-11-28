@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.pipeline import run_program, slice_existing_run
+from partcraft.pipeline import run_program, slice_existing_run
 
 
 def test_run_program_persists_complete_evidence(tmp_path):
@@ -155,7 +155,7 @@ def test_slice_existing_run_replaces_gcode_after_usable_verdict(tmp_path, monkey
         output_gcode.write_bytes(new_gcode)
         return verdict
 
-    monkeypatch.setattr("harness.pipeline.judge_print", fake_judge)
+    monkeypatch.setattr("partcraft.pipeline.judge_print", fake_judge)
 
     receipt = slice_existing_run(tmp_path, "a" * 32)
 
@@ -185,7 +185,7 @@ def test_failed_reslice_preserves_previous_gcode_and_receipt(tmp_path, monkeypat
             return {}
         return {"print_ready": True}
 
-    monkeypatch.setattr("harness.pipeline.judge_print", fake_judge)
+    monkeypatch.setattr("partcraft.pipeline.judge_print", fake_judge)
     expected_error = RuntimeError if failure == "raise" else ValueError
 
     with pytest.raises(expected_error):
@@ -216,7 +216,7 @@ def test_slice_existing_run_requires_persisted_stl_and_dfam(tmp_path, monkeypatc
     def unexpected_judge(*args):
         pytest.fail("slicing started without persisted STL and DfAM evidence")
 
-    monkeypatch.setattr("harness.pipeline.judge_print", unexpected_judge)
+    monkeypatch.setattr("partcraft.pipeline.judge_print", unexpected_judge)
 
     with pytest.raises(ValueError, match="STL or DfAM"):
         slice_existing_run(tmp_path, "a" * 32)
