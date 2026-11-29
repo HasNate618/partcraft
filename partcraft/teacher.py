@@ -53,14 +53,35 @@ GEOMETRY GUIDANCE — these are the failure modes that actually break generated 
 
 PRINT_CONSTRAINTS = """
 
-PRINT CONSTRAINTS — this request explicitly targets the checked-in default printer:
-- Build volume: 250 x 210 x 210 mm.
-- 0.4 mm nozzle FDM profile: use at least 1.2 mm walls, 2.0 mm holes, and 0.3 mm
-  clearance for mating parts.
-- Sit the part's natural base on Z=0 with no floating geometry.
-These constraints apply only because this request asks to fit that printer. Do not
-silently shrink the requested geometry; if it cannot fit, preserve the design and let
-the harness report the print failure.
+PRINTABILITY GUIDANCE — this request targets the checked-in default printer, and the
+harness slices every part with PrusaSlicer and reports each rule below by name. A part
+that trips one of these is reported as not printable even when it executes cleanly.
+
+- Bed: fit inside 250 x 210 x 210 mm with the natural base on Z=0. Never place geometry
+  below Z=0.
+- Walls: aim for 1.2 mm or more at the thinnest point (three perimeters on a 0.4 mm
+  nozzle). Below 0.8 mm the harness reports a failure. Judge the thinnest feature, not
+  the average: one thin rib fails the whole part.
+- Holes: a hole under 2.0 mm diameter will not resolve. Use 2.0 mm or larger, or model a
+  narrow requirement as a slit or slot instead of a round hole.
+- Overhangs: any face steeper than 45 degrees from vertical sags and is reported as a
+  collapsing overhang. Chamfer the underside of a ledge, or arrange the feature so it
+  grows no steeper than 45 degrees.
+- Bridges: an unsupported horizontal span longer than about 10 mm sags. Keep spans short,
+  put a rib beneath them, or replace the span with a chamfered taper. A bridge whose ends
+  do not land on solid material is reported as a floating bridge anchor.
+- Connectivity: every feature must reach the bed through solid material. A lip, shelf or
+  tab that begins in mid-air with nothing beneath it is reported as a floating object
+  part. Slicer support does not make it acceptable.
+- Mating parts: leave 0.3 mm clearance for parts that slide, 0.4 mm for parts that press.
+  A snap lip needs a flexible arm at least eight times longer than the lip is thick, or
+  it snaps off instead of flexing.
+- Print-in-place joints: 0.3 mm radial clearance in the joint, and no geometry in the
+  joint that would need support.
+
+The physical design comes first. If the request states explicit dimensions, they win; if
+these rules conflict with a stated dimension, keep the request and let the harness report
+the print failure rather than silently changing the part.
 """
 
 _POST_ATTEMPTS = 3

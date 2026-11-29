@@ -27,8 +27,12 @@ from partcraft.teacher import (
 # /tmp/teacher-pilot/eight_model_compare.py. The comparison is the reason the
 # prompt is fixed, so the literal text is pinned rather than re-typed here.
 COMPARISON_SYSTEM_SHA256 = "898832fe58cf9db10ad96b404dd672671fc381a867b2edbb9d25ecb22478241d"
-# SHA-256 of SYSTEM + PRINT_CONSTRAINTS from /tmp/teacher-pilot/pilot.py.
-COMPARISON_PRINT_SHA256 = "c060ae6171044a64f067529da959a4d585bc7591f343b440a05ccc9897d3bf8e"
+# SHA-256 of SYSTEM + PRINT_CONSTRAINTS from /tmp/teacher-pilot/pilot.py. That appendix named
+# only bed size, wall and hole minimums and clearance, so runs made before 2026-11-29 are
+# identified by this hash and are not compared against the current appendix.
+LEGACY_PRINT_SHA256 = "c060ae6171044a64f067529da959a4d585bc7591f343b440a05ccc9897d3bf8e"
+# SHA-256 of the revised appendix: one rule per check the slicer actually reports.
+COMPARISON_PRINT_SHA256 = "fd956ec3f3b78c4cedfe749b5f8c5724c268c4731abb2bdc5c7d2cbe47fa4026"
 
 CONTRACT_REMINDER = "exactly one ```python"
 
@@ -67,8 +71,15 @@ def test_print_prompt_is_explicit_opt_in():
     assert "250 x 210 x 210" in prompt
     # The source wraps this sentence across two lines; normalize the wrap
     # without changing the verbatim prompt text.
-    assert "Do not silently shrink" in " ".join(prompt.split())
+    assert "explicit dimensions, they win" in " ".join(prompt.split())
     assert hashlib.sha256(prompt.encode()).hexdigest() == COMPARISON_PRINT_SHA256
+
+
+def test_print_prompt_names_the_checks_the_slicer_reports():
+    """A rule the harness cannot name back at the model is advice, not a constraint."""
+    prompt = " ".join(build_system_prompt(print_constraints=True).lower().split())
+    for reported in ("floating object part", "collapsing overhang", "floating bridge anchor"):
+        assert reported in prompt
 
 
 def test_print_prompt_extends_default_prompt():
