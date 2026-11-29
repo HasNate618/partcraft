@@ -251,6 +251,17 @@ def _print_feedback(verdict: dict) -> dict:
     }
 
 
+def _print_repair_declared(case: Case) -> bool:
+    """A case opts into print repair either through its spec or through its own flag.
+
+    Open-ended cases carry no spec, so without the flag the richest feedback in the pipeline
+    would be unreachable for exactly the requests where printability is the hard part.
+    """
+    if case.print_intent:
+        return True
+    return case.spec is not None and case.spec.print.intent
+
+
 def _feedback_for(
     case: Case,
     record: AttemptRecord,
@@ -260,6 +271,16 @@ def _feedback_for(
 ) -> dict | None:
     """Select the next repair packet, or ``None`` when the loop should stop."""
     if record.error is not None:
+        if record.error.get("code") == "slice_error" and _print_repair_declared(case):
+            return {
+                "kind": "print_warning",
+                "hard_warnings": [
+                    "The slicer could not process the exported mesh: "
+                    f"{record.error.get('message', 'unknown slicer error')}. "
+                    "The model must export as one closed, manifold solid."
+                ],
+                "stability_warnings": [],
+            }
         return None
     execution = record.execution
     if not execution.ok:
@@ -270,8 +291,7 @@ def _feedback_for(
     if record.spec_check is not None and record.spec_check.status == "fail":
         return _spec_feedback(record.spec_check)
     if (
-        case.spec is not None
-        and case.spec.print.intent
+        _print_repair_declared(case)
         and record.print_verdict is not None
         and record.print_verdict.get("print_ready") is False
     ):

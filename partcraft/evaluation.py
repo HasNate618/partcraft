@@ -78,6 +78,7 @@ class Case:
     assertable: bool
     spec: PartSpec | None
     prompt: str
+    print_intent: bool = False
 
 
 def case_from_spec(
@@ -123,6 +124,7 @@ def load_cases(path: Path) -> tuple[Case, ...]:
                     assertable=data["assertable"],
                     spec=None if spec_data is None else PartSpec.from_dict(spec_data),
                     prompt=data["prompt"],
+                    print_intent=bool(data.get("print_intent", False)),
                 )
             )
         except KeyError as exc:

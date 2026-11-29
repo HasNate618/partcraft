@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from partcraft.contract import extract_program
-from partcraft.curation import curate_case, curate_cases
+from partcraft.curation import AttemptRecord, _feedback_for, curate_case, curate_cases
 from partcraft.evaluation import Case
 from partcraft.specs import PartSpec
 from partcraft.teacher import TeacherResponse, TeacherTransportError
@@ -63,7 +63,9 @@ def hole_spec(*, anchored: bool) -> PartSpec:
     )
 
 
-def make_case(spec: PartSpec | None = None, *, split: str = "dev") -> Case:
+def make_case(
+    spec: PartSpec | None = None, *, split: str = "dev", print_intent: bool = False
+) -> Case:
     return Case(
         case_id="dev-plate-test",
         split=split,
@@ -72,6 +74,7 @@ def make_case(spec: PartSpec | None = None, *, split: str = "dev") -> Case:
         assertable=spec is not None,
         spec=spec,
         prompt="Make a 40 mm by 25 mm plate that is 4 mm thick.",
+        print_intent=print_intent,
     )
 
 
@@ -200,6 +203,73 @@ def test_print_warning_triggers_one_repair_when_print_intent_is_true(tmp_path):
     assert result.attempts[0].print_verdict["print_ready"] is False
     assert result.attempts[1].feedback["kind"] == "print_warning"
     assert teacher.calls == 2
+
+
+def test_print_warning_repairs_an_open_ended_case_that_declares_print_intent(tmp_path):
+    """Open-ended cases have no spec to speak for them, so the case itself declares the intent."""
+    case = make_case(None, print_intent=True)
+    teacher = ScriptedTeacher([plate_program(thickness=0.4), plate_program(thickness=0.4)])
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert result.attempts[0].print_verdict["print_ready"] is False
+    assert result.attempts[1].feedback["kind"] == "print_warning"
+    assert result.attempts[1].feedback["hard_warnings"]
+    assert teacher.calls == 2
+
+
+def test_print_warning_does_not_repair_an_open_ended_case_without_print_intent(tmp_path):
+    case = make_case(None)
+    teacher = ScriptedTeacher([plate_program(thickness=0.4), plate_program(thickness=0.4)])
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert result.attempts[0].print_verdict["print_ready"] is False
+    assert teacher.calls == 1
+
+
+def _slice_error_record() -> AttemptRecord:
+    return AttemptRecord(
+        attempt=1,
+        run_id="harness-attempt-1",
+        prompt="Make something.",
+        feedback=None,
+        response="```python\nresult = None\n```",
+        program="result = None",
+        execution=None,  # never reached: the guard returns on record.error
+        spec_check=None,
+        print_verdict=None,
+        usage={},
+        latency_s=1.0,
+        finish_reason="stop",
+        error={"code": "slice_error", "message": "ValueError: no G-code"},
+        created_at="2026-11-29T00:00:00Z",
+        metadata={},
+    )
+
+
+def test_slice_error_becomes_a_print_repair_packet_for_a_print_intent_case():
+    """A slicer that chokes is print evidence, not a dead end: the model can fix manifoldness."""
+    packet = _feedback_for(
+        make_case(None, print_intent=True),
+        _slice_error_record(),
+        can_retry=True,
+        visual_critic=None,
+    )
+
+    assert packet["kind"] == "print_warning"
+    assert "slicer" in packet["hard_warnings"][0].lower()
+
+
+def test_slice_error_stops_a_case_that_did_not_claim_print_intent():
+    packet = _feedback_for(
+        make_case(None),
+        _slice_error_record(),
+        can_retry=True,
+        visual_critic=None,
+    )
+
+    assert packet is None
 
 
 def test_print_warning_does_not_repair_when_print_intent_is_false(tmp_path):
