@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from partcraft.contract import extract_program
-from partcraft.curation import curate_case
+from partcraft.curation import curate_case, curate_cases
 from partcraft.evaluation import Case
 from partcraft.specs import PartSpec
 from partcraft.teacher import TeacherResponse, TeacherTransportError
@@ -497,3 +497,55 @@ def test_import_opens_no_network_connection():
         timeout=60,
     )
     assert completed.returncode == 0, completed.stderr
+
+
+def test_curate_cases_runs_a_bounded_pool(tmp_path):
+    cases = [make_case() for _ in range(4)]
+    for index, case in enumerate(cases):
+        object.__setattr__(case, "case_id", f"dev-plate-{index:03d}")
+    teacher = ScriptedTeacher([plate_program()] * 4)
+    sweep = curate_cases(
+        cases,
+        teacher,
+        results_dir=tmp_path,
+        max_attempts=1,
+        max_workers=4,
+    )
+    assert [result.status for result in sweep.results] == ["success"] * 4
+    assert sweep.halted is False
+    assert sweep.skipped == ()
+    assert teacher.calls == 4
+    for case in cases:
+        assert (tmp_path / "runs" / case.case_id / "curation.json").is_file()
+
+
+def test_curate_cases_halts_after_consecutive_transport_failures(tmp_path):
+    cases = [make_case() for _ in range(6)]
+    for index, case in enumerate(cases):
+        object.__setattr__(case, "case_id", f"dev-plate-{index:03d}")
+    teacher = ScriptedTeacher([TransportFailure("down")] * 6)
+    sweep = curate_cases(
+        cases,
+        teacher,
+        results_dir=tmp_path,
+        max_attempts=1,
+        max_workers=1,
+        stop_after_transport_failures=2,
+    )
+    assert sweep.halted is True
+    assert len(sweep.results) == 2
+    assert len(sweep.skipped) == 4
+    assert sweep.skipped[0] == "dev-plate-002"
+
+
+def test_curate_cases_resumes_completed_cases(tmp_path):
+    case = make_case()
+    object.__setattr__(case, "case_id", "dev-plate-000")
+    first = ScriptedTeacher([plate_program()])
+    curate_cases([case], first, results_dir=tmp_path, max_attempts=1, max_workers=1)
+    second = ScriptedTeacher([])
+    sweep = curate_cases(
+        [case], second, results_dir=tmp_path, max_attempts=1, max_workers=1, resume=True
+    )
+    assert sweep.results[0].status == "success"
+    assert second.calls == 0

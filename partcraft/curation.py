@@ -18,7 +18,9 @@ import hashlib
 import json
 import os
 import re
+import threading
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -707,6 +709,98 @@ def curate_case(
     )
 
 
+@dataclass(frozen=True)
+class SweepResult:
+    """Outcome of curating several cases, including what the halt rule refused."""
+
+    results: tuple[CurationResult, ...]
+    skipped: tuple[str, ...]
+    halted: bool
+    halt_reason: str | None
+
+
+def curate_cases(
+    cases: Sequence[Case],
+    teacher: Teacher,
+    *,
+    results_dir: Path,
+    max_attempts: int = 3,
+    visual_critic: VisualCritic = None,
+    resume: bool = False,
+    max_workers: int = 1,
+    stop_after_transport_failures: int = 3,
+) -> SweepResult:
+    """Curate cases through a bounded worker pool, halting on a dead endpoint.
+
+    Concurrency is what turns a 36,000-generation sweep from days into hours, and it is also
+    what turns a broken endpoint into a spent budget: every worker keeps calling a dead host
+    until the pool drains. ``stop_after_transport_failures`` halts submission after that many
+    consecutive per-case transport failures, leaving the remaining cases untouched so a later
+    ``resume=True`` run picks them up. A success resets the counter.
+
+    Results come back in input order regardless of completion order, and each case still
+    checkpoints into its own directory, so workers never share writable state.
+    """
+    if max_workers < 1:
+        raise ValueError("max_workers must be at least 1")
+    if stop_after_transport_failures < 1:
+        raise ValueError("stop_after_transport_failures must be at least 1")
+
+    ordered = list(cases)
+    pending = enumerate(ordered)
+    halt = threading.Event()
+    lock = threading.Lock()
+    collected: dict[int, CurationResult] = {}
+    consecutive = 0
+    halt_reason: str | None = None
+
+    def worker() -> None:
+        nonlocal consecutive, halt_reason
+        while True:
+            with lock:
+                if halt.is_set():
+                    return
+                try:
+                    _, case = next(pending)
+                except StopIteration:
+                    return
+            result = curate_case(
+                case,
+                teacher,
+                results_dir=results_dir,
+                max_attempts=max_attempts,
+                visual_critic=visual_critic,
+                resume=resume,
+            )
+            with lock:
+                collected[index_of[id(case)]] = result
+                if result.transport_error:
+                    consecutive += 1
+                    if consecutive >= stop_after_transport_failures:
+                        halt_reason = (
+                            f"{consecutive} consecutive transport failures; "
+                            f"stopped after {case.case_id}"
+                        )
+                        halt.set()
+                else:
+                    consecutive = 0
+
+    index_of = {id(case): position for position, case in enumerate(ordered)}
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        for _ in range(min(max_workers, len(ordered))):
+            pool.submit(worker)
+
+    results = tuple(collected[position] for position in sorted(collected))
+    done = {result.case_id for result in results}
+    skipped = tuple(case.case_id for case in ordered if case.case_id not in done)
+    return SweepResult(
+        results=results,
+        skipped=skipped,
+        halted=halt_reason is not None,
+        halt_reason=halt_reason,
+    )
+
+
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="curate_dataset",
@@ -718,6 +812,18 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--endpoint", help="OpenAI-compatible endpoint.")
     parser.add_argument("--resume", action="store_true", help="Continue interrupted cases.")
     parser.add_argument("--max-attempts", type=int, default=3, help="Attempts per case.")
+    parser.add_argument(
+        "--max-workers",
+        type=int,
+        default=1,
+        help="Concurrent cases. Throughput is bounded by the endpoint, not by this number.",
+    )
+    parser.add_argument(
+        "--stop-after-transport-failures",
+        type=int,
+        default=3,
+        help="Halt submission after this many consecutive per-case transport failures.",
+    )
     parser.add_argument("--temperature", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=20261127)
     parser.add_argument("--max-tokens", type=int, default=49152)
@@ -792,21 +898,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_tokens=args.max_tokens,
             reasoning_effort=args.reasoning_effort,
             print_constraints=args.print_constraints,
+            api_key=os.environ.get("COHERE_API_KEY") or None,
         )
     )
-    transport_failures = 0
-    for case in cases:
-        result = curate_case(
-            case,
-            teacher,
-            results_dir=args.results_dir,
-            max_attempts=args.max_attempts,
-            visual_critic=None,
-            resume=args.resume,
-        )
-        if result.transport_error:
-            transport_failures += 1
-        print(f"{case.case_id}: {result.status} ({len(result.attempts)} attempts)")
+    sweep = curate_cases(
+        cases,
+        teacher,
+        results_dir=args.results_dir,
+        max_attempts=args.max_attempts,
+        max_workers=args.max_workers,
+        stop_after_transport_failures=args.stop_after_transport_failures,
+        resume=args.resume,
+    )
+    for result in sweep.results:
+        print(f"{result.case_id}: {result.status} ({len(result.attempts)} attempts)")
+    if sweep.halted:
+        print(f"halted: {sweep.halt_reason}")
+        for case_id in sweep.skipped:
+            print(f"skipped: {case_id}")
+        return 1
+    transport_failures = sum(1 for result in sweep.results if result.transport_error)
     return 1 if transport_failures else 0
 
 

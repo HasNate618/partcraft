@@ -116,22 +116,23 @@ def test_resume_and_max_attempts_are_forwarded(tmp_path, monkeypatch):
     cases = write_cases(tmp_path)
     seen: list[dict] = []
 
-    def fake_curate(case, teacher, **kwargs):
-        seen.append({"case": case.case_id, **kwargs})
-        return SimpleNamespace(status="success", attempts=(), transport_error=None)
+    def fake_sweep(case_list, teacher, **kwargs):
+        seen.append({"cases": [case.case_id for case in case_list], **kwargs})
+        return SimpleNamespace(results=(), skipped=(), halted=False, halt_reason=None)
 
-    monkeypatch.setattr(curation, "curate_case", fake_curate)
+    monkeypatch.setattr(curation, "curate_cases", fake_sweep)
 
     code = curation.main(required_args(tmp_path, cases) + ["--resume", "--max-attempts", "2"])
 
     assert code == 0
     assert seen == [
         {
-            "case": "dev-plate-test",
+            "cases": ["dev-plate-test"],
             "results_dir": tmp_path / "results",
             "max_attempts": 2,
             "resume": True,
-            "visual_critic": None,
+            "max_workers": 1,
+            "stop_after_transport_failures": 3,
         }
     ]
 
