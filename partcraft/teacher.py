@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import http.client
 import json
+import random
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 
 SYSTEM = """You are an expert mechanical design engineer who writes CadQuery 2.8.0 programs.
 
@@ -63,6 +65,42 @@ the harness report the print failure.
 
 _POST_ATTEMPTS = 3
 _RETRY_BACKOFF_S = 0.5
+_RETRY_CAP_S = 60.0
+
+# A deployment without published rate limits still fails transiently: overload, redeploy, timeout.
+# These are retried with full jitter so a stalled backend does not get every worker at once.
+_RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
+# Credential and billing failures are identical on every retry, and a billing limit must stop a
+# sweep rather than burn it one call at a time.
+_MAX_TOKENS_DOWNGRADES = (8192, 2048)
+
+
+def _parse_retry_after(value: str | None) -> float | None:
+    """Parse a Retry-After header, accepting delta-seconds or an HTTP date."""
+    if value is None:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        return max(0.0, float(text))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return None
+    if when is None:
+        return None
+    return max(0.0, when.timestamp() - time.time())
+
+
+def _retry_delay(attempt: int, retry_after: float | None) -> float:
+    """Return the sleep before retry ``attempt``: honour the server, else jitter."""
+    if retry_after is not None:
+        return min(max(retry_after, 0.0), _RETRY_CAP_S)
+    ceiling = min(_RETRY_CAP_S, _RETRY_BACKOFF_S * (2**attempt))
+    return random.uniform(0.0, ceiling)
 _MAX_ERROR_BODY = 400
 _CONTRACT_REMINDER = (
     "Return the complete corrected program in exactly one ```python fenced block, "
@@ -77,9 +115,10 @@ class TeacherError(RuntimeError):
 class TeacherHTTPError(TeacherError):
     """A non-2xx response carrying only the status and a bounded body."""
 
-    def __init__(self, status: int, body: str) -> None:
+    def __init__(self, status: int, body: str, retry_after: float | None = None) -> None:
         self.status = status
         self.body = body[:_MAX_ERROR_BODY]
+        self.retry_after = retry_after
         super().__init__(f"HTTP {status}: {self.body}")
 
 
@@ -97,6 +136,7 @@ class TeacherConfig:
     reasoning_effort: str | None = None
     print_constraints: bool = False
     timeout_s: int = 1200
+    api_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -186,6 +226,10 @@ def _payload_variants(payload: dict) -> list[dict]:
     if "seed" in current:
         current = {key: value for key, value in current.items() if key != "seed"}
         variants.append(current)
+    for ceiling in _MAX_TOKENS_DOWNGRADES:
+        if current.get("max_tokens") is not None and current["max_tokens"] > ceiling:
+            current = {**current, "max_tokens": ceiling}
+            variants.append(current)
     return variants
 
 
@@ -262,18 +306,20 @@ class TeacherClient:
         )
         for attempt in range(_POST_ATTEMPTS):
             started = time.monotonic()
+            retry_after: float | None = None
             try:
                 reply = self._post(payload)
             except TeacherHTTPError as exc:
-                if exc.status < 500:
+                if exc.status not in _RETRYABLE_STATUS:
                     raise
                 last = exc
+                retry_after = exc.retry_after
             except retryable as exc:
                 last = exc
             else:
                 return reply, time.monotonic() - started
             if attempt + 1 < _POST_ATTEMPTS:
-                time.sleep(_RETRY_BACKOFF_S * (attempt + 1))
+                time.sleep(_retry_delay(attempt, retry_after))
         if isinstance(last, TeacherError):
             raise last
         raise TeacherTransportError(
@@ -283,10 +329,13 @@ class TeacherClient:
     def _post(self, payload: dict) -> dict:
         """POST one payload; tests replace this single HTTP seam."""
         body = json.dumps(payload).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if self.config.api_key:
+            headers["Authorization"] = f"Bearer {self.config.api_key}"
         request = urllib.request.Request(
             self._url,
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method="POST",
         )
         try:
@@ -295,7 +344,10 @@ class TeacherClient:
         except urllib.error.HTTPError as exc:
             detail = exc.read() if exc.fp is not None else b""
             body_text = detail.decode("utf-8", errors="replace")
-            raise TeacherHTTPError(exc.code, body_text) from None
+            header = exc.headers.get("Retry-After") if exc.headers is not None else None
+            raise TeacherHTTPError(
+                exc.code, body_text, retry_after=_parse_retry_after(header)
+            ) from None
         except urllib.error.URLError as exc:
             raise TeacherTransportError(f"transport failure: {exc.reason}") from None
         except (TimeoutError, ConnectionError) as exc:

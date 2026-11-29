@@ -270,7 +270,7 @@ def test_400_without_reasoning_drops_seed(monkeypatch):
     assert response.seed_sent is False
 
 
-def test_400_without_optional_fields_is_not_retried(monkeypatch):
+def test_400_downgrades_max_tokens_then_stops(monkeypatch):
     client = make_client(seed=None)
     calls = []
 
@@ -282,7 +282,7 @@ def test_400_without_optional_fields_is_not_retried(monkeypatch):
     with pytest.raises(TeacherHTTPError) as caught:
         client.complete("prompt", None)
     assert caught.value.status == 400
-    assert len(calls) == 1
+    assert [call["max_tokens"] for call in calls] == [49152, 8192, 2048]
 
 
 def test_transport_retry_calls_post_three_times(monkeypatch):
@@ -339,7 +339,7 @@ def test_exhausted_server_error_carries_status_and_body(monkeypatch):
     assert len(calls) == 3
 
 
-def test_429_is_not_retried(monkeypatch):
+def test_429_exhausts_the_retry_budget(monkeypatch):
     client = make_client()
     monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.0)
     calls = []
@@ -352,7 +352,7 @@ def test_429_is_not_retried(monkeypatch):
     with pytest.raises(TeacherHTTPError) as caught:
         client.complete("prompt", None)
     assert caught.value.status == 429
-    assert len(calls) == 1
+    assert len(calls) == teacher._POST_ATTEMPTS
 
 
 def test_post_truncates_error_body_and_never_returns_headers(monkeypatch):
@@ -493,3 +493,114 @@ def test_import_opens_no_network_connection():
         timeout=60,
     )
     assert completed.returncode == 0, completed.stderr
+
+
+def test_auth_failure_is_not_retried(monkeypatch):
+    client = make_client()
+    monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.0)
+    calls = []
+
+    def unauthorized(payload):
+        calls.append(payload)
+        raise http_status(401, "invalid api key")
+
+    monkeypatch.setattr(client, "_post", unauthorized)
+    with pytest.raises(TeacherHTTPError) as caught:
+        client.complete("prompt", None)
+    assert caught.value.status == 401
+    assert len(calls) == 1
+
+
+def test_billing_limit_is_not_retried(monkeypatch):
+    client = make_client()
+    monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.0)
+    calls = []
+
+    def over_budget(payload):
+        calls.append(payload)
+        raise http_status(402, "billing limit reached")
+
+    monkeypatch.setattr(client, "_post", over_budget)
+    with pytest.raises(TeacherHTTPError):
+        client.complete("prompt", None)
+    assert len(calls) == 1
+
+
+def test_rate_limit_is_retried_with_jitter(monkeypatch):
+    client = make_client()
+    monkeypatch.setattr(teacher, "_RETRY_BACKOFF_S", 0.5)
+    sleeps = []
+    monkeypatch.setattr(teacher.time, "sleep", sleeps.append)
+    calls = []
+
+    def limited(payload):
+        calls.append(payload)
+        if len(calls) < 2:
+            raise http_status(429, "slow down")
+        return fake_response()
+
+    monkeypatch.setattr(client, "_post", limited)
+    assert client.complete("prompt", None).content
+    assert len(calls) == 2
+    assert len(sleeps) == 1
+    assert 0.0 <= sleeps[0] <= 0.5
+
+
+def test_retry_after_header_overrides_backoff():
+    assert teacher._retry_delay(0, retry_after=7.5) == 7.5
+    assert teacher._retry_delay(0, retry_after=999.0) == teacher._RETRY_CAP_S
+
+
+def test_retry_delay_is_jittered_within_the_cap(monkeypatch):
+    monkeypatch.setattr(teacher.random, "uniform", lambda low, high: high)
+    assert teacher._retry_delay(0, None) == 0.5
+    assert teacher._retry_delay(3, None) == 4.0
+    assert teacher._retry_delay(20, None) == teacher._RETRY_CAP_S
+
+
+def test_parse_retry_after_accepts_seconds_and_dates():
+    assert teacher._parse_retry_after("12") == 12.0
+    assert teacher._parse_retry_after(None) is None
+    assert teacher._parse_retry_after("not-a-date") is None
+
+
+def test_payload_variants_clamp_max_tokens_after_dropping_optional_fields():
+    variants = teacher._payload_variants(
+        {"model": "m", "messages": [], "max_tokens": 49152, "seed": 1, "reasoning_effort": "low"}
+    )
+    assert variants[0]["max_tokens"] == 49152
+    assert variants[-1]["max_tokens"] == 2048
+    for variant in variants:
+        assert "reasoning_effort" not in variant or variant is variants[0]
+
+
+def test_no_authorization_header_without_a_key(monkeypatch):
+    import urllib.request
+
+    seen = {}
+    client = make_client()
+
+    def fake_urlopen(request, timeout):
+        seen["headers"] = dict(request.headers)
+        raise urllib.error.URLError("stop")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(TeacherTransportError):
+        client._post({"model": "m", "messages": []})
+    assert "Authorization" not in seen["headers"]
+
+
+def test_authorization_header_is_present_with_a_key(monkeypatch):
+    import urllib.request
+
+    seen = {}
+    client = make_client(api_key="secret-key")
+
+    def fake_urlopen(request, timeout):
+        seen["headers"] = dict(request.headers)
+        raise urllib.error.URLError("stop")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(TeacherTransportError):
+        client._post({"model": "m", "messages": []})
+    assert seen["headers"].get("Authorization") == "Bearer secret-key"
