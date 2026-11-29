@@ -1,0 +1,67 @@
+{
+  "attempt_transcripts": [
+    {
+      "feedback": null,
+      "program": "```python\nimport cadquery as cq\nfrom cadquery import Vector\n\n# --------------------------------------------------------------- #\n#  Print-in-place hinge : two 60 x 40 x 3 leaves + 4 mm captured pin\n# --------------------------------------------------------------- #\nLEAF_X, LEAF_Y, LEAF_T = 40.0, 60.0, 3.0\n\nHALF_GAP = 0.15                      # half of the 0.3 mm gap between leaves\nPIN_R    = 2.0                       # 4 mm pin radius 2.0\nCLEAR    = 0.3                       # radial clearance for the bore\nBORE_R   = PIN_R + CLEAR             # 2.3 mm knuckle bore radius\nKN_R     = 3.3                       # knuckle outer radius (1 mm wall)\nAXIS_Z   = 6.6                       # hinge axis height above bed\n\nKN_L, KN_GAP, N_KN, Y0 = 5.0, 0.3, 11, 1.0\nHEAD_R, HEAD_T = 2.9, 1.9            # pin end collars\n\n\ndef box(x0, x1, y0, y1, z0, z1):\n    return cq.Solid.makeBox(x1 - x0, y1 - y0, z1 - z0, Vector(x0, y0, z0))\n\n\ndef cyl_y(radius, y0, y1):\n    \"\"\"Cylinder coaxial with the hinge pin (axis along +Y).\"\"\"\n    return cq.Solid.makeCylinder(radius, y1 - y0,\n                                 Vector(0, y0, AXIS_Z), Vector(0, 1, 0))\n\n\n# --------------------------- leaf A + its knuckles -------------\nleaf_a = box(HALF_GAP, HALF_GAP + LEAF_X, 0, LEAF_Y, 0, LEAF_T)\nbody_a = leaf_a\nfor i in range(N_KN):\n    if i % 2 == 0:\n        ya = Y0 + i * (KN_L + KN_GAP)\n        yb = ya + KN_L\n        tube = cyl_y(KN_R, ya, yb)\n        root = box(HALF_GAP, 3.1, ya, yb, LEAF_T - 0.5, 7.5)\n        body_a = body_a.fuse(tube.fuse(root))\n\n# --------------------------- leaf B + its knuckles -------------\nleaf_b = box(-HALF_GAP - LEAF_X, -HALF_GAP, 0, LEAF_Y, 0, LEAF_T)\nbody_b = leaf_b\nfor i in range(N_KN):\n    if i % 2 == 1:\n        ya = Y0 + i * (KN_L + KN_GAP)\n        yb = ya + KN_L\n        tube = cyl_y(KN_R, ya, yb)\n        root = box(-3.1, -HALF_GAP, ya, yb, LEAF_T - 0.5, 7.5)\n        body_b = body_b.fuse(tube.fuse(root))\n\n# --------------------------- bore through knuckles -------------\nbore = cyl_y(BORE_R, -2.0, LEAF_Y + 2.0)\nbody_a = body_a.cut(bore)\nbody_b = body_b.cut(bore)\n\n# --------------------------- captured pin ----------------------\npin = cyl_y(PIN_R, 0.0, LEAF_Y)\npin = pin.fuse(cyl_y(HEAD_R, -1.0, -1.0 + HEAD_T))\npin = pin.fuse(cyl_y(HEAD_R, LEAF_Y + 1.0 - HEAD_T, LEAF_Y + 1.0))\n\n# --------------------------- break-away tabs -------------------\n# tab across the centre gap joining the two leaves\ntab_leaf = box(-0.8, 0.8, 24.0, 26.0, 0.8, 1.2)\n\n# tab from pin to knuckle #4 (leaf A) through the bore clearance\ntab_pin = box(-0.6, 0.6, 24.0, 25.0, AXIS_Z + PIN_R - 0.6, AXIS_Z + 2.5)\n\n# --------------------------- fuse everything -------------------\nfused = body_a.fuse(body_b)\nfused = fused.fuse(pin)\nfused = fused.fuse(tab_leaf)\nfused = fused.fuse(tab_pin)\n\n# --------------------------- ensure one solid ------------------\nsolids = fused.Solids()\nif len(solids) == 1:\n    result = cq.Workplane(\"XY\").newObject(solids[0])\nelse:\n    merged = solids[0]\n    for s in solids[1:]:\n        merged = merged.fuse(s)\n    result = cq.Workplane(\"XY\").newObject(merged)\n```"
+    }
+  ],
+  "attempts": [
+    {
+      "dfam": null,
+      "elapsed_s": 1.5827645090030273,
+      "error": {
+        "code": "invalid_solid",
+        "message": "ValueError: expected exactly one solid, found 0",
+        "stage": "measure",
+        "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/measure.py\", line 172, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 0\n"
+      },
+      "measurement": null,
+      "ok": false,
+      "render_path": null,
+      "stderr": "",
+      "step_path": null,
+      "stl_path": null
+    }
+  ],
+  "created_at": "2026-11-29T04:01:39.507921+00:00",
+  "execution": {
+    "dfam": null,
+    "elapsed_s": 1.5827645090030273,
+    "error": {
+      "code": "invalid_solid",
+      "message": "ValueError: expected exactly one solid, found 0",
+      "stage": "measure",
+      "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/measure.py\", line 172, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 0\n"
+    },
+    "measurement": null,
+    "ok": false,
+    "render_path": null,
+    "stderr": "",
+    "step_path": null,
+    "stl_path": null
+  },
+  "metadata": {
+    "arm": "curation",
+    "attempt": 3,
+    "case_id": "hard-002",
+    "code_hash": "f6b49a9ef37aef46806df4103c44df0eabd9ad1c62c3dda16f1afb88240a00bf",
+    "endpoint": "http://bifrost.home.lab/v1",
+    "max_tokens": 49152,
+    "model": "opencode-go/deepseek-v4.1-flash",
+    "print_constraints": false,
+    "prompt_hash": "a86d72a4e2abafc94233d610403bea16f3bb32c09b4cc342e290526543ef2cf1",
+    "reasoning_effort": null,
+    "run_id": "harness-attempt-3",
+    "seed": 20261127,
+    "spec_hash": null,
+    "split": "dev",
+    "started_at": "2026-11-29T03:59:37.309634+00:00",
+    "temperature": 0.2,
+    "tier": 3
+  },
+  "print_verdict": null,
+  "prompt": "Design a hinge as one printable part: two leaves 60 x 40 mm and 3 mm thick, joined by a 4 mm pin along the 60 mm edge. Use 5 mm knuckles with 0.3 mm clearance and a captured pin that prints in place.",
+  "retry": null,
+  "run_id": "harness-attempt-3",
+  "schema_version": 3
+}

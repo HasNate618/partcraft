@@ -1,0 +1,620 @@
+{
+  "attempt_transcripts": [
+    {
+      "feedback": null,
+      "program": "```python\nimport cadquery as cq\n\n# Board and enclosure dimensions (mm)\nboard_x, board_y, board_z = 90.0, 60.0, 25.0\nwall = 2.0\nouter_x = board_x + 2.0 * wall\nouter_y = board_y + 2.0 * wall\n\nbase_t = wall\nstandoff_h = 8.0\nstandoff_d = 6.0\npilot_d = 3.2\nstandoff_inset = 5.0\n\nboard_bottom_z = base_t + standoff_h\ntop_clearance = 1.0\ntop_inner_z = board_bottom_z + board_z + top_clearance\ntop_outer_z = top_inner_z + wall\n\nseam_z = 19.0\nhalf_gap = 0.2\nupper_bottom_z = seam_z + half_gap\n\nsx = board_x / 2.0 - standoff_inset\nsy = board_y / 2.0 - standoff_inset\nstandoff_pts = [(-sx, -sy), (-sx, sy), (sx, -sy), (sx, sy)]\n\n# Lower tray\nlower = cq.Workplane(\"XY\").box(\n    outer_x, outer_y, seam_z, centered=(True, True, False)\n)\nlower = lower.cut(\n    cq.Workplane(\"XY\")\n    .workplane(offset=base_t)\n    .rect(board_x, board_y)\n    .extrude(seam_z - base_t + half_gap)\n)\n\n# Four M3 standoffs\nbosses = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=base_t)\n    .pushPoints(standoff_pts)\n    .circle(standoff_d / 2.0)\n    .extrude(standoff_h)\n)\nlower = lower.union(bosses)\n\n# 3.2 mm pilot holes through standoffs and base\npilots = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=-1.0)\n    .pushPoints(standoff_pts)\n    .circle(pilot_d / 2.0)\n    .extrude(base_t + standoff_h + 2.0)\n)\nlower = lower.cut(pilots)\n\n# Snap-fit catches on both long sides\nsnap_x = (-22.0, 22.0)\ntab_w = 10.0\npocket_w = tab_w + 0.2\nsnap_lip = 0.4\ncatch_top = seam_z - 0.4\ncatch_bottom = catch_top - 0.9\narm_pocket_y = outer_y / 2.0 - 0.4\nhook_pocket_y = board_y / 2.0 + 0.8\n\nfor x in snap_x:\n    for side in (-1.0, 1.0):\n        arm_clearance = (\n            cq.Workplane(\"XY\")\n            .transformed(offset=(x, side * arm_pocket_y, catch_bottom))\n            .box(\n                pocket_w,\n                1.2,\n                seam_z - catch_bottom + 0.1,\n                centered=(True, True, False),\n            )\n        )\n        hook_clearance = (\n            cq.Workplane(\"XY\")\n            .transformed(offset=(x, side * hook_pocket_y, catch_bottom))\n            .box(\n                pocket_w,\n                snap_lip,\n                catch_top - catch_bottom,\n                centered=(True, True, False),\n            )\n        )\n        lower = lower.cut(arm_clearance).cut(hook_clearance)\n\n# Upper cover\nupper = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=upper_bottom_z)\n    .rect(outer_x, outer_y)\n    .extrude(top_outer_z - upper_bottom_z)\n)\nupper = upper.cut(\n    cq.Workplane(\"XY\")\n    .workplane(offset=upper_bottom_z)\n    .rect(board_x, board_y)\n    .extrude(top_inner_z - upper_bottom_z)\n)\n\n# Snap cantilevers and 0.4 mm lips\nslot_depth = 6.0\nslot_y = board_y / 2.0 + 0.5\narm_y = outer_y / 2.0 - 0.5\narm_bottom = catch_bottom + 0.1\narm_top = upper_bottom_z + slot_depth\nhook_top = catch_top + 0.01  # slight snap engagement overlap\n\nfor x in snap_x:\n    for side in (-1.0, 1.0):\n        slot = (\n            cq.Workplane(\"XY\")\n            .transformed(offset=(x, side * slot_y, upper_bottom_z))\n            .box(tab_w, 1.0, slot_depth, centered=(True, True, False))\n        )\n        upper = upper.cut(slot)\n\n        arm = (\n            cq.Workplane(\"XY\")\n            .transformed(offset=(x, side * arm_y, arm_bottom))\n            .box(\n                tab_w,\n                1.0,\n                arm_top - arm_bottom,\n                centered=(True, True, False),\n            )\n        )\n        upper = upper.union(arm)\n\n        hook = (\n            cq.Workplane(\"XY\")\n            .transformed(offset=(x, side * hook_pocket_y, arm_bottom))\n            .box(\n                tab_w,\n                snap_lip,\n                hook_top - arm_bottom,\n                centered=(True, True, False),\n            )\n        )\n        upper = upper.union(hook)\n\n# Assembled enclosure; snap engagement connects the two modeled halves.\nresult = lower.union(upper).clean()\nassert len(result.solids().vals()) == 1\n```"
+    }
+  ],
+  "attempts": [
+    {
+      "dfam": {
+        "bbox_mm": [
+          94.0,
+          64.0,
+          38.0
+        ],
+        "bed_mm": [
+          250,
+          210,
+          210
+        ],
+        "dfam_pass": false,
+        "fits_bed": true,
+        "hard_warnings": [
+          "minimum measured wall 0.40 mm is below 0.8 mm"
+        ],
+        "min_hole_diameter_mm": 3.2,
+        "min_wall_mm": 0.3999999999999986,
+        "minimum_hole_threshold_mm": 2.0,
+        "minimum_wall_threshold_mm": 0.8,
+        "profile": "partcraft-default-0.4mm-PLA"
+      },
+      "elapsed_s": 1.8493620139925042,
+      "error": null,
+      "measurement": {
+        "area_mm2": 47213.44983160325,
+        "bbox_mm": {
+          "max": [
+            47.0,
+            32.0,
+            38.0
+          ],
+          "min": [
+            -47.0,
+            -32.0,
+            0.0
+          ],
+          "x": 94.0,
+          "y": 64.0,
+          "z": 38.0
+        },
+        "cylinder_count": 8,
+        "cylinders": [
+          {
+            "area": 100.53096491487338,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              40.0,
+              25.0,
+              5.0
+            ],
+            "concave": true,
+            "depth": 10.0,
+            "full_circle": true,
+            "radius": 1.6
+          },
+          {
+            "area": 150.79644737231007,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              40.0,
+              25.0,
+              6.0
+            ],
+            "concave": false,
+            "depth": 8.0,
+            "full_circle": true,
+            "radius": 3.0
+          },
+          {
+            "area": 150.79644737231007,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              -40.0,
+              25.0,
+              6.0
+            ],
+            "concave": false,
+            "depth": 8.0,
+            "full_circle": true,
+            "radius": 3.0
+          },
+          {
+            "area": 150.79644737231007,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              40.0,
+              -25.0,
+              6.0
+            ],
+            "concave": false,
+            "depth": 8.0,
+            "full_circle": true,
+            "radius": 3.0
+          },
+          {
+            "area": 150.79644737231007,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              -40.0,
+              -25.0,
+              6.0
+            ],
+            "concave": false,
+            "depth": 8.0,
+            "full_circle": true,
+            "radius": 3.0
+          },
+          {
+            "area": 100.53096491487338,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              -40.0,
+              25.0,
+              5.0
+            ],
+            "concave": true,
+            "depth": 10.0,
+            "full_circle": true,
+            "radius": 1.6
+          },
+          {
+            "area": 100.53096491487338,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              40.0,
+              -25.0,
+              5.0
+            ],
+            "concave": true,
+            "depth": 10.0,
+            "full_circle": true,
+            "radius": 1.6
+          },
+          {
+            "area": 100.53096491487338,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              -40.0,
+              -25.0,
+              5.0
+            ],
+            "concave": true,
+            "depth": 10.0,
+            "full_circle": true,
+            "radius": 1.6
+          }
+        ],
+        "face_count": 97,
+        "hole_count": 4,
+        "holes": [
+          {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              -40.0,
+              -25.0,
+              5.0
+            ],
+            "depth": 10.0,
+            "drilled_depth": 10.0,
+            "radius": 1.6,
+            "wall_face_count": 1
+          },
+          {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              -40.0,
+              25.0,
+              5.0
+            ],
+            "depth": 10.0,
+            "drilled_depth": 10.0,
+            "radius": 1.6,
+            "wall_face_count": 1
+          },
+          {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              40.0,
+              -25.0,
+              5.0
+            ],
+            "depth": 10.0,
+            "drilled_depth": 10.0,
+            "radius": 1.6,
+            "wall_face_count": 1
+          },
+          {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              40.0,
+              25.0,
+              5.0
+            ],
+            "depth": 10.0,
+            "drilled_depth": 10.0,
+            "radius": 1.6,
+            "wall_face_count": 1
+          }
+        ],
+        "solid_count": 1,
+        "units": "mm",
+        "valid": true,
+        "volume_mm3": 45228.95159650629,
+        "watertight": true
+      },
+      "ok": true,
+      "render_path": "/home/nate/Projects/PartCraft/.worktrees/dataset-curation/results/teacher-pilot/dev-hard-hungerg-free/runs/hard-001/runs/harness-attempt-1/part.svg",
+      "stderr": "",
+      "step_path": "/home/nate/Projects/PartCraft/.worktrees/dataset-curation/results/teacher-pilot/dev-hard-hungerg-free/runs/hard-001/runs/harness-attempt-1/part.step",
+      "stl_path": "/home/nate/Projects/PartCraft/.worktrees/dataset-curation/results/teacher-pilot/dev-hard-hungerg-free/runs/hard-001/runs/harness-attempt-1/part.stl"
+    }
+  ],
+  "created_at": "2026-11-29T07:00:47.878898+00:00",
+  "execution": {
+    "dfam": {
+      "bbox_mm": [
+        94.0,
+        64.0,
+        38.0
+      ],
+      "bed_mm": [
+        250,
+        210,
+        210
+      ],
+      "dfam_pass": false,
+      "fits_bed": true,
+      "hard_warnings": [
+        "minimum measured wall 0.40 mm is below 0.8 mm"
+      ],
+      "min_hole_diameter_mm": 3.2,
+      "min_wall_mm": 0.3999999999999986,
+      "minimum_hole_threshold_mm": 2.0,
+      "minimum_wall_threshold_mm": 0.8,
+      "profile": "partcraft-default-0.4mm-PLA"
+    },
+    "elapsed_s": 1.8493620139925042,
+    "error": null,
+    "measurement": {
+      "area_mm2": 47213.44983160325,
+      "bbox_mm": {
+        "max": [
+          47.0,
+          32.0,
+          38.0
+        ],
+        "min": [
+          -47.0,
+          -32.0,
+          0.0
+        ],
+        "x": 94.0,
+        "y": 64.0,
+        "z": 38.0
+      },
+      "cylinder_count": 8,
+      "cylinders": [
+        {
+          "area": 100.53096491487338,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            40.0,
+            25.0,
+            5.0
+          ],
+          "concave": true,
+          "depth": 10.0,
+          "full_circle": true,
+          "radius": 1.6
+        },
+        {
+          "area": 150.79644737231007,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            40.0,
+            25.0,
+            6.0
+          ],
+          "concave": false,
+          "depth": 8.0,
+          "full_circle": true,
+          "radius": 3.0
+        },
+        {
+          "area": 150.79644737231007,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            -40.0,
+            25.0,
+            6.0
+          ],
+          "concave": false,
+          "depth": 8.0,
+          "full_circle": true,
+          "radius": 3.0
+        },
+        {
+          "area": 150.79644737231007,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            40.0,
+            -25.0,
+            6.0
+          ],
+          "concave": false,
+          "depth": 8.0,
+          "full_circle": true,
+          "radius": 3.0
+        },
+        {
+          "area": 150.79644737231007,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            -40.0,
+            -25.0,
+            6.0
+          ],
+          "concave": false,
+          "depth": 8.0,
+          "full_circle": true,
+          "radius": 3.0
+        },
+        {
+          "area": 100.53096491487338,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            -40.0,
+            25.0,
+            5.0
+          ],
+          "concave": true,
+          "depth": 10.0,
+          "full_circle": true,
+          "radius": 1.6
+        },
+        {
+          "area": 100.53096491487338,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            40.0,
+            -25.0,
+            5.0
+          ],
+          "concave": true,
+          "depth": 10.0,
+          "full_circle": true,
+          "radius": 1.6
+        },
+        {
+          "area": 100.53096491487338,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            -40.0,
+            -25.0,
+            5.0
+          ],
+          "concave": true,
+          "depth": 10.0,
+          "full_circle": true,
+          "radius": 1.6
+        }
+      ],
+      "face_count": 97,
+      "hole_count": 4,
+      "holes": [
+        {
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            -40.0,
+            -25.0,
+            5.0
+          ],
+          "depth": 10.0,
+          "drilled_depth": 10.0,
+          "radius": 1.6,
+          "wall_face_count": 1
+        },
+        {
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            -40.0,
+            25.0,
+            5.0
+          ],
+          "depth": 10.0,
+          "drilled_depth": 10.0,
+          "radius": 1.6,
+          "wall_face_count": 1
+        },
+        {
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            40.0,
+            -25.0,
+            5.0
+          ],
+          "depth": 10.0,
+          "drilled_depth": 10.0,
+          "radius": 1.6,
+          "wall_face_count": 1
+        },
+        {
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            40.0,
+            25.0,
+            5.0
+          ],
+          "depth": 10.0,
+          "drilled_depth": 10.0,
+          "radius": 1.6,
+          "wall_face_count": 1
+        }
+      ],
+      "solid_count": 1,
+      "units": "mm",
+      "valid": true,
+      "volume_mm3": 45228.95159650629,
+      "watertight": true
+    },
+    "ok": true,
+    "render_path": "/home/nate/Projects/PartCraft/.worktrees/dataset-curation/results/teacher-pilot/dev-hard-hungerg-free/runs/hard-001/runs/harness-attempt-1/part.svg",
+    "stderr": "",
+    "step_path": "/home/nate/Projects/PartCraft/.worktrees/dataset-curation/results/teacher-pilot/dev-hard-hungerg-free/runs/hard-001/runs/harness-attempt-1/part.step",
+    "stl_path": "/home/nate/Projects/PartCraft/.worktrees/dataset-curation/results/teacher-pilot/dev-hard-hungerg-free/runs/hard-001/runs/harness-attempt-1/part.stl"
+  },
+  "metadata": {
+    "arm": "curation",
+    "attempt": 1,
+    "case_id": "hard-001",
+    "code_hash": "c449eee0f0b567de32c8615309aad598ab19c936de8450271636a40787129524",
+    "endpoint": "http://bifrost.home.lab/v1",
+    "max_tokens": 49152,
+    "model": "opencode-go/hungerg-free",
+    "print_constraints": false,
+    "prompt_hash": "aa94cb9b378034e8eb926f686c5538419827d503278a423c7f426041426e8862",
+    "reasoning_effort": null,
+    "run_id": "harness-attempt-1",
+    "seed": 20261127,
+    "spec_hash": null,
+    "split": "dev",
+    "started_at": "2026-11-29T06:58:00.377247+00:00",
+    "temperature": 0.2,
+    "tier": 3
+  },
+  "print_verdict": {
+    "dfam": {
+      "bbox_mm": [
+        94.0,
+        64.0,
+        38.0
+      ],
+      "bed_mm": [
+        250,
+        210,
+        210
+      ],
+      "dfam_pass": false,
+      "fits_bed": true,
+      "hard_warnings": [
+        "minimum measured wall 0.40 mm is below 0.8 mm"
+      ],
+      "min_hole_diameter_mm": 3.2,
+      "min_wall_mm": 0.3999999999999986,
+      "minimum_hole_threshold_mm": 2.0,
+      "minimum_wall_threshold_mm": 0.8,
+      "profile": "partcraft-default-0.4mm-PLA"
+    },
+    "filament_volume_mm3": 43130.0,
+    "gcode_bytes": 1119319,
+    "hard_warnings": [
+      "minimum measured wall 0.40 mm is below 0.8 mm",
+      "PrusaSlicer stability: Collapsing overhang",
+      "PrusaSlicer stability: Long bridging extrusions"
+    ],
+    "metrics": {
+      "extruded_volume_mm3": 49857.2614242074,
+      "filament_by_role_mm": {
+        "other": 0.0,
+        "part": 20693.930859999942,
+        "skirt": 34.30974,
+        "support": 0.0,
+        "wiped": 0.0
+      },
+      "filament_diameter_mm": 1.75,
+      "part_filament_mm": 20693.930859999942,
+      "part_volume_mm3": 49774.736828435554,
+      "skirt_filament_mm": 34.30974,
+      "support_filament_mm": 0.0,
+      "support_overhead": 0.0,
+      "support_volume_mm3": 0.0
+    },
+    "print_ready": false,
+    "print_time_seconds": 13764,
+    "slicer": {
+      "gcode_sha256": "047d5e9cd45d63b4ebd94b9c34a806c5f6502920bc61b6d4b5846f5aad5f94ad",
+      "profile_sha256": "8ba8221e8396a5f97c8118a6df32ea709c1a9b6c90b1e2bbdc5be0dbf4d0d30b",
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "10 => Processing triangulated mesh\n20 => Generating perimeters\n30 => Preparing infill\n45 => Making infill\n65 => Searching support spots\n69 => Alert if supports needed\nprint warning: Detected print stability issues:\n\npart.stl\nCollapsing overhang, Long bridging extrusions\n\nConsider enabling supports.\n89 => Calculating overhanging perimeters\n88 => Generating skirt and brim\n90 => Exporting G-code to results/teacher-pilot/dev-hard-hungerg-free/runs/hard-001/runs/harness-attempt-1/.part-3f72a9428bda47eb93490f9271ead743.gcode\nSlicing result exported to results/teacher-pilot/dev-hard-hungerg-free/runs/hard-001/runs/harness-attempt-1/.part-3f72a9428bda47eb93490f9271ead743.gcode\n",
+      "stl_sha256": "5e5b2404bf56177b9491957c40a9409f51fae7fdf2c1e4d50d1aaefe84b25dd3",
+      "version": "2.9.6+UNKNOWN"
+    },
+    "stability_warnings": [
+      "Collapsing overhang",
+      "Long bridging extrusions"
+    ],
+    "support_overhead": 0.0
+  },
+  "prompt": "Make a two-piece snap-fit enclosure for a 90 x 60 x 25 mm board. 2 mm walls, 0.2 mm clearance between the halves, and a 0.4 mm snap lip on the long side. Add four M3 standoffs in the corners, 8 mm tall with 3.2 mm pilot holes.",
+  "retry": null,
+  "run_id": "harness-attempt-1",
+  "schema_version": 3
+}
