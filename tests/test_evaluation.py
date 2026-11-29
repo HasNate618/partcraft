@@ -676,3 +676,18 @@ def test_validate_cases_rejects_nonassertable_case_with_assertable_family():
     case = Case("x", "dev", 2, "plate", False, None, "Make a plate.")
     with pytest.raises(ValueError, match="open_ended"):
         validate_cases([case])
+
+
+def test_nested_attempt_execution_yields_first_and_final_spec_pass():
+    """The pilot path nests execution per attempt; the rates must survive that shape."""
+    execution = attempt(ok=True, measurement=plate_measurement())
+    receipt = {
+        "execution": execution,
+        "print_verdict": None,
+        "attempts": [{"execution": execution, "print_verdict": None}],
+    }
+    record = score_case(assertable_case(), receipt)
+    assert record["first_exec"] is True
+    assert record["final_exec"] is True
+    assert record["first_spec_pass"] is True
+    assert record["final_spec_pass"] is True

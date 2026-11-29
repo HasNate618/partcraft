@@ -211,6 +211,19 @@ def _measurement(execution: object) -> dict | None:
     return measurement if isinstance(measurement, dict) else None
 
 
+def _attempt_execution(attempt: object) -> object:
+    """Unwrap an attempt record that nests its execution, as the pilot records do.
+
+    ``score_case`` accepts two shapes: a receipt whose ``attempts`` are bare execution dicts, and
+    the curated pilot shape where each attempt carries ``execution`` and ``print_verdict``. Reading
+    ``ok`` off the wrapper returned ``None`` for every attempt, which turned both spec-pass rates
+    into ``None`` and made the gate fail closed at zero on a run where every case passed.
+    """
+    if isinstance(attempt, dict) and isinstance(attempt.get("execution"), dict):
+        return attempt["execution"]
+    return attempt
+
+
 def _attempt_spec_pass(case: Case, execution: object) -> bool | None:
     if not case.assertable or case.spec is None:
         return None
@@ -268,10 +281,10 @@ def score_case(case: Case, receipt: dict) -> dict:
         "unasserted_count": unasserted_count,
         "print_ready": print_ready,
         "attempt_count": len(attempts),
-        "first_exec": None if first is None else _execution_ok(first),
-        "first_spec_pass": _attempt_spec_pass(case, first),
-        "final_exec": None if final is None else _execution_ok(final),
-        "final_spec_pass": _attempt_spec_pass(case, final),
+        "first_exec": None if first is None else _execution_ok(_attempt_execution(first)),
+        "first_spec_pass": _attempt_spec_pass(case, _attempt_execution(first)),
+        "final_exec": None if final is None else _execution_ok(_attempt_execution(final)),
+        "final_spec_pass": _attempt_spec_pass(case, _attempt_execution(final)),
     }
 
 
