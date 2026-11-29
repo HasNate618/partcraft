@@ -72,26 +72,58 @@ def _describe_hole(hole: HoleSpec, kind: str, units: str) -> str:
     return description
 
 
+_DETERMINERS = ("a ", "an ", "the ")
+
+_GENERIC_NOUNS = {
+    "plate": "a plate",
+    "block": "a solid block",
+    "l_bracket": "an L-bracket",
+    "u_bracket": "a U-bracket",
+}
+
+
+def _subject(spec: PartSpec) -> tuple[str, bool]:
+    """Return the part as a noun phrase, and whether a qualifier was added.
+
+    ``use_case`` arrives in two shapes that cannot share a template: a noun phrase
+    ("a flat plate") that replaces the generic noun, and a purpose ("mount a servo under a
+    shelf") that has to become a relative clause. Rendering both through ``for {use_case}``
+    produced "a plate for a flat plate" and "for mount a servo".
+    """
+    generic = _GENERIC_NOUNS[spec.kind]
+    use_case = (spec.use_case or "").strip().rstrip(".")
+    if not use_case:
+        return generic, False
+    if use_case.lower().startswith(_DETERMINERS):
+        return use_case, False
+    return f"{generic} that will {use_case}", True
+
+
 def verbalize(spec: PartSpec, *, noise: bool = False, rng: random.Random | None = None) -> str:
-    """Render a spec as a natural request without exposing derived U-bracket width."""
-    purpose = f" for {spec.use_case}" if spec.use_case else ""
+    """Render a spec as a natural request without exposing derived U-bracket width.
+
+    ``noise=True`` only varies the politeness opening. It does not underspecify anything and
+    cannot: every number survives, which is the wrong lever for train/serve skew (§8.3).
+    Underspecified openings come from the interview generator, not from this flag.
+    """
+    subject, qualified = _subject(spec)
     if spec.kind in ("plate", "block"):
-        article = "a plate" if spec.kind == "plate" else "a solid block"
         prompt = (
-            f"Create {article}{purpose} with length {_dimension(spec.L, spec.units)}, "
+            f"Create {subject} with length {_dimension(spec.L, spec.units)}, "
             f"width {_dimension(spec.W, spec.units)}, and thickness "
             f"{_dimension(spec.T, spec.units)}."
         )
     elif spec.kind == "l_bracket":
         prompt = (
-            f"Create an L-bracket{purpose} with length {_dimension(spec.L, spec.units)}, "
+            f"Create {subject} with length {_dimension(spec.L, spec.units)}, "
             f"width {_dimension(spec.W, spec.units)}, thickness "
             f"{_dimension(spec.T, spec.units)}, and upright height "
             f"{_dimension(spec.height, spec.units)}."
         )
     else:
+        joiner = ", with two arms: gap " if qualified else " with two arms: gap "
         prompt = (
-            f"Create a U-bracket{purpose} with two arms: gap "
+            f"Create {subject}{joiner}"
             f"{_dimension(spec.arms.gap, spec.units)}, arm thickness "
             f"{_dimension(spec.arms.thickness, spec.units)}, and arm height "
             f"{_dimension(spec.arms.height, spec.units)}. Use base length "
@@ -100,10 +132,8 @@ def verbalize(spec: PartSpec, *, noise: bool = False, rng: random.Random | None 
         )
 
     if spec.holes:
-        holes = "; ".join(
-            _describe_hole(hole, spec.kind, spec.units) for hole in spec.holes
-        )
-        prompt += f" Hole requirements: {holes}."
+        for hole in spec.holes:
+            prompt += f" Add {_describe_hole(hole, spec.kind, spec.units)}."
     else:
         prompt += " It has no holes."
     if spec.notes:
@@ -111,5 +141,6 @@ def verbalize(spec: PartSpec, *, noise: bool = False, rng: random.Random | None 
 
     if noise:
         noise_rng = random.Random(0) if rng is None else rng
-        prompt = noise_rng.choice(("Please ", "Could you ", "Kindly ")) + prompt
+        opening = noise_rng.choice(("Please ", "Could you ", "Kindly "))
+        prompt = opening + prompt[0].lower() + prompt[1:]
     return prompt

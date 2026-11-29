@@ -145,3 +145,34 @@ def test_noise_false_ignores_rng_without_consuming_it():
     state = rng.getstate()
     assert verbalize(servo_mount_spec(), noise=False, rng=rng) == verbalize(servo_mount_spec())
     assert rng.getstate() == state
+
+
+def test_noun_phrase_use_case_does_not_repeat_the_part_noun():
+    prompt = verbalize(_spec("plate", use_case="a flat plate"))
+    assert "plate for a flat plate" not in prompt
+    assert prompt.startswith("Create a flat plate with length")
+
+
+def test_verb_phrase_use_case_reads_as_a_purpose_clause():
+    prompt = verbalize(_spec("u_bracket", use_case="mount a servo under a shelf"))
+    assert "for mount a servo" not in prompt
+    assert "that will mount a servo under a shelf" in prompt
+
+
+def test_holes_read_as_an_instruction_not_a_field_label():
+    hole = {
+        "d": 3.0,
+        "count": 1,
+        "arrangement": "single",
+        "anchor": None,
+        "spacing": None,
+        "direction": None,
+    }
+    prompt = verbalize(_spec("plate", holes=[hole]))
+    assert "Hole requirements" not in prompt
+    assert "Add 1 hole with 3 mm diameter" in prompt
+
+
+def test_noise_prefix_does_not_capitalise_mid_sentence():
+    noisy = verbalize(_spec("plate"), noise=True, rng=random.Random(5))
+    assert not re.search(r"(?:Please|Could you|Kindly) [A-Z]", noisy)
