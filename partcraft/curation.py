@@ -38,6 +38,7 @@ from partcraft.evaluation import (
 )
 from partcraft.executor import ExecutionResult
 from partcraft.pipeline import run_program, slice_existing_run
+from partcraft.prompt_checks import check_expectations, extract_expectations
 from partcraft.retry import RETRYABLE
 from partcraft.specs import PartSpec
 from partcraft.teacher import TeacherClient, TeacherConfig, TeacherError, TeacherResponse
@@ -93,6 +94,7 @@ class AttemptRecord:
     error: dict | None
     created_at: str
     metadata: dict
+    prompt_checks: tuple = ()
 
     def to_dict(self) -> dict:
         return {
@@ -104,6 +106,16 @@ class AttemptRecord:
             "program": self.program,
             "execution": asdict(self.execution),
             "spec_check": None if self.spec_check is None else self.spec_check.to_dict(),
+            "prompt_checks": [
+                {
+                    "kind": check.expectation.kind,
+                    "values_mm": list(check.expectation.values_mm),
+                    "source": check.expectation.source,
+                    "status": check.status,
+                    "detail": check.detail,
+                }
+                for check in self.prompt_checks
+            ],
             "print_verdict": self.print_verdict,
             "usage": self.usage,
             "latency_s": self.latency_s,
@@ -528,6 +540,12 @@ def _execute_attempt(
     if case.spec is not None and execution.ok:
         spec_check = check_spec(case.spec, execution.measurement)
 
+    prompt_checks = ()
+    if case.spec is None and execution.ok and execution.measurement:
+        prompt_checks = check_expectations(
+            extract_expectations(case.prompt), execution.measurement
+        )
+
     print_verdict = None
     error = None
     if execution.ok and (spec_check is None or spec_check.status != "fail"):
@@ -552,6 +570,7 @@ def _execute_attempt(
         error=error,
         created_at=_now(),
         metadata=metadata,
+        prompt_checks=prompt_checks,
     )
 
 

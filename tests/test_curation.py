@@ -228,6 +228,27 @@ def test_print_warning_does_not_repair_an_open_ended_case_without_print_intent(t
     assert teacher.calls == 1
 
 
+def test_open_ended_attempt_records_the_dimensions_its_prompt_stated(tmp_path):
+    """A part can execute and slice cleanly while being double the size the prompt asked for."""
+    case = Case(
+        case_id="dev-plate-test",
+        split="dev",
+        tier=3,
+        family="open_ended",
+        assertable=False,
+        spec=None,
+        prompt="Make a 40 x 25 x 4 mm plate.",
+    )
+    teacher = ScriptedTeacher([plate_program(length=120.0)])
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=1)
+
+    checks = result.attempts[0].prompt_checks
+    assert [check.expectation.kind for check in checks] == ["bbox_triple"]
+    assert checks[0].status == "fail"
+    assert "120.0 mm against 40.0 mm" in checks[0].detail
+
+
 def _slice_error_record() -> AttemptRecord:
     return AttemptRecord(
         attempt=1,
