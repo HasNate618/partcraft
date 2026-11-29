@@ -1,0 +1,67 @@
+{
+  "attempt_transcripts": [
+    {
+      "feedback": null,
+      "program": "```python\nimport cadquery as cq\n\n# ---------------------------------------------------------------- parameters\nBOARD_X, BOARD_Y = 90.0, 60.0\nCLR   = 0.2                 # clearance between the two halves\nWALL  = 2.0\nFLOOR = 2.0\n\nIN_X = BOARD_X + 2 * CLR            # 90.4   base cavity\nIN_Y = BOARD_Y + 2 * CLR            # 60.4\nBASE_OX = IN_X + 2 * WALL           # 94.4\nBASE_OY = IN_Y + 2 * WALL           # 64.4\nBASE_H  = 24.0\n\nLID_IX = BASE_OX + 2 * CLR          # 94.8   lid cavity (slides over base)\nLID_IY = BASE_OY + 2 * CLR          # 64.8\nLID_OX = LID_IX + 2 * WALL          # 98.8\nLID_OY = LID_IY + 2 * WALL          # 68.8\nLID_H  = 27.0\nLID_TOP_T = 2.0\n\nLID_X = 101.6                       # lid parked beside the base for printing\n\n# standoffs\nSO_R, SO_H = 3.0, 8.0\nSO_HOLE_D, SO_HOLE_DEPTH = 3.2, 6.5\nSO_PTS = [(-41.2, -26.2), (41.2, -26.2), (-41.2, 26.2), (41.2, 26.2)]\n\n# snap lip (base, long +/-Y walls) - assembly Z values\nLIP_Y   = BASE_OY / 2.0             # 32.2  outer face of base long wall\nLIP_TIP = LIP_Y + 0.4               # 32.6  lip protrusion 0.4 mm\nLIP_Z0, LIP_Z1, LIP_Z2, LIP_Z3 = 19.0, 19.7, 20.5, 21.0\n\n# matching groove (lid, inner long +/-Y walls) - assembly Z values\nGRV_Y = LID_IY / 2.0                # 32.4  inner face of lid long wall\nGRV_D = 0.4\nGRV_Z0, GRV_Z1, GRV_Z2, GRV_Z3 = 18.8, 19.5, 20.7, 21.2\n\nBEAD_LEN = 60.0                     # lip runs X = -30 ... +30\n\n# ---------------------------------------------------------------- base shell\nbase = (\n    cq.Workplane(\"XY\")\n    .box(BASE_OX, BASE_OY, BASE_H, centered=(True, True, False))\n    .faces(\">Z\")\n    .workplane(centerOption=\"CenterOfBoundBox\")\n    .rect(IN_X, IN_Y)\n    .cutBlind(-(BASE_H - FLOOR))\n)\n\n# four M3 standoffs\nfor p in SO_PTS:\n    boss = (\n        cq.Workplane(\"XY\").workplane(offset=FLOOR)\n        .pushPoints([p]).circle(SO_R).extrude(SO_H)\n    )\n    base = base.union(boss)\n\n# 3.2 mm pilot holes, 6.5 mm deep\nfor p in SO_PTS:\n    drill = (\n        cq.Workplane(\"XY\").workplane(offset=FLOOR + SO_HOLE_DEPTH - SO_HOLE_DEPTH + 1.5)\n        .pushPoints([p]).circle(SO_HOLE_D / 2.0).extrude(SO_HOLE_DEPTH + 0.5)\n    )\n    base = base.cut(drill)\n\n# snap beads on both long sides\nfor s in (1, -1):\n    y0 = s * LIP_Y\n    y1 = s * LIP_TIP\n    yi = s * (LIP_Y - 1.2)\n    pts = [\n        (yi, LIP_Z0), (y0, LIP_Z0),\n        (y1, LIP_Z1), (y1, LIP_Z2),\n        (y0, LIP_Z3), (yi, LIP_Z3),\n    ]\n    bead = (\n        cq.Workplane(\"YZ\", origin=(-BEAD_LEN / 2.0, 0.0, 0.0))\n        .polyline(pts).close().extrude(BEAD_LEN)\n    )\n    base = base.union(bead)\n\n# ---------------------------------------------------------------- lid (printed\n# top-plate down, opening up: print Z = 39 - assembly Z)\nlid = (\n    cq.Workplane(\"XY\", origin=(LID_X, 0.0, 0.0))\n    .box(LID_OX, LID_OY, LID_H, centered=(True, True, False))\n    .faces(\">Z\")\n    .workplane(centerOption=\"CenterOfBoundBox\")\n    .rect(LID_IX, LID_IY)\n    .cutBlind(-(LID_H - LID_TOP_T))\n)\n\n# snap grooves on both inner long sides (flipped Z)\nfor s in (1, -1):\n    yi = s * GRV_Y\n    yt = s * (GRV_Y + GRV_D)\n    yb = s * (GRV_Y - 1.4)\n    pts = [\n        (yb, 17.8), (yi, 17.8),\n        (yt, 18.3), (yt, 19.5),\n        (yi, 20.2), (yb, 20.2),\n    ]\n    grv = (\n        cq.Workplane(\"YZ\", origin=(LID_X - BEAD_LEN / 2.0, 0.0, 0.0))\n        .polyline(pts).close().extrude(BEAD_LEN)\n    )\n    lid = lid.cut(grv)\n\n# ---------------------------------------------------------------- assembly\nresult = base.union(lid)\n```"
+    }
+  ],
+  "attempts": [
+    {
+      "dfam": null,
+      "elapsed_s": 2.260470612998688,
+      "error": {
+        "code": "invalid_solid",
+        "message": "ValueError: expected exactly one solid, found 2",
+        "stage": "measure",
+        "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/measure.py\", line 172, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 2\n"
+      },
+      "measurement": null,
+      "ok": false,
+      "render_path": null,
+      "stderr": "",
+      "step_path": null,
+      "stl_path": null
+    }
+  ],
+  "created_at": "2026-11-29T23:33:30.919973+00:00",
+  "execution": {
+    "dfam": null,
+    "elapsed_s": 2.260470612998688,
+    "error": {
+      "code": "invalid_solid",
+      "message": "ValueError: expected exactly one solid, found 2",
+      "stage": "measure",
+      "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/measure.py\", line 172, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 2\n"
+    },
+    "measurement": null,
+    "ok": false,
+    "render_path": null,
+    "stderr": "",
+    "step_path": null,
+    "stl_path": null
+  },
+  "metadata": {
+    "arm": "curation",
+    "attempt": 1,
+    "case_id": "hard-001",
+    "code_hash": "64518112d6bcbde565a7894907ea4dc7cf8dce81d0dbcf580e3d10b660f16af0",
+    "endpoint": "http://bifrost.home.lab/v1",
+    "max_tokens": 65536,
+    "model": "opencode-go/deepseek-v4.1-flash",
+    "print_constraints": true,
+    "prompt_hash": "aa94cb9b378034e8eb926f686c5538419827d503278a423c7f426041426e8862",
+    "reasoning_effort": null,
+    "run_id": "harness-attempt-1",
+    "seed": 20261127,
+    "spec_hash": null,
+    "split": "dev",
+    "started_at": "2026-11-29T23:30:48.667083+00:00",
+    "temperature": 0.2,
+    "tier": 3
+  },
+  "print_verdict": null,
+  "prompt": "Make a two-piece snap-fit enclosure for a 90 x 60 x 25 mm board. 2 mm walls, 0.2 mm clearance between the halves, and a 0.4 mm snap lip on the long side. Add four M3 standoffs in the corners, 8 mm tall with 3.2 mm pilot holes.",
+  "retry": null,
+  "run_id": "harness-attempt-1",
+  "schema_version": 3
+}
