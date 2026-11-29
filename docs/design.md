@@ -578,10 +578,19 @@ It is used for **training only, never for eval**, because stylization can move g
 labels still describe the underlying part, so a stylized image that quietly changed the shape is
 a mislabelled example, and nothing in the pipeline can detect it.
 
-**Real photographs are the eval, not the corpus.** A held-out set of our own desk photos with
-caliper-measured dimensions, plus the photographed sketches in §8.4, is what proves the renders
-transferred. Every reported number states which stratum its images came from, because "trained on
-renders, evaluated on photos" is a different claim from "trained on photos".
+**There are no real photographs in this project, by decision.** No one photographs anything and
+no image is retrieved from the web (2026-11-29). Every image is composed from our own geometry, and
+the eval holds out by **generator, scene distribution and part instance** rather than by capture
+device. So the design cannot claim transfer to real photographs, and it must not imply it: every
+results table carries the line "transfer to real photographs: not measured", because "trained on
+composed images, evaluated on composed images" is a strictly smaller claim than the one a reader
+will assume from the vision story in §8.11.
+
+What still holds without photographs is the attention question, and that is the one the evidence
+says is decisive. The eval swaps the image three ways — same image, no image, a different part's
+image — and a model whose accuracy does not move has learned to ignore pixels (§8.4). That control
+needs only our own images, and it is the reason the no-photograph decision costs a transfer claim
+rather than the whole vision result.
 
 Two rules: train on the **exact** system prompt and output contract the harness uses at
 inference (train-inference skew is the most likely silent failure of the whole project), and do
@@ -660,14 +669,15 @@ rather than assumed:
   published work often drops non-executing outputs.
 - **Noise floor:** repeat the eval ≥3 times and report variance; disclose any prompt used during
   development.
-- **Sketch subset (~10–15 hand-drawn or photographed sketches), graded separately.** Pass rates
+- **Sketch subset (~10–15 composed rough sketches, degraded from our own geometry), graded
+  separately.** Pass rates
   here are expected to be low and are reported as such. What matters is `interview-missing-recall`
   against a hand-authored checklist: given a sketch that omits dimensions, did the interview ask
   for the values actually needed? A system that asks well and builds from an answered sketch is
   working even when its sketch-reading is poor — and that distinction is the point of grading it
   apart from the text tier.
-- **Photo subset, with three controls per case.** Same request with the photo, without the photo,
-  and with a *different* part's photo. This is the row the evidence calls decisive: if accuracy
+- **Image subset (composed photos), with three controls per case.** Same request with the image,
+  without the image, and with a *different* part's image. This is the row the evidence calls decisive: if accuracy
   does not collapse when the image is withheld or swapped, the model is answering from priors and
   the photo eval is lying. Pre-registered: with-image agreement at least 3× the no-image floor.
 - **The canonical servo mount is a tier-2 prompt, not just a motif — once §8.19 settles it.** The
@@ -772,7 +782,7 @@ hybrid 4B on a kernel-judged CAD task, so this table is a genuine measurement, n
 | Phase | Work | Cost | Gate to proceed |
 |---|---|---|---|
 | 0 | Executor, measurement JSON, sandbox, kernel-error retry, STL export + pinned headless slicer as print judge, labelled-dimension render, **cross-request measurement carry-over (§8.17)** | $0 | 20 hand-written CadQuery scripts execute, measure, and slice; a known-bad script is caught by the kernel; a known-unprintable one (0.4 mm wall) is caught by the print judge; a follow-up request can read a previous run's measurements |
-| 1 | Spec sampler, frozen eval set (prompts + reference numbers, **both strata** §8.4), baselines (base model, teacher prompt), **prompted self-review loop + its three-condition controls (§8.20)**, **vision preflight: 20 photos + 20 sketches on the base VLM** (half a day, $0) | $0 + teacher tokens | Prompted teacher scores well enough (≥70% tier 1) that the task is real; vision preflight recovers structure and declines to state absolute dimensions |
+| 1 | Spec sampler, frozen eval set (prompts + reference numbers, **both strata** §8.4), baselines (base model, teacher prompt), **prompted self-review loop + its three-condition controls (§8.20)**, **vision preflight: 20 composed photos + 20 composed sketches on the base VLM** (half a day, $0) | $0 + teacher tokens | Prompted teacher scores well enough (≥70% tier 1) that the task is real; vision preflight recovers structure and declines to state absolute dimensions |
 | 2 | Data pipeline: teacher generation → filtering → three buckets | teacher tokens | ≥3k gold, ≥1k repair pairs, with measurement JSON attached |
 | 3 | SFT on Qwen3.5-4B | ~$7 GPU | **Adapter gate** (below) |
 | 4 | Conditional: **trained** repair adapter / router, **or** one or two rejection-sampled self-training rounds in PLLM's shape (§8.3). The prompted review loop itself landed in phase 1, because arms 7 and 8 must exist before the phase-3 claim | ~$5–7 | Whichever branch is attempted beats its own comparator, or is reported as not earning its place |
@@ -1077,6 +1087,11 @@ within 2 inches rose from 64% to 83%, with four references optimal and five degr
 interview may **offer** it — "put a coin or a ruler next to it and send another photo, or just
 tell me the width" — and the take-up plus the accuracy delta are reported. It is an offer, never a
 requirement: a hardware dependency in a chat interface is the wrong trade.
+
+**What the eval cannot say, stated once.** §8.3 fixes the image source: composed from our own
+geometry, with no photographs anywhere in the project. A reader will assume phone-snapshot
+robustness from everything above, and the results must refuse that inference explicitly rather than
+leave it to be drawn.
 
 **Gap analysis is the vision pass's real job.** Reading the sketch produces a draft — family,
 features, relations, and an explicit list of what is missing (bore diameter, arm spacing,
