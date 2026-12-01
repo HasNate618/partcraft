@@ -111,6 +111,65 @@ def test_vague_units_user_omits_the_unit_until_asked_again():
     assert "mm" in second
 
 
+def test_a_question_that_names_no_dimension_gets_a_clarification_not_a_number():
+    """A compliant user cannot answer "how big?" -- inventing a dimension would fake recall."""
+    user = simulate_user(plate_spec(), "cooperative", random.Random(0))
+
+    answer = user.answer("How big should it be?")
+
+    assert not any(character.isdigit() for character in answer)
+    assert "which" in answer.lower()
+
+
+def four_hole_plate_spec() -> PartSpec:
+    spec = plate_spec().to_dict()
+    spec["holes"] = [
+        {
+            "d": d,
+            "count": 1,
+            "arrangement": "single",
+            "anchor": None,
+            "spacing": None,
+            "direction": None,
+        }
+        for d in (3.0, 4.0, 5.0, 6.0)
+    ]
+    return PartSpec.from_dict(spec)
+
+
+def test_a_numbered_hole_question_reaches_that_hole():
+    user = simulate_user(four_hole_plate_spec(), "cooperative", random.Random(0))
+
+    answer = user.answer("What is the diameter of the first hole?")
+
+    assert "3 mm" in answer
+
+
+def test_a_clarification_does_not_get_mined_for_numbers():
+    """The clarification lists the dimensions it can answer, and those ordinals are not values."""
+    user = simulate_user(four_hole_plate_spec(), "cooperative", random.Random(0))
+    questions = ["How big should it be?", "What is the diameter of the first hole?"]
+
+    transcript = build_transcript(
+        four_hole_plate_spec(), "cooperative", ask=_scripted_interviewer(questions), user=user
+    )
+
+    assert [mention.value for mention in transcript.numbers] == [3.0]
+
+
+def test_a_rephrased_reask_counts_as_asking_again():
+    """Withholding policies must react to being asked again, not to identical wording."""
+    user = simulate_user(plate_spec(), "evasive", random.Random(0))
+    questions = ["What is the length?", "Sorry, just the length please."]
+
+    transcript = build_transcript(
+        plate_spec(), "evasive", ask=_scripted_interviewer(questions), user=user
+    )
+
+    typed = [mention for mention in transcript.numbers if mention.label == "length"]
+    assert typed and typed[-1].unit == "mm"
+
+
 def _scripted_interviewer(questions: list[str]):
     remaining = list(questions)
 

@@ -33,6 +33,19 @@ POLICY_WEIGHTS: dict[str, float] = {
 
 _MM_PER_INCH = 25.4
 
+_ORDINALS = {
+    "first": 1,
+    "second": 2,
+    "third": 3,
+    "fourth": 4,
+    "fifth": 5,
+    "sixth": 6,
+    "seventh": 7,
+    "eighth": 8,
+}
+
+CLARIFICATION_PREFIX = "Sorry, which dimension"
+
 # Question wording a user can answer. Order matters: the first keyword found in the question
 # decides which stored dimension the user speaks about.
 _LABEL_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -132,32 +145,79 @@ class SimulatedUser:
     policy: str
     rng: random.Random
     _answered: set[str] = field(default_factory=set)
+    _pending: str | None = None
+    last_label: str | None = None
 
     def _lookup(self, question: str) -> RequiredNumber | None:
+        """Return the dimension the question asked about, or nothing.
+
+        Never fall back to "the next unasked dimension": that lets an uninformative question look
+        like a successful one, and the label recorded would be attributed to whatever happened to
+        be outstanding rather than to what the user was asked.
+        """
         wanted = _label_for_question(question)
+        if wanted is None:
+            return None
         numbers = required_numbers(self.spec)
-        if wanted is not None:
-            for number in numbers:
-                if number.label == wanted:
-                    return number
+        if wanted == "hole diameter":
+            numbered = self._numbered_hole(question, numbers)
+            if numbered is not None:
+                return numbered
         for number in numbers:
-            if number.label not in self._answered:
+            if number.label == wanted:
                 return number
+        return None
+
+    def _numbered_hole(
+        self, question: str, numbers: tuple[RequiredNumber, ...]
+    ) -> RequiredNumber | None:
+        """Resolve "hole 1", "the first hole" or "hole two" to that hole's stored diameter."""
+        words = {label.label for label in numbers}
+        for word, index in _ORDINALS.items():
+            if word in question.lower():
+                candidate = f"hole {index} diameter"
+                if candidate in words:
+                    return next(item for item in numbers if item.label == candidate)
+        for token in question.replace(",", " ").split():
+            digits = "".join(character for character in token if character.isdigit())
+            if digits:
+                candidate = f"hole {int(digits)} diameter"
+                if candidate in words:
+                    return next(item for item in numbers if item.label == candidate)
         return None
 
     def answer(self, question: str, *, reask: bool = False) -> str:
         number = self._lookup(question)
         if number is None:
-            return "That's all I know."
+            pending = self._pending_number()
+            if pending is not None and "unit" in question.lower():
+                self._answered.add(pending.label)
+                self._pending = None
+                return f"Millimetres — {_format(pending.value)} mm."
+            labels = ", ".join(sorted({item.label for item in required_numbers(self.spec)}))
+            return f"{CLARIFICATION_PREFIX} do you mean? I can tell you the {labels}."
+        self.last_label = number.label
         if self.policy == "evasive" and not reask:
+            self._pending = number.label
             return "Not sure, sorry — you know this stuff better than I do."
         if self.policy == "wrong_dimension" and not reask:
-            wrong = number.value * 1.5
-            return f"I think it's about {_format(wrong)} mm."
+            self._pending = number.label
+            return f"I think it's about {_format(number.value * 1.5)} mm."
         if self.policy == "vague_units" and not reask:
+            self._pending = number.label
             return f"About {_format(round(number.value / _MM_PER_INCH, 2))}."
         self._answered.add(number.label)
+        self._pending = None
         return f"It's {_format(number.value)} mm."
+
+    def _pending_number(self) -> RequiredNumber | None:
+        """The dimension the user last gestured at without answering, if any."""
+        if self._pending is None:
+            return None
+        for number in required_numbers(self.spec):
+            if number.label == self._pending:
+                return number
+        return None
 
 
 def simulate_user(spec: PartSpec, policy: str, rng: random.Random) -> SimulatedUser:
@@ -168,6 +228,8 @@ def simulate_user(spec: PartSpec, policy: str, rng: random.Random) -> SimulatedU
 
 
 def _mentions_from_answer(answer: str, label: str | None) -> tuple[NumberMention, ...]:
+    if answer.startswith(CLARIFICATION_PREFIX):
+        return ()
     mentions = []
     for token in answer.replace(",", " ").split():
         try:
@@ -216,20 +278,29 @@ def build_transcript(
     turns: list[Turn] = [Turn("user", spec.use_case, loss=False)]
     numbers: list[NumberMention] = []
     messages: list[dict] = [{"role": "user", "content": spec.use_case}]
-    asked: list[str] = []
+    asked_dimensions: set[str] = set()
 
     for _ in range(max_questions):
         question = ask(messages).strip()
         if not question:
             break
-        reask = question in asked
-        asked.append(question)
+        # Asking about a dimension again is what the withholding policies react to, so the
+        # second question about "length" counts even when the interviewer rephrases it.
+        wanted = _label_for_question(question)
+        reask = wanted is not None and wanted in asked_dimensions
+        if wanted is not None:
+            asked_dimensions.add(wanted)
         turns.append(Turn("assistant", question, loss=True))
         messages.append({"role": "assistant", "content": question})
         answer = holder.answer(question, reask=reask)
         turns.append(Turn("user", answer, loss=False))
         messages.append({"role": "user", "content": answer})
-        numbers.extend(_mentions_from_answer(answer, _label_for_question(question)))
+        resolved = holder.last_label or wanted
+        for mention in _mentions_from_answer(answer, resolved):
+            if mention.label is None or mention.label not in {
+                seen.label for seen in numbers if seen.unit == "mm"
+            }:
+                numbers.append(mention)
         if required_field_recall(
             Transcript(turns=tuple(turns), numbers=tuple(numbers), policy=policy), spec
         ) == 1.0:
@@ -239,11 +310,16 @@ def build_transcript(
 
 INTERVIEWER_SYSTEM = """You are interviewing a user so a part can be designed from what they say.
 
-Ask exactly one short question per turn, about one dimension only: length, width, thickness,
-height, the gap between arms, the arm thickness, the arm height, or a hole diameter. Never
-state a number yourself and never suggest a default. Never ask about a dimension that is
-derived from others already given. When every dimension the user has mentioned is accounted
-for, reply with the single word DONE and nothing else."""
+Rules, in order of importance:
+1. Each question names exactly one dimension, using that word: length, width, thickness, height,
+   the gap between the arms, the arm thickness, the arm height, or a hole diameter.
+2. Never write "size", "big", "dimensions", "measurements" or "scale". They name nothing, and a
+   user cannot answer them.
+3. Never state a number, never suggest a default, never answer your own question.
+4. Do not ask about a dimension that follows from others already given.
+5. If the user answers without a unit, ask once which unit they mean.
+6. When the conversation already contains every dimension you need, reply with the single word
+   DONE and nothing else."""
 
 
 def teacher_interviewer(complete: Callable[[str], str]) -> Callable[[list[dict]], str]:
