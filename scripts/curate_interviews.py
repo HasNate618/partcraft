@@ -52,10 +52,37 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--model", required=True)
     parser.add_argument("--endpoint", required=True)
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="Interviews per holder, each with its own seed, so policies repeat.",
+    )
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Truncate the manifest first. The default appends, so a long run can be resumed.",
+    )
     parser.add_argument("--seed", type=int, default=20261129)
     parser.add_argument("--temperature", type=float, default=0.2)
     parser.add_argument("--max-tokens", type=int, default=8192)
     return parser.parse_args(argv)
+
+
+def existing_runs(path: Path) -> set[tuple[str, int]]:
+    """Identify interviews already recorded, so a resumed run does not duplicate them."""
+    if not path.is_file():
+        return set()
+    done: set[tuple[str, int]] = set()
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        try:
+            data = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        done.add((str(data.get("case_id")), int(data.get("run", 1))))
+    return done
 
 
 def load_briefs(path: Path) -> list[Brief]:
@@ -102,6 +129,18 @@ def _interview_record(
     }
 
 
+def _interview_one(
+    case_id: str, holder, run: int, args: argparse.Namespace, complete, client: TeacherClient
+) -> dict:
+    rng = random.Random(f"{args.seed}:{case_id}:{run}")
+    policy = choose_policy(rng)
+    user = simulate_user(holder, policy, rng)
+    transcript = build_transcript(holder, policy, ask=teacher_interviewer(complete), user=user)
+    record = _interview_record(case_id, holder, transcript, client, policy)
+    record["run"] = run
+    return record
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     if args.briefs is not None:
@@ -134,24 +173,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         return client.complete(prompt, None, None).content
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    done = set() if args.overwrite else existing_runs(args.out)
     passed = 0
-    with args.out.open("w", encoding="utf-8") as handle:
+    attempted = 0
+    with args.out.open("w" if args.overwrite else "a", encoding="utf-8") as handle:
         for case_id, holder in holders:
-            rng = random.Random(f"{args.seed}:{case_id}")
-            policy = choose_policy(rng)
-            user = simulate_user(holder, policy, rng)
-            transcript = build_transcript(
-                holder, policy, ask=teacher_interviewer(complete), user=user
-            )
-            record = _interview_record(case_id, holder, transcript, client, policy)
-            handle.write(json.dumps(record, sort_keys=True) + "\n")
-            passed += int(record["passed"])
-            print(
-                f"{case_id}: {policy} recall={record['recall']:.2f} "
-                f"turns={len(record['turns'])} passed={record['passed']}"
-            )
-    print(f"{passed}/{len(holders)} transcripts pass the recall gate")
-    return 0 if passed == len(holders) else 1
+            for run in range(1, args.repeat + 1):
+                if (case_id, run) in done:
+                    continue
+                attempted += 1
+                record = _interview_one(case_id, holder, run, args, complete, client)
+                handle.write(json.dumps(record, sort_keys=True) + "\n")
+                handle.flush()
+                passed += int(record["passed"])
+                print(
+                    f"{case_id}#{run}: {record['policy']} recall={record['recall']:.2f} "
+                    f"turns={len(record['turns'])} passed={record['passed']}"
+                )
+    print(f"{passed}/{attempted} transcripts pass the recall gate")
+    return 0 if attempted and passed == attempted else 1
 
 
 if __name__ == "__main__":
