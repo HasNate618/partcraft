@@ -196,7 +196,9 @@ def test_a_printable_part_of_the_wrong_size_shows_up_in_its_own_column(tmp_path:
 
     assert "<th>Dims</th>" in document
     assert 'data-dimension="fail"' in document
+    assert 'data-result="fail"' in document
     assert 'id="dimension-fails-only"' in document
+    assert 'id="successful-only"' in document
     assert "197.2 mm against 90.0 mm (+119.1%)" in document
     assert 'data-print-ready="true"' in document
 
@@ -228,10 +230,21 @@ def test_missing_and_malformed_files_become_visible_placeholders(tmp_path: Path)
     )
     (malformed_curation / "curation.json").write_text("{not json", encoding="utf-8")
 
+    malformed_render = write_case(
+        root,
+        "dev-hard",
+        "hard-005",
+        [attempt_record(1, print_ready=True)],
+    )
+    (malformed_render / "runs" / "harness-attempt-1" / "part.svg").write_text(
+        "<not-svg", encoding="utf-8"
+    )
+
     document = viewer.build_dataset_view(root)
 
     assert "line 2 is malformed" in document
     assert "No render found" in document
+    assert "Render is not an SVG document" in document
     assert "curation.json is missing" in document
     assert "curation.json could not be read" in document
     assert "attempts.jsonl is missing" in document
@@ -261,3 +274,108 @@ def test_main_writes_a_self_contained_file(tmp_path: Path) -> None:
     assert document.startswith("<!doctype html>")
     assert "hard-001" in document
     assert "<svg" in document
+
+
+def engineering_drawing() -> str:
+    """A part.svg shaped like the real drawings: geometry band then measurement panel."""
+    return (
+        "<?xml version='1.0' encoding='utf-8'?>\n"
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="950" '
+        'viewBox="0 0 1200 950">'
+        '<rect width="1200" height="950" fill="white" />'
+        "<style>text { font-family: sans-serif; fill: #172033; }</style>"
+        '<text x="142" y="55" font-size="22" font-weight="bold">Top</text>'
+        '<svg x="20" y="80" width="285" height="230" viewBox="0 0 360 280">'
+        '<g><path d="M-47.506789,-32.500000 L-47.500000,-32.500000 " />'
+        '<path d="M-47.506789,-32.500000 L-47.500000,-32.500000 " /></g></svg>'
+        '<text x="437" y="55" font-size="22" font-weight="bold">Front</text>'
+        '<svg x="315" y="80" width="285" height="230" viewBox="0 0 360 280">'
+        '<g transform="translate(1.234567, -2.345678)"><rect width="10" height="10" />'
+        "</g></svg>"
+        '<rect x="30" y="430" width="1140" height="480" fill="#f3f6fb" />'
+        '<text x="55" y="475" font-size="24">Measured dimensions</text>'
+        '<text x="55" y="745" font-size="13">'
+        "Label source: measurement JSON</text>"
+        "</svg>"
+    )
+
+
+def test_render_is_cropped_to_the_geometry_band(tmp_path: Path) -> None:
+    root = tmp_path / "teacher-pilot"
+    case_dir = write_case(root, "dev-hard", "hard-001", [attempt_record(1)])
+    (case_dir / "runs" / "harness-attempt-1" / "part.svg").write_text(
+        engineering_drawing(), encoding="utf-8"
+    )
+
+    document = viewer.build_dataset_view(root)
+
+    assert 'viewBox="0 0 1200 340"' in document
+    assert 'width="1200" height="340"' in document
+    assert "Measured dimensions" not in document
+    assert "Label source" not in document
+    assert ">Top</text>" in document
+    assert ">Front</text>" in document
+    assert '<td class="render-cell">' in document
+
+
+def test_render_inliner_drops_duplicate_siblings_and_excess_precision() -> None:
+    inlined = viewer._inline_svg(engineering_drawing())
+
+    assert inlined is not None
+    assert inlined.count("<path") == 1
+    assert "-47.51,-32.5" in inlined
+    assert "translate(1.23, -2.35)" in inlined
+    assert "Measured dimensions" not in inlined
+
+
+def test_result_column_reports_pass_fail_and_unknown(tmp_path: Path) -> None:
+    root = tmp_path / "teacher-pilot"
+    long_prompt = "Round the corners of the plate " * 6
+    unknown = attempt_record(3)
+    unknown["print_verdict"] = None
+    unknown["prompt"] = long_prompt
+    write_case(
+        root,
+        "dev-hard",
+        "hard-001",
+        [
+            attempt_record(1, print_ready=True),
+            attempt_record(2, print_ready=False, warnings=["too thin"]),
+            unknown,
+        ],
+    )
+
+    document = viewer.build_dataset_view(root)
+
+    assert document.count('data-result="pass"') == 1
+    assert document.count('data-result="fail"') == 1
+    assert document.count('data-result="unknown"') == 1
+    assert '<span class="result result-pass"' in document
+    assert '<span class="result result-fail"' in document
+    assert '<span class="result result-unknown"' in document
+    assert 'title="not print-ready: too thin"' in document
+    assert "<th>Result</th>" in document
+    assert document.index("<th>Result</th>") < document.index("<th>Executed</th>")
+
+
+def test_prompt_and_dark_theme_are_visible_without_expanding(tmp_path: Path) -> None:
+    root = tmp_path / "teacher-pilot"
+    prompt = "Make a rectangular mounting plate 90 x 60 x 25 mm with four M3 holes " * 2
+    record = attempt_record(1, print_ready=True)
+    record["prompt"] = prompt
+    write_case(root, "dev-hard", "hard-001", [record])
+
+    document = viewer.build_dataset_view(root)
+
+    assert "<th>Prompt</th>" in document
+    assert f'<span class="prompt-text">{prompt}</span>' in document
+    assert "white-space: pre-wrap" in document
+    assert 'class="prompt-cell"' in document
+    assert '<html lang="en" data-theme="dark">' in document
+    assert 'id="theme-toggle"' in document
+    assert "localStorage" in document
+    assert "--bg: #0f1216" in document
+    assert 'html[data-theme="light"]' in document
+    assert 'id="successful-only"' in document
+    assert "<script src=" not in document
+    assert "<link" not in document

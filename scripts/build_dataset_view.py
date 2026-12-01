@@ -6,6 +6,7 @@ import argparse
 import html
 import json
 import re
+import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -16,10 +17,17 @@ DEFAULT_RESULTS_ROOT = Path("results/teacher-pilot")
 DEFAULT_OUT = Path("results/dataset-view.html")
 PLACEHOLDER = "\u2014"
 
-_XML_DECLARATION = re.compile(r"<\?xml[^>]*\?>", re.IGNORECASE)
-_DOCTYPE = re.compile(r"<!DOCTYPE[^>]*>", re.IGNORECASE)
-_SCRIPT_TAG = re.compile(r"<script\b[^>]*>.*?</script\s*>", re.IGNORECASE | re.DOTALL)
-_SVG_TAG = re.compile(r"<svg\b", re.IGNORECASE)
+SVG_NAMESPACE = "http://www.w3.org/2000/svg"
+_SVG_TAG = f"{{{SVG_NAMESPACE}}}svg"
+_GROUP_TAG = f"{{{SVG_NAMESPACE}}}g"
+_PANEL_START_Y = 430.0
+_RENDER_VIEWBOX = "0 0 1200 340"
+_RENDER_WIDTH = "1200"
+_RENDER_HEIGHT = "340"
+_COORDINATE_PRECISION = 2
+_COORDINATE = re.compile(r"-?\d+\.\d+")
+_ROUNDED_ATTRIBUTES = ("d", "transform", "stroke-width")
+ET.register_namespace("", SVG_NAMESPACE)
 
 
 @dataclass(frozen=True)
@@ -132,14 +140,78 @@ def _error_text(execution: dict[str, Any]) -> str | None:
     return prefix or message
 
 
+def _local_name(tag: object) -> str:
+    if not isinstance(tag, str):
+        return ""
+    return tag.rsplit("}", 1)[-1]
+
+
+def _round_coordinates(value: str) -> str:
+    """Trim drawing precision to two decimals without touching text or attribute names."""
+
+    def replace(match: re.Match[str]) -> str:
+        rounded = round(float(match.group()), _COORDINATE_PRECISION)
+        text = f"{rounded:.{_COORDINATE_PRECISION}f}".rstrip("0").rstrip(".")
+        return "0" if text in ("", "-0") else text
+
+    return _COORDINATE.sub(replace, value)
+
+
+def _drop_scripts(root: ET.Element) -> None:
+    for parent in root.iter():
+        for child in list(parent):
+            if _local_name(child.tag) == "script":
+                parent.remove(child)
+
+
+def _crop_panel(root: ET.Element) -> None:
+    """Keep the drawing band only: everything before the measurement panel starts."""
+    kept: list[ET.Element] = []
+    for child in list(root):
+        try:
+            y = float(child.get("y", ""))
+        except ValueError:
+            y = None
+        if y is not None and y >= _PANEL_START_Y:
+            break
+        kept.append(child)
+    root[:] = kept
+    root.set("viewBox", _RENDER_VIEWBOX)
+    root.set("width", _RENDER_WIDTH)
+    root.set("height", _RENDER_HEIGHT)
+
+
+def _compact_svg(root: ET.Element) -> None:
+    for element in root.iter():
+        for name in _ROUNDED_ATTRIBUTES:
+            value = element.get(name)
+            if value is not None:
+                element.set(name, _round_coordinates(value))
+    for element in root.iter():
+        if element.tag != _GROUP_TAG:
+            continue
+        seen: set[str] = set()
+        children: list[ET.Element] = []
+        for child in list(element):
+            key = ET.tostring(child, encoding="unicode")
+            if key in seen:
+                continue
+            seen.add(key)
+            children.append(child)
+        element[:] = children
+
+
 def _inline_svg(text: str) -> str | None:
-    cleaned = _XML_DECLARATION.sub("", text, count=1)
-    cleaned = _DOCTYPE.sub("", cleaned, count=1)
-    cleaned = _SCRIPT_TAG.sub("", cleaned)
-    cleaned = cleaned.strip()
-    if not _SVG_TAG.search(cleaned):
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError:
         return None
-    return cleaned
+    if root.tag != _SVG_TAG:
+        return None
+    _drop_scripts(root)
+    _crop_panel(root)
+    _compact_svg(root)
+    return ET.tostring(root, encoding="unicode")
 
 
 def _load_render(case_dir: Path, run_id: str, attempt: int | None) -> tuple[str | None, str | None]:
@@ -528,6 +600,7 @@ def _search_text(row: AttemptRow) -> str:
         row.case_id,
         str(row.attempt) if row.attempt is not None else "",
         row.run_id,
+        row.prompt or "",
         row.finish_reason or "",
         row.dimension_detail or "",
         row.error or "",
@@ -535,6 +608,39 @@ def _search_text(row: AttemptRow) -> str:
         *row.warnings,
     ]
     return " ".join(field for field in fields if field).lower()
+
+
+def _result_state(row: AttemptRow) -> tuple[str, str]:
+    """Classify the attempt as pass, fail or unknown, with the reason for a failure."""
+    failures: list[str] = []
+    if row.executed_ok is False:
+        failures.append(f"execution failed: {row.error}" if row.error else "execution failed")
+    if row.print_ready is False:
+        reason = row.warnings[0] if row.warnings else "no print verdict detail"
+        failures.append(f"not print-ready: {reason}")
+    if row.dimension_status == "fail":
+        failures.append(f"dimension check failed: {row.dimension_detail or 'no detail'}")
+    if failures:
+        return "fail", "; ".join(failures)
+    if row.executed_ok is True and row.print_ready is True:
+        return "pass", "executed, print-ready, no failed checks"
+    if row.executed_ok is None:
+        return "unknown", "execution outcome is not recorded"
+    return "unknown", "executed but no print verdict is recorded"
+
+
+def _result_cell(row: AttemptRow) -> str:
+    state, reason = _result_state(row)
+    label = {"pass": "PASS", "fail": "FAIL"}.get(state, "?")
+    return (
+        f'<span class="result result-{state}" title="{_escape(reason)}">{label}</span>'
+    )
+
+
+def _prompt_cell(row: AttemptRow) -> str:
+    if row.prompt is None or not row.prompt.strip():
+        return f'<span class="placeholder">{PLACEHOLDER}</span>'
+    return f'<span class="prompt-text">{_escape(row.prompt)}</span>'
 
 
 def _render_row(row: AttemptRow) -> str:
@@ -557,14 +663,16 @@ def _render_row(row: AttemptRow) -> str:
         "true" if row.print_ready is True else ("false" if row.print_ready is False else "unknown")
     )
     failed = "true" if row.executed_ok is False or row.print_ready is False else "false"
+    result, _ = _result_state(row)
     return (
         f'<tr class="attempt-row" data-experiment="{_escape(row.experiment)}" '
         f'data-executed-ok="{executed}" data-print-ready="{print_ready}" '
         f'data-failed="{failed}" data-dimension="{row.dimension_status or "none"}" '
-        f'data-search="{_escape(_search_text(row))}">'
+        f'data-result="{result}" data-search="{_escape(_search_text(row))}">'
         f'<td><span class="experiment">{_escape(row.experiment)}</span></td>'
         f'<td class="case-id">{_escape(row.case_id)}</td>'
         f'<td class="number" title="{_escape(row.run_id)}">{_escape(attempt_label)}</td>'
+        f'<td class="result-cell">{_result_cell(row)}</td>'
         f"<td>{_status_badge(row.executed_ok)}</td>"
         f"<td>{_status_badge(row.print_ready)}</td>"
         f"<td>{_dimension_cell(row)}</td>"
@@ -574,12 +682,13 @@ def _render_row(row: AttemptRow) -> str:
         f'<td class="number">{_escape(latency)}</td>'
         f'<td class="number">{_escape(tokens)}</td>'
         f"<td>{_escape(row.finish_reason or PLACEHOLDER)}</td>"
+        f'<td class="prompt-cell">{_prompt_cell(row)}</td>'
         f"<td>{warning_cell}</td>"
-        f"<td>{_render_svg_cell(row)}</td>"
+        f'<td class="render-cell">{_render_svg_cell(row)}</td>'
         f'<td><button type="button" class="detail-toggle" aria-expanded="false">'
         f"Details</button></td>"
         f"</tr>"
-        f'<tr class="detail-row" data-open="false" hidden><td colspan="15">'
+        f'<tr class="detail-row" data-open="false" hidden><td colspan="17">'
         f"{_render_detail(row)}</td></tr>"
     )
 
@@ -609,73 +718,118 @@ def _render_notices(notices: Sequence[str]) -> str:
 
 
 _STYLE = """
-:root { color-scheme: light; }
+:root, html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1216; --panel: #151b22; --panel-alt: #11161c; --border: #26303b;
+  --head: #1b232c; --hover: #182129; --text: #d7dee8; --muted: #8b98a6;
+  --pass: #4ade80; --fail: #f87171; --warn: #fbbf24;
+  --pass-bg: #12301f; --fail-bg: #35191b; --warn-bg: #33280f;
+  --accent: #93c5fd; --code-bg: #0b0e12;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f7fb; --panel: #ffffff; --panel-alt: #fbfdff; --border: #d9e1ec;
+  --head: #eaf0f8; --hover: #f8fbff; --text: #172033; --muted: #5b6b80;
+  --pass: #166534; --fail: #b42318; --warn: #b45309;
+  --pass-bg: #dcfce7; --fail-bg: #fee2e2; --warn-bg: #fef3c7;
+  --accent: #1d4ed8; --code-bg: #101828;
+}
 * { box-sizing: border-box; }
 body {
-  margin: 0; padding: 24px; color: #172033; background: #f4f7fb;
+  margin: 0; padding: 24px; color: var(--text); background: var(--bg);
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 h1 { margin: 0 0 6px; font-size: 24px; }
-h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; }
-.summary { margin: 0 0 14px; color: #4c5a70; }
+h3 {
+  margin: 0 0 6px; color: var(--muted); font-size: 13px;
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.summary { margin: 0 0 14px; color: var(--muted); }
+.summary-pass { color: var(--pass); font-weight: 600; }
+.summary-fail { color: var(--fail); font-weight: 600; }
 .notice {
-  margin: 0 0 12px; padding: 10px 12px; border: 1px solid #f5c2c0;
-  border-radius: 6px; background: #fff2f1; color: #8f1d15;
+  margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--fail);
+  border-radius: 6px; background: var(--fail-bg); color: var(--fail);
 }
 .controls {
   display: flex; flex-wrap: wrap; gap: 14px; align-items: center;
-  margin: 0 0 16px; padding: 14px; border: 1px solid #d9e1ec;
-  border-radius: 8px; background: #fff;
+  margin: 0 0 16px; padding: 14px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--panel);
 }
 .controls input[type="search"] {
-  min-width: 300px; padding: 8px 10px; border: 1px solid #b8c4d6;
-  border-radius: 6px; font: inherit;
+  min-width: 300px; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--panel-alt); color: var(--text); font: inherit;
 }
 .controls label { white-space: nowrap; }
 .experiment-toggles { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .count {
   display: inline-block; min-width: 22px; padding: 0 6px; border-radius: 999px;
-  background: #e8eef7; color: #4c5a70; text-align: center; font-size: 12px;
+  background: var(--border); color: var(--text); text-align: center; font-size: 12px;
 }
-.visible-count { margin-left: auto; color: #4c5a70; }
-.table-wrap { overflow: auto; border: 1px solid #d9e1ec; border-radius: 8px; background: #fff; }
+.visible-count { margin-left: auto; color: var(--muted); }
+.theme-toggle {
+  padding: 6px 11px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--panel-alt); color: var(--accent); font: inherit; cursor: pointer;
+}
+.theme-toggle:hover { background: var(--hover); }
+.table-wrap {
+  overflow: auto; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel);
+}
 table { width: 100%; border-collapse: collapse; }
-th, td { padding: 8px 10px; border-bottom: 1px solid #e4eaf2; text-align: left; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
 th {
-  position: sticky; top: 0; z-index: 1; background: #eaf0f8; color: #334155;
+  position: sticky; top: 0; z-index: 1; background: var(--head); color: var(--muted);
   font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap;
 }
 td { vertical-align: top; }
-tbody tr.attempt-row:hover { background: #f8fbff; }
+tbody tr.attempt-row:hover { background: var(--hover); }
 tbody tr[hidden] { display: none; }
 .experiment { font-weight: 600; }
 .case-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .number { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.result-cell { white-space: nowrap; }
+.result {
+  display: inline-block; padding: 3px 10px; border-radius: 6px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.05em;
+}
+.result-pass { color: var(--pass); background: var(--pass-bg); }
+.result-fail { color: var(--fail); background: var(--fail-bg); }
+.result-unknown { color: var(--muted); background: transparent; border: 1px dashed var(--border); }
 .badge { padding: 2px 7px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-.badge-yes { color: #166534; background: #dcfce7; }
-.badge-no { color: #991b1b; background: #fee2e2; }
-.placeholder { color: #8a94a6; font-style: italic; }
-.bad { color: #b42318; font-weight: 600; }
+.badge-yes { color: var(--pass); background: var(--pass-bg); }
+.badge-no { color: var(--fail); background: var(--fail-bg); }
+.placeholder { color: var(--muted); font-style: italic; }
+.bad { color: var(--fail); font-weight: 600; }
 .warning {
   display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; vertical-align: bottom;
+  white-space: nowrap; vertical-align: bottom; color: var(--warn);
 }
-.thumb { width: 220px; }
-.thumb > svg { display: block; width: 220px; height: auto; border: 1px solid #e4eaf2; }
-.thumb-empty { color: #8a94a6; font-style: italic; }
-.detail-toggle {
-  padding: 4px 9px; border: 1px solid #b8c4d6; border-radius: 5px;
-  background: #fff; color: #1d4ed8; font: inherit; cursor: pointer;
+.prompt-cell { min-width: 280px; max-width: 360px; }
+.prompt-text {
+  display: block; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-.detail-toggle:hover { background: #eff6ff; }
-.detail-row > td { padding: 16px 20px 20px; background: #fbfdff; }
+.render-cell { width: 600px; min-width: 600px; }
+.thumb { width: 100%; }
+.thumb > svg {
+  display: block; width: 100%; height: auto; border: 1px solid var(--border);
+  border-radius: 4px; background: #fff;
+}
+.thumb-empty { color: var(--muted); font-style: italic; }
+.detail-toggle, .theme-toggle {
+  padding: 4px 9px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--panel-alt); color: var(--accent); font: inherit; cursor: pointer;
+}
+.detail-toggle:hover { background: var(--hover); }
+.detail-row > td { padding: 16px 20px 20px; background: var(--panel-alt); }
 .detail-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px;
 }
 .detail-section { min-width: 0; }
 pre {
   max-height: 380px; margin: 0; padding: 10px; overflow: auto;
-  border-radius: 6px; background: #101828; color: #e4e7ec;
+  border-radius: 6px; background: var(--code-bg); color: var(--text);
   font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
@@ -683,18 +837,44 @@ pre {
 .metadata { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
 .metadata dt { font-weight: 600; }
 .metadata dd { margin: 0; overflow-wrap: anywhere; }
-.empty-state { padding: 24px; text-align: center; color: #4c5a70; }
+.empty-state { padding: 24px; text-align: center; color: var(--muted); }
 """.strip()
 
 _SCRIPT = """
+const THEME_KEY = 'partcraft-dataset-theme';
 const filterInput = document.getElementById('filter');
 const printReadyOnly = document.getElementById('print-ready-only');
 const failuresOnly = document.getElementById('failures-only');
 const dimensionFailsOnly = document.getElementById('dimension-fails-only');
+const successfulOnly = document.getElementById('successful-only');
 const experimentToggles = Array.from(document.querySelectorAll('.experiment-toggle'));
 const rows = Array.from(document.querySelectorAll('tr.attempt-row'));
 const visibleCount = document.getElementById('visible-count');
 const emptyState = document.getElementById('empty-state');
+const themeToggle = document.getElementById('theme-toggle');
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  themeToggle.textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
+}
+
+let storedTheme = null;
+try {
+  storedTheme = localStorage.getItem(THEME_KEY);
+} catch (error) {
+  storedTheme = null;
+}
+applyTheme(storedTheme === 'light' ? 'light' : 'dark');
+
+themeToggle.addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch (error) {
+    // Private browsing: the toggle still works for this page view.
+  }
+});
 
 function applyFilters() {
   const query = filterInput.value.trim().toLowerCase();
@@ -708,7 +888,8 @@ function applyFilters() {
       enabled.has(row.dataset.experiment) &&
       (!printReadyOnly.checked || row.dataset.printReady === 'true') &&
       (!failuresOnly.checked || row.dataset.failed === 'true') &&
-      (!dimensionFailsOnly.checked || row.dataset.dimension === 'fail');
+      (!dimensionFailsOnly.checked || row.dataset.dimension === 'fail') &&
+      (!successfulOnly.checked || row.dataset.result === 'pass');
     row.hidden = !matches;
     const detail = row.nextElementSibling;
     if (detail && detail.classList.contains('detail-row')) {
@@ -740,6 +921,8 @@ for (const toggle of document.querySelectorAll('.detail-toggle')) {
 filterInput.addEventListener('input', applyFilters);
 printReadyOnly.addEventListener('change', applyFilters);
 failuresOnly.addEventListener('change', applyFilters);
+dimensionFailsOnly.addEventListener('change', applyFilters);
+successfulOnly.addEventListener('change', applyFilters);
 for (const toggle of experimentToggles) {
   toggle.addEventListener('change', applyFilters);
 }
@@ -751,10 +934,14 @@ def render_html(rows: Sequence[AttemptRow], notices: Sequence[str], *, results_r
     """Render the complete viewer as one HTML document."""
     print_ready_count = sum(row.print_ready is True for row in rows)
     failure_count = sum(row.executed_ok is False or row.print_ready is False for row in rows)
+    result_counts = Counter(_result_state(row)[0] for row in rows)
     experiments = len({row.experiment for row in rows})
     summary = (
         f'<p class="summary"><strong>{len(rows)}</strong> rows from '
         f"<strong>{experiments}</strong> experiments \u00b7 "
+        f'<span class="summary-pass">{result_counts["pass"]} pass</span> \u00b7 '
+        f'<span class="summary-fail">{result_counts["fail"]} fail</span> \u00b7 '
+        f'{result_counts["unknown"]} unknown \u00b7 '
         f"{print_ready_count} print-ready \u00b7 {failure_count} failures \u00b7 "
         f"source: <code>{_escape(results_root)}</code></p>"
     )
@@ -762,9 +949,9 @@ def render_html(rows: Sequence[AttemptRow], notices: Sequence[str], *, results_r
     table = (
         '<div class="table-wrap"><table>'
         "<thead><tr>"
-        "<th>Experiment</th><th>Case</th><th>Attempt</th><th>Executed</th>"
+        "<th>Experiment</th><th>Case</th><th>Attempt</th><th>Result</th><th>Executed</th>"
         "<th>Print ready</th><th>Dims</th><th>Min wall mm</th><th>Holes</th><th>BBox mm</th>"
-        "<th>Latency s</th><th>Tokens</th><th>Finish</th><th>First warning</th>"
+        "<th>Latency s</th><th>Tokens</th><th>Finish</th><th>Prompt</th><th>First warning</th>"
         "<th>Render</th><th>Detail</th>"
         "</tr></thead>"
         f"<tbody>{body_rows}</tbody></table></div>"
@@ -772,20 +959,23 @@ def render_html(rows: Sequence[AttemptRow], notices: Sequence[str], *, results_r
     )
     return (
         "<!doctype html>\n"
-        '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<html lang="en" data-theme="dark">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         "<title>PartCraft dataset view</title>\n"
         f"<style>{_STYLE}</style>\n</head>\n<body>\n"
         "<h1>PartCraft dataset view</h1>\n"
         f"{summary}\n{_render_notices(notices)}\n"
         '<div class="controls">'
-        '<input id="filter" type="search" placeholder="Filter case, experiment, warning, error...">'
+        '<input id="filter" type="search" '
+        'placeholder="Filter case, experiment, prompt, warning...">'
         '<label><input type="checkbox" id="print-ready-only"> Print-ready only</label>'
         '<label><input type="checkbox" id="failures-only"> Failures only</label>'
         '<label><input type="checkbox" id="dimension-fails-only"> '
         "Wrong dimensions only</label>"
+        '<label><input type="checkbox" id="successful-only"> Successful only</label>'
         f"{_render_experiment_toggles(rows)}"
         f'<span class="visible-count" id="visible-count">{len(rows)} of {len(rows)} rows</span>'
+        '<button type="button" id="theme-toggle" class="theme-toggle">Light mode</button>'
         "</div>\n"
         f"{table}\n"
         f"<script>{_SCRIPT}</script>\n"
