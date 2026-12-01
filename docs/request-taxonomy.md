@@ -1,209 +1,161 @@
-# Situations: how open-ended requests are generated
+# How open-ended requests are generated
 
-A user does not arrive with a function ("hold, guide, protect"). They arrive with something
-that is wrong. The corpus therefore samples **situations**, not functions, and lets the
-function fall out of the situation.
+A request says **what to build** and **what it has to fit**. Context is optional flavour; the
+requirement is the payload.
 
-Each situation below names what the user has in front of them, which image slot kind it needs,
-and three sample requests in a real user's voice. The samples are deliberately uneven: one
-precise, one vague, one mid-sentence correction. They exist to be vetoed or kept, not shipped
-as-is.
+```
+<part> that <action> <target>, <interface and key dimensions>, <constraints>
+```
 
-Slot kinds come from `partcraft/images.py`: `problem` and `existing_part` are situations the
-user photographs, `sketch` is their own drawing, `finished_part` is derived after the build.
-
----
-
-## 1. Snapped
-
-Something broke and they want the same thing again, usually without the flaw that broke it.
-
-- **User has:** the broken pieces, often both halves.
-- **Image:** `problem` — the two pieces on a table, snapped face visible.
-- **Commonly:** a bracket, clip, foot, knob, lever. Occasionally a mechanism, which is where it
-  gets hard.
-
-> The hinge on my bathroom cabinet snapped — here's both halves {{image:s1a-problem}}. Can you
-> make me a new one? The door is light, it's only a mirror cabinet.
+> A pipe clamp that holds a 30 mm copper pipe 50 mm off the wall, with two 4.5 mm screw holes
+> through the back plate.
 >
-> My bike's rear light mount sheared off {{image:s1b-problem}}. I don't have the broken bit any
-> more, just the light and the seatpost it clamps to. Make something that holds the light on the
-> post.
+> I need a tray that holds six AA batteries side by side, 15 mm apart, in a 90 × 60 × 20 mm box.
 >
-> this broke {{image:s1c-problem}} can you redo it but thicker, it keeps breaking in the same spot
+> A hinge with two 40 × 25 mm leaves and a 3 mm pin, 0.3 mm clearance, prints in place.
 
-## 2. Doesn't fit
+An earlier draft of this document was organised by *situation* ("snapped", "doesn't fit",
+"in the way"). That produced narrative prompts — "this broke, can you redo it" — which read well
+but state almost nothing checkable, and leave the model to invent every dimension. Situations are
+kept at the bottom as a flavour axis, not the structure.
 
-They bought or own something that almost works, and the gap between "almost" and "works" is the part.
+## The four axes
 
-- **User has:** two objects and a mismatch.
-- **Image:** `existing_part` — both objects side by side, or the mismatch itself.
-- **Commonly:** adapters, collars, shims, replacement feet, offset brackets.
+**1. Object** — what the thing is. This is the noun the request opens with, and the axis that
+actually varies most in the corpus.
 
-> I got a new kitchen tap but the hole in the sink is a size too big {{image:s2a-existing}}.
-> Something that fills the gap and still lets the tap sit flush.
->
-> My new office chair wheels are 11 mm stems and the old base takes 10 mm. I need a sleeve.
-> Eight of them, because I'll lose some.
->
-> The shelf pins I bought are too short for the cabinet wall {{image:s2b-existing}}, they only
-> go in about half way and the shelf sags.
+| | | | |
+|---|---|---|---|
+| bracket | clamp | tray | rack |
+| stand | cradle | sleeve | adaptor |
+| cap | cover | knob | dial |
+| hook | clip | divider | spacer |
+| guide | chute | hinge | latch |
+| spool | spindle | jig | housing |
 
-## 3. In the way
+**2. Action** — what it must do to its target. Pairs 1:1 with the object most of the time but
+not always (`bracket` can hold, locate or join).
 
-Something keeps getting in the way and they want it moved, held, or routed.
+hold · clamp · locate · guide · join · cover · space · divide · hinge · latch · retain · align
 
-- **User has:** an annoyance, sometimes no object at all.
-- **Image:** `problem` — the cluttered spot.
-- **Commonly:** clips, hooks, guides, cable routers, holders. Rarely a mechanism.
+**3. Interface** — the thing it meets and the numbers that follow. Roughly a third of requests
+should name a target explicitly (`30 mm pipe`, `a 90 × 60 mm board`), because that is what makes
+the part derivable rather than arbitrary, and it is where the model's failures are legible.
 
-> The cable from my monitor keeps sliding off the back of the desk {{image:s3a-problem}}. I want
-> something that holds it at the edge, the desk is 20 mm thick.
->
-> Can you make a thing that sticks to the tile and holds my shower squeegee? It keeps falling in
-> the tray.
->
-> my headphones are always on the desk taking up space, some kind of hook for the side of the
-> monitor stand would be good
+**4. Specificity** — how much of the geometry the request states.
 
-## 4. Can't reach
+| Level | Example | Share |
+|---|---|---|
+| **Full** | "180 × 90 × 45 mm outside, 2.5 mm walls, two dividers splitting the long side" | 40% |
+| **Partial** | "holds a 30 mm pipe, about 50 mm off the wall" | 40% |
+| **Bare** | "a rack for my spanners, the longest is 240 mm" | 20% |
 
-Two things need to meet and don't — a gap, an offset, a height difference.
+Partial and bare are not laziness — they are what forces the interview to ask, and they are the
+only way the corpus contains requests that cannot be built correctly from the prompt alone.
 
-- **User has:** two reference points they can measure.
-- **Image:** `problem` (the gap) or none.
-- **Commonly:** spacers, risers, standoffs, extenders, offset brackets.
+## Constraints that change the answer
 
-> My soundbar sits lower than the TV and the remote sensor is blocked. I need feet that raise it
-> 30 mm, it's 900 mm wide and about 12 mm deep at the base.
->
-> There's a 45 mm gap between the fence post and the gate hinge {{image:s4a-problem}} and the
-> latch won't reach. Make a block that fills it, it has to take a screw from each side.
->
-> I want my laptop screen a bit higher. Roughly two inches? It's a 14 inch laptop.
+These are the ones that make two prompts with the same object into different problems:
 
-## 5. Won't stay
+- **Printing** — one part only, prints in place, no supports, must fit 250 × 210 × 210 mm,
+  strength in one axis, 3 mm minimum feature.
+- **Mating** — clearances for sliding, pressing, or snapping; 0.2 / 0.3 / 0.4 mm.
+- **Load** — decorative, light duty, "has to survive a 5 kg child", structural.
+- **Environment** — indoor, outdoors and UV, wet, hot, food contact, vibration.
+- **Fastening** — M3/M4/M5 screw holes, countersunk, nut traps, zip ties, adhesive.
+- **Mechanism** — none, snap fit, press fit, sliding rail, living hinge, pin hinge, captive pin,
+  screw thread, compliant clip, ratchet.
 
-Something slips, rolls, tips, or slides and needs to be held.
+## Scale, assemblies, revisions, material
 
-- **User has:** the moving object.
-- **Image:** `existing_part` — the object being held.
-- **Commonly:** cradles, chocks, clamps, trays, friction feet.
+Four axes were added after measuring the first 200 samples and finding the corpus wide but
+shallow: every part came out the teacher's default size, nothing assembled, nothing iterated.
 
-> My water bottle rolls off the bench every time {{image:s5a-existing}}. A little cradle for it,
-> bottle is 70 mm across.
->
-> The keyboard slides back when I type. Something grippy that goes under the front edge without
-> raising it much.
->
-> My daughter's scooter keeps falling over in the garage, a stand for it would be great, the
-> deck is about 120 mm wide
+- **Scale.** A `full` request states actual dimensions, and a part that spans its target follows
+  that target — a lid for a 70 mm jar is about 70 mm. Parts that are small fittings on a large
+  target (a latch on a 400 mm drawer front) are sized by their own class instead, because the
+  number describes the target, not the part. Objects also declare the scales they exist at: a
+  knob is pocket-sized, a rack is not.
+- **Assemblies.** 70% single part, 20% mated pair, 10% lid and body. The last is restricted to
+  objects that contain something — tray, housing, rack — because a two-part hinge is a hinge.
+- **Revisions.** 15% of requests are a revision of the previous answer ("same thing but 10 mm
+  wider"). It is the cheapest way to teach iteration and it is the tier the design already has.
+- **Material.** 60 / 30 / 10 PLA / PETG / TPU. TPU is not a cosmetic difference: it makes
+  compliant parts possible and wall rules different.
 
-## 6. Wears out
+Each mechanism also states what it must survive — `opens 180 degrees`, `clips on and comes off 20
+times without cracking`, `deflects 3 mm without yielding`. A mechanism that is only named is
+vague, and vague mechanism prompts are exactly the ones that burn the output budget.
 
-A part exists but is consumable or too weak, and they want it remade better.
+## Mechanisms deserve their own share
 
-- **User has:** the worn original.
-- **Image:** `existing_part` — the worn part, wear visible.
-- **Commonly:** replacement with a reinforced design: ribs, thicker sections, a different
-  orientation. This is the situation most likely to produce a printability argument.
+Every mechanism in that list is a class of part the current model cannot build reliably: the
+hinge and chain-link prompts are exactly the ones that burn the whole token budget and return
+nothing. If the corpus has no ratchets and no threads and no compliant clips, no amount of prompt
+variety produces them.
 
-> This is the third one of these I've gone through {{image:s6a-existing}}, the tab always cracks
-> within a month. Same fit but make it survive.
->
-> The little clips that hold the dishwasher rack tines keep popping off. I've got one left.
->
-> The rubber feet on my amp dissolve after a year {{image:s6b-existing}}. Anything that lasts?
+Target: **≈35% of requests involve a mechanism**, against roughly 10% of real-world requests.
+Deliberate over-representation, recorded as such.
 
-## 7. Needs organising
+## Sampled requests
 
-A set of things needs dividing, stacking, or racking.
+Object × action × interface × specificity × constraint, sampled with rejection of near
+duplicates. Twelve examples across domains, in the target voice:
 
-- **User has:** the set.
-- **Image:** `existing_part` — the set laid out, which fixes count and spacing.
-- **Commonly:** dividers, racks, trays, inserts. Usually easy geometry, useful as volume with
-  known counts.
+> A wall bracket that holds a 30 mm copper pipe 50 mm off the wall. Two 4.5 mm screw holes
+> through the back plate, countersunk. Must hold 10 kg.
 
-> Here's my spanner set {{image:s7a-existing}}, they live loose in a drawer and it drives me mad.
-> A rack that keeps them in order, the biggest is 240 mm.
->
-> I need something to hold eight of these glass vials upright in a box, they're 22 mm across.
->
-> drawer insert for 12 pens, whatever fits a 300 by 200 drawer
+> A tray that holds six AA cells side by side, 15 mm apart, inside 90 × 60 × 20 mm. 2 mm walls.
 
-## 8. Attach two things
+> I need a spanner rack for eight spanners, longest 240 mm, that sits in a 300 × 200 mm drawer.
 
-Two different objects need to become one, and neither has a mounting point for the other.
+> A lid for a 70 mm jar with a 45 mm thread, one turn to seal, 3 mm walls, no supports.
 
-- **User has:** both objects.
-- **Image:** `problem` — the two objects, the intended join visible.
-- **Commonly:** brackets, cradles with a flange, clamps with a bolt pattern. Frequently needs
-  two-part thinking.
+> A snap-fit collar that clips onto a 25 mm square rail and carries a 12 mm cable. 0.4 mm snap
+> lip, needs to come off again without breaking.
 
-> I want to put this bike light on my helmet {{image:s8a-problem}}. The helmet has a vent slot
-> about 8 mm wide, the light clips on a 20 mm bar.
->
-> Can you make something that holds my phone on the treadmill's tablet shelf? It's 300 mm wide
-> and the shelf lip is 15 mm.
->
-> my grinder needs to hang off the wall next to the bench, it's heavy, about 3 kg
+> A phone stand 110 × 75 × 40 mm with a 12 mm slot angled back 15 degrees. One piece,
+> print-in-place, PLA.
 
-## 9. Sketch of an idea
+> A spacer that fits between a fence post and a gate hinge, 45 mm gap, screwed from both sides.
 
-The user has a shape in mind and has drawn it. The drawing is evidence of intent, never of
-dimensions.
+> A monitor riser 200 × 120 × 60 mm with 3 mm walls and a cable slot in the back. Has to take a
+> 27 inch monitor, about 5 kg.
 
-- **User has:** a sketch, usually with some numbers and some blanks.
-- **Image:** `sketch` — hand drawing, uneven lines, missing dimensions.
-- **Commonly:** anything. This is the situation the interview exists for.
+> A living-hinge box 80 × 60 × 25 mm outside, 2 mm walls, lid opening 180 degrees, must survive
+> 500 open-close cycles.
 
-> I drew what I'm after {{image:s9a-sketch}} — a stand that holds my tablet at an angle on the
-> counter. Slot 10 mm, 140 across.
->
-> Rough idea here {{image:s9b-sketch}}. It needs to sit over the arm of the sofa and hold a mug,
-> no idea on sizes.
->
-> sketch attached {{image:s9c-sketch}}, can you make this real? the proportions are right, ignore
-> the scribbles
+> A clamp for a 32 mm handlebar holding a 20 mm light bar, M5 bolt, has to stay put on gravel.
 
-## 10. Replicate
+> An insert for a 300 × 200 mm drawer that divides it into 4 × 3 compartments, 2 mm walls.
 
-They have one that works and need another, or a slightly different size.
+> A captive-pin hinge, leaves 40 × 25 mm, 3 mm pin, 0.3 mm clearance, prints in place and works
+> straight off the bed.
 
-- **User has:** a working original.
-- **Image:** `existing_part` — the original, alone, well lit.
-- **Commonly:** exact copies, scaled copies, mirrored copies. Deceptively hard: an exact copy is
-  a measurement task, and the model tends to invent.
+## Flavour: why the user wants it (optional, ~1 in 4)
 
-> This is the little spacer from my aquarium filter {{image:s10a-existing}}. I need four more,
-> same size. I can measure anything you need.
->
-> One of these jigsaw pieces is missing {{image:s10b-existing}}, can you make one? It doesn't
-> have to look right, just fit the gap.
->
-> the bracket on the left side of my blind is different from the right because the wall is
-> uneven — mirror the good one {{image:s10c-existing}} and I'll shim it
+Context makes a request read like a person and changes nothing checkable. It is included at a
+low rate so the corpus isn't uniformly robotic, and never as the only content.
 
----
+> The bracket on my blind snapped {{image:r-problem}}. Same thing again, 60 mm arm, 30 mm spacing.
 
-## What this list is for
+> I sketched it roughly {{image:r-sketch}} — a stand for a tablet at an angle, slot 10 mm,
+> 140 mm across.
 
-- **Prompts are written from a situation**, in the user's voice, and the function and mechanism
-  are consequences rather than inputs. That is what stops "make a holder" appearing forty times.
-- **Each situation constrains its image**, which is why the slot kind lives here rather than in
-  the prompt writer.
-- **Coverage is countable**: situation × domain × mechanism gives a table you can fill in and
-  see the holes. A hole in "attach two things × compliant mechanism" is a gap in the corpus, not
-  a gap in the sample.
-- **Difficulty is uneven on purpose.** Situations 1, 7 and 10 are mostly easy. 8 and 9 are where
-  the model currently fails, and they are deliberately over-represented relative to how often
-  people need them.
+## Coherence is a constraint on the sample, not a check afterwards
 
-## Open questions for the owner
+Drawing the axes independently produced "a hook that joins a 27 inch monitor" and "a knob that
+retains a 240 mm spanner". Each object therefore declares the actions it performs, object and
+action together narrow the targets (a hinge hinges a lid, a knob retains a shaft), each
+mechanism declares the objects it belongs to and the constraints that contradict it (a
+screw-threaded cap has no snap clearance), and each object declares the constraints it can meet
+(a compliant clip is the fastening, so it does not also get countersunk screws).
 
-1. Are there situations missing that you would actually hit? The list is meant to cover the
-   ordinary reasons a person needs a part, not every possible one.
-2. Is `sketch` too dominant a share to be realistic? Hand-drawn intent is rare in practice but it
-   is the one input that most changes behaviour, so it is worth more than its natural frequency.
-3. Should "replicate exactly" (10) be in the corpus at all? It is a measurement problem more than
-   a design problem, and the model is bad at it for reasons training may not fix.
+## Remaining open questions for the owner
+
+1. Bare requests (20%) state almost nothing, so they can be graded on the interview and on
+   sanity, not on dimensions. Is that trade wanted, or should every request carry at least one
+   checkable number?
+2. Revisions are one extra turn. Should they reuse the same target or move to a new one?
+3. Nothing in the sample is deliberately impossible or self-contradictory yet. A small share of
+   requests that cannot be satisfied would test whether the model notices.

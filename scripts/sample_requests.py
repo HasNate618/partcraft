@@ -34,10 +34,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(json.dumps(counts, indent=2))
     for spec in specs[:10]:
         mechanism = "" if spec.mechanism == "none" else f" [{spec.mechanism}]"
+        if spec.requirement:
+            mechanism += f" ({spec.requirement})"
         image = "" if spec.slot_kind is None else f" (image: {spec.slot_kind})"
+        size = (
+            "x".join(str(value) for value in spec.dimensions)
+            if spec.dimensions
+            else f"~{spec.rough_size} mm"
+            if spec.rough_size
+            else spec.size_class
+        )
+        assembly = "" if spec.assembly == "single" else f" [{spec.assembly}]"
+        revision = " [revision]" if spec.revision else ""
         print(
-            f"  {spec.object} · {spec.action} {spec.target} · {spec.specificity}"
-            f"{mechanism}{image} · {'; '.join(spec.constraints)}"
+            f"  {spec.object} · {spec.action} {spec.target} · {spec.specificity} {size}"
+            f"{mechanism}{assembly}{image}{revision} · {'; '.join(spec.constraints)}"
         )
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)

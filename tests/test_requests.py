@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 from partcraft.requests import (
+    ANCHOR_FLOOR_MM,
+    ANCHORED_ACTIONS,
     CONSTRAINTS,
+    LID_AND_BODY_OBJECTS,
+    MATERIAL_WEIGHTS,
     MECHANISM_OBJECTS,
     MECHANISM_SHARE,
     OBJECT_ACTIONS,
+    REVISION_SHARE,
     SPECIFICITY_WEIGHTS,
     coverage,
     sample_requests,
+    size_class_of,
+    target_millimetres,
     targets_for,
 )
 
@@ -115,3 +122,122 @@ def test_every_mechanism_class_appears_in_a_large_sample():
     seen = {spec.mechanism for spec in sample_requests(400, seed=29)} - {"none"}
 
     assert seen == set(MECHANISM_OBJECTS)
+
+
+def test_only_a_full_request_states_dimensions():
+    for spec in sample_requests(300, seed=53):
+        if spec.specificity == "full":
+            assert spec.dimensions is not None
+            assert spec.rough_size is None
+        elif spec.specificity == "partial":
+            assert spec.dimensions is None
+            assert spec.rough_size is not None
+        else:
+            assert spec.dimensions is None
+            assert spec.rough_size is None
+
+
+def test_stated_dimensions_descend_and_match_their_size_class():
+    for spec in sample_requests(300, seed=59):
+        if spec.dimensions is None:
+            continue
+        assert spec.dimensions == tuple(sorted(spec.dimensions, reverse=True)), spec
+        assert size_class_of(spec.dimensions[0]) == spec.size_class, spec
+
+
+def test_a_part_that_fits_something_is_sized_by_it():
+    """A 145 mm tray asked to divide a 120 mm bin is a request that cannot be met."""
+    checked = 0
+    for spec in sample_requests(300, seed=101):
+        target_mm = target_millimetres(spec.target)
+        if spec.dimensions is None or target_mm is None:
+            continue
+        if spec.action not in ANCHORED_ACTIONS:
+            continue
+        checked += 1
+        longest = spec.dimensions[0]
+        anchor = max(target_mm, ANCHOR_FLOOR_MM)
+        assert anchor * 0.8 <= longest <= anchor * 1.2, spec
+    assert checked > 50
+
+
+def test_scale_varies_instead_of_clustering_on_one_default():
+    specs = sample_requests(300, seed=61)
+    lengths = {spec.dimensions[0] for spec in specs if spec.dimensions is not None}
+
+    assert len(lengths) > 20
+    assert max(lengths) > 250
+    assert min(lengths) < 60
+
+
+def test_assemblies_appear_and_lid_and_body_stays_on_a_box():
+    specs = sample_requests(400, seed=67)
+    kinds = {spec.assembly for spec in specs}
+
+    assert kinds == {"single", "mated_pair", "lid_and_body"}
+    for spec in specs:
+        if spec.assembly == "lid_and_body":
+            assert spec.object in LID_AND_BODY_OBJECTS, spec
+
+
+def test_a_lid_and_body_request_covers_either_a_full_or_a_partial_one():
+    for spec in sample_requests(400, seed=71):
+        if spec.assembly == "lid_and_body":
+            assert spec.specificity in ("full", "partial", "bare")
+
+
+def test_a_mechanism_states_what_it_must_survive():
+    for spec in sample_requests(300, seed=73):
+        if spec.mechanism != "none":
+            assert spec.requirement, spec
+        else:
+            assert spec.requirement is None
+
+
+def test_some_requests_are_revisions_of_the_previous_answer():
+    counts = coverage(sample_requests(400, seed=79))
+
+    assert abs(counts["revisions"] / counts["total"] - REVISION_SHARE) < 0.06
+
+
+def test_material_varies_and_includes_a_flexible_one():
+    specs = sample_requests(300, seed=83)
+
+    assert {spec.material for spec in specs} == set(MATERIAL_WEIGHTS)
+    assert any(spec.material == "TPU" for spec in specs)
+
+
+def test_an_object_never_carries_a_constraint_it_cannot_meet():
+    from partcraft.requests import OBJECT_EXCLUDED_CONSTRAINTS
+
+    for spec in sample_requests(400, seed=89):
+        banned = OBJECT_EXCLUDED_CONSTRAINTS.get(spec.object, ())
+        assert not set(spec.constraints) & set(banned), spec
+
+
+def test_printing_in_place_needs_something_that_moves():
+    for spec in sample_requests(400, seed=97):
+        if "prints in place" in spec.constraints:
+            assert spec.mechanism != "none", spec
+
+
+def test_an_object_is_only_sampled_at_a_scale_it_exists_at():
+    from partcraft.requests import OBJECT_SIZE_CLASSES
+
+    for spec in sample_requests(400, seed=103):
+        allowed = OBJECT_SIZE_CLASSES.get(spec.object)
+        if allowed is None:
+            continue
+        # A part anchored to something it must span follows that thing, even if the object
+        # would normally be smaller: a cover for a 400 mm drawer front is 400 mm wide.
+        anchored = spec.action in ANCHORED_ACTIONS and target_millimetres(spec.target) is not None
+        if anchored and spec.specificity == "full":
+            continue
+        assert spec.size_class in allowed, spec
+
+
+def test_a_knob_is_never_sized_for_a_drawer():
+    knobs = [spec for spec in sample_requests(200, seed=107) if spec.object == "knob"]
+
+    assert knobs
+    assert all(spec.size_class == "pocket" for spec in knobs)
