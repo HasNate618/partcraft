@@ -25,7 +25,14 @@ SLOT_PATTERN = re.compile(r"\{\{image:([a-z0-9][a-z0-9._-]*)\}\}")
 # with one.
 MARKER_TEMPLATE = "[image:{slot}]"
 
-SLOT_KINDS = ("render", "photo", "sketch")
+# What the picture is *for*, because that decides where it can come from. The first three are
+# things the user brings to the request; the last is a picture of the answer.
+# - problem: the situation the user wants solved -- the broken part, the gap, the space.
+# - sketch: the user's own rough drawing of what they want.
+# - existing_part: a part they already have and want matched or adapted.
+# - finished_part: a photo-look render of the result; derived, so it can only exist after a build.
+SLOT_KINDS = ("problem", "sketch", "existing_part", "finished_part")
+DERIVED_KINDS = ("finished_part",)
 
 
 @dataclass(frozen=True)
@@ -36,6 +43,11 @@ class ImageSlot:
     case_id: str
     kind: str
     description: str
+
+    @property
+    def role(self) -> str:
+        """Whether the picture is part of the request or a picture of the answer."""
+        return "derived" if self.kind in DERIVED_KINDS else "input"
 
     def __post_init__(self) -> None:
         if not SLOT_PATTERN.fullmatch("{{image:" + self.slot + "}}"):

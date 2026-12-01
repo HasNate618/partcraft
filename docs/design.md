@@ -567,21 +567,41 @@ or wrong about a dimension — otherwise the interview being trained has never m
 samples and ≥40% of tokens** to carry an image, and let the **final epoch be image-heavy** — a
 text-only tail is where visual ability is quietly traded away.
 
-**Where the images come from — and the rule that keeps it honest.** Training images are
-**renders of our own parts**: free, unlimited, and with dimensions known by construction, which
-is the only way to reach a 40%-of-tokens image share honestly. Renderer settings are randomized
-(background, lighting, camera angle, clutter) so the model does not learn one tidy grey studio.
+**What an image is for, which decides where it can come from.** Most images belong to the
+*request*, not to the answer. A user arrives with a photo of the broken bracket, the gap they
+want filled, the part they already own and want adapted, or their own pencil sketch of what they
+have in mind. A picture of the finished part is the smallest share, and the least useful: it
+teaches "does this look like what I asked", not "read the problem". Requests therefore carry an
+image slot naming the picture they want, and the slot's kind decides its provenance:
 
-Optional and clearly labelled: an **image model on the same GPU** can restyle renders into
-phone-photo or pencil-sketch looks (img2img), which broadens appearance without buying a camera.
-It is used for **training only, never for eval**, because stylization can move geometry — the
-labels still describe the underlying part, so a stylized image that quietly changed the shape is
-a mislabelled example, and nothing in the pipeline can detect it.
+- **`problem`** — the situation to solve: a snapped bracket, a gap, a shelf edge, a cable on the
+  floor. The geometry is *props*, not our output, so it cannot come from rendering our own parts;
+  it is composited from prop primitives or generated behind a mask, and its labels describe the
+  situation rather than the part.
+- **`existing_part`** — an object the user already has, to be matched or adapted. Same provenance
+  as `problem`, and the reference for "same thing but 12 mm".
+- **`sketch`** — the user's rough drawing of intent. Derived from the intended geometry so that
+  sketch and built part agree, then stylised (line jitter, paper grain, uneven pressure). It is
+  evidence of intent, never a dimension source, which is why §8.4 grades sketch cases on
+  interview recall rather than on extracted numbers.
+- **`finished_part`** — a photo-look render of the result: our own part, randomised background,
+  lighting, camera angle and clutter, optionally restyled. Free and unlimited, and the only kind
+  with dimensions known by construction.
+
+**Ordering follows from that split.** `problem`, `existing_part` and `sketch` are inputs, so they
+must exist before the build; `finished_part` is derived, so it can only exist after a verified
+build. The corpus is therefore authored as prompts with slots, then builds, then finished-part
+pictures — never pictures first.
+
+**The honesty rule survives the restyling.** Stylisation can move geometry, so a stylised image
+whose shape quietly changed is a mislabelled example and nothing downstream can detect it. It is
+allowed on images that are not the dimension source, and never on eval.
 
 **Real photographs are the eval, not the corpus.** A held-out set of our own desk photos with
-caliper-measured dimensions, plus the photographed sketches in §8.4, is what proves the renders
-transferred. Every reported number states which stratum its images came from, because "trained on
-renders, evaluated on photos" is a different claim from "trained on photos".
+caliper-measured dimensions, plus the photographed sketches in §8.4, is what proves the synthetic
+request images transferred. Every reported number states which stratum its images came from,
+because "trained on composites, evaluated on photos" is a different claim from "trained on
+photos".
 
 Two rules: train on the **exact** system prompt and output contract the harness uses at
 inference (train-inference skew is the most likely silent failure of the whole project), and do

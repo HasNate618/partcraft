@@ -57,6 +57,15 @@ def test_slot_ids_are_checked_when_the_slot_is_authored():
         ImageSlot(slot="Broken Part", case_id="cx-001", kind="photo", description="a photo")
 
 
+def test_a_request_picture_is_an_input_and_a_picture_of_the_answer_is_derived():
+    """The role decides ordering: an input must exist before the build, a derived one after."""
+    problem = ImageSlot("vs-001-problem", "vs-001", "problem", "the broken bracket")
+    sketch = ImageSlot("vs-004-sketch", "vs-004", "sketch", "a pencil sketch of the stand")
+    finished = ImageSlot("cx-001-done", "cx-001", "finished_part", "the printed enclosure")
+
+    assert (problem.role, sketch.role, finished.role) == ("input", "input", "derived")
+
+
 def test_slot_kind_must_be_one_the_pipeline_can_produce():
     with pytest.raises(ValueError):
         ImageSlot(slot="cx-001-front", case_id="cx-001", kind="hologram", description="a photo")
@@ -107,11 +116,11 @@ def test_every_slot_a_case_asks_for_is_described_in_the_manifest():
 def test_slots_load_from_a_manifest(tmp_path: Path):
     manifest = tmp_path / "slots.jsonl"
     manifest.write_text(
-        '{"slot": "cx-001-front", "case_id": "cx-001", "kind": "photo", '
+        '{"slot": "cx-001-front", "case_id": "cx-001", "kind": "finished_part", '
         '"description": "a 3D print of the enclosure on a desk"}\n'
     )
 
     slots = load_slots(manifest)
 
     assert slots[0].description.startswith("a 3D print")
-    assert slots[0].kind == "photo"
+    assert slots[0].kind == "finished_part"
