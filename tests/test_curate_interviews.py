@@ -54,3 +54,54 @@ def test_an_interview_record_carries_the_truth_it_was_graded_against():
     assert record["expected"] == [{"label": "diameter", "value": 110.0, "unit": "mm"}]
     assert record["passed"] is False
     assert record["recall"] == 0.0
+
+
+def test_no_committed_interview_record_passes_with_a_contradicted_value():
+    """The manifests are evidence. A record that disagrees with its own truth is not evidence."""
+    import json
+    from pathlib import Path
+
+    from partcraft.evaluation import load_cases
+    from partcraft.interview import values_agree
+
+    cases = {case.case_id: case for case in load_cases(Path("data/cases/dev.jsonl"))}
+    briefs = {}
+    for line in Path("data/briefs/dev_complex.jsonl").read_text().splitlines():
+        data = json.loads(line)
+        briefs[data["case_id"]] = {i["label"]: float(i["value"]) for i in data["hidden"]}
+
+    def truth(case_id):
+        case = cases.get(case_id)
+        if case is not None and case.spec is not None:
+            values = {
+                "length": case.spec.L,
+                "width": case.spec.W,
+                "thickness": case.spec.T,
+            }
+            if case.spec.holes:
+                values["hole"] = case.spec.holes[0].d
+            return values
+        return briefs.get(case_id, {})
+
+    def stated(label, numbers):
+        if label == "hole":
+            holes = [n["value"] for n in numbers if n["label"].startswith("hole")]
+            return holes[0] if holes else None
+        return next(
+            (n["value"] for n in numbers if n["label"] == label and n.get("unit") == "mm"),
+            None,
+        )
+
+    offenders = []
+    for name in ("interviews.jsonl", "interviews-complex.jsonl"):
+        path = Path("data/manifests") / name
+        for line in path.read_text().splitlines():
+            record = json.loads(line)
+            if not record.get("passed"):
+                continue
+            for label, value in truth(record["case_id"]).items():
+                got = stated(label, record["numbers"])
+                if got is None or not values_agree(got, value):
+                    offenders.append((name, record["case_id"], label, got, value))
+
+    assert not offenders, offenders

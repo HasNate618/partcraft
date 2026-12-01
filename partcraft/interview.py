@@ -54,6 +54,8 @@ _VALUE_TOLERANCE_MM = 0.6
 # Feature nouns a question can name. The user holds dimensions for the part as a whole, so a
 # question about "the diameter of the gasket groove" is one they cannot answer — answering it with
 # the envelope diameter would invent a feature dimension and record it as user-supplied truth.
+# Only sub-features whose dimension is genuinely a different number from the one the user holds.
+# "wall" and "base" are deliberately absent: "what is the wall thickness" is the thickness.
 _FEATURE_NOUNS = (
     "groove",
     "lip",
@@ -61,7 +63,6 @@ _FEATURE_NOUNS = (
     "bore",
     "boss",
     "rib",
-    "tab",
     "flange",
     "gasket",
     "thread",
@@ -72,8 +73,6 @@ _FEATURE_NOUNS = (
     "notch",
     "prong",
     "divider",
-    "wall",
-    "base",
     "pocket",
 )
 
