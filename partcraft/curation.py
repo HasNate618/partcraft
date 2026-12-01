@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -283,6 +284,8 @@ def _feedback_for(
 ) -> dict | None:
     """Select the next repair packet, or ``None`` when the loop should stop."""
     if record.error is not None:
+        if record.error.get("code") == "truncated":
+            return {"kind": "truncated"}
         if record.error.get("code") == "slice_error" and _print_repair_declared(case):
             return {
                 "kind": "print_warning",
@@ -320,7 +323,7 @@ def _attempt_outcome(case: Case, record: AttemptRecord) -> str:
         return "failed"
     if record.spec_check is not None and record.spec_check.status == "fail":
         return "failed"
-    if case.spec is not None and case.spec.print.intent:
+    if _print_repair_declared(case):
         verdict = record.print_verdict
         if not isinstance(verdict, dict) or verdict.get("print_ready") is not True:
             return "failed"
@@ -506,6 +509,7 @@ def _execute_attempt(
     teacher_settings: dict,
 ) -> AttemptRecord:
     run_id = f"harness-attempt-{attempt_number}"
+    truncated = response.finish_reason == "length"
     try:
         program = extract_program(response.content)
     except OutputContractError:
@@ -548,10 +552,26 @@ def _execute_attempt(
 
     print_verdict = None
     error = None
-    if execution.ok and (spec_check is None or spec_check.status != "fail"):
+    if truncated and program is None:
+        # A reply cut off at the token ceiling has no closing fence, so the contract check reports
+        # a malformed block. Recording that as contract_violation tells the teacher to fix its
+        # formatting and sends it back to truncate identically, and the error histogram blames
+        # the model for a budget the harness set.
+        error = {
+            "code": "truncated",
+            "message": f"reply hit the {response.usage.get('completion_tokens', '?')} token limit",
+        }
+    if error is None and execution.ok and (spec_check is None or spec_check.status != "fail"):
         try:
             receipt = slice_existing_run(case_dir, run_id)
             print_verdict = receipt.get("print_verdict")
+        except (FileNotFoundError, OSError) as exc:
+            # The slicer could not run at all: no geometry was judged, so this is not evidence
+            # about the part and must not be fed back as "your mesh is not manifold".
+            error = {
+                "code": "slicer_unavailable",
+                "message": f"{type(exc).__name__}: {exc}",
+            }
         except Exception as exc:  # noqa: BLE001 - a slicer failure is attempt evidence
             error = {"code": "slice_error", "message": f"{type(exc).__name__}: {exc}"}
     return AttemptRecord(
@@ -703,6 +723,10 @@ def curate_case(
                 break
             if attempt_number >= max_attempts:
                 status = _attempt_outcome(case, record)
+                if status == "success" and next_feedback is not None:
+                    # A repair was still owed when the budget ran out: the case did not pass,
+                    # it just stopped being retried.
+                    status = "failed"
                 stop_reason = "success" if status == "success" else "attempts_exhausted"
                 break
             attempt_number += 1
@@ -756,6 +780,7 @@ class SweepResult:
     skipped: tuple[str, ...]
     halted: bool
     halt_reason: str | None
+    errors: tuple[tuple[str, str], ...] = ()
 
 
 def curate_cases(
@@ -790,6 +815,7 @@ def curate_cases(
     halt = threading.Event()
     lock = threading.Lock()
     collected: dict[int, CurationResult] = {}
+    errors: list[tuple[str, str]] = []
     consecutive = 0
     halt_reason: str | None = None
 
@@ -803,14 +829,23 @@ def curate_cases(
                     _, case = next(pending)
                 except StopIteration:
                     return
-            result = curate_case(
-                case,
-                teacher,
-                results_dir=results_dir,
-                max_attempts=max_attempts,
-                visual_critic=visual_critic,
-                resume=resume,
-            )
+            try:
+                result = curate_case(
+                    case,
+                    teacher,
+                    results_dir=results_dir,
+                    max_attempts=max_attempts,
+                    visual_critic=visual_critic,
+                    resume=resume,
+                )
+            except Exception as exc:  # noqa: BLE001 - a lost case must be reported, not dropped
+                # ThreadPoolExecutor does not re-raise worker exceptions and the futures here are
+                # never inspected, so an uncaught failure silently removes the case from the
+                # sweep while the process exits zero.
+                with lock:
+                    errors.append((case.case_id, f"{type(exc).__name__}: {exc}"))
+                    collected.pop(index_of[id(case)], None)
+                continue
             with lock:
                 collected[index_of[id(case)]] = result
                 if result.transport_error:
@@ -837,6 +872,7 @@ def curate_cases(
         skipped=skipped,
         halted=halt_reason is not None,
         halt_reason=halt_reason,
+        errors=tuple(errors),
     )
 
 
@@ -953,8 +989,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"{result.case_id}: {result.status} ({len(result.attempts)} attempts)")
     if sweep.halted:
         print(f"halted: {sweep.halt_reason}")
-        for case_id in sweep.skipped:
-            print(f"skipped: {case_id}")
+    for case_id, message in sweep.errors:
+        print(f"error: {case_id}: {message}", file=sys.stderr)
+    for case_id in sweep.skipped:
+        print(f"skipped: {case_id}")
+    if sweep.halted or sweep.errors or sweep.skipped:
         return 1
     transport_failures = sum(1 for result in sweep.results if result.transport_error)
     return 1 if transport_failures else 0

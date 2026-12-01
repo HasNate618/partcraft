@@ -46,6 +46,37 @@ _ORDINALS = {
 
 CLARIFICATION_PREFIX = "Sorry, which dimension"
 
+# A user-typed value only counts as stating the dimension if it agrees with the stored one. The
+# tolerance absorbs the rounding a user does when converting units, and nothing else: 105 mm is
+# not a rounded 70 mm.
+_VALUE_TOLERANCE_MM = 0.6
+
+# Feature nouns a question can name. The user holds dimensions for the part as a whole, so a
+# question about "the diameter of the gasket groove" is one they cannot answer — answering it with
+# the envelope diameter would invent a feature dimension and record it as user-supplied truth.
+_FEATURE_NOUNS = (
+    "groove",
+    "lip",
+    "rim",
+    "bore",
+    "boss",
+    "rib",
+    "tab",
+    "flange",
+    "gasket",
+    "thread",
+    "fillet",
+    "chamfer",
+    "countersink",
+    "slot",
+    "notch",
+    "prong",
+    "divider",
+    "wall",
+    "base",
+    "pocket",
+)
+
 # Question wording a user can answer. Order matters: the first keyword found in the question
 # decides which stored dimension the user speaks about.
 _LABEL_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -193,8 +224,12 @@ class SimulatedUser:
         # brief and "arm thickness" on a spec both resolve. Longest first, because "arm
         # thickness" contains "thickness".
         lower = question.lower()
+        named = [noun for noun in _FEATURE_NOUNS if noun in lower]
         for number in sorted(numbers, key=lambda item: -len(item.label)):
             if number.label.lower() in lower:
+                if any(noun not in number.label.lower() for noun in named):
+                    # The question names a feature this user was not given a dimension for.
+                    return None
                 return number
         wanted = _label_for_question(question)
         if wanted is None:
@@ -281,28 +316,49 @@ def _mentions_from_answer(answer: str, label: str | None) -> tuple[NumberMention
     return tuple(mentions)
 
 
+def _typed_values(transcript: Transcript) -> dict[str, float]:
+    """The last value the user typed for each label, in millimetres."""
+    values: dict[str, float] = {}
+    for mention in transcript.numbers:
+        if mention.origin == "user_typed" and mention.unit == "mm":
+            values[mention.label] = mention.value
+    return values
+
+
+def values_agree(stated: float, stored: float) -> bool:
+    """Whether a stated number is the stored one, allowing only for rounding."""
+    return abs(stated - stored) <= _VALUE_TOLERANCE_MM
+
+
 def required_field_recall(transcript: Transcript, spec: Holder) -> float:
-    """Fraction of stored dimensions the user actually typed, with a unit.
+    """Fraction of stored dimensions the user actually typed, correctly, with a unit.
 
     A number the model supplied, or one typed without a unit, does not count: the point of the
-    gate is that the user, not the model, decided the geometry.
+    gate is that the user, not the model, decided the geometry. A number that is the wrong value
+    does not count either, or a user who misremembers the part passes the gate by stating a
+    contradiction — which is the one thing this corpus exists to catch.
     """
     required = required_numbers(spec)
     if not required:
         return 1.0
-    typed = {
-        mention.label
-        for mention in transcript.numbers
-        if mention.origin == "user_typed" and mention.unit == "mm"
-    }
-    covered = sum(1 for number in required if number.label in typed)
+    values = _typed_values(transcript)
+    covered = sum(
+        1
+        for number in required
+        if number.label in values and values_agree(values[number.label], number.value)
+    )
     return covered / len(required)
 
 
 def _unknown_labels(holder: Holder, numbers: list[NumberMention]) -> list[str]:
-    """The dimensions the user has not yet stated with a unit."""
-    covered = {mention.label for mention in numbers if mention.unit == "mm"}
-    return [number.label for number in required_numbers(holder) if number.label not in covered]
+    """The dimensions the user has not yet stated with a unit, or stated wrongly."""
+    stated = {mention.label: mention.value for mention in numbers if mention.unit == "mm"}
+    return [
+        number.label
+        for number in required_numbers(holder)
+        if number.label not in stated
+        or not values_agree(stated[number.label], number.value)
+    ]
 
 
 def build_transcript(
@@ -368,9 +424,16 @@ def build_transcript(
         messages.append({"role": "user", "content": answer})
         resolved = holder.last_label or wanted
         for mention in _mentions_from_answer(answer, resolved):
-            if mention.label is None or mention.label not in {
-                seen.label for seen in numbers if seen.unit == "mm"
-            }:
+            if mention.label is None:
+                numbers.append(mention)
+                continue
+            # The last thing the user said about a dimension is what they believe it is. Keeping
+            # the first mention made a contradiction permanent and discarded the correction.
+            for position, seen in enumerate(numbers):
+                if seen.label == mention.label:
+                    numbers[position] = mention
+                    break
+            else:
                 numbers.append(mention)
         recall = required_field_recall(
             Transcript(turns=tuple(turns), numbers=tuple(numbers), policy=policy), spec
@@ -388,8 +451,10 @@ def build_transcript(
                 {
                     "role": "system",
                     "content": (
-                        "Still unknown: " + ", ".join(unknown) + ". Ask about one of them, "
-                        "naming the dimension."
+                        "Not yet confirmed: "
+                        + ", ".join(unknown)
+                        + ". Ask about one of them, naming the dimension, and confirm the "
+                        "value the user gives."
                     ),
                 }
             )

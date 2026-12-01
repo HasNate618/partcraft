@@ -266,7 +266,11 @@ ANCHORED_ACTIONS = frozenset(
     {"divides", "spaces", "covers", "seals", "hinges", "holds", "clamps", "locates", "aligns"}
 )
 ANCHOR_FLOOR_MM = 20
+# A lid over a 70 mm jar cannot be 60 mm across, so covering actions may not undershoot; a bracket
+# that locates a 70 mm part legitimately can.
+SPANNING_ACTIONS = frozenset({"covers", "seals", "hinges"})
 ANCHOR_UNDERSIZE = 0.85
+SPANNING_UNDERSIZE = 1.0
 ANCHOR_OVERSIZE = 1.15
 SIZE_CLASS_WEIGHTS = {"pocket": 0.35, "handheld": 0.45, "furniture": 0.20}
 
@@ -344,9 +348,22 @@ class RequestSpec:
     revision: bool = field(default=False)
 
     @property
-    def key(self) -> tuple[str, str, str, str, str]:
-        """Identity for de-duplication: two requests that differ only in wording are one cell."""
-        return (self.object, self.action, self.target, self.mechanism, self.assembly)
+    def key(self) -> tuple[str, ...]:
+        """Identity for de-duplication.
+
+        Specificity is part of the identity: "a tray for a 300 mm drawer, 255 mm wide" and "a
+        tray for a 300 mm drawer" are different requests to the model and different samples to
+        the corpus. Leaving it out capped the cell table at 588 single-part cells, which is why a
+        declared 70/20/10 assembly mix could not be realised at 1,000 samples.
+        """
+        return (
+            self.object,
+            self.action,
+            self.target,
+            self.mechanism,
+            self.assembly,
+            self.specificity,
+        )
 
 
 def _weighted_choice(rng: random.Random, options: dict[str, float]) -> str:
@@ -403,12 +420,13 @@ def target_millimetres(target: str) -> int | None:
 
 
 def sample_dimensions(
-    rng: random.Random, *, anchor_mm: int | None, size_class: str
+    rng: random.Random, *, anchor_mm: int | None, size_class: str, spanning: bool = False
 ) -> tuple[int, int, int]:
     """Three decreasing dimensions in 5 mm steps, anchored to the target where they must fit."""
     if anchor_mm is not None:
         anchor_mm = max(anchor_mm, ANCHOR_FLOOR_MM)
-        low = math.ceil(anchor_mm * ANCHOR_UNDERSIZE / 5) * 5
+        undersize = SPANNING_UNDERSIZE if spanning else ANCHOR_UNDERSIZE
+        low = math.ceil(anchor_mm * undersize / 5) * 5
         high = max(low, math.floor(anchor_mm * ANCHOR_OVERSIZE / 5) * 5)
     else:
         low, high = SIZE_CLASSES[size_class]
@@ -418,18 +436,29 @@ def sample_dimensions(
     return (longest, middle, shortest)
 
 
-def _sample_assembly(rng: random.Random, obj: str) -> str:
-    assembly = _weighted_choice(rng, ASSEMBLY_WEIGHTS)
-    if assembly == "lid_and_body" and obj not in LID_AND_BODY_OBJECTS:
-        return "single"
-    return assembly
-
-
-def _sample_one(rng: random.Random, *, mechanism: str | None) -> RequestSpec:
-    if mechanism is None:
-        chosen_object = rng.choice(tuple(OBJECT_ACTIONS))
-    else:
-        chosen_object = rng.choice(MECHANISM_OBJECTS[mechanism])
+def _sample_one(
+    rng: random.Random, *, mechanism: str | None, assembly: str | None = None
+) -> RequestSpec:
+    chosen_assembly = assembly if assembly is not None else _weighted_choice(
+        rng, ASSEMBLY_WEIGHTS
+    )
+    assembly = chosen_assembly
+    chosen_mechanism = mechanism
+    pool: tuple[str, ...] = (
+        MECHANISM_OBJECTS[mechanism] if mechanism is not None else tuple(OBJECT_ACTIONS)
+    )
+    if assembly == "lid_and_body":
+        # Only objects that contain something can have a lid, so the assembly constrains the
+        # object. Collapsing it back to "single" instead threw away 90% of the declared share.
+        with_lid = tuple(obj for obj in pool if obj in LID_AND_BODY_OBJECTS)
+        if with_lid:
+            pool = with_lid
+        else:
+            # No lid-capable object carries this mechanism. Keep the assembly and drop the
+            # mechanism rather than silently resampling the assembly.
+            pool = LID_AND_BODY_OBJECTS
+            chosen_mechanism = None
+    chosen_object = rng.choice(pool)
     action = rng.choice(OBJECT_ACTIONS[chosen_object])
     target = rng.choice(targets_for(action, chosen_object))
 
@@ -437,9 +466,9 @@ def _sample_one(rng: random.Random, *, mechanism: str | None) -> RequestSpec:
     slot_kind = _weighted_choice(rng, SLOT_KIND_WEIGHTS)
     # A bare or partial request still carries one hard requirement, so there is always something
     # for the harness to be right or wrong about.
-    allowed = allowed_constraints(chosen_object, mechanism or "none")
-    constraint_count = 2 if specificity == "full" else 1
-    constraints = tuple(dict.fromkeys(rng.choice(allowed) for _ in range(constraint_count)))
+    allowed = allowed_constraints(chosen_object, chosen_mechanism or "none")
+    constraint_count = min(2 if specificity == "full" else 1, len(allowed))
+    constraints = tuple(rng.sample(list(allowed), constraint_count))
     anchor_mm = target_millimetres(target) if action in ANCHORED_ACTIONS else None
     allowed_classes = OBJECT_SIZE_CLASSES.get(chosen_object, tuple(SIZE_CLASSES))
     size_weights = {name.lower(): weight for name, weight in SIZE_CLASS_WEIGHTS.items()}
@@ -449,7 +478,12 @@ def _sample_one(rng: random.Random, *, mechanism: str | None) -> RequestSpec:
     dimensions: tuple[int, int, int] | None = None
     rough_size: int | None = None
     if specificity == "full":
-        dimensions = sample_dimensions(rng, anchor_mm=anchor_mm, size_class=size_class)
+        dimensions = sample_dimensions(
+            rng,
+            anchor_mm=anchor_mm,
+            size_class=size_class,
+            spanning=action in SPANNING_ACTIONS,
+        )
         size_class = size_class_of(dimensions[0])
     elif specificity == "partial":
         low, high = SIZE_CLASSES[size_class]
@@ -462,16 +496,18 @@ def _sample_one(rng: random.Random, *, mechanism: str | None) -> RequestSpec:
         action=action,
         target=target,
         specificity=specificity,
-        mechanism=mechanism or "none",
+        mechanism=chosen_mechanism or "none",
         constraints=constraints,
         flavour=rng.random() < FLAVOUR_SHARE,
         slot_kind=None if slot_kind == "none" else slot_kind,
         size_class=size_class,
         dimensions=dimensions,
         rough_size=rough_size,
-        assembly=_sample_assembly(rng, chosen_object),
+        assembly=assembly,
         requirement=(
-            rng.choice(MECHANISM_REQUIREMENTS[mechanism]) if mechanism is not None else None
+            rng.choice(MECHANISM_REQUIREMENTS[chosen_mechanism])
+            if chosen_mechanism is not None
+            else None
         ),
         material=_weighted_choice(rng, MATERIAL_WEIGHTS),
         revision=rng.random() < REVISION_SHARE,
@@ -486,24 +522,56 @@ def sample_requests(count: int, seed: int) -> tuple[RequestSpec, ...]:
     mechanisms: list[str] = sorted(MECHANISM_OBJECTS)
     mechanism_slots = round(count * MECHANISM_SHARE)
     result: list[RequestSpec] = []
-    seen: set[tuple[str, str, str, str, str]] = set()
+    seen: set[tuple[str, ...]] = set()
+    assembly_slots = {
+        name: round(count * weight) for name, weight in ASSEMBLY_WEIGHTS.items()
+    }
+    assembly_counts = dict.fromkeys(ASSEMBLY_WEIGHTS, 0)
     attempts = 0
+    drawn = 0
+    stalled = 0
     while len(result) < count and attempts < count * 500:
         attempts += 1
-        if len(result) < mechanism_slots:
-            spec = _sample_one(rng, mechanism=mechanisms[len(result) % len(mechanisms)])
+        # Rare assembly classes have fewer distinct cells than "single", so an undirected draw
+        # loses them to de-duplication. Slots keep the realised mix at the declared mix.
+        wanted_assembly = next(
+            (
+                name
+                for name, slots in assembly_slots.items()
+                if assembly_counts[name] < slots
+            ),
+            None,
+        )
+        if drawn < mechanism_slots:
+            spec = _sample_one(
+                rng,
+                mechanism=mechanisms[drawn % len(mechanisms)],
+                assembly=wanted_assembly,
+            )
         else:
-            spec = _sample_one(rng, mechanism=None)
+            spec = _sample_one(rng, mechanism=None, assembly=wanted_assembly)
         if spec.key in seen:
+            stalled += 1
+            if stalled > 400:
+                # This assembly class has no unclaimed cells left. Stop steering toward it
+                # rather than spinning, and let the remaining draws use what still exists.
+                for name, slots in assembly_slots.items():
+                    if assembly_counts[name] < slots:
+                        assembly_slots[name] = assembly_counts[name]
+                stalled = 0
             continue
+        stalled = 0
         seen.add(spec.key)
+        if spec.mechanism != "none":
+            drawn += 1
+        assembly_counts[spec.assembly] += 1
         result.append(spec)
     if len(result) < count:
         raise ValueError(f"could not sample {count} distinct requests ({len(result)} found)")
     return tuple(result)
 
 
-def coverage(specs: Iterable[RequestSpec]) -> dict[str, int]:
+def coverage(specs: Iterable[RequestSpec]) -> dict[str, object]:
     """Counts that make a corpus gap visible instead of invisible."""
     specs = tuple(specs)
     return {
@@ -517,8 +585,16 @@ def coverage(specs: Iterable[RequestSpec]) -> dict[str, int]:
         "objects": len({spec.object for spec in specs}),
         "targets": len({spec.target for spec in specs}),
         "mechanisms": len({spec.mechanism for spec in specs} - {"none"}),
-        "assemblies": sum(1 for spec in specs if spec.assembly != "single"),
+        "assemblies": {
+            name: sum(1 for spec in specs if spec.assembly == name)
+            for name in ASSEMBLY_WEIGHTS
+        },
         "revisions": sum(1 for spec in specs if spec.revision),
-        "materials": len({spec.material for spec in specs}),
-        "size_classes": len({spec.size_class for spec in specs}),
+        "materials": {
+            name: sum(1 for spec in specs if spec.material == name) for name in MATERIAL_WEIGHTS
+        },
+        "size_classes": {
+            name: sum(1 for spec in specs if spec.size_class == name) for name in SIZE_CLASSES
+        },
+        "constraints": len({item for spec in specs for item in spec.constraints}),
     }

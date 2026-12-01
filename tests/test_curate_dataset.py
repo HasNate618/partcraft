@@ -118,7 +118,9 @@ def test_resume_and_max_attempts_are_forwarded(tmp_path, monkeypatch):
 
     def fake_sweep(case_list, teacher, **kwargs):
         seen.append({"cases": [case.case_id for case in case_list], **kwargs})
-        return SimpleNamespace(results=(), skipped=(), halted=False, halt_reason=None)
+        return SimpleNamespace(
+            results=(), skipped=(), halted=False, halt_reason=None, errors=()
+        )
 
     monkeypatch.setattr(curation, "curate_cases", fake_sweep)
 

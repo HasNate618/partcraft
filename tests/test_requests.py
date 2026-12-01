@@ -12,6 +12,7 @@ from partcraft.requests import (
     MECHANISM_SHARE,
     OBJECT_ACTIONS,
     REVISION_SHARE,
+    SIZE_CLASSES,
     SPECIFICITY_WEIGHTS,
     coverage,
     sample_requests,
@@ -180,10 +181,42 @@ def test_assemblies_appear_and_lid_and_body_stays_on_a_box():
             assert spec.object in LID_AND_BODY_OBJECTS, spec
 
 
-def test_a_lid_and_body_request_covers_either_a_full_or_a_partial_one():
-    for spec in sample_requests(400, seed=71):
-        if spec.assembly == "lid_and_body":
-            assert spec.specificity in ("full", "partial", "bare")
+def test_the_assembly_mix_is_the_declared_mix():
+    """An undirected draw realised 1.8% lid-and-body against a declared 10%."""
+    from partcraft.requests import ASSEMBLY_WEIGHTS
+
+    counts = coverage(sample_requests(1000, seed=71))["assemblies"]
+
+    for name, weight in ASSEMBLY_WEIGHTS.items():
+        assert abs(counts[name] / 1000 - weight) < 0.02, (name, counts)
+
+
+def test_coverage_reports_counts_it_can_be_compared_against():
+    counts = coverage(sample_requests(300, seed=73))
+
+    assert set(counts["assemblies"]) == {"single", "mated_pair", "lid_and_body"}
+    assert set(counts["materials"]) == set(MATERIAL_WEIGHTS)
+    assert set(counts["size_classes"]) == set(SIZE_CLASSES)
+
+
+def test_a_part_that_spans_something_is_never_smaller_than_it():
+    """A lid for a 70 mm jar cannot be 60 mm across."""
+    from partcraft.requests import SPANNING_ACTIONS
+
+    for spec in sample_requests(400, seed=79):
+        if spec.dimensions is None or spec.action not in SPANNING_ACTIONS:
+            continue
+        target_mm = target_millimetres(spec.target)
+        if target_mm is None:
+            continue
+        assert spec.dimensions[0] >= max(target_mm, ANCHOR_FLOOR_MM), spec
+
+
+def test_the_sample_scales_further_than_the_first_cell_table():
+    """The corpus target is thousands of requests, not hundreds."""
+    specs = sample_requests(2000, seed=83)
+
+    assert len({spec.key for spec in specs}) == 2000
 
 
 def test_a_mechanism_states_what_it_must_survive():

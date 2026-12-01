@@ -379,3 +379,19 @@ def test_prompt_and_dark_theme_are_visible_without_expanding(tmp_path: Path) -> 
     assert 'id="successful-only"' in document
     assert "<script src=" not in document
     assert "<link" not in document
+
+
+def test_a_failed_specification_check_is_not_a_pass(tmp_path: Path) -> None:
+    """valid_but_wrong: right shape, wrong dimensions, clean slice. It used to render green."""
+    root = tmp_path / "teacher-pilot"
+    bad = attempt_record(1, print_ready=True)
+    bad["spec_check"] = {
+        "status": "fail",
+        "checks": [{"name": "length", "status": "fail", "expected": 60.0, "actual": 120.0}],
+    }
+    write_case(root, "ab-rules", "cx-010", [bad])
+
+    document = viewer.build_dataset_view(root)
+
+    assert document.count('data-result="fail"') == 1
+    assert "specification check failed" in document

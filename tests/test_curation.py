@@ -15,7 +15,7 @@ from partcraft.contract import extract_program
 from partcraft.curation import AttemptRecord, _feedback_for, curate_case, curate_cases
 from partcraft.evaluation import Case
 from partcraft.specs import PartSpec
-from partcraft.teacher import TeacherResponse, TeacherTransportError
+from partcraft.teacher import TeacherResponse, TeacherTransportError, format_feedback
 
 
 def print_spec(intent: bool = False) -> dict:
@@ -640,3 +640,114 @@ def test_curate_cases_resumes_completed_cases(tmp_path):
     )
     assert sweep.results[0].status == "success"
     assert second.calls == 0
+
+
+def _attempt_with_error(error: dict) -> AttemptRecord:
+    from partcraft.executor import ExecutionResult
+
+    return AttemptRecord(
+        attempt=1,
+        run_id="harness-attempt-1",
+        prompt="Make a plate.",
+        feedback=None,
+        response="",
+        program=None,
+        execution=ExecutionResult(
+            ok=False,
+            error=error,
+            measurement=None,
+            elapsed_s=0.0,
+            dfam=None,
+            stderr="",
+            stl_path=None,
+        ),
+        spec_check=None,
+        print_verdict=None,
+        usage={},
+        latency_s=0.0,
+        finish_reason="length",
+        error=error,
+        created_at="2026-11-29T00:00:00Z",
+        metadata={},
+        prompt_checks=(),
+    )
+
+
+def test_an_open_ended_case_that_misses_the_print_check_is_not_a_success(tmp_path):
+    """hard-001: print_intent true, print_ready false, and curation.json said success."""
+    case = make_case(None, print_intent=True)
+    teacher = ScriptedTeacher([plate_program(thickness=0.4)])
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=1)
+
+    assert result.attempts[-1].print_verdict["print_ready"] is False
+    assert result.status == "failed"
+    assert read_index(tmp_path)["status"] == "failed"
+
+
+def test_a_case_that_ran_out_of_attempts_while_owing_a_repair_is_not_a_success(tmp_path):
+    case = make_case(None, print_intent=True)
+    teacher = ScriptedTeacher([plate_program(thickness=0.4), plate_program(thickness=0.4)])
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert result.status == "failed"
+    assert result.stop_reason == "attempts_exhausted"
+
+
+def test_a_reply_cut_off_at_the_token_limit_is_recorded_as_truncated(tmp_path):
+    """A reply with no closing fence is a truncation, not a malformed-contract failure."""
+    case = make_case()
+    teacher = ScriptedTeacher([plate_program()])
+    teacher.complete = lambda prompt, feedback, program=None, **_: TeacherResponse(
+        content="import cadquery as cq\nresult = cq.Workplane('XY').box(40, 25,",
+        usage={"prompt_tokens": 10, "completion_tokens": 49152},
+        latency_s=0.01,
+        finish_reason="length",
+        seed_sent=True,
+    )
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=1)
+
+    assert result.attempts[0].error["code"] == "truncated"
+    assert result.status == "failed"
+
+
+def test_a_truncated_reply_is_told_it_ran_out_of_room_not_that_the_format_was_wrong():
+    record = _attempt_with_error({"code": "truncated", "message": "hit the limit"})
+
+    packet = _feedback_for(make_case(), record, can_retry=True, visual_critic=None)
+
+    assert packet["kind"] == "truncated"
+    assert "token limit" in format_feedback(packet)
+
+
+def test_an_unavailable_slicer_does_not_blame_the_geometry(tmp_path, monkeypatch):
+    import partcraft.curation as curation
+
+    def explode(*_args, **_kwargs):
+        raise FileNotFoundError("PrusaSlicer")
+
+    monkeypatch.setattr(curation, "slice_existing_run", explode)
+    case = make_case(None, print_intent=True)
+    teacher = ScriptedTeacher([plate_program()])
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=1)
+
+    assert result.attempts[0].error["code"] == "slicer_unavailable"
+
+
+def test_a_case_that_raises_is_reported_instead_of_vanishing(tmp_path, monkeypatch):
+    import partcraft.curation as curation
+
+    def explode(*_args, **_kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(curation, "curate_case", explode)
+
+    sweep = curate_cases(
+        [make_case()], ScriptedTeacher([]), results_dir=tmp_path, max_workers=1
+    )
+
+    assert sweep.skipped == ("dev-plate-test",)
+    assert sweep.errors and "disk full" in sweep.errors[0][1]

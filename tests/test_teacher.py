@@ -615,3 +615,17 @@ def test_authorization_header_is_present_with_a_key(monkeypatch):
     with pytest.raises(TeacherTransportError):
         client._post({"model": "m", "messages": []})
     assert seen["headers"].get("Authorization") == "Bearer secret-key"
+
+
+def test_an_explicit_system_prompt_replaces_the_cad_one(monkeypatch):
+    """The interviewer is not writing CadQuery; the CAD prompt contradicts its instructions."""
+    client = make_client()
+    captured = {}
+    monkeypatch.setattr(
+        client, "_post", lambda payload: captured.update(payload) or fake_response()
+    )
+
+    client.complete("Checkpoint", None, None, system="You are an interviewer.")
+
+    assert captured["messages"][0] == {"role": "system", "content": "You are an interviewer."}
+    assert captured["messages"][1] == {"role": "user", "content": "Checkpoint"}

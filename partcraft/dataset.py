@@ -71,6 +71,11 @@ FAILED = "failed"
 VALID_BUT_WRONG = "valid_but_wrong"
 TEACHER_REPAIRED = "teacher_repaired"
 RUNTIME_REPAIR_PAIR = "runtime_repair_pair"
+# A spec verifies geometry against hand-authored numbers. Open-ended cases have none, so the
+# strongest assertion available is the set of dimensions the prompt itself stated: a part that
+# matches every number it was asked for, and slices, is not gold — but it is not unverified
+# either, and lumping it with "no spec" hid the whole open-ended line from the corpus.
+PROMPT_VERIFIED = "prompt_verified"
 PRINTABLE_GOLD = "printable_gold"
 GOLD = "gold"
 SPEC_CORRECT_UNPRINTABLE = "spec_correct_unprintable"
@@ -82,6 +87,7 @@ BUCKETS = (
     VALID_BUT_WRONG,
     TEACHER_REPAIRED,
     RUNTIME_REPAIR_PAIR,
+    PROMPT_VERIFIED,
     PRINTABLE_GOLD,
     GOLD,
     SPEC_CORRECT_UNPRINTABLE,
@@ -201,6 +207,10 @@ def _repairable_error(attempt: dict) -> str | None:
     return code if code in REPAIRABLE_EXECUTION_ERRORS else None
 
 
+def _prompt_checks(attempt: dict) -> list[dict]:
+    return [check for check in attempt.get("prompt_checks") or () if isinstance(check, dict)]
+
+
 def _spec_status(attempt: dict) -> str | None:
     check = attempt.get("spec_check")
     if isinstance(check, dict):
@@ -301,6 +311,25 @@ def classify_attempts(attempts: Sequence[dict]) -> Classification:
             (f"final attempt {number} executed but spec_status=fail",),
         )
     if status in (None, "unasserted"):
+        prompt_checks = _prompt_checks(final)
+        passes = sum(1 for check in prompt_checks if check.get("status") == "pass")
+        failures = [check for check in prompt_checks if check.get("status") == "fail"]
+        if failures:
+            return Classification(
+                VALID_BUT_WRONG,
+                (
+                    f"final attempt {number} executed but {len(failures)} prompt-stated "
+                    "dimension(s) do not match",
+                ),
+            )
+        if passes:
+            return Classification(
+                PROMPT_VERIFIED,
+                (
+                    f"final attempt {number} executed and matches {passes} dimension(s) "
+                    "stated in the prompt; no hand-authored spec",
+                ),
+            )
         label = "no spec" if status is None else "spec_status=unasserted"
         return Classification(
             EXECUTION_ONLY,

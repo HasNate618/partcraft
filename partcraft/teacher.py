@@ -224,6 +224,13 @@ def format_feedback(feedback: dict) -> str:
             "requested design must not be shrunk to fit the build volume; correct the "
             "geometry while preserving every requested dimension and feature.",
         ]
+    elif kind == "truncated":
+        lines = [
+            "Your previous reply was cut off at the completion token limit, before the code "
+            "block closed.",
+            "Emit a shorter, complete program: fewer comments, no explanation, no unused "
+            "helpers. The geometry is what matters, not the prose.",
+        ]
     elif kind == "visual_critique":
         lines = [
             "A visual critic added the following advisory critique:",
@@ -280,11 +287,25 @@ class TeacherClient:
         return f"{endpoint}/chat/completions"
 
     def complete(
-        self, prompt: str, feedback: dict | None, program: str | None = None
+        self,
+        prompt: str,
+        feedback: dict | None,
+        program: str | None = None,
+        *,
+        system: str | None = None,
     ) -> TeacherResponse:
-        """Request one program, optionally continuing from a failed one."""
+        """Request one program, optionally continuing from a failed one.
+
+        ``system`` overrides the CAD-generation prompt for tasks that are not program synthesis —
+        the interviewer, for one, is told to ask questions and never to emit code.
+        """
         messages = [
-            {"role": "system", "content": build_system_prompt(self.config.print_constraints)},
+            {
+                "role": "system",
+                "content": system
+                if system is not None
+                else build_system_prompt(self.config.print_constraints),
+            },
             {"role": "user", "content": prompt},
         ]
         if program is not None:

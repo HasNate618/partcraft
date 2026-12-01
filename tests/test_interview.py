@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 
 from partcraft.interview import (
+    CLARIFICATION_PREFIX,
     Brief,
     HiddenDimension,
     NumberMention,
@@ -247,7 +248,7 @@ def test_a_stalled_interview_is_told_which_dimensions_are_still_unknown():
     nudges = [
         message for message in seen[-1] if message.get("role") == "system"
     ]
-    assert any("Still unknown" in nudge["content"] for nudge in nudges)
+    assert any("Not yet confirmed" in nudge["content"] for nudge in nudges)
 
 
 def _scripted_interviewer(questions: list[str]):
@@ -290,3 +291,70 @@ def test_recall_ignores_a_number_the_user_did_not_type():
     )
 
     assert required_field_recall(transcript, plate_spec()) == 2 / 3
+
+
+def test_a_wrong_value_does_not_count_as_stating_the_dimension():
+    """A user who misremembers must not pass the gate by stating a contradiction."""
+    spec = plate_spec()
+    transcript = Transcript(
+        turns=(Turn("user", spec.use_case, loss=False),),
+        numbers=(
+            NumberMention(105.0, "mm", "user_typed", "length"),
+            NumberMention(45.0, "mm", "user_typed", "width"),
+            NumberMention(6.0, "mm", "user_typed", "thickness"),
+            NumberMention(6.0, "mm", "user_typed", "hole diameter"),
+        ),
+        policy="wrong_dimension",
+    )
+
+    assert required_field_recall(transcript, spec) < 1.0
+
+
+def test_a_wrong_value_is_corrected_when_the_interviewer_asks_again():
+    """The policy states 1.5x, then gives the truth once pressed; the record keeps the truth."""
+    spec = plate_spec()
+    # Every dimension is asked twice: the first answer is the 1.5x one, the second the truth.
+    questions = [
+        "How long is it?",
+        "How long is it?",
+        "How wide is it?",
+        "How wide is it?",
+        "How thick is it?",
+        "How thick is it?",
+    ]
+    user = simulate_user(spec, "wrong_dimension", random.Random(0))
+
+    transcript = build_transcript(
+        spec, "wrong_dimension", ask=_scripted_interviewer(questions), user=user
+    )
+
+    lengths = [number.value for number in transcript.numbers if number.label == "length"]
+
+    # The 1.5x answer (60 mm) was replaced by the correction, not kept as the first mention.
+    assert lengths == [spec.L]
+    assert required_field_recall(transcript, spec) == 1.0
+
+
+def test_a_question_about_a_feature_the_user_cannot_answer_gets_a_clarification():
+    """cx-005: the user answered a gasket-groove question with the outer diameter."""
+    brief = Brief(
+        case_id="cx-005",
+        prompt="A gearbox cover, 110 mm outer diameter, with a 2 mm gasket groove.",
+        hidden=(HiddenDimension(label="diameter", value=110.0, unit="mm"),),
+    )
+    user = simulate_user(brief, "cooperative", random.Random(0))
+
+    answer = user.answer("What is the diameter of the gasket groove?")
+
+    assert answer.startswith(CLARIFICATION_PREFIX)
+
+
+def test_a_question_about_the_dimension_the_user_holds_is_answered():
+    brief = Brief(
+        case_id="cx-005",
+        prompt="A gearbox cover, 110 mm outer diameter.",
+        hidden=(HiddenDimension(label="diameter", value=110.0, unit="mm"),),
+    )
+    user = simulate_user(brief, "cooperative", random.Random(0))
+
+    assert user.answer("What is the outer diameter?") == "It's 110 mm."

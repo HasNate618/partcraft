@@ -24,11 +24,13 @@ from pathlib import Path
 
 from partcraft.evaluation import load_cases
 from partcraft.interview import (
+    INTERVIEWER_SYSTEM,
     Brief,
     HiddenDimension,
     build_transcript,
     choose_policy,
     required_field_recall,
+    required_numbers,
     simulate_user,
     teacher_interviewer,
 )
@@ -117,6 +119,9 @@ def _interview_record(
         "case_id": case_id,
         "policy": policy,
         "recall": recall,
+        # The stored dimensions, so a record can be audited without the brief file. Without this
+        # a record claiming a perfect recall was unfalsifiable.
+        "expected": [asdict(number) for number in required_numbers(holder)],
         "passed": recall == 1.0,
         "turns": [asdict(turn) for turn in transcript.turns],
         "numbers": [asdict(number) for number in transcript.numbers],
@@ -170,7 +175,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     def complete(prompt: str) -> str:
-        return client.complete(prompt, None, None).content
+        # The interviewer is not writing CadQuery, so it must not run under the CAD system prompt,
+        # which ends "return one fenced Python block" and contradicts the interview instructions.
+        return client.complete(prompt, None, None, system=INTERVIEWER_SYSTEM).content
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     done = set() if args.overwrite else existing_runs(args.out)

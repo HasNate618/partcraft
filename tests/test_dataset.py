@@ -170,6 +170,7 @@ def test_buckets_are_listed_in_precedence_order():
         "valid_but_wrong",
         "teacher_repaired",
         "runtime_repair_pair",
+        "prompt_verified",
         "printable_gold",
         "gold",
         "spec_correct_unprintable",
@@ -199,6 +200,39 @@ def test_valid_but_wrong_is_separable_from_training_records(tmp_path):
 
     assert [record.bucket for record in records] == ["valid_but_wrong"]
     assert [record for record in records if record.bucket == "printable_gold"] == []
+
+
+def test_an_open_ended_attempt_matching_its_prompt_is_prompt_verified_not_unverified():
+    """Spec-less cases have no hand-authored numbers, but the prompt states some."""
+    attempt = attempt_record(1, spec_status=None, print_ready=True)
+    attempt["prompt_checks"] = [
+        {"source": "60 x 40 x 12 mm", "status": "pass", "detail": "within tolerance"}
+    ]
+
+    classification = classify_attempts([attempt])
+
+    assert classification.bucket == "prompt_verified"
+
+
+def test_an_open_ended_attempt_that_misses_a_stated_dimension_is_valid_but_wrong():
+    attempt = attempt_record(1, spec_status=None, print_ready=True)
+    attempt["prompt_checks"] = [
+        {
+            "source": "60 x 40 x 12 mm",
+            "status": "fail",
+            "detail": "measured length 120 mm, stated 60 mm",
+        }
+    ]
+
+    classification = classify_attempts([attempt])
+
+    assert classification.bucket == "valid_but_wrong"
+
+
+def test_an_open_ended_attempt_with_no_assertion_at_all_stays_unverified():
+    classification = classify_attempts([attempt_record(1, spec_status=None, print_ready=True)])
+
+    assert classification.bucket == "execution_only"
 
 
 def test_slice_error_with_spec_pass_is_spec_correct_unprintable():

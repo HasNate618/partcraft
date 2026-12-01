@@ -60,6 +60,7 @@ class AttemptRow:
     curation_provenance: dict[str, Any] | None
     curation_error: str | None
     record_error: str | None
+    spec_status: str | None = None
 
 
 def _as_dict(value: object) -> dict[str, Any]:
@@ -314,6 +315,7 @@ def _parse_attempt(
     bbox = _bbox(dfam.get("bbox_mm")) or _bbox(measurement.get("bbox_mm"))
     feedback = record.get("feedback")
     dimension_status, dimension_detail = _dimension_summary(record)
+    spec_check = _as_dict(record.get("spec_check"))
     svg, render_note = _load_render(case_dir, run_id, attempt_number)
     return AttemptRow(
         experiment=experiment,
@@ -324,6 +326,7 @@ def _parse_attempt(
         print_ready=_as_bool(print_verdict.get("print_ready")),
         dimension_status=dimension_status,
         dimension_detail=dimension_detail,
+        spec_status=_as_str(spec_check.get("status")),
         min_wall_mm=_as_float(dfam.get("min_wall_mm")),
         hole_count=_as_int(measurement.get("hole_count")),
         bbox_mm=bbox,
@@ -620,6 +623,10 @@ def _result_state(row: AttemptRow) -> tuple[str, str]:
         failures.append(f"not print-ready: {reason}")
     if row.dimension_status == "fail":
         failures.append(f"dimension check failed: {row.dimension_detail or 'no detail'}")
+    if row.spec_status == "fail":
+        # A spec'd case that sliced cleanly at the wrong geometry is the valid_but_wrong bucket,
+        # and it used to render as a green PASS because only prompt-derived checks were consulted.
+        failures.append("specification check failed")
     if failures:
         return "fail", "; ".join(failures)
     if row.executed_ok is True and row.print_ready is True:
