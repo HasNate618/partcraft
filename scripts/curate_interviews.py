@@ -22,8 +22,10 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from partcraft.evaluation import Case, load_cases
+from partcraft.evaluation import load_cases
 from partcraft.interview import (
+    Brief,
+    HiddenDimension,
     build_transcript,
     choose_policy,
     required_field_recall,
@@ -39,7 +41,13 @@ def _now() -> str:
 
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="curate_interviews")
-    parser.add_argument("--cases", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--cases", type=Path, help="Case file whose specs the user answers from.")
+    source.add_argument(
+        "--briefs",
+        type=Path,
+        help="Brief file: a prompt plus the dimensions its author holds, for parts with no spec.",
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--endpoint", required=True)
@@ -50,10 +58,36 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _interview_record(case: Case, transcript, client: TeacherClient, policy: str) -> dict:
-    recall = required_field_recall(transcript, case.spec)
+def load_briefs(path: Path) -> list[Brief]:
+    """Read briefs, which are the only ground truth a complex request can be interviewed against."""
+    briefs = []
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        data = json.loads(line)
+        briefs.append(
+            Brief(
+                case_id=data["case_id"],
+                prompt=data["prompt"],
+                hidden=tuple(
+                    HiddenDimension(
+                        label=item["label"],
+                        value=float(item["value"]),
+                        unit=item.get("unit", "mm"),
+                    )
+                    for item in data["hidden"]
+                ),
+            )
+        )
+    return briefs
+
+
+def _interview_record(
+    case_id: str, holder, transcript, client: TeacherClient, policy: str
+) -> dict:
+    recall = required_field_recall(transcript, holder)
     return {
-        "case_id": case.case_id,
+        "case_id": case_id,
         "policy": policy,
         "recall": recall,
         "passed": recall == 1.0,
@@ -70,11 +104,20 @@ def _interview_record(case: Case, transcript, client: TeacherClient, policy: str
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
-    cases = [case for case in load_cases(args.cases) if case.spec is not None]
+    if args.briefs is not None:
+        holders = [(brief.case_id, brief) for brief in load_briefs(args.briefs)]
+        source = args.briefs
+    else:
+        holders = [
+            (case.case_id, case.spec)
+            for case in load_cases(args.cases)
+            if case.spec is not None
+        ]
+        source = args.cases
     if args.limit is not None:
-        cases = cases[: args.limit]
-    if not cases:
-        print(f"no cases with a spec in {args.cases}", file=sys.stderr)
+        holders = holders[: args.limit]
+    if not holders:
+        print(f"nothing to interview in {source}", file=sys.stderr)
         return 2
 
     client = TeacherClient(
@@ -93,22 +136,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     passed = 0
     with args.out.open("w", encoding="utf-8") as handle:
-        for case in cases:
-            rng = random.Random(f"{args.seed}:{case.case_id}")
+        for case_id, holder in holders:
+            rng = random.Random(f"{args.seed}:{case_id}")
             policy = choose_policy(rng)
-            user = simulate_user(case.spec, policy, rng)
+            user = simulate_user(holder, policy, rng)
             transcript = build_transcript(
-                case.spec, policy, ask=teacher_interviewer(complete), user=user
+                holder, policy, ask=teacher_interviewer(complete), user=user
             )
-            record = _interview_record(case, transcript, client, policy)
+            record = _interview_record(case_id, holder, transcript, client, policy)
             handle.write(json.dumps(record, sort_keys=True) + "\n")
             passed += int(record["passed"])
             print(
-                f"{case.case_id}: {policy} recall={record['recall']:.2f} "
+                f"{case_id}: {policy} recall={record['recall']:.2f} "
                 f"turns={len(record['turns'])} passed={record['passed']}"
             )
-    print(f"{passed}/{len(cases)} transcripts pass the recall gate")
-    return 0 if passed == len(cases) else 1
+    print(f"{passed}/{len(holders)} transcripts pass the recall gate")
+    return 0 if passed == len(holders) else 1
 
 
 if __name__ == "__main__":

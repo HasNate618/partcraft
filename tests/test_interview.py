@@ -5,6 +5,8 @@ from __future__ import annotations
 import random
 
 from partcraft.interview import (
+    Brief,
+    HiddenDimension,
     NumberMention,
     Transcript,
     Turn,
@@ -168,6 +170,84 @@ def test_a_rephrased_reask_counts_as_asking_again():
 
     typed = [mention for mention in transcript.numbers if mention.label == "length"]
     assert typed and typed[-1].unit == "mm"
+
+
+def enclosure_brief() -> Brief:
+    return Brief(
+        case_id="cx-001",
+        prompt="Make a snap-fit enclosure for a 90 x 60 x 25 mm board.",
+        hidden=(
+            HiddenDimension(label="length", value=90.0),
+            HiddenDimension(label="width", value=60.0),
+            HiddenDimension(label="thickness", value=25.0),
+        ),
+    )
+
+
+def test_a_brief_states_the_dimensions_a_user_holds_without_a_spec():
+    labels = {number.label: number.value for number in required_numbers(enclosure_brief())}
+
+    assert labels == {"length": 90.0, "width": 60.0, "thickness": 25.0}
+
+
+def test_a_brief_can_be_interviewed_like_a_spec():
+    user = simulate_user(enclosure_brief(), "cooperative", random.Random(0))
+    questions = ["What is the length of the board?", "What is the width?", "What thick?"]
+
+    transcript = build_transcript(
+        enclosure_brief(), "cooperative", ask=_scripted_interviewer(questions), user=user
+    )
+
+    assert required_field_recall(transcript, enclosure_brief()) == 1.0
+
+
+def test_the_interview_ends_when_the_interviewer_says_done():
+    user = simulate_user(plate_spec(), "cooperative", random.Random(0))
+    questions = ["What length?", "What width?", "What thickness?", "DONE"]
+
+    transcript = build_transcript(
+        plate_spec(), "cooperative", ask=_scripted_interviewer(questions), user=user
+    )
+
+    assert transcript.turns[-1].role == "user"
+    assert all(turn.content != "DONE" for turn in transcript.turns)
+
+
+def test_done_is_refused_while_dimensions_are_still_missing():
+    """A premature DONE ends the interview with a transcript that cannot pass the gate."""
+    seen: list[list[dict]] = []
+    questions = ["What length?", "DONE", "What width?", "What thickness?"]
+
+    def ask(messages: list[dict]) -> str:
+        seen.append(list(messages))
+        return questions.pop(0) if questions else "DONE"
+
+    user = simulate_user(plate_spec(), "cooperative", random.Random(0))
+    transcript = build_transcript(plate_spec(), "cooperative", ask=ask, user=user)
+
+    assert required_field_recall(transcript, plate_spec()) == 1.0
+    assert any(
+        message.get("role") == "system" and "DONE" in message.get("content", "")
+        for message in seen[-1]
+    )
+
+
+def test_a_stalled_interview_is_told_which_dimensions_are_still_unknown():
+    """An interviewer that keeps asking about a derived dimension never learns the real ones."""
+    seen: list[list[dict]] = []
+    questions = ["How thick is the divider?"] * 3
+
+    def ask(messages: list[dict]) -> str:
+        seen.append(list(messages))
+        return questions.pop(0) if questions else "DONE"
+
+    user = simulate_user(plate_spec(), "cooperative", random.Random(0))
+    build_transcript(plate_spec(), "cooperative", ask=ask, user=user)
+
+    nudges = [
+        message for message in seen[-1] if message.get("role") == "system"
+    ]
+    assert any("Still unknown" in nudge["content"] for nudge in nudges)
 
 
 def _scripted_interviewer(questions: list[str]):

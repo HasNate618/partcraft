@@ -69,6 +69,33 @@ class RequiredNumber:
 
 
 @dataclass(frozen=True)
+class HiddenDimension:
+    """One number the user is holding in their head, not a field on a part spec."""
+
+    label: str
+    value: float
+    unit: str = "mm"
+
+
+@dataclass(frozen=True)
+class Brief:
+    """A request plus the dimensions its author has in mind.
+
+    A real user arrives with a handful of numbers and a vague intent, which is not a
+    ``PartSpec``: the spec knows the whole part, the user knows what they measured. Complex
+    requests have no spec at all, so this is the only ground truth an interview can be held
+    against.
+    """
+
+    case_id: str
+    prompt: str
+    hidden: tuple[HiddenDimension, ...]
+
+
+Holder = PartSpec | Brief
+
+
+@dataclass(frozen=True)
 class NumberMention:
     """A number as it appeared in the conversation, with where it came from."""
 
@@ -92,13 +119,19 @@ class Transcript:
     policy: str
 
 
-def required_numbers(spec: PartSpec) -> tuple[RequiredNumber, ...]:
+def required_numbers(holder: Holder) -> tuple[RequiredNumber, ...]:
     """Every dimension the user must state, in the order an interview would ask for them.
 
     Only stored dimensions appear. A U-bracket's overall width is derived from its gap and arm
     thickness, so asking the user for it would invent a fourth number that contradicts the
     three they gave.
     """
+    if isinstance(holder, Brief):
+        return tuple(
+            RequiredNumber(label=item.label, value=item.value, unit=item.unit)
+            for item in holder.hidden
+        )
+    spec = holder
     missing = {field.lower() for field in spec.missing}
     numbers: list[RequiredNumber] = []
 
@@ -141,7 +174,7 @@ def _format(value: float) -> str:
 class SimulatedUser:
     """The spec holder. Answers only what is asked, one value per answer, in their own words."""
 
-    spec: PartSpec
+    spec: Holder
     policy: str
     rng: random.Random
     _answered: set[str] = field(default_factory=set)
@@ -155,10 +188,17 @@ class SimulatedUser:
         like a successful one, and the label recorded would be attributed to whatever happened to
         be outstanding rather than to what the user was asked.
         """
+        numbers = required_numbers(self.spec)
+        # A label the user is actually holding wins over the keyword table, so "diameter" on a
+        # brief and "arm thickness" on a spec both resolve. Longest first, because "arm
+        # thickness" contains "thickness".
+        lower = question.lower()
+        for number in sorted(numbers, key=lambda item: -len(item.label)):
+            if number.label.lower() in lower:
+                return number
         wanted = _label_for_question(question)
         if wanted is None:
             return None
-        numbers = required_numbers(self.spec)
         if wanted == "hole diameter":
             numbered = self._numbered_hole(question, numbers)
             if numbered is not None:
@@ -220,7 +260,7 @@ class SimulatedUser:
         return None
 
 
-def simulate_user(spec: PartSpec, policy: str, rng: random.Random) -> SimulatedUser:
+def simulate_user(spec: Holder, policy: str, rng: random.Random) -> SimulatedUser:
     """Build the spec holder for one interview under one answering policy."""
     if policy not in POLICY_WEIGHTS:
         raise ValueError(f"unknown user policy: {policy!r}")
@@ -241,7 +281,7 @@ def _mentions_from_answer(answer: str, label: str | None) -> tuple[NumberMention
     return tuple(mentions)
 
 
-def required_field_recall(transcript: Transcript, spec: PartSpec) -> float:
+def required_field_recall(transcript: Transcript, spec: Holder) -> float:
     """Fraction of stored dimensions the user actually typed, with a unit.
 
     A number the model supplied, or one typed without a unit, does not count: the point of the
@@ -259,8 +299,14 @@ def required_field_recall(transcript: Transcript, spec: PartSpec) -> float:
     return covered / len(required)
 
 
+def _unknown_labels(holder: Holder, numbers: list[NumberMention]) -> list[str]:
+    """The dimensions the user has not yet stated with a unit."""
+    covered = {mention.label for mention in numbers if mention.unit == "mm"}
+    return [number.label for number in required_numbers(holder) if number.label not in covered]
+
+
 def build_transcript(
-    spec: PartSpec,
+    spec: Holder,
     policy: str,
     *,
     ask: Callable[[list[dict]], str],
@@ -275,15 +321,40 @@ def build_transcript(
     once, then re-asked once, which is exactly what the withholding policies need.
     """
     holder = user if user is not None else simulate_user(spec, policy, rng or random.Random(0))
-    turns: list[Turn] = [Turn("user", spec.use_case, loss=False)]
+    opening = spec.prompt if isinstance(spec, Brief) else spec.use_case
+    turns: list[Turn] = [Turn("user", opening, loss=False)]
     numbers: list[NumberMention] = []
-    messages: list[dict] = [{"role": "user", "content": spec.use_case}]
+    messages: list[dict] = [{"role": "user", "content": opening}]
     asked_dimensions: set[str] = set()
+
+    stalls = 0
+    covered = 0
+
+    done_refusals = 0
 
     for _ in range(max_questions):
         question = ask(messages).strip()
         if not question:
             break
+        if question.upper().startswith("DONE"):
+            recall = required_field_recall(
+                Transcript(turns=tuple(turns), numbers=tuple(numbers), policy=policy), spec
+            )
+            if recall == 1.0 or done_refusals >= 2:
+                break
+            done_refusals += 1
+            unknown = _unknown_labels(spec, numbers)
+            messages.append(
+                {
+                    "role": "system",
+                    "content": (
+                        "You said DONE, but the user has not told you: "
+                        + ", ".join(unknown)
+                        + ". Ask about one of them, naming the dimension."
+                    ),
+                }
+            )
+            continue
         # Asking about a dimension again is what the withholding policies react to, so the
         # second question about "length" counts even when the interviewer rephrases it.
         wanted = _label_for_question(question)
@@ -301,10 +372,28 @@ def build_transcript(
                 seen.label for seen in numbers if seen.unit == "mm"
             }:
                 numbers.append(mention)
-        if required_field_recall(
+        recall = required_field_recall(
             Transcript(turns=tuple(turns), numbers=tuple(numbers), policy=policy), spec
-        ) == 1.0:
+        )
+        if recall == 1.0:
             break
+        if len({mention.label for mention in numbers if mention.unit == "mm"}) > covered:
+            covered = len({mention.label for mention in numbers if mention.unit == "mm"})
+            stalls = 0
+            continue
+        stalls += 1
+        if stalls >= 2:
+            unknown = _unknown_labels(spec, numbers)
+            messages.append(
+                {
+                    "role": "system",
+                    "content": (
+                        "Still unknown: " + ", ".join(unknown) + ". Ask about one of them, "
+                        "naming the dimension."
+                    ),
+                }
+            )
+            stalls = 0
     return Transcript(turns=tuple(turns), numbers=tuple(numbers), policy=policy)
 
 
