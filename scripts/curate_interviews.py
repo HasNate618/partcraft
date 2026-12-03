@@ -65,6 +65,18 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Truncate the manifest first. The default appends, so a long run can be resumed.",
     )
+    parser.add_argument(
+        "--then-build",
+        action="store_true",
+        help="After a transcript passes, build the part from what the user actually stated.",
+    )
+    parser.add_argument(
+        "--build-dir",
+        type=Path,
+        default=Path("results/interview-builds"),
+        help="Where builds from interview outcomes are checkpointed.",
+    )
+    parser.add_argument("--build-attempts", type=int, default=3)
     parser.add_argument("--seed", type=int, default=20261129)
     parser.add_argument("--temperature", type=float, default=0.2)
     parser.add_argument("--max-tokens", type=int, default=8192)
@@ -143,7 +155,56 @@ def _interview_one(
     transcript = build_transcript(holder, policy, ask=teacher_interviewer(complete), user=user)
     record = _interview_record(case_id, holder, transcript, client, policy)
     record["run"] = run
+    if args.then_build and record["passed"]:
+        record["build"] = _build_from_interview(case_id, holder, transcript, run, args, client)
     return record
+
+
+def _build_from_interview(
+    case_id: str,
+    holder,
+    transcript,
+    run: int,
+    args: argparse.Namespace,
+    client: TeacherClient,
+) -> dict:
+    """Build the part the interview established, and record what the judges said.
+
+    An interview alone teaches the model to ask. Building from its outcome teaches the pair, and
+    the prompt carries only the dimensions the user actually stated — anything the interview did
+    not settle stays unstated rather than being invented.
+    """
+    from partcraft.curation import curate_case
+    from partcraft.routing import build_case_from_transcript
+
+    case = build_case_from_transcript(
+        case_id=f"{case_id}-built-{run}",
+        opening=holder.prompt,
+        transcript=transcript,
+        holder=holder,
+    )
+    result = curate_case(
+        case,
+        client,
+        results_dir=args.build_dir,
+        max_attempts=args.build_attempts,
+    )
+    last = result.attempts[-1] if result.attempts else None
+    return {
+        "case_id": case.case_id,
+        "prompt": case.prompt,
+        "status": result.status,
+        "stop_reason": result.stop_reason,
+        "attempts": len(result.attempts),
+        "print_ready": None if last is None else _print_ready(last.print_verdict),
+    }
+
+
+def _print_ready(verdict) -> bool | None:
+    if isinstance(verdict, dict):
+        value = verdict.get("print_ready")
+        return value if isinstance(value, bool) else None
+    return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -193,9 +254,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 handle.write(json.dumps(record, sort_keys=True) + "\n")
                 handle.flush()
                 passed += int(record["passed"])
+                build = record.get("build")
+                built = (
+                    ""
+                    if not build
+                    else f" build={build['status']} print_ready={build['print_ready']}"
+                )
                 print(
                     f"{case_id}#{run}: {record['policy']} recall={record['recall']:.2f} "
-                    f"turns={len(record['turns'])} passed={record['passed']}"
+                    f"turns={len(record['turns'])} passed={record['passed']}{built}"
                 )
     print(f"{passed}/{attempted} transcripts pass the recall gate")
     return 0 if attempted and passed == attempted else 1

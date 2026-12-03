@@ -105,3 +105,48 @@ def test_no_committed_interview_record_passes_with_a_contradicted_value():
                     offenders.append((name, record["case_id"], label, got, value))
 
     assert not offenders, offenders
+
+
+def test_a_passed_interview_can_be_built_from_what_the_user_stated(tmp_path, monkeypatch):
+    """The interview teaches asking; building from its outcome teaches the pair."""
+    from types import SimpleNamespace
+
+    import partcraft.curation as curation
+    from partcraft.interview import Brief, HiddenDimension, NumberMention, Transcript, Turn
+    from scripts.curate_interviews import _build_from_interview
+
+    captured: dict = {}
+
+    def fake_curate(case, teacher, *, results_dir, max_attempts):
+        captured["case"] = case
+        captured["max_attempts"] = max_attempts
+        return SimpleNamespace(
+            status="failed",
+            stop_reason="attempts_exhausted",
+            attempts=[SimpleNamespace(print_verdict={"print_ready": False})],
+        )
+
+    monkeypatch.setattr(curation, "curate_case", fake_curate)
+    holder = Brief(
+        case_id="cx-bare",
+        prompt="A rack for my spanners, the longest is 240 mm.",
+        hidden=(
+            HiddenDimension(label="length", value=240.0, unit="mm"),
+            HiddenDimension(label="width", value=60.0, unit="mm"),
+        ),
+    )
+    transcript = Transcript(
+        turns=(Turn("user", holder.prompt, loss=False),),
+        numbers=(NumberMention(240.0, "mm", "user_typed", "length"),),
+        policy="cooperative",
+    )
+    args = SimpleNamespace(build_dir=tmp_path, build_attempts=2)
+
+    record = _build_from_interview("cx-bare", holder, transcript, 1, args, object())
+
+    case = captured["case"]
+    assert "length 240 mm" in case.prompt
+    assert "width" not in case.prompt, "a dimension the user never gave must not be invented"
+    assert case.print_intent is True
+    assert record["print_ready"] is False
+    assert record["status"] == "failed"
