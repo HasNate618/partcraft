@@ -64,6 +64,10 @@ INDEX_FILE = "curation.json"
 # own taxonomy so the two loops cannot drift.
 REPAIRABLE_EXECUTION_ERRORS = frozenset(RETRYABLE) | {"contract_violation"}
 
+# "train" is where the corpus is built. "eval" is frozen and must never be curated: a case the
+# model has seen is not an eval case, and the leak is undetectable after the fact.
+CURATABLE_SPLITS = frozenset({"dev", "train"})
+
 _TRACE_FRAME = re.compile(r'File "([^"]+)", line (\d+)')
 _TEACHER_FIELDS = (
     "model",
@@ -611,9 +615,10 @@ def curate_case(
     ``resume=True`` to continue such a case. The frozen eval split is rejected
     here rather than by CLI convention.
     """
-    if case.split != "dev":
+    if case.split not in CURATABLE_SPLITS:
         raise ValueError(
-            f"case {case.case_id!r} has split {case.split!r}; curation only accepts dev cases"
+            f"case {case.case_id!r} has split {case.split!r}; curation accepts "
+            f"{', '.join(sorted(CURATABLE_SPLITS))}"
         )
     if max_attempts < 1:
         raise ValueError("max_attempts must be at least 1")

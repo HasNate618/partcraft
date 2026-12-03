@@ -330,6 +330,18 @@ def test_execution_feedback_carries_the_failing_source_line(tmp_path):
     assert result.attempts[1].feedback["line"] == 3
 
 
+def test_a_train_split_case_is_curated(tmp_path):
+    """The corpus is built from train cases; only eval is frozen."""
+    teacher = ScriptedTeacher([plate_program()])
+
+    result = curate_case(
+        make_case(plate_spec(), split="train"), teacher, results_dir=tmp_path, max_attempts=1
+    )
+
+    assert result.attempts[0].execution.ok is True
+    assert read_index(tmp_path)["split"] == "train"
+
+
 def test_eval_split_case_is_refused(tmp_path):
     teacher = ScriptedTeacher([plate_program()])
 

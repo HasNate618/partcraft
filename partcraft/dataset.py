@@ -124,11 +124,18 @@ TEACHER_FIELDS = (
 
 @dataclass(frozen=True)
 class Classification:
-    """The one bucket a case belongs to, its reasons, and the paired failure."""
+    """The one bucket a case belongs to, its reasons, and the paired failure.
+
+    ``repair_used`` is provenance, not quality: a part that took a repair and then printed is a
+    printable gold part that happens to have a repair pair attached. Folding that into the bucket
+    threw away the gold label for the most instructive cases in the corpus.
+    """
 
     bucket: str
     reasons: tuple[str, ...]
     failed_index: int | None = None
+    repair_used: bool = False
+    repair_kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -156,6 +163,8 @@ class ManifestRecord:
     measurement: dict | None
     print_verdict: dict | None
     provenance: dict
+    repair_used: bool = False
+    repair_kind: str | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -175,6 +184,8 @@ class ManifestRecord:
             "measurement": self.measurement,
             "print_verdict": self.print_verdict,
             "provenance": self.provenance,
+            "repair_used": self.repair_used,
+            "repair_kind": self.repair_kind,
         }
 
 
@@ -291,86 +302,88 @@ def _repair_classification(attempts: Sequence[dict]) -> Classification | None:
 
 
 def classify_attempts(attempts: Sequence[dict]) -> Classification:
-    """Assign one bucket to the ordered attempt sequence of a curated case."""
+    """Assign one bucket to the ordered attempt sequence of a curated case.
+
+    The bucket reports the weakest property that is actually known, so a case is never labelled
+    by its strongest claim. Verified geometry that did not slice is unprintable, not verified;
+    a part that took a repair and then printed is still printable gold, with the repair recorded
+    as provenance.
+    """
     if not attempts:
         raise ValueError("cannot classify a case with no attempts")
     final = attempts[-1]
     number = _number(final)
+    repair = _repair_classification(attempts)
+    repair_fields = {
+        "repair_used": repair is not None,
+        "repair_kind": None if repair is None else repair.bucket,
+        "failed_index": None if repair is None else repair.failed_index,
+    }
 
     if not _execution_ok(final):
         code = _error_code(final)
         reason = f"final attempt {number} did not execute"
         if code is not None:
             reason += f" ({code})"
-        return Classification(FAILED, (reason,))
+        return Classification(FAILED, (reason,), **repair_fields)
 
     status = _spec_status(final)
     if status == "fail":
         return Classification(
             VALID_BUT_WRONG,
             (f"final attempt {number} executed but spec_status=fail",),
+            **repair_fields,
         )
-    if status in (None, "unasserted"):
-        prompt_checks = _prompt_checks(final)
-        passes = sum(1 for check in prompt_checks if check.get("status") == "pass")
-        failures = [check for check in prompt_checks if check.get("status") == "fail"]
-        if failures:
-            return Classification(
-                VALID_BUT_WRONG,
-                (
-                    f"final attempt {number} executed but {len(failures)} prompt-stated "
-                    "dimension(s) do not match",
-                ),
-            )
-        if passes:
-            return Classification(
-                PROMPT_VERIFIED,
-                (
-                    f"final attempt {number} executed and matches {passes} dimension(s) "
-                    "stated in the prompt; no hand-authored spec",
-                ),
-            )
+
+    prompt_checks = _prompt_checks(final)
+    prompt_failures = [check for check in prompt_checks if check.get("status") == "fail"]
+    passes = sum(1 for check in prompt_checks if check.get("status") == "pass")
+    if prompt_failures:
+        return Classification(
+            VALID_BUT_WRONG,
+            (
+                f"final attempt {number} executed but {len(prompt_failures)} prompt-stated "
+                "dimension(s) do not match",
+            ),
+            **repair_fields,
+        )
+
+    prompt_verified = status in (None, "unasserted") and passes > 0
+    spec_verified = status == "pass"
+    if not (prompt_verified or spec_verified):
         label = "no spec" if status is None else "spec_status=unasserted"
         return Classification(
             EXECUTION_ONLY,
             (f"final attempt {number} executed with {label}; correctness not verified",),
+            **repair_fields,
         )
 
+    verified_by = "spec_status=pass" if spec_verified else "prompt-stated dimensions"
     if _slice_error(final) is not None:
         return Classification(
             SPEC_CORRECT_UNPRINTABLE,
-            (
-                f"final attempt {number} executed with spec_status=pass "
-                "but slicing failed (slice_error)",
-            ),
+            (f"final attempt {number} executed with {verified_by} but slice_error",),
+            **repair_fields,
         )
-    repair = _repair_classification(attempts)
-    if repair is not None:
-        return repair
     ready = _print_ready(final)
-    if ready is True:
-        return Classification(
-            PRINTABLE_GOLD,
-            (
-                f"final attempt {number} executed with spec_status=pass "
-                "and print_ready=true",
-            ),
-        )
     if ready is False:
         return Classification(
             SPEC_CORRECT_UNPRINTABLE,
-            (
-                f"final attempt {number} executed with spec_status=pass "
-                "but print_ready=false",
-            ),
+            (f"final attempt {number} executed with {verified_by} but print_ready=false",),
+            **repair_fields,
         )
-    return Classification(
-        GOLD,
-        (
-            f"final attempt {number} executed with spec_status=pass; "
-            "no print verdict recorded",
-        ),
-    )
+    reasons = [f"final attempt {number} executed with {verified_by}"]
+    if ready is True:
+        reasons.append("print_ready=true")
+    else:
+        reasons.append("no print verdict recorded")
+    if spec_verified and ready is not True:
+        bucket = GOLD
+    elif spec_verified:
+        bucket = PRINTABLE_GOLD
+    else:
+        bucket = PROMPT_VERIFIED
+    return Classification(bucket, tuple(reasons), **repair_fields)
 
 
 def _load_index(path: Path) -> dict:
@@ -484,6 +497,8 @@ def _record(
         measurement=measurement if isinstance(measurement, dict) else None,
         print_verdict=print_verdict if isinstance(print_verdict, dict) else None,
         provenance={field: metadata.get(field) for field in TEACHER_FIELDS},
+        repair_used=classification.repair_used,
+        repair_kind=classification.repair_kind,
     )
 
 

@@ -202,6 +202,33 @@ def test_valid_but_wrong_is_separable_from_training_records(tmp_path):
     assert [record for record in records if record.bucket == "printable_gold"] == []
 
 
+def test_prompt_verified_does_not_outrank_the_print_checks():
+    """Verified geometry that did not slice is unprintable, not verified."""
+    unprintable = attempt_record(1, spec_status=None, print_ready=False)
+    unprintable["prompt_checks"] = [{"status": "pass"}]
+
+    sliced = attempt_record(1, spec_status=None, print_ready=None)
+    sliced["prompt_checks"] = [{"status": "pass"}]
+    sliced["error"] = {"code": "slice_error", "message": "slicer died"}
+
+    assert classify_attempts([unprintable]).bucket == "spec_correct_unprintable"
+    assert classify_attempts([sliced]).bucket == "spec_correct_unprintable"
+
+
+def test_a_repair_does_not_lose_the_gold_label():
+    """repair_used is provenance; the bucket reports the quality of the final part."""
+    broken = attempt_record(
+        1, execution_ok=False, spec_status=None, print_ready=None, failure_code="syntax_error"
+    )
+    fixed = attempt_record(2, feedback={"kind": "execution_error", "code": "syntax_error"})
+
+    classification = classify_attempts([broken, fixed])
+
+    assert classification.bucket == "printable_gold"
+    assert classification.repair_used is True
+    assert classification.repair_kind == "runtime_repair_pair"
+
+
 def test_an_open_ended_attempt_matching_its_prompt_is_prompt_verified_not_unverified():
     """Spec-less cases have no hand-authored numbers, but the prompt states some."""
     attempt = attempt_record(1, spec_status=None, print_ready=True)
@@ -277,9 +304,13 @@ def test_repair_pair_requires_failed_then_corrected_attempt():
 
     classification = classify_attempts([failed, repaired])
 
-    assert classification.bucket == "runtime_repair_pair"
+    # The repair is provenance; the quality label belongs to the final part.
+    assert classification.bucket == "printable_gold"
+    assert classification.repair_used is True
+    assert classification.repair_kind == "runtime_repair_pair"
     assert classification.failed_index == 0
     assert classify_attempts([repaired]).bucket == "printable_gold"
+    assert classify_attempts([repaired]).repair_used is False
     assert classify_attempts([failed, still_failed]).bucket == "failed"
 
 
@@ -301,9 +332,11 @@ def test_teacher_repaired_is_distinguished_from_runtime_repair_pair():
     teacher = classify_attempts([spec_failed, repaired])
     runtime = classify_attempts([runtime_failed, repaired])
 
-    assert teacher.bucket == "teacher_repaired"
-    assert runtime.bucket == "runtime_repair_pair"
-    assert teacher.bucket != runtime.bucket
+    # Both are printable gold parts that needed a repair; the kind of repair is the difference.
+    assert teacher.bucket == "printable_gold"
+    assert runtime.bucket == "printable_gold"
+    assert teacher.repair_kind == "teacher_repaired"
+    assert runtime.repair_kind == "runtime_repair_pair"
 
     mixed_runtime = attempt_record(
         1,
@@ -317,7 +350,8 @@ def test_teacher_repaired_is_distinguished_from_runtime_repair_pair():
         3, feedback={"kind": "spec_mismatch"}, program=REPAIRED_PROGRAM
     )
     mixed = classify_attempts([mixed_runtime, mixed_spec, mixed_success])
-    assert mixed.bucket == "teacher_repaired"
+    assert mixed.bucket == "printable_gold"
+    assert mixed.repair_kind == "teacher_repaired"
 
 
 def test_print_failure_repaired_by_a_later_print_pass_is_teacher_repaired():
@@ -329,7 +363,10 @@ def test_print_failure_repaired_by_a_later_print_pass_is_teacher_repaired():
         program=REPAIRED_PROGRAM,
     )
 
-    assert classify_attempts([print_failed, print_repaired]).bucket == "teacher_repaired"
+    classification = classify_attempts([print_failed, print_repaired])
+
+    assert classification.bucket == "printable_gold"
+    assert classification.repair_kind == "teacher_repaired"
 
 
 def test_print_failing_final_attempt_is_not_a_teacher_repair():
@@ -365,7 +402,8 @@ def test_contract_violation_repair_is_runtime_repair_pair():
 
     classification = classify_attempts([contract_failed, repaired])
 
-    assert classification.bucket == "runtime_repair_pair"
+    assert classification.bucket == "printable_gold"
+    assert classification.repair_kind == "runtime_repair_pair"
     assert classification.failed_index == 0
 
 
@@ -424,7 +462,8 @@ def test_build_manifest_records_repair_pair_programs(tmp_path):
 
     record = build_manifest(runs, tmp_path / "manifest.jsonl")[0]
 
-    assert record.bucket == "runtime_repair_pair"
+    assert record.bucket == "printable_gold"
+    assert record.repair_kind == "runtime_repair_pair"
     assert record.failed_program == "broken program"
     assert record.program == REPAIRED_PROGRAM
     assert record.feedback == {"kind": "execution_error", "code": "api_hallucination"}
