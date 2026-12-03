@@ -7,7 +7,13 @@ from dataclasses import asdict, dataclass
 
 import cadquery as cq
 from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Section
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.GeomAbs import GeomAbs_Cylinder
+from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+from OCP.ShapeAnalysis import ShapeAnalysis_FreeBounds
+from OCP.TopTools import TopTools_HSequenceOfShape
 
 
 @dataclass(frozen=True)
@@ -165,6 +171,155 @@ def hole_inventory(cylinders: list[dict]) -> list[dict]:
     )
 
 
+# Sections are taken at these fractions along the longest axis. Three is enough to catch a
+# cylinder dressed up as a bottle and cheap enough to run on every solid.
+SECTION_FRACTIONS = (0.25, 0.5, 0.75)
+_SECTION_TOLERANCE = 1e-6
+
+
+def _plane_face(axis: str, position: float) -> object:
+    normal = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}[axis]
+    origin = tuple(component * position for component in normal)
+    plane = gp_Pln(gp_Pnt(*origin), gp_Dir(*normal))
+    return BRepBuilderAPI_MakeFace(plane, -1e4, 1e4, -1e4, 1e4).Face()
+
+
+def section_wires(solid: cq.Shape, axis: str, position: float) -> list[cq.Wire]:
+    """Closed planar wires where a plane crosses the solid, as CadQuery wires."""
+    algo = BRepAlgoAPI_Section(solid.wrapped, _plane_face(axis, position), False)
+    algo.Build()
+    if not algo.IsDone():
+        return []
+    edges = TopTools_HSequenceOfShape()
+    for edge in algo.SectionEdges():
+        edges.Append(edge)
+    wires = TopTools_HSequenceOfShape()
+    ShapeAnalysis_FreeBounds.ConnectEdgesToWires_s(edges, _SECTION_TOLERANCE, False, wires)
+    return [
+        cq.Shape.cast(wires.Value(index)) for index in range(1, wires.Length() + 1)
+    ]
+
+
+def _wire_area(wire: cq.Wire) -> float:
+    try:
+        return float(cq.Face.makeFromWires(wire).Area())
+    except Exception:  # noqa: BLE001 - an open wire has no face and no area
+        return 0.0
+
+
+def _wire_gap(outer: cq.Wire, inner: cq.Wire) -> float | None:
+    """Shortest distance between two section wires, or ``None`` if it cannot be measured."""
+    try:
+        extrema = BRepExtrema_DistShapeShape(outer.wrapped, inner.wrapped)
+        extrema.Perform()
+        return float(extrema.Value()) if extrema.IsDone() else None
+    except Exception:  # noqa: BLE001 - a meshing failure must not lose the section
+        return None
+
+
+def section_probe(solid: cq.Shape, axis: str, position: float) -> dict:
+    """Loops and wall thickness at one cross-section.
+
+    The largest closed loop is the outer boundary; every other loop is a cavity at that height.
+    A solid brick therefore reports one loop and no cavity, and a bottle reports two.
+    """
+    wires = [wire for wire in section_wires(solid, axis, position) if wire.IsClosed()]
+    areas = [(_wire_area(wire), wire) for wire in wires]
+    areas.sort(key=lambda item: item[0], reverse=True)
+    outer_area, outer_wire = areas[0] if areas else (0.0, None)
+    inner = areas[1:]
+    gaps = [
+        gap
+        for _, wire in inner
+        for gap in [_wire_gap(outer_wire, wire) if outer_wire is not None else None]
+        if gap is not None
+    ]
+    return {
+        "axis": axis,
+        "at_mm": round(position, 3),
+        "outer_area_mm2": round(outer_area, 3),
+        "inner_loop_count": len(inner),
+        "inner_area_mm2": round(sum(area for area, _ in inner), 3),
+        "min_wall_mm": None if not gaps else round(min(gaps), 3),
+    }
+
+
+def cavity_probe(solid: cq.Shape) -> dict:
+    """Hollowness measured on geometry: fill ratio plus cross-sections along the longest axis.
+
+    This is what separates a bottle from a solid cylinder without a reference spec: the cylinder
+    fills its bounding box and has no inner loop at any height.
+    """
+    bounds = solid.BoundingBox()
+    lengths = {"x": float(bounds.xlen), "y": float(bounds.ylen), "z": float(bounds.zlen)}
+    axis = max(lengths, key=lambda key: lengths[key])
+    low = {"x": bounds.xmin, "y": bounds.ymin, "z": bounds.zmin}[axis]
+    length = lengths[axis]
+    sections = [
+        section_probe(solid, axis, float(low) + fraction * length)
+        for fraction in SECTION_FRACTIONS
+    ]
+    box_volume = lengths["x"] * lengths["y"] * lengths["z"]
+    volume = float(solid.Volume())
+    walls = [section["min_wall_mm"] for section in sections if section["min_wall_mm"]]
+    return {
+        "axis": axis,
+        "fill_ratio": round(volume / box_volume, 4) if box_volume > 0 else None,
+        "sections": sections,
+        "max_inner_loops": max((section["inner_loop_count"] for section in sections), default=0),
+        "has_cavity": any(section["inner_loop_count"] > 0 for section in sections),
+        "min_wall_mm": None if not walls else round(min(walls), 3),
+    }
+
+
+def external_inventory(cylinders: list[dict]) -> list[dict]:
+    """Group coaxial convex full-circle cylinders into logical bosses, necks and shafts.
+
+    The concave equivalent is ``hole_inventory``; both are needed before a bottle neck or a pin
+    can be measured on the geometry alone.
+    """
+    groups: dict[tuple, list[dict]] = {}
+    for cylinder in cylinders:
+        if cylinder["concave"] or not cylinder["full_circle"]:
+            continue
+        anchor = _axis_line_point(cylinder["center"], cylinder["axis"])
+        key = (
+            tuple(round(value, 6) for value in anchor),
+            tuple(round(value, 6) for value in cylinder["axis"]),
+            round(cylinder["radius"], 6),
+        )
+        groups.setdefault(key, []).append(cylinder)
+
+    externals: list[dict] = []
+    for groups_walls in groups.values():
+        axis = groups_walls[0]["axis"]
+        anchor = _axis_line_point(groups_walls[0]["center"], axis)
+        intervals = [
+            (
+                sum(value * c for value, c in zip(wall["center"], axis, strict=True))
+                - wall["depth"] / 2,
+                sum(value * c for value, c in zip(wall["center"], axis, strict=True))
+                + wall["depth"] / 2,
+            )
+            for wall in groups_walls
+        ]
+        low = min(interval[0] for interval in intervals)
+        high = max(interval[1] for interval in intervals)
+        midpoint = (low + high) / 2
+        externals.append(
+            {
+                "center": tuple(
+                    origin + midpoint * c for origin, c in zip(anchor, axis, strict=True)
+                ),
+                "axis": axis,
+                "radius": groups_walls[0]["radius"],
+                "diameter": round(2 * groups_walls[0]["radius"], 3),
+                "depth": round(high - low, 3),
+            }
+        )
+    return sorted(externals, key=lambda item: (item["center"], item["axis"], item["radius"]))
+
+
 def measure_solid(shape: cq.Shape) -> dict:
     """Return deterministic, JSON-serializable measurements in millimetres."""
     solids = shape.Solids()
@@ -175,6 +330,8 @@ def measure_solid(shape: cq.Shape) -> dict:
     bounds = solid.BoundingBox()
     cylinders = cylinder_inventory(solid)
     holes = hole_inventory(cylinders)
+    externals = external_inventory(cylinders)
+    cavity = cavity_probe(solid)
     return {
         "units": "mm",
         "solid_count": len(solids),
@@ -194,6 +351,13 @@ def measure_solid(shape: cq.Shape) -> dict:
         "cylinders": cylinders,
         "hole_count": len(holes),
         "holes": holes,
+        "external_count": len(externals),
+        "externals": externals,
+        "fill_ratio": cavity["fill_ratio"],
+        "has_cavity": cavity["has_cavity"],
+        "max_inner_loops": cavity["max_inner_loops"],
+        "min_wall_mm": cavity["min_wall_mm"],
+        "sections": cavity["sections"],
     }
 
 
