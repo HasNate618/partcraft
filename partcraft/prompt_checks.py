@@ -9,7 +9,11 @@ The extraction is deliberately narrow. It reads only statements whose meaning do
 depend on parsing the design:
 
 - an ``A x B x C mm`` triple, which sizes the part envelope;
-- an ``N mm diameter`` or ``N mm outside diameter``, which sizes a round envelope.
+- an ``N mm diameter`` or ``N mm outside diameter``, which sizes a round envelope;
+- an ``N mm across``, which sizes the longest side of the part within a wide band. A request that
+  says "about 90 mm across" is making a claim even when it names no other size, and the first paid
+  pilot showed what happens without one: a 91.5 mm part answered a 21 mm request and nothing said
+  so.
 
 A two-value pair like ``60 x 40 mm`` sizes a named feature (a hinge leaf), and a bare
 ``N mm tall`` may size a standoff rather than the part, so neither becomes an assertion.
@@ -45,6 +49,12 @@ _DIAMETER_WORD_FIRST = re.compile(
     r"(?<![\d.])(\d+(?:\.\d+)?)\s*mm",
     re.IGNORECASE,
 )
+_ACROSS = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*mm\s+across\b", re.IGNORECASE)
+
+# A rough size is a gross-miss detector, not a tolerance: a part half the size asked for is wrong, a
+# part 40% larger because it has to enclose something is not.
+_ACROSS_LOWER_RATIO = 0.5
+_ACROSS_UPPER_RATIO = 2.0
 
 
 @dataclass(frozen=True)
@@ -75,6 +85,17 @@ def extract_expectations(prompt: str) -> tuple[Expectation, ...]:
                 Expectation(
                     kind="bbox_triple",
                     values_mm=tuple(float(match.group(index)) for index in (1, 2, 3)),
+                    source=match.group(0).strip(),
+                ),
+            )
+        )
+    for match in _ACROSS.finditer(prompt):
+        found.append(
+            (
+                match.start(),
+                Expectation(
+                    kind="longest_dimension",
+                    values_mm=(float(match.group(1)),),
                     source=match.group(0).strip(),
                 ),
             )
@@ -140,6 +161,19 @@ def _check_diameter(expectation: Expectation, measurement: dict) -> ExpectationR
     return ExpectationResult(expectation, "pass", detail)
 
 
+def _check_longest(expectation: Expectation, measurement: dict) -> ExpectationResult:
+    bbox = measurement.get("bbox_mm") or {}
+    sides = [value for value in (bbox.get("x"), bbox.get("y"), bbox.get("z")) if value]
+    if not sides:
+        return ExpectationResult(expectation, "unknown", "measurement carries no bounding box")
+    wanted = expectation.values_mm[0]
+    longest = max(sides)
+    detail = _drift(longest, wanted)
+    if not (wanted * _ACROSS_LOWER_RATIO <= longest <= wanted * _ACROSS_UPPER_RATIO):
+        return ExpectationResult(expectation, "fail", detail)
+    return ExpectationResult(expectation, "pass", detail)
+
+
 def check_expectations(
     expectations: tuple[Expectation, ...], measurement: dict
 ) -> tuple[ExpectationResult, ...]:
@@ -150,4 +184,6 @@ def check_expectations(
             results.append(_check_triple(expectation, measurement))
         elif expectation.kind == "diameter":
             results.append(_check_diameter(expectation, measurement))
+        elif expectation.kind == "longest_dimension":
+            results.append(_check_longest(expectation, measurement))
     return tuple(results)

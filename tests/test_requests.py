@@ -314,7 +314,15 @@ def test_proportions_follow_the_object_rather_than_one_default():
     ]
 
     assert panels and vessels
+    floor = [
+        spec
+        for spec in panels
+        if spec.mechanism != "none" or "3 mm minimum wall" in spec.constraints
+    ]
+    # A cap with a snap arm is thicker than its proportions want, and the floor wins.
     for spec in panels:
+        if spec in floor:
+            continue
         longest, middle, shortest = spec.dimensions
         assert shortest / middle <= 0.25, spec
     for spec in vessels:
@@ -358,3 +366,31 @@ def test_a_feasible_request_is_not_made_impossible_by_its_own_size():
         if anchored:
             continue
         assert spec.dimensions[0] <= BED_LIMIT_MM, spec
+
+
+def test_a_request_never_asks_for_a_thickness_its_own_constraints_forbid():
+    """A 2 mm cap with a 3 mm wall and a snap arm is a contradiction, not a hard request."""
+    from partcraft.requests import MECHANISM_FLOOR_MM, PRINT_FLOOR_MM, WALL_FLOOR_MM
+
+    for spec in sample_requests(1000, seed=251):
+        if spec.dimensions is None or spec.expects_refusal:
+            continue
+        thinnest = min(spec.dimensions)
+        assert thinnest >= PRINT_FLOOR_MM, spec
+        if spec.mechanism != "none":
+            assert thinnest >= MECHANISM_FLOOR_MM, spec
+        if "3 mm minimum wall" in spec.constraints:
+            assert thinnest >= WALL_FLOOR_MM, spec
+
+
+def test_the_floor_wins_over_the_proportions_without_breaking_their_order():
+    specs = [
+        spec
+        for spec in sample_requests(1000, seed=257)
+        if spec.dimensions is not None and spec.mechanism != "none"
+    ]
+
+    assert specs
+    for spec in specs:
+        longest, middle, shortest = spec.dimensions
+        assert longest >= middle >= shortest >= 4, spec

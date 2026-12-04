@@ -546,6 +546,24 @@ def _result_from_index(
     )
 
 
+def _exceeds_bed(execution: ExecutionResult) -> bool:
+    dfam = execution.dfam or {}
+    return dfam.get("fits_bed") is False
+
+
+def _bed_message(execution: ExecutionResult) -> str:
+    dfam = execution.dfam or {}
+    bbox = dfam.get("bbox_mm") or []
+    bed = dfam.get("bed_mm") or []
+    longest = max((value for value in bbox if isinstance(value, (int, float))), default=None)
+    return (
+        f"the part is {longest:.1f} mm on its longest side and the bed is "
+        f"{' x '.join(f'{value:g}' for value in bed)} mm"
+        if longest is not None and bed
+        else "the part does not fit the printer bed"
+    )
+
+
 def _execute_attempt(
     case: Case,
     response: TeacherResponse,
@@ -623,7 +641,13 @@ def _execute_attempt(
                 "message": f"{type(exc).__name__}: {exc}",
             }
         except Exception as exc:  # noqa: BLE001 - a slicer failure is attempt evidence
-            error = {"code": "slice_error", "message": f"{type(exc).__name__}: {exc}"}
+            if _exceeds_bed(execution):
+                # The slicer produced nothing because the part is larger than the bed, which is a
+                # fact about the part and not a mesh defect. Reporting it as a slice error sent the
+                # teacher "your mesh is not manifold", which is both untrue and unrepairable.
+                error = {"code": "exceeds_bed", "message": _bed_message(execution)}
+            else:
+                error = {"code": "slice_error", "message": f"{type(exc).__name__}: {exc}"}
     return AttemptRecord(
         attempt=attempt_number,
         run_id=run_id,

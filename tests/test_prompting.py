@@ -47,13 +47,16 @@ def test_a_full_request_states_its_envelope_and_the_checker_reads_it():
         assert sorted(triples[0].values_mm) == sorted(float(v) for v in spec.dimensions)
 
 
-def test_a_rough_size_states_one_number_and_never_a_triple():
+def test_a_rough_size_states_one_number_the_checker_can_read():
+    """A rough size is a claim about the longest side, and a partial request's only claim."""
     for spec in _specs():
         if spec.dimensions is not None or spec.rough_size is None:
             continue
         prompt = render_request(spec)
         assert f"About {spec.rough_size} mm across." in prompt
-        assert extract_expectations(prompt) == ()
+        expectations = extract_expectations(prompt)
+        assert [item.kind for item in expectations] == ["longest_dimension"]
+        assert expectations[0].values_mm == (float(spec.rough_size),)
 
 
 def test_a_bare_request_states_no_size_at_all():

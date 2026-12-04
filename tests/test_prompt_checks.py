@@ -69,3 +69,34 @@ def test_a_part_inside_tolerance_passes_but_still_reports_its_drift():
 
 def test_a_prompt_without_dimensions_yields_no_expectations():
     assert extract_expectations("Make a nice little box for my desk.") == ()
+
+
+def test_a_rough_size_is_read_as_the_longest_side():
+    expectations = extract_expectations("I need a spool that holds a tablet. About 23 mm across.")
+
+    assert [item.kind for item in expectations] == ["longest_dimension"]
+    assert expectations[0].values_mm == (23.0,)
+
+
+def test_a_part_four_times_the_rough_size_is_a_miss():
+    """The first paid pilot's 91.5 mm answer to a 21 mm request is exactly this case."""
+    expectations = extract_expectations("About 21 mm across.")
+    measured = {"bbox_mm": {"x": 91.5, "y": 30.0, "z": 40.0}}
+
+    results = check_expectations(expectations, measured)
+
+    assert [result.status for result in results] == ["fail"]
+
+
+def test_a_part_that_encloses_something_is_not_a_miss():
+    """A rough size is a gross-miss detector: 40% over because it must enclose something is fine."""
+    expectations = extract_expectations("About 100 mm across.")
+    measured = {"bbox_mm": {"x": 140.0, "y": 120.0, "z": 30.0}}
+
+    assert [result.status for result in check_expectations(expectations, measured)] == ["pass"]
+
+
+def test_a_measurement_without_a_bounding_box_is_unknown_not_a_failure():
+    expectations = extract_expectations("About 100 mm across.")
+
+    assert [result.status for result in check_expectations(expectations, {})] == ["unknown"]

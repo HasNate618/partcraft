@@ -320,6 +320,12 @@ IMPOSSIBLE_KIND_WEIGHTS = {"contradictory": 0.60, "exceeds_bed": 0.40}
 # Nothing thinner than this is asked for: below 1.2 mm a wall will not print, and a request that
 # cannot be printed teaches the model a shape that cannot be made.
 PRINT_FLOOR_MM = 2
+# A request has to be satisfiable by the shape it names. A 27 x 22 x 2 mm cap with a 3 mm minimum
+# wall and a snap arm is not a hard request, it is a contradictory one: the model that builds 22 mm
+# instead of 2 mm is right and the sampler is wrong. So the floor rises with what was asked for.
+WALL_CONSTRAINT = "3 mm minimum wall"
+WALL_FLOOR_MM = 3
+MECHANISM_FLOOR_MM = 4
 # A request that asks for one part and for something that comes apart is unsatisfiable, and it is
 # unsatisfiable for a reason a reader can point at. The pair is fixed rather than drawn, so the
 # corpus knows exactly which invariant each impossible request breaks.
@@ -514,6 +520,16 @@ def target_millimetres(target: str) -> int | None:
     return int(round(float(match.group(1)))) if match else None
 
 
+def dimension_floor_mm(*, mechanism: str, constraints: tuple[str, ...]) -> int:
+    """The thinnest dimension this request can honestly ask for, given what it also asks for."""
+    floor = PRINT_FLOOR_MM
+    if WALL_CONSTRAINT in constraints:
+        floor = max(floor, WALL_FLOOR_MM)
+    if mechanism != "none":
+        floor = max(floor, MECHANISM_FLOOR_MM)
+    return floor
+
+
 def sample_dimensions(
     rng: random.Random,
     *,
@@ -521,6 +537,7 @@ def sample_dimensions(
     size_class: str,
     archetype: str = "solid",
     spanning: bool = False,
+    floor_mm: int = PRINT_FLOOR_MM,
 ) -> tuple[int, int, int]:
     """Three decreasing dimensions in whole millimetres, shaped by the archetype.
 
@@ -541,8 +558,10 @@ def sample_dimensions(
     )
     middle = int(round(longest * rng.uniform(*middle_ratio)))
     shortest = int(round(middle * rng.uniform(*short_ratio)))
-    middle = max(1, min(middle, longest))
-    shortest = max(PRINT_FLOOR_MM, min(shortest, middle))
+    # The floor wins over the proportions: a shelf may be 4% of its length thick, a cap with a snap
+    # arm may not.
+    middle = max(floor_mm, min(middle, longest))
+    shortest = max(floor_mm, min(shortest, middle))
     return (longest, middle, shortest)
 
 
@@ -558,6 +577,7 @@ def _sampled_dimensions(
     archetype: str,
     spanning: bool,
     impossible_kind: str | None,
+    floor_mm: int = PRINT_FLOOR_MM,
 ) -> tuple[int, int, int]:
     if impossible_kind == "exceeds_bed":
         # Well past any single-piece print, so the defect is the size itself and not a judgement
@@ -572,6 +592,7 @@ def _sampled_dimensions(
         size_class=size_class,
         archetype=archetype,
         spanning=spanning,
+        floor_mm=floor_mm,
     )
 
 
@@ -635,6 +656,9 @@ def _sample_one(
             archetype=archetype,
             spanning=action in SPANNING_ACTIONS,
             impossible_kind=impossible_kind,
+            floor_mm=dimension_floor_mm(
+                mechanism=chosen_mechanism or "none", constraints=constraints
+            ),
         )
         size_class = size_class_of(dimensions[0])
     elif specificity == "partial":

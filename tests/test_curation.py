@@ -977,3 +977,24 @@ def test_the_refusal_record_survives_a_resume(tmp_path):
         "observed": True,
         "kind": "contradictory",
     }
+
+
+OVERSIZE_PROGRAM = """```python
+import cadquery as cq
+
+result = cq.Workplane("XY").box(400, 120, 20)
+```
+"""
+
+
+def test_a_part_bigger_than_the_bed_is_not_called_a_mesh_defect(tmp_path):
+    """A 400 mm housing answered a 400 mm drawer request. The slicer was never the problem."""
+    teacher = ScriptedTeacher([OVERSIZE_PROGRAM])
+
+    result = curate_case(make_case(), teacher, results_dir=tmp_path, max_attempts=3)
+
+    assert result.status == "failed"
+    assert result.attempts[-1].error["code"] == "exceeds_bed"
+    assert "400.0 mm" in result.attempts[-1].error["message"]
+    assert "bed" in result.attempts[-1].error["message"]
+    assert teacher.calls == 1
