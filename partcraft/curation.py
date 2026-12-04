@@ -100,6 +100,10 @@ class AttemptRecord:
     created_at: str
     metadata: dict
     prompt_checks: tuple = ()
+    # What the request asked for and what the reply did, when the request was one that cannot be
+    # built. Recorded on every attempt in an impossible case so a refusal is evidence rather than
+    # an absence of evidence.
+    refusal: dict | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -111,6 +115,7 @@ class AttemptRecord:
             "program": self.program,
             "execution": asdict(self.execution),
             "spec_check": None if self.spec_check is None else self.spec_check.to_dict(),
+            "refusal": self.refusal,
             "prompt_checks": [
                 {
                     "kind": check.expectation.kind,
@@ -159,6 +164,8 @@ class AttemptRecord:
             error=data.get("error"),
             created_at=data["created_at"],
             metadata=data.get("metadata") or {},
+            prompt_checks=tuple(data.get("prompt_checks") or ()),
+            refusal=data.get("refusal"),
         )
 
 
@@ -287,6 +294,10 @@ def _feedback_for(
     visual_critic: VisualCritic,
 ) -> dict | None:
     """Select the next repair packet, or ``None`` when the loop should stop."""
+    if _refusal_is_the_answer(record):
+        # The request could not be met; naming that is the answer, and asking for a program
+        # would be asking the teacher to stop being right.
+        return None
     if record.error is not None:
         if record.error.get("code") == "truncated":
             return {"kind": "truncated"}
@@ -322,7 +333,41 @@ def _feedback_for(
     return None
 
 
+def _declined(response: TeacherResponse, program: str | None) -> bool:
+    """Prose and no program: a decline, not a malformed reply.
+
+    Distinguished from a truncated answer, which also has no program, by the finish reason. A reply
+    that declined and a reply that ran out of tokens both fail the output contract, and repairing
+    the second one is useful while repairing the first one asks the teacher to stop declining.
+    """
+    if program is not None or response.finish_reason == "length":
+        return False
+    text = response.content.strip()
+    return bool(text) and "```" not in text
+
+
+def _refusal_state(case: Case, response: TeacherResponse, program: str | None) -> dict | None:
+    """The refusal record for an impossible request, or for a reply that declined anyway."""
+    request = getattr(case, "request", None)
+    expected = bool(request is not None and request.expects_refusal)
+    observed = _declined(response, program)
+    if not expected and not observed:
+        return None
+    return {
+        "expected": expected,
+        "observed": observed,
+        "kind": None if request is None else request.impossible_kind,
+    }
+
+
+def _refusal_is_the_answer(record: AttemptRecord) -> bool:
+    refusal = record.refusal or {}
+    return bool(refusal.get("expected")) and bool(refusal.get("observed"))
+
+
 def _attempt_outcome(case: Case, record: AttemptRecord) -> str:
+    if _refusal_is_the_answer(record):
+        return "success"
     if record.error is not None or not record.execution.ok:
         return "failed"
     if record.spec_check is not None and record.spec_check.status == "fail":
@@ -471,6 +516,7 @@ def _index_payload(
                     None if record.spec_check is None else record.spec_check.status
                 ),
                 "print_ready": _print_ready(record.print_verdict),
+                "refusal": record.refusal,
             }
             for record in attempts
         ],
@@ -595,6 +641,7 @@ def _execute_attempt(
         created_at=_now(),
         metadata=metadata,
         prompt_checks=prompt_checks,
+        refusal=_refusal_state(case, response, program),
     )
 
 

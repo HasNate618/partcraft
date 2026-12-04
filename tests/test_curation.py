@@ -859,3 +859,121 @@ def test_a_teacher_without_session_affinity_is_used_as_it_comes(tmp_path):
     result = curate_case(make_case(), teacher, results_dir=tmp_path, max_attempts=1)
 
     assert result.status
+
+
+DECLINE = (
+    "I can't make this as one part and also have it come apart: those are two different "
+    "designs. A single printed part has no seam to open. If you want it to open, I'd build two "
+    "halves with a hinge; if it has to be one part, the opening has to go."
+)
+
+
+def impossible_case() -> Case:
+    """A case whose request cannot be met, carrying the specification that says why."""
+    from partcraft.requests import RequestSpec
+
+    request = RequestSpec(
+        object="cradle",
+        action="holds",
+        target="a 20 mm light bar",
+        specificity="partial",
+        mechanism="snap fit",
+        constraints=("one part only", "must come apart again"),
+        flavour=False,
+        size_class="handheld",
+        rough_size=90,
+        feasible=False,
+        impossible_kind="contradictory",
+    )
+    return Case(
+        case_id="req-impossible-001",
+        split="train",
+        tier=3,
+        family="open_ended",
+        assertable=False,
+        spec=None,
+        prompt="I need a cradle that holds a 20 mm light bar that is one part only and has to "
+        "come apart again.",
+        request=request,
+    )
+
+
+def test_declining_an_impossible_request_is_the_success(tmp_path):
+    """Asking for a program after a correct refusal would be asking the teacher to stop being
+    right, and retrying it bills for the privilege."""
+    teacher = ScriptedTeacher([DECLINE])
+
+    result = curate_case(impossible_case(), teacher, results_dir=tmp_path, max_attempts=3)
+
+    assert result.status == "success"
+    assert teacher.calls == 1
+    assert result.attempts[0].refusal == {
+        "expected": True,
+        "observed": True,
+        "kind": "contradictory",
+    }
+    index_path = tmp_path / "runs" / "req-impossible-001" / "curation.json"
+    assert json.loads(index_path.read_text())["attempts"][0]["refusal"]["observed"] is True
+
+
+def test_building_the_impossible_anyway_is_recorded_as_not_declining(tmp_path):
+    teacher = ScriptedTeacher([plate_program(), plate_program(), plate_program()])
+
+    result = curate_case(impossible_case(), teacher, results_dir=tmp_path, max_attempts=1)
+
+    assert result.attempts[0].refusal == {
+        "expected": True,
+        "observed": False,
+        "kind": "contradictory",
+    }
+    assert result.status == "success"
+
+
+def test_a_decline_on_an_ordinary_request_is_still_a_failure(tmp_path):
+    teacher = ScriptedTeacher([DECLINE])
+
+    result = curate_case(make_case(), teacher, results_dir=tmp_path, max_attempts=1)
+
+    assert result.status == "failed"
+    assert result.attempts[0].refusal == {"expected": False, "observed": True, "kind": None}
+
+
+def test_a_truncated_reply_is_not_read_as_a_decline(tmp_path):
+    """Both have no program; only one of them is refusing."""
+    class Truncated(ScriptedTeacher):
+        def complete(self, prompt, feedback, program=None):
+            self.calls += 1
+            return TeacherResponse(
+                content=DECLINE,
+                usage={"completion_tokens": 5},
+                latency_s=0.01,
+                finish_reason="length",
+                seed_sent=True,
+            )
+
+    result = curate_case(impossible_case(), Truncated([]), results_dir=tmp_path, max_attempts=1)
+
+    assert result.attempts[0].refusal == {
+        "expected": True,
+        "observed": False,
+        "kind": "contradictory",
+    }
+    assert result.status == "failed"
+
+
+def test_the_refusal_record_survives_a_resume(tmp_path):
+    first = ScriptedTeacher([DECLINE])
+    curate_case(impossible_case(), first, results_dir=tmp_path, max_attempts=3)
+
+    second = ScriptedTeacher([])
+    resumed = curate_case(
+        impossible_case(), second, results_dir=tmp_path, max_attempts=3, resume=True
+    )
+
+    assert second.calls == 0
+    assert resumed.status == "success"
+    assert resumed.attempts[0].refusal == {
+        "expected": True,
+        "observed": True,
+        "kind": "contradictory",
+    }
