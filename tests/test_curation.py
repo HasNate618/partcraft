@@ -12,7 +12,13 @@ from types import SimpleNamespace
 import pytest
 
 from partcraft.contract import extract_program
-from partcraft.curation import AttemptRecord, _feedback_for, curate_case, curate_cases
+from partcraft.curation import (
+    AttemptRecord,
+    _feedback_for,
+    curate_case,
+    curate_cases,
+    link_assembly,
+)
 from partcraft.evaluation import Case
 from partcraft.specs import PartSpec
 from partcraft.teacher import TeacherResponse, TeacherTransportError, format_feedback
@@ -763,3 +769,63 @@ def test_a_case_that_raises_is_reported_instead_of_vanishing(tmp_path, monkeypat
 
     assert sweep.skipped == ("dev-plate-test",)
     assert sweep.errors and "disk full" in sweep.errors[0][1]
+
+
+def boss_program() -> str:
+    return fenced(
+        "import cadquery as cq\n"
+        "result = cq.Workplane('XY').box(60, 40, 4).faces('>Z').workplane()"
+        ".circle(15.0).extrude(12.0)\n"
+    )
+
+
+def lid_program(clearance: float = 0.4) -> str:
+    bore = 15.0 + clearance
+    return fenced(
+        "import cadquery as cq\n"
+        "result = cq.Workplane('XY').circle(19.0).extrude(16.0)"
+        ".faces('<Z').workplane()"
+        f".circle({bore}).cutBlind(-14.0)\n"
+    )
+
+
+def _curate(name, program, tmp_path):
+    return curate_case(
+        make_case(None),
+        ScriptedTeacher([program]),
+        results_dir=Path(tmp_path) / name,
+        max_attempts=1,
+    )
+
+
+def test_two_curated_parts_are_judged_as_an_assembly(tmp_path):
+    first = _curate("boss", boss_program(), tmp_path)
+    second = _curate("lid", lid_program(), tmp_path)
+
+    verdict = link_assembly(first, second)
+
+    assert verdict["status"] == "pass"
+    assert verdict["interference_mm3"] == 0.0
+    assert (second.curation_path.parent / "assembly.json").is_file()
+
+
+def test_an_undrilled_bore_fails_the_assembly(tmp_path):
+    first = _curate("boss", boss_program(), tmp_path)
+    second = _curate("tight", lid_program(clearance=-0.15), tmp_path)
+
+    verdict = link_assembly(first, second)
+
+    assert verdict["status"] == "fail"
+    assert verdict["interference_mm3"] > verdict["tolerance_mm3"]
+
+
+def test_a_pair_with_a_missing_part_is_unverifiable_not_failed(tmp_path):
+    """A part that never built says nothing about whether the two would fit."""
+    broken = fenced("import cadquery as cq\nresult = cq.Workplane('XY').nope()\n")
+    first = _curate("broken", broken, tmp_path)
+    second = _curate("lid", lid_program(), tmp_path)
+
+    verdict = link_assembly(first, second)
+
+    assert verdict["status"] == "assembly_unverifiable"
+    assert verdict["reason"] == "missing_part"

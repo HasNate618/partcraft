@@ -788,6 +788,70 @@ class SweepResult:
     errors: tuple[tuple[str, str], ...] = ()
 
 
+def link_assembly(
+    first: CurationResult,
+    second: CurationResult,
+    *,
+    output: Path | None = None,
+) -> dict:
+    """Judge two curated parts as one assembly and write the verdict beside the second case.
+
+    A pair is only judged when both parts reached a printable-ish final attempt; anything else is
+    ``assembly_unverifiable`` with the reason, because "we could not build part A" is not a
+    statement about whether the two fit.
+    """
+    verdict = _assembly_verdict(first, second)
+    destination = (
+        Path(output) if output is not None else second.curation_path.parent / "assembly.json"
+    )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "case_ids": [first.case_id, second.case_id],
+        "created_at": _now(),
+        **verdict,
+    }
+    destination.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return payload
+
+
+def _final_step(result: CurationResult) -> Path | None:
+    for record in reversed(result.attempts):
+        if record.execution.ok and record.execution.step_path:
+            return Path(record.execution.step_path)
+    return None
+
+
+def _assembly_verdict(first: CurationResult, second: CurationResult) -> dict:
+    from partcraft.assembly import assembly_check
+
+    shape_a, shape_b = _final_step(first), _final_step(second)
+    missing = [
+        result.case_id
+        for result, step in ((first, shape_a), (second, shape_b))
+        if step is None
+    ]
+    if missing:
+        return {
+            "status": "assembly_unverifiable",
+            "reason": "missing_part",
+            "detail": f"no successful attempt with a STEP file for {', '.join(missing)}",
+        }
+    if not (shape_a.is_file() and shape_b.is_file()):
+        return {
+            "status": "assembly_unverifiable",
+            "reason": "missing_step_file",
+            "detail": f"{shape_a.name} or {shape_b.name} is absent",
+        }
+
+    import cadquery as cq
+
+    from partcraft.measure import measure_solid
+
+    part_a = cq.importers.importStep(str(shape_a)).val()
+    part_b = cq.importers.importStep(str(shape_b)).val()
+    return assembly_check(part_a, part_b, measure_solid(part_a), measure_solid(part_b))
+
+
 def curate_cases(
     cases: Sequence[Case],
     teacher: Teacher,
