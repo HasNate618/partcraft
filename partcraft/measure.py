@@ -7,13 +7,18 @@ from dataclasses import asdict, dataclass
 
 import cadquery as cq
 from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Section
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
-from OCP.BRepExtrema import BRepExtrema_DistShapeShape
-from OCP.GeomAbs import GeomAbs_Cylinder
-from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
-from OCP.ShapeAnalysis import ShapeAnalysis_FreeBounds
-from OCP.TopTools import TopTools_HSequenceOfShape
+from OCP.GeomAbs import (
+    GeomAbs_BezierSurface,
+    GeomAbs_BSplineSurface,
+    GeomAbs_Cone,
+    GeomAbs_Cylinder,
+    GeomAbs_OtherSurface,
+    GeomAbs_Plane,
+    GeomAbs_Sphere,
+    GeomAbs_SurfaceOfExtrusion,
+    GeomAbs_SurfaceOfRevolution,
+    GeomAbs_Torus,
+)
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,33 @@ def _axis_line_point(
         value - projection * direction
         for value, direction in zip(center, axis, strict=True)
     )
+
+
+SURFACE_TYPES = {
+    GeomAbs_Plane: "plane",
+    GeomAbs_Cylinder: "cylinder",
+    GeomAbs_Cone: "cone",
+    GeomAbs_Sphere: "sphere",
+    GeomAbs_Torus: "torus",
+    GeomAbs_BezierSurface: "bezier",
+    GeomAbs_BSplineSurface: "bspline",
+    GeomAbs_SurfaceOfRevolution: "revolution",
+    GeomAbs_SurfaceOfExtrusion: "extrusion",
+    GeomAbs_OtherSurface: "other",
+}
+
+
+def surface_census(shape: cq.Shape) -> dict[str, int]:
+    """How many faces of each surface type.
+
+    A swept thread or a lofted fillet is a spline surface, not a cylinder, so this is how swept
+    geometry becomes visible to a deterministic check.
+    """
+    census: dict[str, int] = {}
+    for face in shape.Faces():
+        name = SURFACE_TYPES.get(BRepAdaptor_Surface(face.wrapped).GetType(), "other")
+        census[name] = census.get(name, 0) + 1
+    return dict(sorted(census.items()))
 
 
 def cylinder_inventory(shape: cq.Shape) -> list[dict]:
@@ -174,91 +206,220 @@ def hole_inventory(cylinders: list[dict]) -> list[dict]:
 # Sections are taken at these fractions along the longest axis. Three is enough to catch a
 # cylinder dressed up as a bottle and cheap enough to run on every solid.
 SECTION_FRACTIONS = (0.25, 0.5, 0.75)
-_SECTION_TOLERANCE = 1e-6
+_TESSELLATION_TOLERANCE = 0.1
+_ANGULAR_TOLERANCE = 0.2
+_KEY_QUANTUM = 1e-4
 
 
-def _plane_face(axis: str, position: float) -> object:
-    normal = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}[axis]
-    origin = tuple(component * position for component in normal)
-    plane = gp_Pln(gp_Pnt(*origin), gp_Dir(*normal))
-    return BRepBuilderAPI_MakeFace(plane, -1e4, 1e4, -1e4, 1e4).Face()
+def _mesh(solid: cq.Shape) -> tuple[list[tuple[float, float, float]], list[tuple[int, ...]]]:
+    vertices, triangles = solid.tessellate(_TESSELLATION_TOLERANCE, _ANGULAR_TOLERANCE)
+    points = [(float(vertex.x), float(vertex.y), float(vertex.z)) for vertex in vertices]
+    return points, [tuple(int(index) for index in triangle) for triangle in triangles]
 
 
-def section_wires(solid: cq.Shape, axis: str, position: float) -> list[cq.Wire]:
-    """Closed planar wires where a plane crosses the solid, as CadQuery wires."""
-    algo = BRepAlgoAPI_Section(solid.wrapped, _plane_face(axis, position), False)
-    algo.Build()
-    if not algo.IsDone():
-        return []
-    edges = TopTools_HSequenceOfShape()
-    for edge in algo.SectionEdges():
-        edges.Append(edge)
-    wires = TopTools_HSequenceOfShape()
-    ShapeAnalysis_FreeBounds.ConnectEdgesToWires_s(edges, _SECTION_TOLERANCE, False, wires)
-    return [
-        cq.Shape.cast(wires.Value(index)) for index in range(1, wires.Length() + 1)
-    ]
+def _section_segments(
+    points: list[tuple[float, float, float]],
+    triangles: list[tuple[int, ...]],
+    axis: int,
+    position: float,
+) -> list[tuple[tuple[float, float, float], tuple[float, float, float]]]:
+    """Chords where the mesh crosses a plane, one per triangle that straddles it."""
+    segments = []
+    for triangle in triangles:
+        corners = [points[index] for index in triangle]
+        distances = [corner[axis] - position for corner in corners]
+        if all(value >= 0 for value in distances) or all(value <= 0 for value in distances):
+            continue
+        crossings = []
+        for offset in range(3):
+            first, second = corners[offset], corners[(offset + 1) % 3]
+            d_first, d_second = distances[offset], distances[(offset + 1) % 3]
+            if (d_first < 0) == (d_second < 0):
+                continue
+            weight = d_first / (d_first - d_second)
+            crossings.append(
+                tuple(
+                    first[index] + weight * (second[index] - first[index]) for index in range(3)
+                )
+            )
+        if len(crossings) == 2:
+            segments.append((crossings[0], crossings[1]))
+    return segments
 
 
-def _wire_area(wire: cq.Wire) -> float:
-    try:
-        return float(cq.Face.makeFromWires(wire).Area())
-    except Exception:  # noqa: BLE001 - an open wire has no face and no area
-        return 0.0
+def _loop_area(loop: list[tuple[float, float]], axis: int) -> float:
+    """Absolute polygon area of a loop projected onto the plane perpendicular to ``axis``."""
+    axes = [index for index in range(3) if index != axis]
+    total = 0.0
+    for index, point in enumerate(loop):
+        following = loop[(index + 1) % len(loop)]
+        total += point[axes[0]] * following[axes[1]] - following[axes[0]] * point[axes[1]]
+    return abs(total) / 2
 
 
-def _wire_gap(outer: cq.Wire, inner: cq.Wire) -> float | None:
-    """Shortest distance between two section wires, or ``None`` if it cannot be measured."""
-    try:
-        extrema = BRepExtrema_DistShapeShape(outer.wrapped, inner.wrapped)
-        extrema.Perform()
-        return float(extrema.Value()) if extrema.IsDone() else None
-    except Exception:  # noqa: BLE001 - a meshing failure must not lose the section
-        return None
+def _point_to_segment(
+    point: tuple[float, float], a: tuple[float, float], b: tuple[float, float]
+) -> float:
+    ax, ay = a
+    bx, by = b
+    px, py = point
+    dx, dy = bx - ax, by - ay
+    length_squared = dx * dx + dy * dy
+    if length_squared == 0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_squared))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 
 
-def section_probe(solid: cq.Shape, axis: str, position: float) -> dict:
+def _point_in_polygon(point: tuple[float, float], polygon: list[tuple[float, float]]) -> bool:
+    """Ray casting; true when a point lies inside a closed polygon."""
+    x, y = point
+    inside = False
+    for index, (ax, ay) in enumerate(polygon):
+        bx, by = polygon[(index + 1) % len(polygon)]
+        if (ay > y) != (by > y):
+            crossing = ax + (y - ay) * (bx - ax) / (by - ay)
+            if crossing > x:
+                inside = not inside
+    return inside
+
+
+def _loop_gap(first: list[tuple[float, float]], second: list[tuple[float, float]]) -> float:
+    """Shortest distance between two closed polylines in projected coordinates."""
+    best = math.inf
+    for outer, inner in ((first, second), (second, first)):
+        for index, point in enumerate(outer):
+            following = outer[(index + 1) % len(outer)]
+            for other in inner:
+                best = min(best, _point_to_segment(other, point, following))
+    return best
+
+
+def mesh_section(
+    points: list[tuple[float, float, float]],
+    triangles: list[tuple[int, ...]],
+    axis: int,
+    position: float,
+) -> list[list[tuple[float, float, float]]]:
+    """Closed loops where a plane crosses the mesh, largest first.
+
+    Mesh sections rather than kernel sections: OCCT's boolean section takes over a minute on a
+    threaded solid and would surface as a program timeout, blaming the model for a harness cost.
+    """
+    adjacency: dict[tuple[int, int, int], list[tuple[int, int, int]]] = {}
+    for first, second in _section_segments(points, triangles, axis, position):
+        key_first = tuple(round(value / _KEY_QUANTUM) for value in first)
+        key_second = tuple(round(value / _KEY_QUANTUM) for value in second)
+        if key_first == key_second:
+            continue
+        adjacency.setdefault(key_first, []).append(key_second)
+        adjacency.setdefault(key_second, []).append(key_first)
+
+    seen: set[tuple[int, int, int]] = set()
+    loops: list[list[tuple[float, float, float]]] = []
+    for start in adjacency:
+        if start in seen:
+            continue
+        chain = [start]
+        seen.add(start)
+        previous, current = None, start
+        while True:
+            following = [node for node in adjacency[current] if node != previous]
+            if not following or following[0] == start or following[0] in seen:
+                break
+            previous, current = current, following[0]
+            chain.append(current)
+            seen.add(current)
+        if len(chain) >= 3:
+            loops.append([tuple(value * _KEY_QUANTUM for value in node) for node in chain])
+    return loops
+
+
+def section_probe(solid: cq.Shape, axis: str, position: float, mesh=None) -> dict:
     """Loops and wall thickness at one cross-section.
 
     The largest closed loop is the outer boundary; every other loop is a cavity at that height.
     A solid brick therefore reports one loop and no cavity, and a bottle reports two.
     """
-    wires = [wire for wire in section_wires(solid, axis, position) if wire.IsClosed()]
-    areas = [(_wire_area(wire), wire) for wire in wires]
-    areas.sort(key=lambda item: item[0], reverse=True)
-    outer_area, outer_wire = areas[0] if areas else (0.0, None)
+    points, triangles = mesh if mesh is not None else _mesh(solid)
+    index = {"x": 0, "y": 1, "z": 2}[axis]
+    loops = mesh_section(points, triangles, index, position)
+    areas = sorted(
+        ((_loop_area(loop, index), loop) for loop in loops),
+        key=lambda item: item[0],
+        reverse=True,
+    )
+    outer_area, outer_loop = areas[0] if areas else (0.0, [])
     inner = areas[1:]
+    axes = [axis_index for axis_index in range(3) if axis_index != index]
+    outer_flat = [(point[axes[0]], point[axes[1]]) for point in outer_loop]
+    # Only a nested loop is a cavity. A plane cutting a hollow part lengthwise produces loops
+    # side by side, and treating those as a cavity would report the plate thickness as a wall gap
+    # of hundredths of a millimetre.
+    #
+    # A void also has to be substantial: a plane through a thread catches rib cross-sections and
+    # mesh slivers of a few square millimetres, none of which is the part's inside.
+    substantial = max(0.05 * outer_area, 1.0)
+    nested = [
+        loop
+        for area, loop in inner
+        if len(loop) >= 3
+        and area >= substantial
+        and _point_in_polygon(
+            (
+                sum(point[axes[0]] for point in loop) / len(loop),
+                sum(point[axes[1]] for point in loop) / len(loop),
+            ),
+            outer_flat,
+        )
+    ]
     gaps = [
-        gap
-        for _, wire in inner
-        for gap in [_wire_gap(outer_wire, wire) if outer_wire is not None else None]
-        if gap is not None
+        _loop_gap(outer_flat, [(point[axes[0]], point[axes[1]]) for point in loop])
+        for loop in nested
     ]
     return {
         "axis": axis,
         "at_mm": round(position, 3),
         "outer_area_mm2": round(outer_area, 3),
-        "inner_loop_count": len(inner),
-        "inner_area_mm2": round(sum(area for area, _ in inner), 3),
+        "inner_loop_count": len(nested),
+        "inner_area_mm2": round(
+            sum(_loop_area(loop, index) for loop in nested), 3
+        ),
         "min_wall_mm": None if not gaps else round(min(gaps), 3),
     }
 
 
 def cavity_probe(solid: cq.Shape) -> dict:
-    """Hollowness measured on geometry: fill ratio plus cross-sections along the longest axis.
+    """Hollowness measured on geometry: fill ratio plus cross-sections along the revealing axis.
 
-    This is what separates a bottle from a solid cylinder without a reference spec: the cylinder
-    fills its bounding box and has no inner loop at any height.
+    The axis is chosen by which one shows interior structure, not by length. An upright cup is
+    wider than it is tall, and sections across its width cut through the walls and report a
+    meaningless wall; sections up its height show the bore.
     """
     bounds = solid.BoundingBox()
     lengths = {"x": float(bounds.xlen), "y": float(bounds.ylen), "z": float(bounds.zlen)}
-    axis = max(lengths, key=lambda key: lengths[key])
-    low = {"x": bounds.xmin, "y": bounds.ymin, "z": bounds.zmin}[axis]
-    length = lengths[axis]
-    sections = [
-        section_probe(solid, axis, float(low) + fraction * length)
-        for fraction in SECTION_FRACTIONS
-    ]
+    lows = {"x": float(bounds.xmin), "y": float(bounds.ymin), "z": float(bounds.zmin)}
+    mesh = _mesh(solid)
+    # Probe the longest axis first and stop as soon as it shows structure: an upright cylinder or
+    # a bracket resolves in three sections, and only a part whose length hides its cavity pays for
+    # all nine.
+    order = sorted(lengths, key=lambda key: lengths[key], reverse=True)
+    axis = order[0]
+    sections: list[dict] = []
+    for candidate in order:
+        sections = [
+            section_probe(
+                solid,
+                candidate,
+                lows[candidate] + fraction * lengths[candidate],
+                mesh=mesh,
+            )
+            for fraction in SECTION_FRACTIONS
+        ]
+        if any(section["inner_loop_count"] for section in sections):
+            axis = candidate
+            break
+        axis = candidate
     box_volume = lengths["x"] * lengths["y"] * lengths["z"]
     volume = float(solid.Volume())
     walls = [section["min_wall_mm"] for section in sections if section["min_wall_mm"]]
@@ -330,6 +491,7 @@ def measure_solid(shape: cq.Shape) -> dict:
     bounds = solid.BoundingBox()
     cylinders = cylinder_inventory(solid)
     holes = hole_inventory(cylinders)
+    surfaces = surface_census(solid)
     externals = external_inventory(cylinders)
     cavity = cavity_probe(solid)
     return {
@@ -347,6 +509,7 @@ def measure_solid(shape: cq.Shape) -> dict:
         "volume_mm3": float(solid.Volume()),
         "area_mm2": float(solid.Area()),
         "face_count": len(solid.Faces()),
+        "surface_types": surfaces,
         "cylinder_count": len(cylinders),
         "cylinders": cylinders,
         "hole_count": len(holes),
@@ -354,6 +517,7 @@ def measure_solid(shape: cq.Shape) -> dict:
         "external_count": len(externals),
         "externals": externals,
         "fill_ratio": cavity["fill_ratio"],
+        "section_axis": cavity["axis"],
         "has_cavity": cavity["has_cavity"],
         "max_inner_loops": cavity["max_inner_loops"],
         "min_wall_mm": cavity["min_wall_mm"],
