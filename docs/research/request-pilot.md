@@ -72,6 +72,39 @@ The contradiction is stated plainly (`one part only, must come apart again`) and
 sits next to the bed size. At n=2 this does not separate "not salient enough" from "does not question
 premises".
 
+## Run 3: print repair on the mechanism tier
+
+The same 8 tier-3 cases with `print_feedback` on: the teacher is shown the DfAM warning and asked to
+fix it, print readiness still does not decide the verdict. $0.30, 21,348 prompt / 686,899 completion
+tokens, 22 attempts.
+
+| | run 2 | run 3 |
+| --- | --- | --- |
+| printable | 1 of 8 | 5 of 8 |
+| geometry ok | 6 of 8 | 6 of 8 |
+
+Three of the flips are the exact trajectory this corpus exists to collect:
+
+| case | walls per attempt | outcome |
+| --- | --- | --- |
+| adaptor, screw thread | 0.30 → 0.65 → pass | thread crest thickened across two repairs |
+| bracket, sliding rail | 0.69 → pass | one repair |
+| bracket, pin hinge | truncated → 0.62 → pass | repair resumed after a truncation |
+
+The three that stayed unprintable did not fail on walls:
+
+- **living hinge** fixed its 0.35 mm wall on attempt 2 and then hit `Collapsing overhang`, then
+  `Thin fragile part`. Each repair fixed one defect and exposed the next; three attempts were not
+  enough, and nothing indicates it could not be done with more.
+- **captive pin** hit stability warnings (`Floating bridge anchors`, `Low bed adhesion`) and then a
+  **truncation at the 65,536-token ceiling** on attempt 2, costing a repair slot.
+- **snap fit** raised a kernel exception (`StdFail_NotDone`) and produced two attempts with no
+  measurable geometry.
+
+Two consequences worth carrying forward. Truncation at 65k is not rare (2 of 22 attempts here), and
+it costs a repair attempt rather than failing loudly. And a case whose defects arrive one at a time
+needs more than three attempts, or feedback that names every defect at once.
+
 ## Reading these numbers
 
 n = 22, one seed, one temperature. The distance between 18/22 and 22/22 is four cases. The mechanism
