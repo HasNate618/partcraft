@@ -166,9 +166,17 @@ def _rate(numerator: int, denominator: int) -> float | None:
 def _group(outcomes: tuple[CaseOutcome, ...]) -> dict:
     ran = [outcome for outcome in outcomes if outcome.verdict != NOT_RUN]
     printable = [outcome for outcome in ran if outcome.print_ready is True]
+    checked = [outcome for outcome in ran if outcome.prompt_checks]
     return {
         "cases": len(outcomes),
         "ran": len(ran),
+        # How many of the prompts stated something the checker could hold them to. A geometry rate
+        # over prompts that state no size is a rate over nothing.
+        "checked": len(checked),
+        "checked_geometry_ok": sum(1 for outcome in checked if outcome.geometry_ok),
+        "checked_geometry_rate": _rate(
+            sum(1 for outcome in checked if outcome.geometry_ok), len(checked)
+        ),
         "geometry_ok": sum(1 for outcome in ran if outcome.geometry_ok),
         "geometry_rate": _rate(sum(1 for outcome in ran if outcome.geometry_ok), len(ran)),
         "printable": len(printable),
@@ -210,16 +218,16 @@ def summarize(outcomes: tuple[CaseOutcome, ...]) -> dict:
 
 
 def format_summary(summary: dict) -> str:
-    lines = ["tier  ran  geometry  rate   printable  rate"]
+    lines = ["tier  ran  checked  geometry  rate   printable  rate"]
     for tier, group in summary["by_tier"].items():
         lines.append(
-            f"{tier:>4}  {group['ran']:>3}  {group['geometry_ok']:>8}  "
+            f"{tier:>4}  {group['ran']:>3}  {group['checked']:>7}  {group['geometry_ok']:>8}  "
             f"{(group['geometry_rate'] or 0) * 100:>5.1f}%  {group['printable']:>9}  "
             f"{(group['printable_rate'] or 0) * 100:>5.1f}%"
         )
     overall = summary["overall"]
     lines.append(
-        f" all  {overall['ran']:>3}  {overall['geometry_ok']:>8}  "
+        f" all  {overall['ran']:>3}  {overall['checked']:>7}  {overall['geometry_ok']:>8}  "
         f"{(overall['geometry_rate'] or 0) * 100:>5.1f}%  {overall['printable']:>9}  "
         f"{(overall['printable_rate'] or 0) * 100:>5.1f}%"
     )

@@ -243,3 +243,15 @@ def test_a_curated_run_reports_itself(tmp_path):
     assert len(outcomes) == 1
     assert summary["overall"]["ran"] == 1
     assert outcomes[0].attempts == 1
+
+
+def test_the_summary_says_how_many_prompts_could_be_checked_at_all():
+    """A geometry rate over prompts that state no size is a rate over nothing."""
+    checked = outcome_for(case(), [record(checks=("pass",), print_ready=True)], {})
+    unchecked = outcome_for(case(), [record(print_ready=True)], {})
+    summary = summarize((checked, unchecked))
+
+    assert summary["overall"]["ran"] == 2
+    assert summary["overall"]["checked"] == 1
+    assert summary["overall"]["checked_geometry_ok"] == 1
+    assert "checked" in format_summary(summary)
