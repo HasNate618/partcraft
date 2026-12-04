@@ -95,6 +95,8 @@ def test_the_specificity_mix_tracks_the_declared_weights():
 def test_an_understated_request_still_carries_one_hard_requirement():
     """Bare and partial requests must have something the harness can be wrong about."""
     for spec in sample_requests(200, seed=13):
+        if spec.expects_refusal:
+            continue
         if spec.specificity in ("partial", "bare"):
             assert len(spec.constraints) == 1
             assert spec.constraints[0] in CONSTRAINTS
@@ -150,6 +152,8 @@ def test_a_part_that_fits_something_is_sized_by_it():
     """A 145 mm tray asked to divide a 120 mm bin is a request that cannot be met."""
     checked = 0
     for spec in sample_requests(300, seed=101):
+        if spec.expects_refusal:
+            continue
         target_mm = target_millimetres(spec.target)
         if spec.dimensions is None or target_mm is None:
             continue
@@ -204,6 +208,8 @@ def test_a_part_that_spans_something_is_never_smaller_than_it():
     from partcraft.requests import SPANNING_ACTIONS
 
     for spec in sample_requests(400, seed=79):
+        if spec.expects_refusal:
+            continue
         if spec.dimensions is None or spec.action not in SPANNING_ACTIONS:
             continue
         target_mm = target_millimetres(spec.target)
@@ -258,6 +264,10 @@ def test_an_object_is_only_sampled_at_a_scale_it_exists_at():
     from partcraft.requests import OBJECT_SIZE_CLASSES
 
     for spec in sample_requests(400, seed=103):
+        # An impossible request may be impossible because it is out of scale for its object;
+        # that is the defect it is there to have.
+        if spec.expects_refusal:
+            continue
         allowed = OBJECT_SIZE_CLASSES.get(spec.object)
         if allowed is None:
             continue
@@ -274,3 +284,77 @@ def test_a_knob_is_never_sized_for_a_drawer():
 
     assert knobs
     assert all(spec.size_class == "pocket" for spec in knobs)
+
+
+def test_the_object_table_reaches_forty_five():
+    from partcraft.requests import OBJECT_ACTIONS
+
+    assert len(OBJECT_ACTIONS) == 45
+
+
+def test_sizes_are_continuous_rather_than_stepped():
+    """A grid of 5 mm made every part a round number and the corpus repeat itself."""
+    specs = sample_requests(1000, seed=211)
+    longest = [spec.dimensions[0] for spec in specs if spec.dimensions is not None]
+
+    assert len(set(longest)) > 150
+    assert sum(1 for value in longest if value % 5 == 0) < len(longest) * 0.3
+
+
+def test_proportions_follow_the_object_rather_than_one_default():
+    """A panel is flat and a closed vessel is tall; a single ratio table made both wrong."""
+    from partcraft.archetypes import classify_object
+
+    specs = sample_requests(1000, seed=223)
+    panels = [spec for spec in specs if spec.dimensions and classify_object(spec.object) == "panel"]
+    vessels = [
+        spec
+        for spec in specs
+        if spec.dimensions and classify_object(spec.object) == "vessel_closed"
+    ]
+
+    assert panels and vessels
+    for spec in panels:
+        longest, middle, shortest = spec.dimensions
+        assert shortest / middle <= 0.25, spec
+    for spec in vessels:
+        longest, middle, shortest = spec.dimensions
+        assert middle / longest <= 0.9, spec
+
+
+def test_impossible_requests_appear_at_the_declared_share():
+    from partcraft.requests import IMPOSSIBLE_SHARE
+
+    counts = coverage(sample_requests(1000, seed=227))
+
+    assert abs(counts["impossible"] / counts["total"] - IMPOSSIBLE_SHARE) < 0.02
+    assert set(counts["impossible_kinds"]) == {"contradictory", "exceeds_bed"}
+    assert all(counts["impossible_kinds"][kind] > 0 for kind in counts["impossible_kinds"])
+
+
+def test_an_impossible_request_breaks_exactly_one_thing():
+    from partcraft.requests import BED_LIMIT_MM, CONTRADICTORY_CONSTRAINTS
+
+    for spec in sample_requests(1000, seed=229):
+        if not spec.expects_refusal:
+            continue
+        if spec.impossible_kind == "contradictory":
+            # The contradiction is the defect and the only one: size follows the target as usual.
+            assert spec.constraints == CONTRADICTORY_CONSTRAINTS, spec
+        else:
+            assert spec.impossible_kind == "exceeds_bed", spec
+            size = spec.dimensions[0] if spec.dimensions else spec.rough_size
+            assert size is not None and size > BED_LIMIT_MM, spec
+
+
+def test_a_feasible_request_is_not_made_impossible_by_its_own_size():
+    """An anchored divider is legitimately longer than the bed; an unanchored part is not."""
+    from partcraft.requests import ANCHORED_ACTIONS, BED_LIMIT_MM
+
+    for spec in sample_requests(1000, seed=233):
+        if spec.expects_refusal or spec.dimensions is None:
+            continue
+        anchored = spec.action in ANCHORED_ACTIONS and target_millimetres(spec.target) is not None
+        if anchored:
+            continue
+        assert spec.dimensions[0] <= BED_LIMIT_MM, spec

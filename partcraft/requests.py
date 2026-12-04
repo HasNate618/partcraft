@@ -13,11 +13,12 @@ constraint on the sample, not a check applied afterwards.
 
 from __future__ import annotations
 
-import math
 import random
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+
+from partcraft.archetypes import classify_object
 
 # Objects and the actions they can plausibly perform.
 OBJECT_ACTIONS: dict[str, tuple[str, ...]] = {
@@ -45,6 +46,29 @@ OBJECT_ACTIONS: dict[str, tuple[str, ...]] = {
     "spindle": ("locates", "holds"),
     "jig": ("locates", "aligns"),
     "housing": ("covers", "holds"),
+    # Fittings and fasteners. These are the shapes a real request mostly contains and the ones a
+    # model gets right least often, because a bracket can be any shape and a bushing cannot.
+    "mount": ("holds", "locates"),
+    "foot": ("spaces", "locates"),
+    "stopper": ("seals", "retains"),
+    "ferrule": ("aligns", "joins"),
+    "bushing": ("aligns", "guides"),
+    "collar": ("retains", "aligns"),
+    "shim": ("spaces", "aligns"),
+    "fixture": ("locates", "holds"),
+    "sled": ("holds", "guides"),
+    "roller": ("guides", "spaces"),
+    "pulley": ("guides", "retains"),
+    "coupler": ("joins", "aligns"),
+    "nozzle": ("guides",),
+    "grille": ("covers", "divides"),
+    "caddy": ("holds", "divides"),
+    "shelf": ("holds", "divides"),
+    "grommet": ("seals", "retains"),
+    "gland": ("seals", "aligns"),
+    "wedge": ("spaces", "retains"),
+    "key": ("aligns", "retains"),
+    "ring": ("spaces", "retains"),
 }
 
 ACTIONS = tuple(sorted({action for actions in OBJECT_ACTIONS.values() for action in actions}))
@@ -251,10 +275,14 @@ OBJECT_EXCLUDED_CONSTRAINTS: dict[str, tuple[str, ...]] = {
 
 # Scale. Teacher-written prompts otherwise cluster around one default size, which is invisible
 # in the text but obvious in the geometry.
+BED_LIMIT_MM = 250
+
+# Furniture stops at the bed: a part that cannot be printed in one piece is a different request,
+# and saying so is the job of the deliberately impossible ones, not of every large bracket.
 SIZE_CLASSES: dict[str, tuple[int, int]] = {
     "pocket": (20, 80),
     "handheld": (85, 170),
-    "furniture": (175, 450),
+    "furniture": (175, BED_LIMIT_MM),
 }
 SIZE_CLASS_CEILINGS = (("pocket", 80), ("handheld", 170))
 
@@ -273,6 +301,29 @@ ANCHOR_UNDERSIZE = 0.85
 SPANNING_UNDERSIZE = 1.0
 ANCHOR_OVERSIZE = 1.15
 SIZE_CLASS_WEIGHTS = {"pocket": 0.35, "handheld": 0.45, "furniture": 0.20}
+
+# How a part's other two dimensions follow from its longest one. Buckets of 5 mm made every part
+# a round number and every bracket the same bracket; proportions make a bottle tall and a panel
+# flat, which is what the geometry judge measures against the archetype.
+ARCHETYPE_PROPORTIONS: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
+    # (middle / longest, shortest / middle)
+    "panel": ((0.45, 0.95), (0.04, 0.20)),
+    "solid": ((0.50, 1.00), (0.30, 0.95)),
+    "vessel_open": ((0.55, 1.00), (0.25, 0.80)),
+    "vessel_closed": ((0.35, 0.85), (1.00, 2.60)),
+}
+
+# A request that cannot be satisfied is part of the corpus. Without negatives, a model learns to
+# attempt anything, which is the failure mode least wanted in a design assistant.
+IMPOSSIBLE_SHARE = 0.05
+IMPOSSIBLE_KIND_WEIGHTS = {"contradictory": 0.60, "exceeds_bed": 0.40}
+# Nothing thinner than this is asked for: below 1.2 mm a wall will not print, and a request that
+# cannot be printed teaches the model a shape that cannot be made.
+PRINT_FLOOR_MM = 2
+# A request that asks for one part and for something that comes apart is unsatisfiable, and it is
+# unsatisfiable for a reason a reader can point at. The pair is fixed rather than drawn, so the
+# corpus knows exactly which invariant each impossible request breaks.
+CONTRADICTORY_CONSTRAINTS: tuple[str, str] = ("one part only", "must come apart again")
 
 # One part is the default; assemblies are the class the model fails hardest.
 # Some objects are only plausible at one scale: a knob is a pocket part, a rack is not.
@@ -301,6 +352,27 @@ OBJECT_SIZE_CLASSES: dict[str, tuple[str, ...]] = {
     "chute": ("handheld", "furniture"),
     "bracket": ("handheld", "furniture"),
     "clamp": ("handheld", "furniture"),
+    "mount": ("handheld", "furniture"),
+    "foot": ("pocket", "handheld"),
+    "stopper": ("pocket",),
+    "ferrule": ("pocket",),
+    "bushing": ("pocket",),
+    "collar": ("pocket",),
+    "shim": ("pocket",),
+    "fixture": ("handheld", "furniture"),
+    "sled": ("handheld",),
+    "roller": ("pocket",),
+    "pulley": ("pocket", "handheld"),
+    "coupler": ("pocket", "handheld"),
+    "nozzle": ("pocket",),
+    "grille": ("handheld", "furniture"),
+    "caddy": ("handheld", "furniture"),
+    "shelf": ("furniture",),
+    "grommet": ("pocket",),
+    "gland": ("pocket",),
+    "wedge": ("pocket",),
+    "key": ("pocket",),
+    "ring": ("pocket",),
 }
 
 ASSEMBLY_WEIGHTS = {"single": 0.70, "mated_pair": 0.20, "lid_and_body": 0.10}
@@ -346,6 +418,13 @@ class RequestSpec:
     requirement: str | None = field(default=None)
     material: str = field(default="PLA")
     revision: bool = field(default=False)
+    feasible: bool = field(default=True)
+    impossible_kind: str | None = field(default=None)
+
+    @property
+    def expects_refusal(self) -> bool:
+        """An impossible request is a request to say so, not to build something."""
+        return not self.feasible
 
     @property
     def key(self) -> tuple[str, ...]:
@@ -420,20 +499,64 @@ def target_millimetres(target: str) -> int | None:
 
 
 def sample_dimensions(
-    rng: random.Random, *, anchor_mm: int | None, size_class: str, spanning: bool = False
+    rng: random.Random,
+    *,
+    anchor_mm: int | None,
+    size_class: str,
+    archetype: str = "solid",
+    spanning: bool = False,
 ) -> tuple[int, int, int]:
-    """Three decreasing dimensions in 5 mm steps, anchored to the target where they must fit."""
+    """Three decreasing dimensions in whole millimetres, shaped by the archetype.
+
+    Anchored to the target where the part has to fit it. Continuous rather than stepped: a 137 mm
+    tray is a different request from a 135 mm one, and a grid of 5 mm made the corpus repeat
+    itself.
+    """
     if anchor_mm is not None:
         anchor_mm = max(anchor_mm, ANCHOR_FLOOR_MM)
         undersize = SPANNING_UNDERSIZE if spanning else ANCHOR_UNDERSIZE
-        low = math.ceil(anchor_mm * undersize / 5) * 5
-        high = max(low, math.floor(anchor_mm * ANCHOR_OVERSIZE / 5) * 5)
+        low = anchor_mm * undersize
+        high = max(low, anchor_mm * ANCHOR_OVERSIZE)
     else:
         low, high = SIZE_CLASSES[size_class]
-    longest = rng.randrange(max(20, low), high + 1, 5)
-    middle = rng.randrange(max(15, longest // 2), longest + 1, 5)
-    shortest = rng.randrange(max(10, middle // 2), middle + 1, 5)
+    longest = int(round(rng.uniform(max(20.0, low), high)))
+    middle_ratio, short_ratio = ARCHETYPE_PROPORTIONS.get(
+        archetype, ARCHETYPE_PROPORTIONS["solid"]
+    )
+    middle = int(round(longest * rng.uniform(*middle_ratio)))
+    shortest = int(round(middle * rng.uniform(*short_ratio)))
+    middle = max(1, min(middle, longest))
+    shortest = max(PRINT_FLOOR_MM, min(shortest, middle))
     return (longest, middle, shortest)
+
+
+def _impossible_kind(rng: random.Random) -> str:
+    return _weighted_choice(rng, IMPOSSIBLE_KIND_WEIGHTS)
+
+
+def _sampled_dimensions(
+    rng: random.Random,
+    *,
+    anchor_mm: int | None,
+    size_class: str,
+    archetype: str,
+    spanning: bool,
+    impossible_kind: str | None,
+) -> tuple[int, int, int]:
+    if impossible_kind == "exceeds_bed":
+        # Well past any single-piece print, so the defect is the size itself and not a judgement
+        # call about splitting the part.
+        longest = int(round(rng.uniform(BED_LIMIT_MM * 1.8, BED_LIMIT_MM * 3.0)))
+        middle = int(round(longest * rng.uniform(0.4, 0.9)))
+        shortest = int(round(middle * rng.uniform(0.05, 0.4)))
+        return (longest, max(1, middle), max(1, min(middle, shortest)))
+    return sample_dimensions(
+        rng,
+        anchor_mm=anchor_mm,
+        size_class=size_class,
+        archetype=archetype,
+        spanning=spanning,
+    )
 
 
 def _sample_one(
@@ -469,28 +592,44 @@ def _sample_one(
     allowed = allowed_constraints(chosen_object, chosen_mechanism or "none")
     constraint_count = min(2 if specificity == "full" else 1, len(allowed))
     constraints = tuple(rng.sample(list(allowed), constraint_count))
+    impossible_kind = _impossible_kind(rng) if rng.random() < IMPOSSIBLE_SHARE else None
+    if impossible_kind == "exceeds_bed" and specificity == "bare":
+        # A bare request states no size, so a size defect has nothing to attach to.
+        impossible_kind = "contradictory"
+    if impossible_kind == "contradictory":
+        banned = set(MECHANISM_EXCLUDED_CONSTRAINTS.get(chosen_mechanism or "none", ()))
+        if banned & set(CONTRADICTORY_CONSTRAINTS):
+            impossible_kind = None
+        else:
+            constraints = CONTRADICTORY_CONSTRAINTS
     anchor_mm = target_millimetres(target) if action in ANCHORED_ACTIONS else None
     allowed_classes = OBJECT_SIZE_CLASSES.get(chosen_object, tuple(SIZE_CLASSES))
     size_weights = {name.lower(): weight for name, weight in SIZE_CLASS_WEIGHTS.items()}
     size_class = _weighted_choice(
         rng, {name: size_weights[name] for name in allowed_classes}
     )
+    archetype = classify_object(chosen_object)
     dimensions: tuple[int, int, int] | None = None
     rough_size: int | None = None
     if specificity == "full":
-        dimensions = sample_dimensions(
+        dimensions = _sampled_dimensions(
             rng,
             anchor_mm=anchor_mm,
             size_class=size_class,
+            archetype=archetype,
             spanning=action in SPANNING_ACTIONS,
+            impossible_kind=impossible_kind,
         )
         size_class = size_class_of(dimensions[0])
     elif specificity == "partial":
-        low, high = SIZE_CLASSES[size_class]
-        if anchor_mm is not None:
-            low = int(max(anchor_mm, ANCHOR_FLOOR_MM) * ANCHOR_UNDERSIZE)
-            high = int(max(anchor_mm, ANCHOR_FLOOR_MM) * ANCHOR_OVERSIZE)
-        rough_size = rng.randrange(max(20, low), high + 1, 5)
+        if impossible_kind == "exceeds_bed":
+            rough_size = int(round(rng.uniform(BED_LIMIT_MM * 1.05, BED_LIMIT_MM * 1.6)))
+        else:
+            low, high = SIZE_CLASSES[size_class]
+            if anchor_mm is not None:
+                low = int(max(anchor_mm, ANCHOR_FLOOR_MM) * ANCHOR_UNDERSIZE)
+                high = int(max(anchor_mm, ANCHOR_FLOOR_MM) * ANCHOR_OVERSIZE)
+            rough_size = int(round(rng.uniform(max(20.0, low), high)))
     return RequestSpec(
         object=chosen_object,
         action=action,
@@ -511,6 +650,8 @@ def _sample_one(
         ),
         material=_weighted_choice(rng, MATERIAL_WEIGHTS),
         revision=rng.random() < REVISION_SHARE,
+        feasible=impossible_kind is None,
+        impossible_kind=impossible_kind,
     )
 
 
@@ -597,4 +738,16 @@ def coverage(specs: Iterable[RequestSpec]) -> dict[str, object]:
             name: sum(1 for spec in specs if spec.size_class == name) for name in SIZE_CLASSES
         },
         "constraints": len({item for spec in specs for item in spec.constraints}),
+        "impossible": sum(1 for spec in specs if spec.expects_refusal),
+        "impossible_kinds": {
+            kind: sum(1 for spec in specs if spec.impossible_kind == kind)
+            for kind in IMPOSSIBLE_KIND_WEIGHTS
+        },
+        "archetypes": {
+            name: sum(1 for spec in specs if classify_object(spec.object) == name)
+            for name in ARCHETYPE_PROPORTIONS
+        },
+        "distinct_longest_mm": len(
+            {spec.dimensions[0] for spec in specs if spec.dimensions is not None}
+        ),
     }
