@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from partcraft.specs import PartSpec
+from partcraft.units import parse_measurements
 
 UserPolicy = Literal["cooperative", "evasive", "vague_units", "wrong_dimension"]
 
@@ -302,17 +303,23 @@ def simulate_user(spec: Holder, policy: str, rng: random.Random) -> SimulatedUse
 
 
 def _mentions_from_answer(answer: str, label: str | None) -> tuple[NumberMention, ...]:
+    """Record what the user said in canonical millimetres.
+
+    An inch answer is converted rather than dropped, because "3/8 inch" and 9.525 mm are the same
+    claim and the corpus needs one number. A number with no unit at all stays unitless: it cannot
+    be counted as a stated dimension, since nobody knows which unit it was.
+    """
     if answer.startswith(CLARIFICATION_PREFIX):
         return ()
-    mentions = []
-    for token in answer.replace(",", " ").split():
-        try:
-            value = float(token)
-        except ValueError:
-            continue
-        unit = "mm" if "mm" in answer.lower() else None
-        mentions.append(NumberMention(value=value, unit=unit, origin="user_typed", label=label))
-    return tuple(mentions)
+    return tuple(
+        NumberMention(
+            value=round(measurement.value_mm, 4),
+            unit="mm" if measurement.unit is not None else None,
+            origin="user_typed",
+            label=label,
+        )
+        for measurement in parse_measurements(answer)
+    )
 
 
 def _typed_values(transcript: Transcript) -> dict[str, float]:
