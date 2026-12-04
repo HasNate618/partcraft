@@ -101,9 +101,16 @@ The three that stayed unprintable did not fail on walls:
 - **snap fit** raised a kernel exception (`StdFail_NotDone`) and produced two attempts with no
   measurable geometry.
 
-Two consequences worth carrying forward. Truncation at 65k is not rare (2 of 22 attempts here), and
-it costs a repair attempt rather than failing loudly. And a case whose defects arrive one at a time
-needs more than three attempts, or feedback that names every defect at once.
+Two consequences worth carrying forward, both now fixed in the loop.
+
+Truncation at 65k is not rare (2 of 22 attempts here) and it was spending a repair attempt. It now
+gets the attempt back, with two truncation retries allowed per case before the case is called a
+runaway (`MAX_TRUNCATION_RETRIES`).
+
+A case whose defects arrive one at a time was told about one defect per attempt. The repair packet
+now lists the defects from every earlier attempt and says to fix them in one program. A living hinge
+that thickened its wall and then collapsed an overhang now hears about both on the attempt that
+follows.
 
 ## Reading these numbers
 

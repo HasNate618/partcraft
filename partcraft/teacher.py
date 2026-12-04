@@ -241,6 +241,17 @@ def format_feedback(feedback: dict) -> str:
             "requested design must not be shrunk to fit the build volume; correct the "
             "geometry while preserving every requested dimension and feature.",
         ]
+        earlier = feedback.get("earlier_attempts") or []
+        if earlier:
+            lines.append("Defects from earlier attempts on this request, so they are not traded:")
+            for item in earlier:
+                lines.append(
+                    f"- attempt {item.get('attempt')}: "
+                    f"{'; '.join(str(defect) for defect in item.get('defects') or [])}"
+                )
+            lines.append(
+                "Correct every defect in this list in one program, not one per attempt."
+            )
     elif kind == "truncated":
         lines = [
             "Your previous reply was cut off at the completion token limit, before the code "

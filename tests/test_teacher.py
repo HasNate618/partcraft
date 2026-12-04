@@ -676,3 +676,34 @@ def test_with_session_pins_one_conversation_without_changing_anything_else():
 def test_an_over_long_session_id_is_refused_rather_than_silently_ungrouped():
     with pytest.raises(ValueError, match="session_id"):
         teacher.TeacherConfig(endpoint="http://x/v1", model="m", session_id="s" * 256)
+
+
+def test_a_print_repair_carries_the_defects_from_earlier_attempts():
+    """A defect traded for another defect is a defect still there."""
+    packet = {
+        "kind": "print_warning",
+        "hard_warnings": ["minimum measured wall 0.62 mm is below 0.8 mm"],
+        "stability_warnings": ["Collapsing overhang"],
+        "earlier_attempts": [
+            {"attempt": 1, "defects": ["minimum measured wall 0.30 mm is below 0.8 mm"]},
+            {"attempt": 2, "defects": ["PrusaSlicer stability: Thin fragile part"]},
+        ],
+    }
+
+    rendered = format_feedback(packet)
+
+    assert "attempt 1: minimum measured wall 0.30 mm" in rendered
+    assert "attempt 2: PrusaSlicer stability: Thin fragile part" in rendered
+    assert "one program, not one per attempt" in rendered
+
+
+def test_a_repair_without_history_says_nothing_about_history():
+    packet = {
+        "kind": "print_warning",
+        "hard_warnings": ["minimum measured wall 0.62 mm is below 0.8 mm"],
+        "stability_warnings": [],
+    }
+
+    rendered = format_feedback(packet)
+
+    assert "earlier attempts" not in rendered

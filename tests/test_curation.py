@@ -13,6 +13,7 @@ import pytest
 
 from partcraft.contract import extract_program
 from partcraft.curation import (
+    MAX_TRUNCATION_RETRIES,
     AttemptRecord,
     _feedback_for,
     curate_case,
@@ -117,6 +118,8 @@ class ScriptedTeacher:
         self.calls = 0
         self.requests: list[dict] = []
 
+    finish_reasons: dict[int, str] = {}
+
     def complete(self, prompt: str, feedback: dict | None, program: str | None = None):
         self.requests.append({"prompt": prompt, "feedback": feedback, "program": program})
         index = self.calls
@@ -130,7 +133,7 @@ class ScriptedTeacher:
             content=item,
             usage={"prompt_tokens": 10, "completion_tokens": 20},
             latency_s=0.01,
-            finish_reason="stop",
+            finish_reason=self.finish_reasons.get(self.calls, "stop"),
             seed_sent=True,
         )
 
@@ -1000,19 +1003,10 @@ def test_a_part_bigger_than_the_bed_is_not_called_a_mesh_defect(tmp_path):
     assert teacher.calls == 1
 
 
-THIN_WALL_PROGRAM = """```python
-import cadquery as cq
-
-result = cq.Workplane("XY").box(40, 25, 0.4)
-```
-"""
-
-
-def test_print_feedback_repairs_a_wall_without_gating_on_it(tmp_path):
-    """A 0.4 mm wall is worth a repair packet, not worth failing correct geometry."""
-    teacher = _SessionTeacher([THIN_WALL_PROGRAM, plate_program(thickness=4.0)])
+def print_feedback_case() -> Case:
+    """A plain case that asks for print repair without gating the verdict on it."""
     case = make_case()
-    case = type(case)(
+    return type(case)(
         case_id=case.case_id,
         split=case.split,
         tier=case.tier,
@@ -1024,10 +1018,76 @@ def test_print_feedback_repairs_a_wall_without_gating_on_it(tmp_path):
         print_feedback=True,
     )
 
-    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=2)
+
+THIN_WALL_PROGRAM = """```python
+import cadquery as cq
+
+result = cq.Workplane("XY").box(40, 25, 0.4)
+```
+"""
+
+
+def test_print_feedback_repairs_a_wall_without_gating_on_it(tmp_path):
+    """A 0.4 mm wall is worth a repair packet, not worth failing correct geometry."""
+    teacher = _SessionTeacher([THIN_WALL_PROGRAM, plate_program(thickness=4.0)])
+
+    result = curate_case(print_feedback_case(), teacher, results_dir=tmp_path, max_attempts=2)
 
     assert teacher.calls == 2
     assert result.attempts[1].feedback["kind"] == "print_warning"
     assert "0.40 mm" in result.attempts[1].feedback["hard_warnings"][0]
     assert result.status == "success"
     assert result.attempts[-1].print_verdict["print_ready"] is True
+
+
+def test_a_truncated_reply_does_not_spend_a_repair_attempt(tmp_path):
+    """Being cut off at the token ceiling says nothing about whether the model can do the job."""
+    cut_off = "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(40, 25, "
+    teacher = _SessionTeacher([cut_off, plate_program(thickness=4.0)])
+    teacher.finish_reasons = {1: "length"}
+    case = make_case()
+    case = type(case)(
+        case_id=case.case_id,
+        split=case.split,
+        tier=case.tier,
+        family=case.family,
+        assertable=case.assertable,
+        spec=case.spec,
+        prompt=case.prompt,
+        print_intent=False,
+        print_feedback=False,
+    )
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=1)
+
+    assert teacher.calls == 2
+    assert result.attempts[0].error["code"] == "truncated"
+    assert result.attempts[1].error is None
+
+
+def test_truncation_retries_are_capped(tmp_path):
+    """Two runaway replies and the case is spending money on a runaway, not on a repair."""
+    cut_off = "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(40, 25, "
+    teacher = _SessionTeacher([cut_off] * 6)
+    teacher.finish_reasons = {index: "length" for index in range(1, 7)}
+
+    result = curate_case(make_case(), teacher, results_dir=tmp_path, max_attempts=3)
+
+    assert teacher.calls == 1 + MAX_TRUNCATION_RETRIES
+    assert result.status == "failed"
+    assert result.attempts[-1].error["code"] == "truncated"
+
+
+def test_a_repair_names_the_defects_from_every_earlier_attempt(tmp_path):
+    """A living hinge thickened its wall, collapsed an overhang, and ran out of attempts."""
+    teacher = _SessionTeacher([THIN_WALL_PROGRAM, THIN_WALL_PROGRAM, plate_program(thickness=4.0)])
+
+    curate_case(print_feedback_case(), teacher, results_dir=tmp_path, max_attempts=3)
+
+    third = teacher.requests[2]["feedback"]
+    assert third["kind"] == "print_warning"
+    assert third["earlier_attempts"]
+    assert "0.40 mm" in " ".join(third["earlier_attempts"][0]["defects"])
+    rendered = format_feedback(third)
+    assert "earlier attempts" in rendered
+    assert "one program, not one per attempt" in rendered

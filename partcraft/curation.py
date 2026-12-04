@@ -68,6 +68,10 @@ REPAIRABLE_EXECUTION_ERRORS = frozenset(RETRYABLE) | {"contract_violation"}
 # model has seen is not an eval case, and the leak is undetectable after the fact.
 CURATABLE_SPLITS = frozenset({"dev", "train"})
 
+# A truncated reply is retried without spending a repair attempt, but not for ever: a model that
+# emits 65k tokens twice is not going to finish the third time either.
+MAX_TRUNCATION_RETRIES = 2
+
 _TRACE_FRAME = re.compile(r'File "([^"]+)", line (\d+)')
 _TEACHER_FIELDS = (
     "model",
@@ -267,12 +271,47 @@ def _spec_feedback(spec_check: SpecCheck) -> dict:
     }
 
 
-def _print_feedback(verdict: dict) -> dict:
-    return {
+def _attempt_defects(record: AttemptRecord) -> list[str]:
+    """Every printing defect this attempt showed, hard and stability alike."""
+    verdict = record.print_verdict
+    if not isinstance(verdict, dict):
+        return []
+    warnings = list(verdict.get("hard_warnings") or [])
+    warnings += list(verdict.get("stability_warnings") or [])
+    return [str(warning) for warning in warnings]
+
+
+def _earlier_defects(attempts: Sequence[AttemptRecord]) -> list[dict]:
+    """Defects from every earlier attempt, so a repair fixes all of them at once.
+
+    A living hinge that thickened its wall and then collapsed an overhang was told about the wall
+    and nothing else, spent its second attempt on the overhang, and ran out on the third. Naming
+    the history turns three attempts spent discovering defects into one attempt fixing them.
+    """
+    seen: list[dict] = []
+    for record in attempts:
+        defects = _attempt_defects(record)
+        error = record.error or {}
+        if error.get("code"):
+            defects = [*defects, f"{error['code']}: {str(error.get('message', ''))[:120]}"]
+        if defects:
+            seen.append({"attempt": record.attempt, "defects": defects})
+    return seen
+
+
+def _is_truncated(record: AttemptRecord) -> bool:
+    return (record.error or {}).get("code") == "truncated"
+
+
+def _print_feedback(verdict: dict, earlier: Sequence[dict] = ()) -> dict:
+    packet = {
         "kind": "print_warning",
         "hard_warnings": list(verdict.get("hard_warnings") or []),
         "stability_warnings": list(verdict.get("stability_warnings") or []),
     }
+    if earlier:
+        packet["earlier_attempts"] = [dict(item) for item in earlier]
+    return packet
 
 
 def _print_repair_declared(case: Case) -> bool:
@@ -302,6 +341,7 @@ def _feedback_for(
     *,
     can_retry: bool,
     visual_critic: VisualCritic,
+    earlier: Sequence[AttemptRecord] = (),
 ) -> dict | None:
     """Select the next repair packet, or ``None`` when the loop should stop."""
     if _refusal_is_the_answer(record):
@@ -335,7 +375,7 @@ def _feedback_for(
         and record.print_verdict is not None
         and record.print_verdict.get("print_ready") is False
     ):
-        return _print_feedback(record.print_verdict)
+        return _print_feedback(record.print_verdict, _earlier_defects(earlier))
     if can_retry and visual_critic is not None and execution.stl_path:
         critique = visual_critic(case, execution.to_dict(), Path(execution.stl_path))
         if critique:
@@ -760,17 +800,20 @@ def curate_case(
     complete = False
     try:
         attempt_number = len(attempts) + 1
+        spent = sum(1 for record in attempts if not _is_truncated(record))
+        truncations = sum(1 for record in attempts if _is_truncated(record))
         next_feedback = (
             _feedback_for(
                 case,
                 attempts[-1],
-                can_retry=len(attempts) < max_attempts,
+                can_retry=spent < max_attempts,
                 visual_critic=visual_critic,
+                earlier=attempts[:-1],
             )
             if attempts
             else None
         )
-        while attempt_number <= max_attempts:
+        while True:
             started_at = _now()
             try:
                 response = teacher.complete(
@@ -812,17 +855,30 @@ def curate_case(
                     case_dir=case_dir,
                 ),
             )
+            spent += 0 if _is_truncated(record) else 1
             next_feedback = _feedback_for(
                 case,
                 record,
-                can_retry=attempt_number < max_attempts,
+                can_retry=spent < max_attempts,
                 visual_critic=visual_critic,
+                earlier=attempts[:-1],
             )
             if next_feedback is None:
                 status = _attempt_outcome(case, record)
                 stop_reason = "success" if status == "success" else "non_retryable_error"
                 break
-            if attempt_number >= max_attempts:
+            if _is_truncated(record):
+                # A reply cut off at the token ceiling says nothing about whether the model can do
+                # the job, so it gets its attempt back. Two such retries and the case is spending
+                # money on a runaway, not on a repair.
+                truncations += 1
+                if truncations > MAX_TRUNCATION_RETRIES:
+                    status = _attempt_outcome(case, record)
+                    stop_reason = "attempts_exhausted"
+                    break
+                attempt_number += 1
+                continue
+            if spent >= max_attempts:
                 status = _attempt_outcome(case, record)
                 if status == "success" and next_feedback is not None:
                     # A repair was still owed when the budget ran out: the case did not pass,
@@ -831,13 +887,6 @@ def curate_case(
                 stop_reason = "success" if status == "success" else "attempts_exhausted"
                 break
             attempt_number += 1
-        else:
-            if attempts:
-                status = _attempt_outcome(case, attempts[-1])
-                stop_reason = "success" if status == "success" else "attempts_exhausted"
-            elif transport_error is None:
-                status = "failed"
-                stop_reason = "non_retryable_error"
     finally:
         interrupted = status == "running"
         final_status = "failed" if interrupted else status
