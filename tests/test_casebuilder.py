@@ -178,3 +178,11 @@ def test_a_slot_is_named_for_the_request_that_asked_for_it():
         assert case.request is not None
         slot = slots_for((case,))[0]
         assert f"{{{{image:{slot.slot}}}}}" in case.prompt
+
+
+def test_printability_is_a_metric_not_a_gate():
+    """A right part that will not print is evidence about the printer; failing the case hides it."""
+    case = build_case(_specs()[0])
+
+    assert case.print_intent is False
+    assert build_cases(_specs(count=20))[0].print_intent is False

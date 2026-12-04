@@ -42,8 +42,13 @@ def case_id_for(spec: RequestSpec, prompt: str) -> str:
     return f"req-{digest}"
 
 
-def build_case(spec: RequestSpec, *, split: str = "train", print_intent: bool = True) -> Case:
-    """One case: the rendered request, its provenance, and the tier it belongs to."""
+def build_case(spec: RequestSpec, *, split: str = "train", print_intent: bool = False) -> Case:
+    """One case: the rendered request, its provenance, and the tier it belongs to.
+
+    Printability is recorded on every attempt either way, so it is a metric here rather than a
+    gate: a part that is right and does not print is evidence about the printer, not about the
+    model, and failing the case for it would hide the geometry that was correct.
+    """
     prompt = render_request(spec)
     return Case(
         case_id=case_id_for(spec, prompt),
@@ -59,7 +64,7 @@ def build_case(spec: RequestSpec, *, split: str = "train", print_intent: bool = 
 
 
 def build_cases(
-    specs: list[RequestSpec], *, split: str = "train", print_intent: bool = True
+    specs: list[RequestSpec], *, split: str = "train", print_intent: bool = False
 ) -> tuple[Case, ...]:
     """Build the cases these specifications describe, skipping revisions.
 
