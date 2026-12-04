@@ -16,7 +16,7 @@ from __future__ import annotations
 import random
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 
 from partcraft.archetypes import classify_object
 
@@ -420,6 +420,22 @@ class RequestSpec:
     revision: bool = field(default=False)
     feasible: bool = field(default=True)
     impossible_kind: str | None = field(default=None)
+
+    @classmethod
+    def from_dict(cls, data: dict) -> RequestSpec:
+        """Rebuild one specification from its JSON form.
+
+        Written out explicitly rather than splatted, so a field added later with a default
+        still loads an older file instead of raising on the key it never had.
+        """
+        sequence_fields = {"constraints", "dimensions"}
+        values = {}
+        for item in fields(cls):
+            if item.name not in data:
+                continue
+            value = data[item.name]
+            values[item.name] = tuple(value) if item.name in sequence_fields and value else value
+        return cls(**values)
 
     @property
     def expects_refusal(self) -> bool:

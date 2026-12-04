@@ -37,6 +37,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from partcraft.checking import check_spec
+from partcraft.requests import RequestSpec
 from partcraft.sampler import sample_spec
 from partcraft.specs import PartSpec
 from partcraft.verbalizer import verbalize
@@ -79,6 +80,10 @@ class Case:
     spec: PartSpec | None
     prompt: str
     print_intent: bool = False
+    # The sampled request this prompt was rendered from, when it came from the corpus rather
+    # than from a hand-authored spec. Kept so the object, archetype, mechanism and expected
+    # refusal survive into scoring: the prompt alone cannot tell a bracket from a bushing.
+    request: RequestSpec | None = None
 
 
 def case_from_spec(
@@ -125,6 +130,11 @@ def load_cases(path: Path) -> tuple[Case, ...]:
                     spec=None if spec_data is None else PartSpec.from_dict(spec_data),
                     prompt=data["prompt"],
                     print_intent=bool(data.get("print_intent", False)),
+                    request=(
+                        None
+                        if data.get("request") is None
+                        else RequestSpec.from_dict(data["request"])
+                    ),
                 )
             )
         except KeyError as exc:
@@ -134,8 +144,13 @@ def load_cases(path: Path) -> tuple[Case, ...]:
     return tuple(cases)
 
 
-def validate_cases(cases: Sequence[Case]) -> None:
-    """Reject ids, splits, families, tiers, or spec/prompt shapes a case bank cannot have."""
+def validate_cases(cases: Sequence[Case], *, splits: Sequence[str] = SPLITS) -> None:
+    """Reject ids, splits, families, tiers, or spec/prompt shapes a case bank cannot have.
+
+    ``splits`` is a parameter because the curated corpus is built from ``train`` cases, which the
+    frozen evaluation bank has no business containing. Widening the module default would let a
+    train case into the bank that is supposed to stay untouched.
+    """
     seen: set[str] = set()
     for case in cases:
         if not isinstance(case.case_id, str) or not case.case_id.strip():
@@ -143,9 +158,9 @@ def validate_cases(cases: Sequence[Case]) -> None:
         if case.case_id in seen:
             raise ValueError(f"case_id must be unique: {case.case_id!r}")
         seen.add(case.case_id)
-        if case.split not in SPLITS:
+        if case.split not in splits:
             raise ValueError(
-                f"{case.case_id}: unsupported split {case.split!r}; expected one of {SPLITS}"
+                f"{case.case_id}: unsupported split {case.split!r}; expected one of {tuple(splits)}"
             )
         if case.tier not in TIERS:
             raise ValueError(
@@ -160,6 +175,13 @@ def validate_cases(cases: Sequence[Case]) -> None:
             raise ValueError(f"{case.case_id}: prompt must be a non-empty string")
         if case.spec is not None and not isinstance(case.spec, PartSpec):
             raise ValueError(f"{case.case_id}: spec must be a PartSpec or None")
+        if case.request is not None:
+            if not isinstance(case.request, RequestSpec):
+                raise ValueError(f"{case.case_id}: request must be a RequestSpec or None")
+            if case.assertable or case.family != "open_ended":
+                raise ValueError(
+                    f"{case.case_id}: a sampled request is an open-ended, non-assertable case"
+                )
         if "servo" in case.family.lower() or "servo" in case.case_id.lower():
             raise ValueError(f"{case.case_id}: servo cases are harness-only")
         if "servo" in case.prompt.lower():

@@ -19,6 +19,7 @@ Two rules shape the output.
 
 from __future__ import annotations
 
+import hashlib
 import re
 
 from partcraft.requests import BED_LIMIT_MM, RequestSpec
@@ -39,6 +40,17 @@ _SLOT_SENTENCES = {
     "existing_part": "I've attached a photo of the part I'm matching.",
     "finished_part": "I've attached a photo of roughly how it should look.",
 }
+
+
+def slot_id_for(spec: RequestSpec) -> str:
+    """A slot id unique to this request, because many requests ask for "a photo of the problem".
+
+    Derived from the specification rather than the rendered text: the text contains the id, so
+    hashing the text to find the id would be circular.
+    """
+    digest = hashlib.sha256(repr(spec.key).encode()).hexdigest()[:8]
+    base = re.sub(r"[^a-z0-9]+", "-", spec.object.lower()).strip("-")
+    return f"{base}-{digest}-{spec.slot_kind}"
 
 
 def _article(word: str) -> str:
@@ -118,7 +130,7 @@ def _attachment(spec: RequestSpec) -> str:
     if not spec.slot_kind or spec.slot_kind == "none":
         return ""
     sentence = _SLOT_SENTENCES.get(spec.slot_kind, "")
-    return f"{{{{image:{spec.slot_kind}}}}} {sentence}".strip()
+    return f"{{{{image:{slot_id_for(spec)}}}}} {sentence}".strip()
 
 
 def _refusal_reason(spec: RequestSpec) -> str | None:
@@ -170,7 +182,9 @@ def _audit(prompt: str, spec: RequestSpec) -> str:
         _numbers(" ".join((spec.target, *spec.constraints, spec.requirement or "")))
     )
     allowed.update(_numbers(_BED_TEXT))
-    stray = [number for number in _numbers(prompt) if number not in allowed]
+    # A slot placeholder is an attachment, not a claim: its digest is full of digits.
+    body = re.sub(r"\{\{image:[^}]+\}\}", " ", prompt)
+    stray = [number for number in _numbers(body) if number not in allowed]
     if stray:
         raise ValueError(f"prompt states numbers the specification does not: {stray}")
     return prompt

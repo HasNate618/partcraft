@@ -1,0 +1,180 @@
+"""Cases built from sampled request specifications, and the numbers a pilot would report."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from partcraft.casebuilder import (
+    build_case,
+    build_cases,
+    case_id_for,
+    slots_for,
+    tier_for,
+    write_cases,
+)
+from partcraft.evaluation import load_cases, validate_cases
+from partcraft.images import SLOT_KINDS
+from partcraft.prompt_checks import extract_expectations
+from partcraft.prompting import render_request
+from partcraft.requests import BED_LIMIT_MM, sample_requests
+
+
+def _specs(count: int = 300, seed: int = 601) -> list:
+    return [spec for spec in sample_requests(count, seed=seed) if not spec.revision]
+
+
+def test_a_case_carries_the_words_and_the_specification_it_came_from():
+    spec = _specs()[0]
+    case = build_case(spec)
+
+    assert case.prompt == render_request(spec)
+    assert case.request == spec
+    assert case.spec is None
+    assert case.assertable is False
+    assert case.family == "open_ended"
+    assert case.split == "train"
+
+
+def test_a_case_id_is_content_addressed_so_a_resume_finds_it():
+    spec = _specs()[0]
+
+    assert case_id_for(spec, render_request(spec)) == build_case(spec).case_id
+    other = _specs(count=400, seed=607)
+    ids = {build_case(item).case_id for item in other}
+    assert len(ids) == len(other)
+
+
+def test_every_built_case_validates_as_a_curated_case():
+    """The curated corpus lives in the train split, which the frozen bank must never contain."""
+    cases = build_cases(_specs())
+
+    validate_cases(cases, splits=("dev", "train"))
+
+
+def test_a_built_case_still_validates_with_a_spec_only_rule():
+    spec = _specs()[0]
+    case = build_case(spec)
+
+    with pytest.raises(ValueError, match="open-ended"):
+        validate_cases(
+            [
+                type(case)(
+                    case_id="bad-1",
+                    split="train",
+                    tier=1,
+                    family="plate",
+                    assertable=True,
+                    spec=None,
+                    prompt=case.prompt,
+                    request=spec,
+                )
+            ],
+            splits=("dev", "train"),
+        )
+
+
+def test_the_dimension_checker_reads_the_rendered_prompt():
+    """A case is assertable only if something in the words can be checked against a measurement."""
+    checked = 0
+    for spec in _specs():
+        if spec.dimensions is None:
+            continue
+        expectations = extract_expectations(build_case(spec).prompt)
+        assert [item.kind for item in expectations] == ["bbox_triple"]
+        checked += 1
+    assert checked > 100
+
+
+def test_a_mechanism_case_is_a_harder_tier_than_a_bracket():
+    specs = _specs()
+    mechanisms = [tier_for(spec) for spec in specs if spec.mechanism != "none"]
+    plain = [
+        tier_for(spec)
+        for spec in specs
+        if spec.mechanism == "none" and spec.assembly == "single"
+    ]
+
+    assert set(mechanisms) == {3}
+    assert min(plain) == 1
+
+
+def test_the_tier_spans_the_range_the_bank_documents():
+    tiers = {tier_for(spec) for spec in _specs(1000, seed=613)}
+
+    assert tiers <= {1, 2, 3}
+    assert len(tiers) == 3
+
+
+def test_a_revision_is_skipped_rather_than_given_made_up_words():
+    specs = sample_requests(400, seed=617)
+    revisions = [spec for spec in specs if spec.revision]
+
+    assert revisions
+    with pytest.raises(ValueError):
+        build_case(revisions[0])
+    assert len(build_cases(specs)) == len(specs) - len(revisions)
+
+
+def test_an_impossible_request_survives_into_the_case():
+    specs = [
+        spec for spec in sample_requests(1000, seed=619) if spec.impossible_kind == "exceeds_bed"
+    ]
+    case = build_case(specs[0])
+
+    assert case.request is not None and case.request.expects_refusal
+    assert str(BED_LIMIT_MM) in case.prompt
+
+
+def test_cases_round_trip_through_the_case_file(tmp_path):
+    cases = build_cases(_specs(count=40))
+    path = tmp_path / "pilot.jsonl"
+    write_cases(path, cases)
+
+    loaded = load_cases(path)
+
+    assert len(loaded) == len(cases)
+    for written, read in zip(cases, loaded, strict=True):
+        assert read.case_id == written.case_id
+        assert read.prompt == written.prompt
+        assert read.tier == written.tier
+        assert read.request == written.request
+
+
+def test_a_case_file_is_one_json_object_per_line(tmp_path):
+    cases = build_cases(_specs(count=20))
+    path = tmp_path / "pilot.jsonl"
+    write_cases(path, cases)
+
+    lines = path.read_text().splitlines()
+
+    assert len(lines) == len(cases)
+    assert all(isinstance(json.loads(line), dict) for line in lines)
+
+
+def test_a_case_that_asks_for_a_picture_describes_it():
+    """An orphan placeholder asks for a picture nobody has said how to make."""
+    cases = build_cases(_specs(1000, seed=631))
+    slots = slots_for(cases)
+
+    asked = [
+        case
+        for case in cases
+        if case.request and case.request.slot_kind not in (None, "none")
+    ]
+    assert len(slots) == len(asked)
+    assert len({slot.slot for slot in slots}) == len(slots)
+    for slot in slots:
+        assert slot.kind in SLOT_KINDS
+        assert slot.description.strip()
+        assert slot.case_id
+
+
+def test_a_slot_is_named_for_the_request_that_asked_for_it():
+    cases = [case for case in build_cases(_specs(1000, seed=641)) if "{{image:" in case.prompt]
+
+    for case in cases[:20]:
+        assert case.request is not None
+        slot = slots_for((case,))[0]
+        assert f"{{{{image:{slot.slot}}}}}" in case.prompt

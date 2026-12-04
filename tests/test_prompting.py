@@ -8,7 +8,7 @@ import pytest
 
 from partcraft.images import extract_slots
 from partcraft.prompt_checks import extract_expectations
-from partcraft.prompting import _BED_TEXT, render_request, render_requests
+from partcraft.prompting import _BED_TEXT, render_request, render_requests, slot_id_for
 from partcraft.requests import BED_LIMIT_MM, sample_requests
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -81,7 +81,8 @@ def test_the_prompt_states_nothing_the_specification_did_not():
             )
         )
         allowed = set(_NUMBER.findall(source))
-        assert set(_NUMBER.findall(prompt)) <= allowed, prompt
+        body = re.sub(r"\{\{image:[^}]+\}\}", " ", prompt)
+        assert set(_NUMBER.findall(body)) <= allowed, prompt
 
 
 def test_the_printer_bed_is_never_written_as_a_part_envelope():
@@ -127,7 +128,8 @@ def test_an_image_slot_survives_into_the_prompt():
             assert extract_slots(prompt) == ()
             continue
         slots += 1
-        assert extract_slots(prompt) == (spec.slot_kind,)
+        assert extract_slots(prompt) == (slot_id_for(spec),)
+        assert slot_id_for(spec).endswith(spec.slot_kind)
     assert slots > 50
 
 

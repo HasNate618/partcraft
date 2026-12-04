@@ -1047,7 +1047,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     cases = load_cases(args.cases)
-    validate_cases(cases)
+    validate_cases(cases, splits=tuple(sorted(CURATABLE_SPLITS)))
     teacher = TeacherClient(
         TeacherConfig(
             endpoint=args.endpoint,

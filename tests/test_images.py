@@ -103,7 +103,11 @@ def test_assets_are_verified_against_their_recorded_hash(tmp_path: Path):
 def test_every_slot_a_case_asks_for_is_described_in_the_manifest():
     """An orphan placeholder is a request for a picture nobody has said how to make."""
     root = Path(__file__).resolve().parents[1]
-    described = {slot.slot for slot in load_slots(root / "data/manifests/image-slots.jsonl")}
+    described = {
+        slot.slot
+        for manifest in (root / "data/manifests").glob("*image-slots*.jsonl")
+        for slot in load_slots(manifest)
+    }
     asked: set[str] = set()
     for case_file in (root / "data/cases").glob("*.jsonl"):
         for line in case_file.read_text().splitlines():
