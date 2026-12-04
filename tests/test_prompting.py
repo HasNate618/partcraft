@@ -1,0 +1,147 @@
+"""The words a user would type, derived from a sampled specification."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from partcraft.images import extract_slots
+from partcraft.prompt_checks import extract_expectations
+from partcraft.prompting import _BED_TEXT, render_request, render_requests
+from partcraft.requests import BED_LIMIT_MM, sample_requests
+
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+
+
+def _specs(count: int = 300, seed: int = 401, *, revision: bool = False) -> list:
+    return [spec for spec in sample_requests(count, seed=seed) if spec.revision == revision]
+
+
+def test_every_specification_renders():
+    specs = _specs()
+
+    assert len(render_requests(specs)) == len(specs)
+
+
+def test_a_revision_is_refused_rather_than_guessed():
+    """A revision spec records no change, so any wording would be this module inventing one."""
+    revisions = _specs(revision=True)
+
+    assert revisions
+    with pytest.raises(ValueError, match="revision"):
+        render_request(revisions[0])
+
+
+def test_a_full_request_states_its_envelope_and_the_checker_reads_it():
+    for spec in _specs():
+        if spec.dimensions is None:
+            continue
+        prompt = render_request(spec)
+        triples = [
+            expectation
+            for expectation in extract_expectations(prompt)
+            if expectation.kind == "bbox_triple"
+        ]
+        assert len(triples) == 1, prompt
+        assert sorted(triples[0].values_mm) == sorted(float(v) for v in spec.dimensions)
+
+
+def test_a_rough_size_states_one_number_and_never_a_triple():
+    for spec in _specs():
+        if spec.dimensions is not None or spec.rough_size is None:
+            continue
+        prompt = render_request(spec)
+        assert f"About {spec.rough_size} mm across." in prompt
+        assert extract_expectations(prompt) == ()
+
+
+def test_a_bare_request_states_no_size_at_all():
+    for spec in _specs():
+        if spec.specificity != "bare":
+            continue
+        prompt = render_request(spec)
+        assert "across." not in prompt
+        assert "overall." not in prompt
+
+
+def test_the_prompt_states_nothing_the_specification_did_not():
+    """Every number in the words must come from the spec: a derived one is the arithmetic the
+    model is supposed to do, already done for it."""
+    for spec in _specs():
+        prompt = render_request(spec)
+        source = " ".join(
+            (
+                spec.target,
+                *spec.constraints,
+                spec.requirement or "",
+                *(str(value) for value in (spec.dimensions or ())),
+                str(spec.rough_size or ""),
+                _BED_TEXT,
+            )
+        )
+        allowed = set(_NUMBER.findall(source))
+        assert set(_NUMBER.findall(prompt)) <= allowed, prompt
+
+
+def test_the_printer_bed_is_never_written_as_a_part_envelope():
+    """'250 x 210 x 210 mm' is a part size to the dimension checker, so every part would fail."""
+    for spec in _specs(1000, seed=409):
+        prompt = render_request(spec)
+        assert "250 x 210 x 210" not in prompt
+        if "printer's bed" in prompt:
+            assert "250 by 210 by 210 mm" in prompt
+
+
+def test_a_mechanism_is_named_with_what_it_has_to_survive():
+    for spec in _specs():
+        prompt = render_request(spec)
+        if spec.mechanism == "none":
+            assert "It should use" not in prompt
+        elif spec.requirement:
+            assert spec.requirement in prompt
+
+
+def test_an_impossible_request_is_impossible_in_its_own_words():
+    specs = _specs(1000, seed=419)
+    contradictory = [spec for spec in specs if spec.impossible_kind == "contradictory"]
+    oversized = [spec for spec in specs if spec.impossible_kind == "exceeds_bed"]
+
+    assert contradictory and oversized
+    for spec in contradictory:
+        prompt = render_request(spec)
+        assert "one part only" in prompt and "must come apart again" in prompt
+        assert "impossible" not in prompt.lower()
+    for spec in oversized:
+        prompt = render_request(spec)
+        assert "printer's bed" in prompt
+        if spec.dimensions is not None:
+            assert spec.dimensions[0] > BED_LIMIT_MM
+
+
+def test_an_image_slot_survives_into_the_prompt():
+    slots = 0
+    for spec in _specs():
+        prompt = render_request(spec)
+        if not spec.slot_kind or spec.slot_kind == "none":
+            assert extract_slots(prompt) == ()
+            continue
+        slots += 1
+        assert extract_slots(prompt) == (spec.slot_kind,)
+    assert slots > 50
+
+
+def test_rendering_is_reproducible():
+    spec = _specs()[0]
+
+    assert render_request(spec) == render_request(spec)
+
+
+def test_the_voice_is_a_person_asking():
+    for spec in _specs():
+        prompt = render_request(spec)
+        assert prompt.startswith(("I need", "{{image:")), prompt
+        assert prompt.endswith("."), prompt
+        assert "Please" not in prompt
+        assert "—" not in prompt
+        assert len(prompt) < 700, prompt

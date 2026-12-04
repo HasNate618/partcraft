@@ -412,7 +412,7 @@ def test_post_sends_only_json_content_type(monkeypatch):
     assert client._post({"model": "test-model"})["choices"]
 
     headers = {key.lower(): value for key, value in captured["request"].header_items()}
-    assert headers == {"content-type": "application/json"}
+    assert headers == {"content-type": "application/json", "user-agent": "partcraft-curation"}
     assert captured["timeout"] == 1200
 
 
@@ -629,3 +629,50 @@ def test_an_explicit_system_prompt_replaces_the_cad_one(monkeypatch):
 
     assert captured["messages"][0] == {"role": "system", "content": "You are an interviewer."}
     assert captured["messages"][1] == {"role": "user", "content": "Checkpoint"}
+
+
+def test_a_continued_conversation_carries_its_session_and_cache_partition(monkeypatch):
+    """Bifrost pins a session to the provider key that served it, and only caches under a key."""
+    captured: dict = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"choices": [{"message": {"content": "ok"}}]}'
+
+    def fake_urlopen(request, timeout):
+        captured["request"] = request
+        return FakeResponse()
+
+    monkeypatch.setattr(teacher.urllib.request, "urlopen", fake_urlopen)
+    client = teacher.TeacherClient(
+        teacher.TeacherConfig(
+            endpoint="http://x/v1", model="m", session_id="case-0001", cache_key="pilot"
+        )
+    )
+    client._post({"model": "m"})
+
+    headers = {key.lower(): value for key, value in captured["request"].header_items()}
+    assert headers["x-bf-session-id"] == "case-0001"
+    assert headers["x-bf-cache-key"] == "pilot"
+    assert headers["user-agent"] == "partcraft-curation"
+
+
+def test_with_session_pins_one_conversation_without_changing_anything_else():
+    client = teacher.TeacherClient(teacher.TeacherConfig(endpoint="http://x/v1", model="m"))
+    pinned = client.with_session("case-0007")
+
+    assert pinned.config.session_id == "case-0007"
+    assert client.config.session_id is None
+    assert pinned.config.model == client.config.model
+    assert pinned.config.temperature == client.config.temperature
+
+
+def test_an_over_long_session_id_is_refused_rather_than_silently_ungrouped():
+    with pytest.raises(ValueError, match="session_id"):
+        teacher.TeacherConfig(endpoint="http://x/v1", model="m", session_id="s" * 256)

@@ -598,6 +598,20 @@ def _execute_attempt(
     )
 
 
+def _pinned(teacher: Teacher, session_id: str) -> Teacher:
+    """Pin a client that supports it to one conversation; leave a plain teacher alone.
+
+    A case is one conversation: the first attempt and every repair attempt after it read the same
+    system prompt. Session affinity keeps them on the provider key that served the first, so the
+    prefix is a cache read rather than a fresh prompt priced again on each attempt. A teacher that
+    does not offer affinity (a fake in a test, a local server) is used as it comes.
+    """
+    pin = getattr(teacher, "with_session", None)
+    if pin is None:
+        return teacher
+    return pin(session_id)
+
+
 def curate_case(
     case: Case,
     teacher: Teacher,
@@ -615,6 +629,7 @@ def curate_case(
     ``resume=True`` to continue such a case. The frozen eval split is rejected
     here rather than by CLI convention.
     """
+    teacher = _pinned(teacher, case.case_id)
     if case.split not in CURATABLE_SPLITS:
         raise ValueError(
             f"case {case.case_id!r} has split {case.split!r}; curation accepts "

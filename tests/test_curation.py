@@ -829,3 +829,33 @@ def test_a_pair_with_a_missing_part_is_unverifiable_not_failed(tmp_path):
 
     assert verdict["status"] == "assembly_unverifiable"
     assert verdict["reason"] == "missing_part"
+
+
+class _SessionTeacher(ScriptedTeacher):
+    """A teacher that records the conversations it was pinned to."""
+
+    def __init__(self, responses, config=None) -> None:
+        super().__init__(responses, config)
+        self.sessions: list[str] = []
+
+    def with_session(self, session_id: str) -> _SessionTeacher:
+        self.sessions.append(session_id)
+        return self
+
+
+def test_a_case_pins_the_teacher_to_one_conversation(tmp_path):
+    """Every attempt in a case reads the same prefix, so it should be one session, not three."""
+    teacher = _SessionTeacher([fenced(plate_program())])
+    case = make_case()
+
+    curate_case(case, teacher, results_dir=tmp_path, max_attempts=1)
+
+    assert teacher.sessions == [case.case_id]
+
+
+def test_a_teacher_without_session_affinity_is_used_as_it_comes(tmp_path):
+    teacher = ScriptedTeacher([fenced(plate_program())])
+
+    result = curate_case(make_case(), teacher, results_dir=tmp_path, max_attempts=1)
+
+    assert result.status

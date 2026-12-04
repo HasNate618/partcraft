@@ -13,7 +13,7 @@ import random
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from email.utils import parsedate_to_datetime
 
 SYSTEM = """You are an expert mechanical design engineer who writes CadQuery 2.8.0 programs.
@@ -147,6 +147,9 @@ class TeacherTransportError(TeacherError):
     """A failure before a usable response arrived; never carries headers."""
 
 
+_SESSION_ID_LIMIT = 255
+
+
 @dataclass(frozen=True)
 class TeacherConfig:
     endpoint: str
@@ -158,6 +161,20 @@ class TeacherConfig:
     print_constraints: bool = False
     timeout_s: int = 1200
     api_key: str | None = None
+    # Gateway identity. A continued conversation wants the same provider key and the same cache
+    # partition on every turn, or the provider prompt cache is paid for again each turn.
+    user_agent: str = "partcraft-curation"
+    session_id: str | None = None
+    cache_key: str | None = None
+
+    def __post_init__(self) -> None:
+        # Bifrost drops an over-long session id and silently leaves the request ungrouped, which
+        # looks exactly like a cold cache. Refuse it here instead.
+        if self.session_id is not None and len(self.session_id) > _SESSION_ID_LIMIT:
+            raise ValueError(
+                f"session_id must be at most {_SESSION_ID_LIMIT} characters, "
+                f"got {len(self.session_id)}"
+            )
 
 
 @dataclass(frozen=True)
@@ -368,12 +385,31 @@ class TeacherClient:
             f"transport failure after {_POST_ATTEMPTS} attempts: {last}"
         ) from last
 
+    def _headers(self) -> dict[str, str]:
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": self.config.user_agent,
+        }
+        if self.config.api_key:
+            headers["Authorization"] = f"Bearer {self.config.api_key}"
+        if self.config.session_id is not None:
+            headers["x-bf-session-id"] = self.config.session_id
+        if self.config.cache_key is not None:
+            headers["x-bf-cache-key"] = self.config.cache_key
+        return headers
+
+    def with_session(self, session_id: str) -> TeacherClient:
+        """The same teacher, pinned to one conversation.
+
+        Session affinity is what keeps a multi-turn case on the provider and key that first served
+        it, so the provider's prompt cache covers the prefix instead of being re-read every turn.
+        """
+        return TeacherClient(replace(self.config, session_id=session_id))
+
     def _post(self, payload: dict) -> dict:
         """POST one payload; tests replace this single HTTP seam."""
         body = json.dumps(payload).encode("utf-8")
-        headers = {"Content-Type": "application/json"}
-        if self.config.api_key:
-            headers["Authorization"] = f"Bearer {self.config.api_key}"
+        headers = self._headers()
         request = urllib.request.Request(
             self._url,
             data=body,
