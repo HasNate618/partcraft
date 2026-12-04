@@ -42,7 +42,23 @@ def case_id_for(spec: RequestSpec, prompt: str) -> str:
     return f"req-{digest}"
 
 
-def build_case(spec: RequestSpec, *, split: str = "train", print_intent: bool = False) -> Case:
+def wants_print_feedback(spec: RequestSpec) -> bool:
+    """Mechanisms are where printing is the hard part, so they get the repair by default.
+
+    A bracket that comes back with a 3 mm wall needs no feedback about walls. A thread, a snap lip
+    and a hinge web are the three features the pilot found at 0.04-0.8 mm, and the teacher was never
+    told. Asking it to fix them is also how the corpus gets the transcripts that teach a student.
+    """
+    return spec.mechanism != "none"
+
+
+def build_case(
+    spec: RequestSpec,
+    *,
+    split: str = "train",
+    print_intent: bool = False,
+    print_feedback: bool | None = None,
+) -> Case:
     """One case: the rendered request, its provenance, and the tier it belongs to.
 
     Printability is recorded on every attempt either way, so it is a metric here rather than a
@@ -59,12 +75,19 @@ def build_case(spec: RequestSpec, *, split: str = "train", print_intent: bool = 
         spec=None,
         prompt=prompt,
         print_intent=print_intent,
+        print_feedback=(
+            wants_print_feedback(spec) if print_feedback is None else print_feedback
+        ),
         request=spec,
     )
 
 
 def build_cases(
-    specs: list[RequestSpec], *, split: str = "train", print_intent: bool = False
+    specs: list[RequestSpec],
+    *,
+    split: str = "train",
+    print_intent: bool = False,
+    print_feedback: bool | None = None,
 ) -> tuple[Case, ...]:
     """Build the cases these specifications describe, skipping revisions.
 
@@ -73,7 +96,12 @@ def build_cases(
     rather than hidden behind a fabricated follow-up.
     """
     return tuple(
-        build_case(spec, split=split, print_intent=print_intent)
+        build_case(
+            spec,
+            split=split,
+            print_intent=print_intent,
+            print_feedback=print_feedback,
+        )
         for spec in specs
         if not spec.revision
     )

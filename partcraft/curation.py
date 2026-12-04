@@ -276,11 +276,21 @@ def _print_feedback(verdict: dict) -> dict:
 
 
 def _print_repair_declared(case: Case) -> bool:
-    """A case opts into print repair either through its spec or through its own flag.
+    """A case opts into print repair through either flag, or through its spec.
 
-    Open-ended cases carry no spec, so without the flag the richest feedback in the pipeline
-    would be unreachable for exactly the requests where printability is the hard part.
+    Open-ended cases carry no spec, so without a flag the richest feedback in the pipeline would be
+    unreachable for exactly the requests where printability is the hard part.
+
+    ``print_feedback`` asks for the repair without asking print readiness to decide the verdict: a
+    teacher can be shown a 0.2 mm wall and asked to fix it while geometry stays the measure.
     """
+    if case.print_intent or case.print_feedback:
+        return True
+    return case.spec is not None and case.spec.print.intent
+
+
+def _print_required(case: Case) -> bool:
+    """Whether print readiness decides the verdict, as opposed to being recorded beside it."""
     if case.print_intent:
         return True
     return case.spec is not None and case.spec.print.intent
@@ -372,7 +382,7 @@ def _attempt_outcome(case: Case, record: AttemptRecord) -> str:
         return "failed"
     if record.spec_check is not None and record.spec_check.status == "fail":
         return "failed"
-    if _print_repair_declared(case):
+    if _print_required(case):
         verdict = record.print_verdict
         if not isinstance(verdict, dict) or verdict.get("print_ready") is not True:
             return "failed"

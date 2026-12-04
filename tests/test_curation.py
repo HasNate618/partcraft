@@ -998,3 +998,36 @@ def test_a_part_bigger_than_the_bed_is_not_called_a_mesh_defect(tmp_path):
     assert "400.0 mm" in result.attempts[-1].error["message"]
     assert "bed" in result.attempts[-1].error["message"]
     assert teacher.calls == 1
+
+
+THIN_WALL_PROGRAM = """```python
+import cadquery as cq
+
+result = cq.Workplane("XY").box(40, 25, 0.4)
+```
+"""
+
+
+def test_print_feedback_repairs_a_wall_without_gating_on_it(tmp_path):
+    """A 0.4 mm wall is worth a repair packet, not worth failing correct geometry."""
+    teacher = _SessionTeacher([THIN_WALL_PROGRAM, plate_program(thickness=4.0)])
+    case = make_case()
+    case = type(case)(
+        case_id=case.case_id,
+        split=case.split,
+        tier=case.tier,
+        family=case.family,
+        assertable=case.assertable,
+        spec=case.spec,
+        prompt=case.prompt,
+        print_intent=False,
+        print_feedback=True,
+    )
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert teacher.calls == 2
+    assert result.attempts[1].feedback["kind"] == "print_warning"
+    assert "0.40 mm" in result.attempts[1].feedback["hard_warnings"][0]
+    assert result.status == "success"
+    assert result.attempts[-1].print_verdict["print_ready"] is True

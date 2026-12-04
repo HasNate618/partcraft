@@ -186,3 +186,35 @@ def test_printability_is_a_metric_not_a_gate():
 
     assert case.print_intent is False
     assert build_cases(_specs(count=20))[0].print_intent is False
+
+
+def test_a_mechanism_case_gets_print_feedback_and_a_bracket_does_not():
+    """A thread, a snap lip and a hinge web are the features the teacher was never told about."""
+    specs = [spec for spec in _specs(1000, seed=811)]
+    mechanisms = [build_case(spec) for spec in specs if spec.mechanism != "none"][:20]
+    plain = [
+        build_case(spec)
+        for spec in specs
+        if spec.mechanism == "none" and "3 mm minimum wall" not in spec.constraints
+    ][:20]
+
+    assert mechanisms and plain
+    assert all(case.print_feedback for case in mechanisms)
+    assert not any(case.print_feedback for case in plain)
+
+
+def test_print_feedback_does_not_make_printing_a_gate():
+    case = build_case([spec for spec in _specs() if spec.mechanism != "none"][0])
+
+    assert case.print_feedback is True
+    assert case.print_intent is False
+
+
+def test_print_feedback_survives_the_case_file(tmp_path):
+    cases = build_cases(_specs(200, seed=823))
+    path = tmp_path / "cases.jsonl"
+    write_cases(path, cases)
+
+    loaded = load_cases(path)
+
+    assert [case.print_feedback for case in loaded] == [case.print_feedback for case in cases]

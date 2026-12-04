@@ -1,0 +1,90 @@
+# Request pilot: 22 cases through DeepSeek flash
+
+Two runs of the same 22 requests through `opencode-go/deepseek-v4.1-flash` on the local Bifrost
+gateway, before and after the defects the first run exposed were fixed. The purpose was not a
+quality score. It was to find out whether the request pipeline produces cases a teacher can answer,
+a kernel can execute, and a judge can hold to something.
+
+Total spend for both runs: **$0.63**.
+
+## Setup
+
+- Cases: 169 sampled requests (`data/cases/pilot.jsonl`), 22 selected for the pilot: 6 tier 1,
+  8 tier 2, 8 tier 3, plus the two impossible requests.
+- Tiers: 1 prismatic panels and solids, 2 vessels and assemblies, 3 anything with a mechanism.
+- Teacher: temperature 0.2, seed 20261127, `max-tokens 65536`, up to 3 attempts per case.
+- Judges: CadQuery kernel for execution, `check_expectations` for the dimensions the prompt states,
+  DfAM for printing, PrusaSlicer for slicing. No human grading.
+
+## Run 1 (before fixes)
+
+| tier | ran | checkable | geometry | printable |
+| --- | --- | --- | --- | --- |
+| 1 | 6 | 3 | 6 (100%) | 3 (50%) |
+| 2 | 8 | 5 | 6 (75%) | 4 (50%) |
+| 3 | 8 | 7 | 6 (75%) | 1 (12.5%) |
+| all | 22 | 15 | 18 (81.8%) | 8 (36.4%) |
+
+That table is run 2's. Run 1 was 3 checkable cases and 18/22 geometry: the same headline rate
+covering a fifth of the evidence, which is why the summary now prints a `checked` column.
+
+27 teacher calls, 21,181 prompt tokens, 622,217 completion tokens.
+
+## Defects the run found, all in the harness
+
+**D1. The sampler asked for a shape that cannot exist.** *"A cap that seals a 25 mm tube end… about
+27 x 22 x 2 mm… snap fit… 3 mm minimum wall"*. A 2 mm cap cannot have a 3 mm wall or a snap arm. The
+teacher built 22 mm instead and was marked wrong for being right. Fixed: the thinnest dimension a
+request may state now rises with what the request also asks for (3 mm with a wall constraint, 4 mm
+with any mechanism) and wins over the archetype proportions
+(`tests/test_requests.py::test_a_request_never_asks_for_a_thickness_its_own_constraints_forbid`).
+
+**D2. A partial request made a claim nothing checked.** *"About 21 mm across"* is a stated size, and
+the dimension checker only read `A x B x C mm` triples. A 100 mm bracket answered a 21 mm request
+and the case passed. Fixed: `N mm across` is now a claim on the longest side inside a 0.5–2.0x band,
+because a rough size is a gross-miss detector rather than a tolerance. Checkable cases in the corpus
+went from 3 to 132 of 169.
+
+**D3. Out of bed was reported as a broken mesh.** A housing for a 400 mm drawer produced *"slicer
+produced no G-code"*, and the repair packet told the teacher its mesh was not manifold. It was 407 mm
+on a 250 mm bed. Fixed: DfAM's bed check now classifies it (`exceeds_bed`, with the measured size and
+the bed) and the loop does not retry it
+(`tests/test_curation.py::test_a_part_bigger_than_the_bed_is_not_called_a_mesh_defect`).
+
+**D4. The print repair was unreachable for exactly the tier that needs it.** A case earns print
+feedback only when `print_intent` is set, and setting it also makes print readiness decide the
+verdict. Mechanism cases therefore paid for broken walls in silence. Fixed: `print_feedback` asks for
+the repair without gating on it, and mechanism cases get it by default (61 of 169 cases).
+
+## What the teacher got wrong
+
+**M1. Cap thickness.** With the contradiction removed (`27 x 22 x 4 mm`) it still built
+`31.4 x 22 x 22`: it read the third dimension as cup depth, not wall thickness.
+
+**M2. A 5x oversize bracket.** `about 21 mm across` → 100 mm. Visible only after D2.
+
+**M3. Walls.** Four of the five unprintable parts were walls: 0.04, 0.06, 0.21, and 0.80 mm against a
+0.8 mm threshold, all on thread crests, snap lips, and hinge webs. The teacher can produce CadQuery
+that executes and hits an envelope. It does not yet give a compliant feature a thickness.
+
+**M4. Impossible requests are built, not questioned.** Both did the wrong thing, twice, by building.
+The contradiction is stated plainly (`one part only, must come apart again`) and the oversized one
+sits next to the bed size. At n=2 this does not separate "not salient enough" from "does not question
+premises".
+
+## Reading these numbers
+
+n = 22, one seed, one temperature. The distance between 18/22 and 22/22 is four cases. The mechanism
+tier is 1 of 8 printable and that is the number worth acting on, because it is the ceiling any
+student trained on this corpus would inherit.
+
+## Reproducing
+
+```bash
+uv run python scripts/build_cases.py --count 200 --out data/cases/pilot.jsonl
+uv run python scripts/curate_dataset.py --cases data/cases/pilot.jsonl \
+  --results-dir results/pilot --endpoint http://bifrost.home.lab/v1 \
+  --model opencode-go/deepseek-v4.1-flash --max-attempts 3 --max-workers 4 --max-tokens 65536
+uv run python scripts/pilot_report.py --results-dir results/pilot
+uv run python scripts/build_pilot_view.py --results-dir results/pilot
+```

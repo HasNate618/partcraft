@@ -283,6 +283,7 @@ past 15 unless they are fixture-gated.
 
 ### Phase 1: Upgrade Samplers, Interview Simulator & Eval Stratum C (CPU + small teacher spend)
 4. **Upgrade `partcraft/requests.py`:** 45 everyday objects, archetype-conditioned aspect ratios, continuous target dimensions, multi-part flags, and 5% impossible requests.
+   * **Done (2026-12-04):** 45 objects, four archetype proportion tables, continuous whole-millimetre sizes (166 distinct longest dimensions at n=1,000), 5% impossible requests of two kinds. An impossible request breaks exactly one thing and says which. A stated dimension is floored by what else the request asks for: 3 mm with a `3 mm minimum wall` constraint, 4 mm with any mechanism, because asking for a 2 mm cap with a 3 mm wall is a contradiction and not a hard request. `flavour` and `revision` exist; the revision delta does not yet.
 5. **Rebuild `partcraft/interview.py` & `partcraft/routing.py`:**
    * Unified system prompt + LLM-backed simulated user (`UserCard`), fixing unit conversion, contradictions, default announcement, and transcript hygiene.
    * Keep the full conversation intact into build + revision turns (retire the flattened `"Confirmed: ..."` bridge).
@@ -291,6 +292,7 @@ past 15 unless they are fixture-gated.
 
 ### Phase 2: 200-Case Multi-Line Pilot (Gate Before Scaling)
 7. Run a stratified 200-case pilot across Lines A–E (40 per line, including 40 multi-part sequential builds and 40 Turn-2 revisions) with the updated teacher prompt (`temp=0.6`, `k=2`).
+   * **Partial (2026-12-04):** the request half of Lines A–C and E ran at n=22 through DeepSeek flash, twice, $0.63 total. See `docs/research/request-pilot.md`. Headline: 18/22 executed and met their stated size, 8/22 printable, mechanism tier 1 of 8 printable with walls at 0.04–0.80 mm, and both impossible requests were built rather than questioned. The corpus carries 169 cases, 132 with a claim the dimension checker can hold them to, 61 with print repair enabled. Lines D and the multi-part builds wait on the revision delta and the assembly link.
    * **Gate 2 (Go/No-Go to Scale):**
      * Line A (prismatic) final pass ≥ 85%
      * Line B (general functional) Tier 1–3 pass ≥ 65%, printable ≥ 60%

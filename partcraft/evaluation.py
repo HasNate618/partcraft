@@ -80,6 +80,9 @@ class Case:
     spec: PartSpec | None
     prompt: str
     print_intent: bool = False
+    # Repair on printing, without making it a gate. A case that wants the teacher to fix a 0.2 mm
+    # wall it was never told about sets this; the verdict still measures geometry.
+    print_feedback: bool = False
     # The sampled request this prompt was rendered from, when it came from the corpus rather
     # than from a hand-authored spec. Kept so the object, archetype, mechanism and expected
     # refusal survive into scoring: the prompt alone cannot tell a bracket from a bushing.
@@ -130,6 +133,7 @@ def load_cases(path: Path) -> tuple[Case, ...]:
                     spec=None if spec_data is None else PartSpec.from_dict(spec_data),
                     prompt=data["prompt"],
                     print_intent=bool(data.get("print_intent", False)),
+                    print_feedback=bool(data.get("print_feedback", False)),
                     request=(
                         None
                         if data.get("request") is None
