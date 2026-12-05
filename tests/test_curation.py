@@ -1276,3 +1276,47 @@ def test_a_first_turn_that_fails_never_asks_for_the_change(tmp_path):
     assert teacher.calls == 2
     assert [record.turn for record in result.attempts] == [1, 1]
     assert result.status == "failed"
+
+
+def rough_revision_case() -> Case:
+    from partcraft.requests import RequestSpec
+
+    request = RequestSpec(
+        object="bracket",
+        action="holds",
+        target="a 169 mm parts bin",
+        specificity="partial",
+        mechanism="none",
+        constraints=(),
+        flavour=False,
+        rough_size=158,
+        revision=True,
+        change="shorter",
+        change_mm=25,
+    )
+    return Case(
+        case_id="req-rough-revision-001",
+        split="train",
+        tier=2,
+        family="open_ended",
+        assertable=False,
+        spec=None,
+        prompt="I need a rack that divides a 169 mm parts bin. About 158 mm across.",
+        followup="Same as before, but 133 mm across.",
+        request=request,
+    )
+
+
+def test_a_rough_size_revision_is_judged_against_the_size_it_now_states(tmp_path):
+    """The follow-up states the size outright, so an unchanged part must fail the claim."""
+    teacher = _SessionTeacher(
+        [plate_program(length=158.0), plate_program(length=158.0), plate_program(length=133.0)]
+    )
+
+    result = curate_case(rough_revision_case(), teacher, results_dir=tmp_path, max_attempts=2)
+
+    turn_two = [record for record in result.attempts if record.turn == 2]
+    assert [check.status for check in turn_two[0].prompt_checks] == ["fail"]
+    assert "133.0 mm" in turn_two[0].prompt_checks[0].detail
+    assert turn_two[1].feedback["kind"] == "claim_mismatch"
+    assert result.status == "success"

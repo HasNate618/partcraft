@@ -6,6 +6,8 @@ from partcraft.requests import (
     ANCHOR_FLOOR_MM,
     ANCHORED_ACTIONS,
     CONSTRAINTS,
+    CONTAINING_ARCHETYPES,
+    FIT_CLEARANCE_MM,
     LID_AND_BODY_OBJECTS,
     MATERIAL_WEIGHTS,
     MECHANISM_OBJECTS,
@@ -14,12 +16,14 @@ from partcraft.requests import (
     REVISION_CHANGES,
     REVISION_SHARE,
     SIZE_CLASSES,
+    SPANNING_ACTIONS,
     SPECIFICITY_WEIGHTS,
     RequestSpec,
     coverage,
     sample_requests,
     sample_target,
     size_class_of,
+    target_is_flat,
     target_millimetres,
     target_template,
     targets_for,
@@ -393,6 +397,12 @@ def test_proportions_follow_the_object_rather_than_one_default():
         assert shortest / middle <= 0.25, spec
     for spec in vessels:
         longest, middle, shortest = spec.dimensions
+        if target_millimetres(spec.target) is not None:
+            # A part that has to clear its target is as wide as the target plus clearance, which is
+            # wider than the archetype's proportions want. The fit wins, as the floor does.
+            required = max(target_millimetres(spec.target), ANCHOR_FLOOR_MM) + 2 * FIT_CLEARANCE_MM
+            if middle >= min(required, longest) - 1:
+                continue
         assert middle / longest <= 0.9, spec
 
 
@@ -481,3 +491,43 @@ def test_a_product_size_pair_is_left_alone():
 
     assert "a 100 x 70 mm phone" in drawn
     assert not any("100 x" in phrase and "70 mm" not in phrase for phrase in drawn)
+
+
+def test_a_bare_request_is_never_a_revision():
+    """A request that states no size has nothing for 'make it taller' to refer to."""
+    revisions = [spec for spec in sample_requests(1000, seed=41) if spec.revision]
+
+    assert revisions
+    assert all(spec.specificity != "bare" for spec in revisions)
+    assert all(
+        spec.dimensions is not None or spec.rough_size is not None for spec in revisions
+    )
+
+
+def test_a_container_is_big_enough_to_contain_what_it_is_for():
+    """A housing that covers a 19 mm tube cannot be 12 mm across; a teacher refused exactly that."""
+    from partcraft.archetypes import classify_object
+
+    spanning = [
+        spec
+        for spec in sample_requests(2000, seed=43)
+        if spec.dimensions is not None
+        and spec.action in SPANNING_ACTIONS
+        and classify_object(spec.object) in CONTAINING_ARCHETYPES
+        and not target_is_flat(spec.target)
+    ]
+
+    assert spanning
+    for spec in spanning:
+        anchor = max(target_millimetres(spec.target) or 0, ANCHOR_FLOOR_MM)
+        required = anchor + 2 * FIT_CLEARANCE_MM
+        assert spec.dimensions[0] >= required, spec
+        assert spec.dimensions[1] >= min(required, spec.dimensions[0]), spec
+
+
+def test_a_living_hinge_is_never_also_asked_to_come_apart():
+    """One continuous piece that also separates is not a hard request, it is two parts."""
+    hinges = [spec for spec in sample_requests(2000, seed=47) if spec.mechanism == "living hinge"]
+
+    assert hinges
+    assert all("must come apart again" not in spec.constraints for spec in hinges)

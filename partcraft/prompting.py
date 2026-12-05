@@ -181,7 +181,16 @@ def render_change(spec: RequestSpec) -> str:
         raise ValueError("only a revision with a change and a delta has a follow-up turn")
     if spec.change not in REVISION_CHANGES:
         raise ValueError(f"unknown change {spec.change!r}")
-    sentence = f"Same as before, but {spec.change_mm} mm {spec.change}."
+    if spec.dimensions is None:
+        # A request that named only "about 158 mm across" has no height for the user to add 25 mm
+        # to, so the follow-up states the new across instead of a delta. Ambiguous wording here
+        # produced a real case where the teacher shrank the height and the gate had nothing to say.
+        revised = spec.revised_rough_size
+        if revised is None:
+            raise ValueError("a revision must be revisable: no size was stated to change")
+        sentence = f"Same as before, but {revised} mm across."
+    else:
+        sentence = f"Same as before, but {spec.change_mm} mm {spec.change}."
     return _audit(sentence, spec)
 
 
@@ -214,6 +223,8 @@ def _audit(prompt: str, spec: RequestSpec) -> str:
         allowed.add(str(spec.rough_size))
     if spec.change_mm is not None:
         allowed.add(str(spec.change_mm))
+    if spec.revised_rough_size is not None:
+        allowed.add(str(spec.revised_rough_size))
     allowed.update(
         _numbers(" ".join((spec.target, *spec.constraints, spec.requirement or "")))
     )

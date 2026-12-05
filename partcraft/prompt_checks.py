@@ -52,8 +52,10 @@ _DIAMETER_WORD_FIRST = re.compile(
 _ACROSS = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*mm\s+across\b", re.IGNORECASE)
 
 # A revision the harness asked for has a known answer, so it can be judged tightly: the model only
-# had to subtract. 25% covers its own rounding, nothing more.
-_REVISED_RATIO = 0.25
+# had to subtract, or read a number back. 25% swallowed a 25 mm miss on a 133 mm part, which is the
+# miss the gate exists to catch; 8% tolerates rounding and a feature the request also asked for.
+_REVISED_RATIO = 0.08
+_REVISED_FLOOR_MM = 2.0
 
 # A rough size is a gross-miss detector, not a tolerance: a part half the size asked for is wrong,
 # and so is one 80% larger. The first pilot passed a 40 mm part answering "about 22 mm across"
@@ -189,9 +191,7 @@ def _check_longest(expectation: Expectation, measurement: dict) -> ExpectationRe
     return ExpectationResult(expectation, "pass", detail)
 
 
-def revised_expectation(
-    dimensions: tuple[int, int, int], source: str
-) -> Expectation:
+def revised_expectation(dimensions: tuple[int, ...], source: str) -> Expectation:
     """The size the follow-up turn asks for, judged against the part it provokes.
 
     The prompt states a delta ("15 mm taller") and never the sum, so nothing in the text can be
@@ -207,12 +207,19 @@ def _check_revised(expectation: Expectation, measurement: dict) -> ExpectationRe
     measured = sorted(value for value in (bbox.get("x"), bbox.get("y"), bbox.get("z")) if value)
     if len(measured) != 3:
         return ExpectationResult(expectation, "unknown", "measurement carries no bounding box")
+    if len(expectation.values_mm) == 1:
+        # A rough-size request named one dimension, so only the longest side is under test.
+        wanted = expectation.values_mm[0]
+        detail = _drift(measured[-1], wanted)
+        if abs(measured[-1] - wanted) > max(_REVISED_FLOOR_MM, wanted * _REVISED_RATIO):
+            return ExpectationResult(expectation, "fail", detail)
+        return ExpectationResult(expectation, "pass", detail)
     expected = sorted(expectation.values_mm)
     misses, details = [], []
     for actual, wanted in zip(measured, expected, strict=True):
         detail = _drift(actual, wanted)
         details.append(detail)
-        if abs(actual - wanted) > max(_FLOOR_MM, wanted * _REVISED_RATIO):
+        if abs(actual - wanted) > max(_REVISED_FLOOR_MM, wanted * _REVISED_RATIO):
             misses.append(detail)
     if misses:
         return ExpectationResult(expectation, "fail", "; ".join(misses))

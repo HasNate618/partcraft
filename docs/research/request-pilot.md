@@ -168,6 +168,54 @@ The corpus also broadened: 54 objects including everyday vessels (bottle, cup, f
 organizer, enclosure, case, handle, dock) and a `contents` target group, plus target sizes drawn
 continuously (540 distinct target strings per 1,000 requests, from 48 templates).
 
+## Run 5 — token budget A/B (2026-12-04)
+
+The question: does a 4x smaller `--max-tokens` keep the pass rate, and therefore make a 7,000-row
+corpus affordable. Same 11 cases per arm, `max_attempts=1` per turn so the comparison is about
+generation and not about repair: 8 tier-3 mechanism cases, the 2 impossible cases, and 1 revision.
+
+| arm | calls | truncated replies | completion tokens | est. cost | geometry | printable | refusals |
+|---|---|---|---|---|---|---|---|
+| 16k | 20 | 11 | 256k | ~$0.11 | 3 checked (27.3% of 11) | 1/11 | 1 declined, 1 ignored |
+| 65k | 13 | 1 | 295k | ~$0.13 | 7 checked (63.6% of 11) | 3/11 | 1 declined, 1 ignored |
+
+**16k buys nothing.** It costs the same as 65k, because a reply cut off at 16,384 tokens is retried
+up to `MAX_TRUNCATION_RETRIES` times at full length: 5 of the 11 cases truncated, 3 of them never
+finished. And a truncated reply produces no measurement, so it cannot be scored at all — the arm
+does not fail more, it *cannot be judged* on over half the mechanism cases. The checked denominator
+falling from 7 to 3 is the honest summary.
+
+**Mechanism geometry did not improve with the bigger budget**: 1 of 8 in each arm, and not the same
+case. At n=8 that is noise, which is what the earlier runs said too. The 65k arm's higher geometry
+count comes from the refusal and revision cases, not from the mechanisms.
+
+**Refusals: 2 expected, 1 declined, 1 built anyway — in both arms.** This is the first run where a
+decline was possible at all. `req-b9e1fd16c027` answered with prose naming the contradiction (a
+captive rail with stops at both ends that must also come apart), emitted no code, and was scored
+`declined`. Before the contract change this was 0 of 2 in every run, and the contract was the cause.
+
+**A revision costs about 5% of a first turn.** Turn 2 came back in 0.8-1.2k tokens against 10-30k for
+turn 1, because it is an edit to a program the teacher just wrote. That makes Line D cheap per row
+even though it doubles the number of calls.
+
+**Three harness defects this run exposed, all fixed before committing.**
+
+1. *A housing to cover a 19 mm tube was sampled at 21 x 12 x 12 mm.* The teacher declined it, and was
+   right: nothing 12 mm across contains a 19 mm tube. Sampling proportions did not know what the part
+   was for. Fixed with a fit floor — a round target needs `anchor + 2 x 2 mm` in both cross-section
+   dimensions — while flat targets (a 272 mm drawer front) still need it once.
+2. *A living hinge asked to also come apart again.* One continuous piece that also separates is two
+   parts; the constraint is now excluded for that mechanism, as "adhesive mounted" already was.
+3. *Turn 2 was judged against turn 1's prompt.* A revision was checked against the size it had been
+   asked to abandon. The answered turn is now the text its claims come from, and a revision the
+   harness asked for is judged at 8% rather than the 0.6-1.6 gross-miss band, which had passed a
+   158 mm part answering "about 133 mm across".
+
+**Cost model for scaling.** At the observed ~$0.43 per million completion tokens and ~30k output
+tokens per mechanism call, a 400-row corpus with repair is ~$8-12; 1,000 rows is ~$20-25. The token
+budget is not the lever — reasoning tokens are (a 30-47k completion for ~800 tokens of code). Cutting
+`--max-tokens` does not cut thinking, it only truncates it.
+
 ## Reading these numbers
 
 n = 22, one seed, one temperature, and the provider does not reproduce a seeded answer exactly. The

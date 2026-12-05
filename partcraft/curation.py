@@ -711,21 +711,27 @@ def _execute_attempt(
     prompt_checks = ()
     archetype_checks: tuple[dict, ...] = ()
     if case.spec is None and execution.ok and execution.measurement:
-        prompt_checks = check_expectations(
-            extract_expectations(case.prompt), execution.measurement
-        )
+        # The text a turn answers is the text its claims come from. Reading turn one's prompt on
+        # turn two checked a revision against the size it was asked to abandon.
+        answered = case.followup if (turn == 2 and case.followup) else case.prompt
+        prompt_checks = check_expectations(extract_expectations(answered), execution.measurement)
         request = getattr(case, "request", None)
-        if request is not None and turn == 2 and request.revised_dimensions is not None:
-            # The follow-up states a delta, not a size, so the claim comes from the specification.
-            prompt_checks = prompt_checks + check_expectations(
-                (
-                    revised_expectation(
-                        request.revised_dimensions,
-                        f"{request.change_mm} mm {request.change}",
-                    ),
-                ),
-                execution.measurement,
-            )
+        if request is not None and turn == 2:
+            asked_for = request.revised_dimensions
+            source = f"{request.change_mm} mm {request.change}"
+            if asked_for is None and request.revised_rough_size is not None:
+                asked_for = (request.revised_rough_size,)
+                source = f"{request.revised_rough_size} mm across"
+            if asked_for is not None:
+                # The harness knows the answer, so it is judged tightly, and the loose band on the
+                # same axis is dropped rather than reported twice with two verdicts.
+                prompt_checks = tuple(
+                    check
+                    for check in prompt_checks
+                    if check.expectation.kind != "longest_dimension"
+                ) + check_expectations(
+                    (revised_expectation(asked_for, source),), execution.measurement
+                )
         if request is not None:
             archetype_checks = tuple(
                 evaluate(checks_for(classify_object(request.object)), execution.measurement)

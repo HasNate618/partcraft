@@ -1653,6 +1653,15 @@ because each can be reviewed on its own:
   keeps is the conversation: the teacher sees its own accepted program before answering, which is
   the only way the delta means anything. The gate is `revised_size` — the harness knows the
   expected triple, the prompt states only the delta, and the model had to do the arithmetic.
+- **A part that has to clear its target is floored by the target, not by its archetype.** A housing
+  asked to cover a 19 mm tube was sampled at 21 x 12 x 12 mm; the teacher declined it, and declining
+  a request we made impossible is the right answer to the wrong question. A round target needs
+  `anchor + 2 x wall` in both cross-section dimensions; a flat one (a drawer front) needs it once.
+  This is the same rule as the dimension floor: a request that cannot be met teaches nothing.
+- **A revision is judged against the turn it answers, at 8%, not at the gross-miss band.** Turn two
+  was checked against turn one's text, so a revision was scored against the size it was asked to
+  abandon. When the harness knows the answer — a stated delta or a newly stated size — the tolerance
+  is rounding, not drift; 0.6-1.6x passed a 158 mm part answering "about 133 mm across".
 - **A follow-up on a part that was never built is never asked.** A revision that fails at turn 1
   stops there; asking what to change about a rejected answer spends a call to learn nothing.
 

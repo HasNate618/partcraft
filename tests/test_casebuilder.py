@@ -257,7 +257,8 @@ def test_a_revision_becomes_a_two_turn_case():
     assert len(cases) == len(specs)
     for case, spec in zip(cases, specs, strict=True):
         assert case.followup == render_change(spec)
-        assert str(spec.change_mm) in case.followup
+        stated = spec.change_mm if spec.dimensions is not None else spec.revised_rough_size
+        assert str(stated) in case.followup
         assert case.prompt != case.followup
         assert case.request is spec
 

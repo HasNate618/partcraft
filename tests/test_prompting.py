@@ -198,7 +198,7 @@ def test_a_follow_up_says_it_is_the_same_part():
     _, change = render_turns(spec)
 
     assert change.startswith("Same as before")
-    assert str(spec.change_mm) in change
+    assert str(spec.revised_rough_size) in change
 
 
 def test_a_follow_up_is_audited_like_any_other_prompt():
@@ -237,3 +237,36 @@ def test_a_change_the_vocabulary_does_not_know_is_refused():
 
     with pytest.raises(ValueError, match="purple"):
         render_change(spec)
+
+
+def test_every_revision_states_something_a_gate_can_check():
+    """A revision whose follow-up carries no claim is a case with nothing to be right about."""
+    revisions = _specs(2000, seed=997, revision=True)
+
+    assert len(revisions) > 100
+    for spec in revisions:
+        _, change = render_turns(spec)
+        checkable = spec.revised_dimensions is not None or extract_expectations(change)
+        assert checkable, change
+
+
+def test_a_rough_size_revision_states_the_new_size_instead_of_a_delta():
+    """'158 mm across, make it 25 mm shorter' has no height to subtract from; it is two readings."""
+    spec = RequestSpec(
+        object="rack",
+        action="divides",
+        target="a 169 mm parts bin",
+        specificity="partial",
+        mechanism="none",
+        constraints=(),
+        flavour=False,
+        rough_size=158,
+        revision=True,
+        change="shorter",
+        change_mm=25,
+    )
+
+    change = render_change(spec)
+
+    assert change == "Same as before, but 133 mm across."
+    assert [check.kind for check in extract_expectations(change)] == ["longest_dimension"]

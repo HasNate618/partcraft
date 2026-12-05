@@ -235,7 +235,9 @@ CONSTRAINTS = (
 MECHANISM_EXCLUDED_CONSTRAINTS: dict[str, tuple[str, ...]] = {
     "screw thread": ("0.4 mm snap clearance", "0.3 mm sliding clearance"),
     "press fit": ("0.4 mm snap clearance", "0.3 mm sliding clearance", "adhesive mounted"),
-    "living hinge": ("countersunk screws", "nut traps"),
+    # A living hinge is one continuous piece by definition, so "must come apart again" is not a
+    # hard hinge, it is a different part. A teacher asked for both and declined, correctly.
+    "living hinge": ("countersunk screws", "nut traps", "must come apart again"),
     "snap fit": ("0.3 mm sliding clearance", "adhesive mounted"),
     "captive pin": ("adhesive mounted",),
     "ratchet": ("adhesive mounted",),
@@ -327,6 +329,23 @@ ANCHOR_FLOOR_MM = 20
 # that locates a 70 mm part legitimately can.
 SPANNING_ACTIONS = frozenset({"covers", "seals", "hinges"})
 ANCHOR_UNDERSIZE = 0.85
+# A part that has to contain its target needs room for it: two walls and a clearance either side.
+FIT_CLEARANCE_MM = 2
+# Archetypes whose whole job is to hold something, so both cross-section dimensions must clear the
+# target. A bracket that locates a pipe can be a V; a housing cannot.
+CONTAINING_ARCHETYPES = frozenset({"vessel_open", "vessel_closed"})
+# A round target has to clear in every direction; a flat one only across its width. A housing for a
+# 30 mm pipe needs a 34 mm bore, a housing over a 272 mm drawer front needs 272 mm once.
+_FLAT_TARGET = re.compile(
+    r"\b(board|front|panel|plate|sheet|door|drawer|shelf|phone|tablet|book|window|rail|gap|slot)\b"
+    r"|\d+\s*x\s*\d+",
+    re.IGNORECASE,
+)
+
+
+def target_is_flat(phrase: str) -> bool:
+    """Whether the thing being fit is a plate rather than a rod."""
+    return bool(_FLAT_TARGET.search(phrase))
 SPANNING_UNDERSIZE = 1.0
 ANCHOR_OVERSIZE = 1.15
 SIZE_CLASS_WEIGHTS = {"pocket": 0.35, "handheld": 0.45, "furniture": 0.20}
@@ -641,6 +660,7 @@ def sample_dimensions(
     archetype: str = "solid",
     spanning: bool = False,
     floor_mm: int = PRINT_FLOOR_MM,
+    target_text: str = "",
 ) -> tuple[int, int, int]:
     """Three decreasing dimensions in whole millimetres, shaped by the archetype.
 
@@ -665,6 +685,15 @@ def sample_dimensions(
     # arm may not.
     middle = max(floor_mm, min(middle, longest))
     shortest = max(floor_mm, min(shortest, middle))
+    if anchor_mm is not None and not target_is_flat(target_text) and (
+        spanning or archetype in CONTAINING_ARCHETYPES
+    ):
+        # A housing that covers a 19 mm tube cannot be 12 mm across. Proportions do not know what a
+        # part is for, so the fit sets the floor -- and the part grows in proportion rather than
+        # becoming a square block, which is what clamping both dimensions produced.
+        required = anchor_mm + 2 * FIT_CLEARANCE_MM
+        longest = max(longest, required)
+        middle = max(middle, min(required, longest))
     return (longest, middle, shortest)
 
 
@@ -681,6 +710,7 @@ def _sampled_dimensions(
     spanning: bool,
     impossible_kind: str | None,
     floor_mm: int = PRINT_FLOOR_MM,
+    target_text: str = "",
 ) -> tuple[int, int, int]:
     if impossible_kind == "exceeds_bed":
         # Well past any single-piece print, so the defect is the size itself and not a judgement
@@ -696,6 +726,7 @@ def _sampled_dimensions(
         archetype=archetype,
         spanning=spanning,
         floor_mm=floor_mm,
+        target_text=target_text,
     )
 
 
@@ -762,6 +793,7 @@ def _sample_one(
             floor_mm=dimension_floor_mm(
                 mechanism=chosen_mechanism or "none", constraints=constraints
             ),
+            target_text=target,
         )
         size_class = size_class_of(dimensions[0])
     elif specificity == "partial":
@@ -773,7 +805,9 @@ def _sample_one(
                 low = int(max(anchor_mm, ANCHOR_FLOOR_MM) * ANCHOR_UNDERSIZE)
                 high = int(max(anchor_mm, ANCHOR_FLOOR_MM) * ANCHOR_OVERSIZE)
             rough_size = int(round(rng.uniform(max(20.0, low), high)))
-    revision = rng.random() < REVISION_SHARE
+    # A bare request states no size, so there is nothing for a follow-up to change: "make it
+    # taller" needs a height to be taller than.
+    revision = rng.random() < REVISION_SHARE and specificity != "bare"
     change = change_mm = None
     if revision:
         change = rng.choice(sorted(REVISION_CHANGES))
