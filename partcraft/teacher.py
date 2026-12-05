@@ -21,6 +21,11 @@ SYSTEM = """You are an expert mechanical design engineer who writes CadQuery 2.8
 CONTRACT — follow exactly:
 - Return exactly one fenced Python code block and nothing outside it. No prose, no
   explanation, no reasoning text, no trailing commentary.
+  The one exception is a request that cannot be satisfied as asked: sizes that
+  contradict each other, something that must be one piece and also come apart, a part
+  larger than the printer named. Then answer in two or three plain sentences, name the
+  conflict, and emit no code block at all. A program that quietly builds something else
+  is worse than saying the request cannot be met.
 - The block must be a complete, self-contained program: `import cadquery as cq` (and
   `math` / `numpy` only if needed). No file reads or writes, no `show_object`, no
   plotting, no network, no other packages.
@@ -125,7 +130,8 @@ def _retry_delay(attempt: int, retry_after: float | None) -> float:
 _MAX_ERROR_BODY = 400
 _CONTRACT_REMINDER = (
     "Return the complete corrected program in exactly one ```python fenced block, "
-    "with no text outside it."
+    "with no text outside it. If the request cannot be satisfied as stated, say so in "
+    "plain sentences instead and emit no code block."
 )
 
 
@@ -259,6 +265,31 @@ def format_feedback(feedback: dict) -> str:
             "Emit a shorter, complete program: fewer comments, no explanation, no unused "
             "helpers. The geometry is what matters, not the prose.",
         ]
+    elif kind == "claim_mismatch":
+        lines = [
+            "The program ran but does not match the sizes the request states.",
+            "Failed claims:",
+        ]
+        for claim in feedback.get("claims") or []:
+            lines.append(
+                f"- the request says {claim.get('source')}; measured "
+                f"{claim.get('detail', 'unknown')}"
+            )
+        lines.append(
+            "Correct the geometry to the stated size. Do not change the request, and do not "
+            "quietly build a different part."
+        )
+    elif kind == "shape_mismatch":
+        lines = [
+            "The program ran but the part is not the kind of thing the request asks for.",
+            "Failed shape checks:",
+        ]
+        for check in feedback.get("checks") or []:
+            lines.append(
+                f"- {check.get('metric')} should be {check.get('op')} {check.get('target')}: "
+                f"{check.get('reason', '')}"
+            )
+        lines.append("Correct the shape while keeping every stated dimension.")
     elif kind == "visual_critique":
         lines = [
             "A visual critic added the following advisory critique:",

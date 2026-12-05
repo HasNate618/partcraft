@@ -65,6 +65,16 @@ OBJECT_ARCHETYPES: dict[str, str] = {
     "wedge": SOLID,
     "key": SOLID,
     "ring": SOLID,
+    # Everyday vessels and mounts, so a bottle is checked for being hollow and a handle is not.
+    "bottle": VESSEL_CLOSED,
+    "cup": VESSEL_OPEN,
+    "funnel": VESSEL_OPEN,
+    "planter": VESSEL_OPEN,
+    "organizer": VESSEL_OPEN,
+    "enclosure": VESSEL_OPEN,
+    "case": VESSEL_OPEN,
+    "handle": SOLID,
+    "dock": SOLID,
 }
 
 _TOLERANCE = 0.05

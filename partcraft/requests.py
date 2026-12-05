@@ -69,6 +69,17 @@ OBJECT_ACTIONS: dict[str, tuple[str, ...]] = {
     "wedge": ("spaces", "retains"),
     "key": ("aligns", "retains"),
     "ring": ("spaces", "retains"),
+    # Everyday objects. The corpus is for beginners at a kitchen table, and until now it could not
+    # ask for a bottle while the fixtures folder held one.
+    "bottle": ("holds", "seals"),
+    "cup": ("holds",),
+    "funnel": ("guides",),
+    "planter": ("holds",),
+    "organizer": ("divides", "holds"),
+    "enclosure": ("covers", "holds"),
+    "case": ("covers", "holds"),
+    "handle": ("holds",),
+    "dock": ("holds",),
 }
 
 ACTIONS = tuple(sorted({action for actions in OBJECT_ACTIONS.values() for action in actions}))
@@ -124,6 +135,16 @@ TARGETS: dict[str, tuple[str, ...]] = {
         "a 180 mm toolbox lid",
         "a 90 x 60 mm enclosure lid",
     ),
+    # What a container holds. A bottle is not a clamp: without this group the only targets a vessel
+    # could act on were pipes and screws.
+    "contents": (
+        "a 500 ml drink",
+        "a 250 g spool of filament",
+        "a 180 mm stack of pens",
+        "six AA batteries",
+        "a 60 mm plant pot",
+        "a 120 mm drill bit set",
+    ),
     "mating": (
         "an M4 screw",
         "an M5 bolt",
@@ -147,6 +168,14 @@ OBJECT_TARGET_GROUPS: dict[str, tuple[str, ...]] = {
     "rack": ("container", "held"),
     "divider": ("container",),
     "spacer": ("container", "mating"),
+    "bottle": ("contents",),
+    "cup": ("contents",),
+    "planter": ("contents",),
+    "organizer": ("container", "held"),
+    "enclosure": ("container",),
+    "case": ("container",),
+    "handle": ("held",),
+    "dock": ("held",),
 }
 
 # Which target groups each action can act on.
@@ -379,6 +408,15 @@ OBJECT_SIZE_CLASSES: dict[str, tuple[str, ...]] = {
     "wedge": ("pocket",),
     "key": ("pocket",),
     "ring": ("pocket",),
+    "bottle": ("pocket", "handheld"),
+    "cup": ("pocket",),
+    "funnel": ("pocket",),
+    "planter": ("handheld",),
+    "organizer": ("handheld", "furniture"),
+    "enclosure": ("handheld", "furniture"),
+    "case": ("pocket", "handheld"),
+    "handle": ("handheld",),
+    "dock": ("pocket", "handheld"),
 }
 
 ASSEMBLY_WEIGHTS = {"single": 0.70, "mated_pair": 0.20, "lid_and_body": 0.10}
@@ -494,6 +532,36 @@ def targets_for(action: str, obj: str | None = None) -> tuple[str, ...]:
     for group in groups:
         phrases.extend(TARGETS[group])
     return tuple(dict.fromkeys(phrases))
+
+
+_TARGET_MM = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*mm\b")
+
+# One dimension inside a target phrase. A pair like "100 x 70 mm" is a real product size and is left
+# alone: rescaling half of it would describe a phone that does not exist.
+_TARGET_RESCALE = (0.6, 1.8)
+
+
+def target_template(phrase: str) -> str:
+    """The phrase with its millimetre value replaced, for comparing against the vocabulary."""
+    return _TARGET_MM.sub("N", phrase)
+
+
+def sample_target(rng: random.Random, action: str, obj: str | None = None) -> str:
+    """A target phrase, with its one size varied.
+
+    The vocabulary is 48 fixed strings, so 7,000 rows would repeat "a 30 mm copper pipe" a hundred
+    times and the model would learn that pipe. Varying the number keeps the phrase and drops the
+    memorisation.
+    """
+    phrase = rng.choice(targets_for(action, obj))
+    matches = list(_TARGET_MM.finditer(phrase))
+    if len(matches) != 1 or " x " in phrase:
+        return phrase
+    value = float(matches[0].group(1))
+    if value < 5:
+        return phrase
+    scaled = max(4, int(round(value * rng.uniform(*_TARGET_RESCALE))))
+    return f"{phrase[: matches[0].start()]}{scaled} mm{phrase[matches[0].end() :]}"
 
 
 def allowed_constraints(obj: str, mechanism: str) -> tuple[str, ...]:
@@ -620,7 +688,7 @@ def _sample_one(
             chosen_mechanism = None
     chosen_object = rng.choice(pool)
     action = rng.choice(OBJECT_ACTIONS[chosen_object])
-    target = rng.choice(targets_for(action, chosen_object))
+    target = sample_target(rng, action, chosen_object)
 
     specificity = _weighted_choice(rng, SPECIFICITY_WEIGHTS)
     slot_kind = _weighted_choice(rng, SLOT_KIND_WEIGHTS)

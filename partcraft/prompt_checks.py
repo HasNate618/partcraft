@@ -51,10 +51,11 @@ _DIAMETER_WORD_FIRST = re.compile(
 )
 _ACROSS = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*mm\s+across\b", re.IGNORECASE)
 
-# A rough size is a gross-miss detector, not a tolerance: a part half the size asked for is wrong, a
-# part 40% larger because it has to enclose something is not.
-_ACROSS_LOWER_RATIO = 0.5
-_ACROSS_UPPER_RATIO = 2.0
+# A rough size is a gross-miss detector, not a tolerance: a part half the size asked for is wrong,
+# and so is one 80% larger. The first pilot passed a 40 mm part answering "about 22 mm across"
+# because the upper bound was 2.0. Room to enclose something is real, but not double.
+_ACROSS_LOWER_RATIO = 0.6
+_ACROSS_UPPER_RATIO = 1.6
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,16 @@ class ExpectationResult:
     expectation: Expectation
     status: str
     detail: str
+
+    def to_dict(self) -> dict:
+        """The claim as JSON, so a repair packet and an attempt record say the same thing."""
+        return {
+            "kind": self.expectation.kind,
+            "values_mm": list(self.expectation.values_mm),
+            "source": self.expectation.source,
+            "status": self.status,
+            "detail": self.detail,
+        }
 
 
 def extract_expectations(prompt: str) -> tuple[Expectation, ...]:

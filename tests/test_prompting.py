@@ -150,3 +150,15 @@ def test_the_voice_is_a_person_asking():
         assert "Please" not in prompt
         assert "—" not in prompt
         assert len(prompt) < 700, prompt
+
+
+def test_a_text_only_run_does_not_claim_an_attachment():
+    """A teacher handed no photo and told one is attached invents a picture that does not exist."""
+    specs = [spec for spec in _specs() if spec.slot_kind and spec.slot_kind != "none"]
+
+    assert specs
+    for spec in specs:
+        prompt = render_request(spec, images=False)
+        assert "{{image:" not in prompt
+        assert "attached" not in prompt
+        assert extract_slots(prompt) == ()

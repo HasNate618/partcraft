@@ -141,8 +141,12 @@ def _refusal_reason(spec: RequestSpec) -> str | None:
     return None
 
 
-def render_request(spec: RequestSpec) -> str:
+def render_request(spec: RequestSpec, *, images: bool = True) -> str:
     """The prompt a teacher reads for this specification.
+
+    ``images=False`` drops the attachment entirely: a text-only teacher told "I've attached a
+    photo" and handed none improvises around a picture that does not exist, and a transcript of that
+    teaches the model that attachments carry no information.
 
     A revision is refused rather than guessed: the specification records no change, so any wording
     would be this module inventing what the user wants changed.
@@ -152,7 +156,7 @@ def render_request(spec: RequestSpec) -> str:
             "a revision specification carries no change to state; render its base turn instead"
         )
     sentences = [
-        _attachment(spec),
+        _attachment(spec) if images else "",
         _purpose(spec),
         _size(spec),
         _mechanism(spec),
@@ -190,8 +194,8 @@ def _audit(prompt: str, spec: RequestSpec) -> str:
     return prompt
 
 
-def render_requests(specs: list[RequestSpec]) -> tuple[str, ...]:
-    return tuple(render_request(spec) for spec in specs)
+def render_requests(specs: list[RequestSpec], *, images: bool = True) -> tuple[str, ...]:
+    return tuple(render_request(spec, images=images) for spec in specs)
 
 
 def bed_limit_mm() -> int:

@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from partcraft.archetypes import checks_for, classify_object, evaluate
 from partcraft.checking import Check, SpecCheck, check_spec
 from partcraft.contract import OutputContractError, extract_program
 from partcraft.evaluation import (
@@ -106,6 +107,9 @@ class AttemptRecord:
     created_at: str
     metadata: dict
     prompt_checks: tuple = ()
+    # Shape assertions the object's own archetype implies. A housing with no cavity is wrong in a
+    # way no stated dimension catches, and until this was wired the checks were never consulted.
+    archetype_checks: tuple = ()
     # What the request asked for and what the reply did, when the request was one that cannot be
     # built. Recorded on every attempt in an impossible case so a refusal is evidence rather than
     # an absence of evidence.
@@ -122,6 +126,7 @@ class AttemptRecord:
             "execution": asdict(self.execution),
             "spec_check": None if self.spec_check is None else self.spec_check.to_dict(),
             "refusal": self.refusal,
+            "archetype_checks": [dict(check) for check in self.archetype_checks],
             "prompt_checks": [
                 {
                     "kind": check.expectation.kind,
@@ -171,6 +176,7 @@ class AttemptRecord:
             created_at=data["created_at"],
             metadata=data.get("metadata") or {},
             prompt_checks=tuple(data.get("prompt_checks") or ()),
+            archetype_checks=tuple(data.get("archetype_checks") or ()),
             refusal=data.get("refusal"),
         )
 
@@ -380,6 +386,14 @@ def _feedback_for(
         return None
     if record.spec_check is not None and record.spec_check.status == "fail":
         return _spec_feedback(record.spec_check)
+    failed_claims = [
+        check.to_dict() for check in record.prompt_checks if check.status == "fail"
+    ]
+    if failed_claims:
+        return {"kind": "claim_mismatch", "claims": failed_claims}
+    failed_shapes = [check for check in record.archetype_checks if check.get("status") == "fail"]
+    if failed_shapes:
+        return {"kind": "shape_mismatch", "checks": failed_shapes}
     if (
         _print_repair_declared(case)
         and record.print_verdict is not None
@@ -431,6 +445,10 @@ def _attempt_outcome(case: Case, record: AttemptRecord) -> str:
     if record.error is not None or not record.execution.ok:
         return "failed"
     if record.spec_check is not None and record.spec_check.status == "fail":
+        return "failed"
+    if any(check.status == "fail" for check in record.prompt_checks):
+        return "failed"
+    if any(check.get("status") == "fail" for check in record.archetype_checks):
         return "failed"
     if _print_required(case):
         verdict = record.print_verdict
@@ -577,6 +595,10 @@ def _index_payload(
                 ),
                 "print_ready": _print_ready(record.print_verdict),
                 "refusal": record.refusal,
+                "archetype_checks": [
+                    {"metric": check.get("metric"), "status": check.get("status")}
+                    for check in record.archetype_checks
+                ],
             }
             for record in attempts
         ],
@@ -673,10 +695,16 @@ def _execute_attempt(
         spec_check = check_spec(case.spec, execution.measurement)
 
     prompt_checks = ()
+    archetype_checks: tuple[dict, ...] = ()
     if case.spec is None and execution.ok and execution.measurement:
         prompt_checks = check_expectations(
             extract_expectations(case.prompt), execution.measurement
         )
+        request = getattr(case, "request", None)
+        if request is not None:
+            archetype_checks = tuple(
+                evaluate(checks_for(classify_object(request.object)), execution.measurement)
+            )
 
     print_verdict = None
     error = None
@@ -725,6 +753,7 @@ def _execute_attempt(
         created_at=_now(),
         metadata=metadata,
         prompt_checks=prompt_checks,
+        archetype_checks=archetype_checks,
         refusal=_refusal_state(case, response, program),
     )
 

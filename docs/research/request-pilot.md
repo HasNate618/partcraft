@@ -146,6 +146,28 @@ because
 a warning that fails the part appears in the hard list with the slicer prefix and in the stability
 list without one. Two cases were sent nine lines for three problems. Deduped since.
 
+## Fixed after the review (2026-12-04)
+
+Five things this write-up exposed, all in the harness, none yet re-measured:
+
+1. **The contract allows a refusal.** The exception clause is now in `SYSTEM` and in every repair
+   reminder, so `declined` is reachable. Re-running the two impossible cases is the test.
+2. **Text-only runs carry no attachment.** 65 of 169 prompts said "I've attached a photo" and had
+   none; those completions teach a model that attachments carry no information. `build_cases`
+   defaults to `images=False`, and `slots_for` only describes a picture whose placeholder is in the
+   prompt.
+3. **A failed claim earns a repair.** Dimension checks were computed, stored, reported, and never
+   fed back, so the 40 mm part answering "about 22 mm across" spent its remaining attempts on
+   printing. Failing claims now produce a `claim_mismatch` packet.
+4. **Shape checks run and repair.** `archetypes.evaluate` was imported by nothing: a solid block
+   answering a tray or housing passed. It now runs on every executed attempt that carries a request,
+   fails the verdict, and produces a `shape_mismatch` packet.
+5. **The rough-size band is 0.6–1.6, not 0.5–2.0,** which is what let the 1.8x miss pass.
+
+The corpus also broadened: 54 objects including everyday vessels (bottle, cup, funnel, planter,
+organizer, enclosure, case, handle, dock) and a `contents` target group, plus target sizes drawn
+continuously (540 distinct target strings per 1,000 requests, from 48 templates).
+
 ## Reading these numbers
 
 n = 22, one seed, one temperature, and the provider does not reproduce a seeded answer exactly. The

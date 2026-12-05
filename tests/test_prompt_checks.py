@@ -100,3 +100,18 @@ def test_a_measurement_without_a_bounding_box_is_unknown_not_a_failure():
     expectations = extract_expectations("About 100 mm across.")
 
     assert [result.status for result in check_expectations(expectations, {})] == ["unknown"]
+
+
+def test_the_band_is_tight_enough_to_catch_the_observed_miss():
+    """A 40 mm part answered 'about 22 mm across' and passed when the ceiling was 2.0x."""
+    expectations = extract_expectations("About 22 mm across.")
+    measured = {"bbox_mm": {"x": 40.0, "y": 36.0, "z": 24.0}}
+
+    assert [result.status for result in check_expectations(expectations, measured)] == ["fail"]
+
+
+def test_the_band_still_allows_a_part_that_has_to_enclose_something():
+    expectations = extract_expectations("About 100 mm across.")
+    measured = {"bbox_mm": {"x": 150.0, "y": 120.0, "z": 30.0}}
+
+    assert [result.status for result in check_expectations(expectations, measured)] == ["pass"]

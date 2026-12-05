@@ -16,8 +16,10 @@ from partcraft.requests import (
     SPECIFICITY_WEIGHTS,
     coverage,
     sample_requests,
+    sample_target,
     size_class_of,
     target_millimetres,
+    target_template,
     targets_for,
 )
 
@@ -60,7 +62,8 @@ def test_an_object_only_performs_actions_it_can_plausibly_perform():
 
 def test_a_target_is_one_the_action_can_act_on():
     for spec in sample_requests(300, seed=37):
-        assert spec.target in targets_for(spec.action, spec.object), spec
+        vocabulary = {target_template(item) for item in targets_for(spec.action, spec.object)}
+        assert target_template(spec.target) in vocabulary, spec
 
 
 def test_a_mechanism_never_carries_a_contradictory_constraint():
@@ -286,10 +289,10 @@ def test_a_knob_is_never_sized_for_a_drawer():
     assert all(spec.size_class == "pocket" for spec in knobs)
 
 
-def test_the_object_table_reaches_forty_five():
+def test_the_object_table_reaches_fifty_four():
     from partcraft.requests import OBJECT_ACTIONS
 
-    assert len(OBJECT_ACTIONS) == 45
+    assert len(OBJECT_ACTIONS) == 54
 
 
 def test_sizes_are_continuous_rather_than_stepped():
@@ -394,3 +397,24 @@ def test_the_floor_wins_over_the_proportions_without_breaking_their_order():
     for spec in specs:
         longest, middle, shortest = spec.dimensions
         assert longest >= middle >= shortest >= 4, spec
+
+
+def test_a_target_size_varies_so_a_phrase_does_not_repeat_a_hundred_times():
+    import random
+
+    sizes = {
+        sample_target(random.Random(seed), "holds", "spool")
+        for seed in range(400)
+    }
+
+    assert len(sizes) > 40
+
+
+def test_a_product_size_pair_is_left_alone():
+    """'a 100 x 70 mm phone' is one product; rescaling half of it invents a phone."""
+    import random
+
+    drawn = {sample_target(random.Random(seed), "holds", "cradle") for seed in range(400)}
+
+    assert "a 100 x 70 mm phone" in drawn
+    assert not any("100 x" in phrase and "70 mm" not in phrase for phrase in drawn)

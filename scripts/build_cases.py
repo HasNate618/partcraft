@@ -25,6 +25,11 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--split", default="train")
     parser.add_argument("--out", type=Path, default=Path("data/cases/pilot.jsonl"))
     parser.add_argument(
+        "--images",
+        action="store_true",
+        help="keep {{image:...}} slots; only for a teacher that is actually given the pictures",
+    )
+    parser.add_argument(
         "--slots-out", type=Path, default=Path("data/manifests/pilot-image-slots.jsonl")
     )
     return parser.parse_args(argv)
@@ -33,7 +38,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     specs = sample_requests(args.count, seed=args.seed)
-    cases = build_cases(specs, split=args.split)
+    cases = build_cases(specs, split=args.split, images=args.images)
     slots = slots_for(cases)
     write_cases(args.out, cases)
     write_slots(args.slots_out, slots)

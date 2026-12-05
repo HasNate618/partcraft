@@ -1604,8 +1604,10 @@ because each can be reviewed on its own:
 
 1. **The sampler** (`partcraft/requests.py`) emits a specification, not a sentence: object, action,
    target, how much geometry is stated (`full` / `partial` / `bare`), mechanism and what it must
-   survive, constraints, material, and a 5% class of impossible requests. 45 objects, each mapped
-   to an archetype; proportions come from the archetype; sizes are continuous whole millimetres.
+   survive, constraints, material, and a 5% class of impossible requests. 54 objects, each mapped
+   to an archetype, including everyday vessels so a bottle can be asked for; proportions come from
+   the archetype; sizes are continuous whole millimetres; a target's one size is drawn continuously
+   between 0.6x and 1.8x its template so a phrase does not repeat 100 times in a 7,000-row corpus.
 2. **The renderer** (`partcraft/prompting.py`) turns that into the words. Two rules are enforced by
    an audit rather than by care: the text contains only numbers the specification carries, so no
    derived dimension is ever spoken as if the user said it; and the printer bed is written as
@@ -1628,6 +1630,19 @@ because each can be reviewed on its own:
   said so. Building the contradiction anyway is its own recorded outcome, not a generic failure.
   Truncation is excluded from "declined" by the finish reason, so a token budget is never read as a
   judgement.
+- **The contract must permit refusal before refusal can be measured.** The first pilot scored 0 of
+  2 impossible requests as declined, and the cause was the output contract, which demanded a code
+  block and nothing else. A teacher forbidden to explain itself will always build the impossible,
+  and the metric reads as a model property. Same shape of error as a gate that forbids what it
+  measures: check the contract before believing the score.
+- **A text-only run carries no image placeholder.** Telling a teacher "I've attached a photo" and
+  handing it none produces a completion that improvises around an absent picture; trained on, it
+  teaches that attachments carry no information. Slots are rendered only when a picture will be
+  passed with the prompt.
+- **Every failed check is a repair, and every check that gates must be wired.** Dimension claims and
+  archetype shape assertions were both computed and neither was fed back, so a 40 mm part answering
+  "about 22 mm across" spent its attempts on printing. A check that cannot cause a repair is a report
+  about the harness, not a constraint on the model.
 - **A repair names every defect so far.** A model told about one defect fixes it and uncovers the
   next; three attempts then buy three discoveries. The packet carries the history, and a truncated
   reply does not spend an attempt, because being cut off says nothing about capability.

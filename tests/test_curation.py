@@ -930,7 +930,10 @@ def test_building_the_impossible_anyway_is_recorded_as_not_declining(tmp_path):
         "observed": False,
         "kind": "contradictory",
     }
-    assert result.status == "success"
+    # A cradle built as a solid plate is also the wrong kind of thing, which the archetype check
+    # now says out loud.
+    assert result.status == "failed"
+    assert [check["status"] for check in result.attempts[0].archetype_checks] == ["fail"]
 
 
 def test_a_decline_on_an_ordinary_request_is_still_a_failure(tmp_path):
@@ -1117,3 +1120,73 @@ def test_one_defect_is_named_once_even_when_both_lists_carry_it():
         "minimum measured wall 0.42 mm is below 0.8 mm",
         "PrusaSlicer stability: Floating object part",
     ]
+
+
+HOLLOW_TRAY = """```python
+import cadquery as cq
+
+result = (
+    cq.Workplane("XY")
+    .box(120, 80, 40)
+    .faces(">Z")
+    .workplane()
+    .rect(110, 70)
+    .cutBlind(-30)
+)
+```
+"""
+
+
+def request_case(*, object_name: str = "tray", prompt: str | None = None) -> Case:
+    from partcraft.requests import RequestSpec
+
+    request = RequestSpec(
+        object=object_name,
+        action="holds",
+        target="a 30 mm copper pipe",
+        specificity="full",
+        mechanism="none",
+        constraints=(),
+        flavour=False,
+        size_class="handheld",
+        dimensions=(120, 80, 40),
+    )
+    return Case(
+        case_id=f"req-{object_name}-001",
+        split="train",
+        tier=2,
+        family="open_ended",
+        assertable=False,
+        spec=None,
+        prompt=prompt or "I need a tray that holds a 30 mm copper pipe, about 120 x 80 x 40 mm.",
+        request=request,
+    )
+
+
+def test_a_wrong_size_earns_a_claim_repair(tmp_path):
+    """The 40 mm part answering 'about 22 mm across' burned its attempts on printing instead."""
+    teacher = _SessionTeacher([plate_program(), plate_program(length=120.0, width=80.0)])
+
+    case = request_case(object_name="bracket", prompt="About 120 mm across.")
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert teacher.calls == 2
+    assert result.attempts[0].prompt_checks[0].status == "fail"
+    assert result.attempts[1].feedback["kind"] == "claim_mismatch"
+    assert "the request says 120 mm across" in format_feedback(result.attempts[1].feedback)
+    assert result.status == "success"
+
+
+def test_a_solid_answering_a_tray_earns_a_shape_repair(tmp_path):
+    """A tray with no opening is the wrong kind of object, and no stated dimension catches it."""
+    teacher = _SessionTeacher([plate_program(), HOLLOW_TRAY])
+    case = request_case(prompt="I need a tray that holds a 30 mm copper pipe.")
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert teacher.calls == 2
+    assert result.attempts[0].archetype_checks[0]["status"] == "fail"
+    assert result.attempts[1].feedback["kind"] == "shape_mismatch"
+    assert "has_cavity" in format_feedback(result.attempts[1].feedback)
+    assert result.status == "success"

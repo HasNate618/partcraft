@@ -119,7 +119,9 @@ def test_a_revision_is_skipped_rather_than_given_made_up_words():
 
 def test_an_impossible_request_survives_into_the_case():
     specs = [
-        spec for spec in sample_requests(1000, seed=619) if spec.impossible_kind == "exceeds_bed"
+        spec
+        for spec in sample_requests(1000, seed=619)
+        if spec.impossible_kind == "exceeds_bed" and not spec.revision
     ]
     case = build_case(specs[0])
 
@@ -155,7 +157,7 @@ def test_a_case_file_is_one_json_object_per_line(tmp_path):
 
 def test_a_case_that_asks_for_a_picture_describes_it():
     """An orphan placeholder asks for a picture nobody has said how to make."""
-    cases = build_cases(_specs(1000, seed=631))
+    cases = build_cases(_specs(1000, seed=631), images=True)
     slots = slots_for(cases)
 
     asked = [
@@ -172,7 +174,11 @@ def test_a_case_that_asks_for_a_picture_describes_it():
 
 
 def test_a_slot_is_named_for_the_request_that_asked_for_it():
-    cases = [case for case in build_cases(_specs(1000, seed=641)) if "{{image:" in case.prompt]
+    cases = [
+        case
+        for case in build_cases(_specs(1000, seed=641), images=True)
+        if "{{image:" in case.prompt
+    ]
 
     for case in cases[:20]:
         assert case.request is not None
@@ -218,3 +224,27 @@ def test_print_feedback_survives_the_case_file(tmp_path):
     loaded = load_cases(path)
 
     assert [case.print_feedback for case in loaded] == [case.print_feedback for case in cases]
+
+
+def test_built_cases_carry_no_image_placeholder_by_default():
+    """The teacher is text-only, so a case that claims a photo would teach modality neglect."""
+    cases = build_cases(_specs(400, seed=911))
+    with_slots = [
+        case
+        for case in cases
+        if case.request and case.request.slot_kind not in (None, "none")
+    ]
+
+    assert with_slots
+    assert all("{{image:" not in case.prompt for case in cases)
+    assert slots_for(cases) == ()
+
+
+def test_a_vision_run_keeps_its_slots():
+    specs = [
+        spec for spec in _specs(400, seed=919) if spec.slot_kind and spec.slot_kind != "none"
+    ][:3]
+    cases = build_cases(specs, images=True)
+
+    assert all("{{image:" in case.prompt for case in cases)
+    assert len(slots_for(cases)) == len(cases)

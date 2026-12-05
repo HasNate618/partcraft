@@ -282,7 +282,7 @@ past 15 unless they are fixture-gated.
 3. **Add `partcraft/assertions.py`:** Declarative Tier-3 assertion schema + evaluator + provenance tracking.
 
 ### Phase 1: Upgrade Samplers, Interview Simulator & Eval Stratum C (CPU + small teacher spend)
-4. **Upgrade `partcraft/requests.py`:** 45 everyday objects, archetype-conditioned aspect ratios, continuous target dimensions, multi-part flags, and 5% impossible requests.
+4. **Upgrade `partcraft/requests.py`:** 54 everyday objects, archetype-conditioned aspect ratios, continuous target dimensions, multi-part flags, and 5% impossible requests.
    * **Done (2026-12-04):** 45 objects, four archetype proportion tables, continuous whole-millimetre sizes (166 distinct longest dimensions at n=1,000), 5% impossible requests of two kinds. An impossible request breaks exactly one thing and says which. A stated dimension is floored by what else the request asks for: 3 mm with a `3 mm minimum wall` constraint, 4 mm with any mechanism, because asking for a 2 mm cap with a 3 mm wall is a contradiction and not a hard request. `flavour` and `revision` exist; the revision delta does not yet.
 5. **Rebuild `partcraft/interview.py` & `partcraft/routing.py`:**
    * Unified system prompt + LLM-backed simulated user (`UserCard`), fixing unit conversion, contradictions, default announcement, and transcript hygiene.

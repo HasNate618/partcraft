@@ -23,16 +23,21 @@ from partcraft.teacher import (
     format_feedback,
 )
 
-# SHA-256 of the exact SYSTEM text used by the eight-design comparison run at
-# /tmp/teacher-pilot/eight_model_compare.py. The comparison is the reason the
-# prompt is fixed, so the literal text is pinned rather than re-typed here.
-COMPARISON_SYSTEM_SHA256 = "898832fe58cf9db10ad96b404dd672671fc381a867b2edbb9d25ecb22478241d"
+# SHA-256 of the SYSTEM text. It was pinned to the eight-design comparison run at
+# /tmp/teacher-pilot/eight_model_compare.py; on 2026-12-04 it gained the refusal clause, because the
+# contract that forbade prose forbade the behaviour the pilot was trying to measure. Runs made
+# before that date are identified by LEGACY_SYSTEM_SHA256 and are not compared against the current
+# prompt.
+COMPARISON_SYSTEM_SHA256 = "bc16512d4866acaff8436f9f1ee5e9e105b5b8295e41f2232e65ea06c12e61e1"
+LEGACY_SYSTEM_SHA256 = "898832fe58cf9db10ad96b404dd672671fc381a867b2edbb9d25ecb22478241d"
 # SHA-256 of SYSTEM + PRINT_CONSTRAINTS from /tmp/teacher-pilot/pilot.py. That appendix named
 # only bed size, wall and hole minimums and clearance, so runs made before 2026-11-29 are
 # identified by this hash and are not compared against the current appendix.
 LEGACY_PRINT_SHA256 = "c060ae6171044a64f067529da959a4d585bc7591f343b440a05ccc9897d3bf8e"
-# SHA-256 of the revised appendix: one rule per check the slicer actually reports.
-COMPARISON_PRINT_SHA256 = "fd956ec3f3b78c4cedfe749b5f8c5724c268c4731abb2bdc5c7d2cbe47fa4026"
+# SHA-256 of the revised appendix: one rule per check the slicer actually reports, over the SYSTEM
+# text that carries the refusal clause.
+COMPARISON_PRINT_SHA256 = "86da85a8ef61a5c51eb03b94a1e89519c7d7f6db4d118af43e278374a4266b68"
+LEGACY_PRINT_APPENDIX_SHA256 = "fd956ec3f3b78c4cedfe749b5f8c5724c268c4731abb2bdc5c7d2cbe47fa4026"
 
 CONTRACT_REMINDER = "exactly one ```python"
 
@@ -707,3 +712,23 @@ def test_a_repair_without_history_says_nothing_about_history():
     rendered = format_feedback(packet)
 
     assert "earlier attempts" not in rendered
+
+
+def test_the_contract_lets_the_teacher_decline_a_request_it_cannot_build():
+    """The pilot scored 0 of 2 refusals with a contract that forbade prose. That was the prompt."""
+    system = teacher.SYSTEM
+
+    assert "emit no code block at all" in system
+    assert "cannot be satisfied" in system or "cannot be met" in system
+
+
+def test_a_repair_tells_the_teacher_it_may_decline():
+    packet = {
+        "kind": "print_warning",
+        "hard_warnings": ["minimum measured wall 0.4 mm is below 0.8 mm"],
+        "stability_warnings": [],
+    }
+
+    rendered = format_feedback(packet)
+
+    assert "cannot be satisfied as stated" in rendered

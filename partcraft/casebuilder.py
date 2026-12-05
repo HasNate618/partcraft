@@ -58,6 +58,7 @@ def build_case(
     split: str = "train",
     print_intent: bool = False,
     print_feedback: bool | None = None,
+    images: bool = False,
 ) -> Case:
     """One case: the rendered request, its provenance, and the tier it belongs to.
 
@@ -65,7 +66,7 @@ def build_case(
     gate: a part that is right and does not print is evidence about the printer, not about the
     model, and failing the case for it would hide the geometry that was correct.
     """
-    prompt = render_request(spec)
+    prompt = render_request(spec, images=images)
     return Case(
         case_id=case_id_for(spec, prompt),
         split=split,
@@ -88,6 +89,7 @@ def build_cases(
     split: str = "train",
     print_intent: bool = False,
     print_feedback: bool | None = None,
+    images: bool = False,
 ) -> tuple[Case, ...]:
     """Build the cases these specifications describe, skipping revisions.
 
@@ -101,6 +103,7 @@ def build_cases(
             split=split,
             print_intent=print_intent,
             print_feedback=print_feedback,
+            images=images,
         )
         for spec in specs
         if not spec.revision
@@ -125,6 +128,9 @@ def slots_for(cases: tuple[Case, ...]) -> tuple[ImageSlot, ...]:
     for case in cases:
         request = case.request
         if request is None or not request.slot_kind or request.slot_kind == "none":
+            continue
+        # A case built for a text-only teacher carries no placeholder, so it asks for no picture.
+        if f"{{{{image:{slot_id_for(request)}}}}}" not in case.prompt:
             continue
         base = _SLOT_DESCRIPTIONS.get(request.slot_kind, request.slot_kind)
         slots.append(
