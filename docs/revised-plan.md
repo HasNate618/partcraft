@@ -140,6 +140,15 @@ Start from any verified single-part or multi-part build in Lines A–C:
   2. The targeted dimension/feature moved in the requested direction within tolerance, and
   3. Unchanged dimensions stayed within tolerance (catches silent regressions where an edit scrambles the rest of the part).
 
+**Corpus-run readiness (2026-12-04).** The generation side is ready: 1,000 cases build in six
+seconds, repair and refusals and two-turn revisions are all validated against the provider, and
+`max_tokens` now defaults to 65,536 because the A/B showed 16k truncates over half the mechanism
+cases at the same cost. The training side is now built too: `build_manifest` carries turns,
+follow-ups, history programs and refusals, `partcraft/sft.py` writes masked chat transcripts, and
+`scripts/build_eval_bank.py` holds 175 sampled eval cases from a seed the corpus never uses. The two
+blocking bugs found while preparing it — turn-one prompt paired with turn-two program, and the
+follow-up text missing from the evidence — are fixed. See design §8.22.
+
 **Built (2026-12-04) — single-axis dimension edits only.** `RequestSpec` carries `change`
 (`shorter/taller/longer/narrower/wider`) and `change_mm`, `revised_dimensions` applies the delta to
 the axis the words name, and a revision renders as two turns: the request, then *"Same as before,

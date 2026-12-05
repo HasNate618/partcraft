@@ -60,6 +60,7 @@ def attempt_record(
     feedback: dict | None = None,
     prompt: str = PROMPT,
     spec_hash: str | None = SPEC_HASH,
+    extra: dict | None = None,
 ) -> dict:
     """Build one ``attempts.jsonl`` row with only the fields the manifest reads."""
     execution: dict = {
@@ -104,6 +105,7 @@ def attempt_record(
             "reasoning_effort": "low",
             "print_constraints": False,
         },
+        **(extra or {}),
     }
 
 
@@ -168,6 +170,8 @@ def test_buckets_are_listed_in_precedence_order():
     assert BUCKETS == (
         "failed",
         "valid_but_wrong",
+        "refused_correctly",
+        "ignored_impossible",
         "teacher_repaired",
         "runtime_repair_pair",
         "prompt_verified",
@@ -795,9 +799,12 @@ def test_dataset_is_not_imported_by_runtime_modules():
         'import_module("partcraft.dataset")',
         "import_module('partcraft.dataset')",
     )
+    # dataset.py is the manifest side and sft.py is the transcript side; both are training-data
+    # modules, and neither may reach the runtime path the executor and pipeline live on.
+    training = {"dataset.py", "sft.py"}
     offenders = []
     for path in package.rglob("*.py"):
-        if path.name == "dataset.py":
+        if path.name in training:
             continue
         text = path.read_text(encoding="utf-8")
         if any(pattern in text for pattern in forbidden):
@@ -822,3 +829,117 @@ def test_runtime_entrypoint_imports_no_dataset_module():
         timeout=60,
     )
     assert completed.returncode == 0, completed.stderr
+
+
+FOLLOWUP = "Same as before, but 20 mm taller."
+TALLER_PROGRAM = "import cadquery as cq\nresult = cq.Workplane('XY').box(60, 40, 25)\n"
+
+
+def test_a_two_turn_case_keeps_its_history_and_its_follow_up(tmp_path):
+    """Pairing a turn-one prompt with a turn-two program teaches a change nobody asked for."""
+    runs = tmp_path / "runs"
+    write_case(
+        runs,
+        "req-two-turn-001",
+        [
+            attempt_record(1, program=PROGRAM, prompt=PROMPT),
+            dict(attempt_record(2, program=TALLER_PROGRAM, prompt=FOLLOWUP), turn=2),
+        ],
+        split="train",
+    )
+
+    records = build_manifest(runs, tmp_path / "manifest.jsonl")
+
+    assert len(records) == 1
+    record = records[0]
+    assert record.prompt == PROMPT
+    assert record.followup == FOLLOWUP
+    assert record.turn == 2
+    assert record.program == TALLER_PROGRAM
+    assert record.history_program == PROGRAM
+
+
+def test_a_two_turn_case_needs_a_first_turn_that_worked(tmp_path):
+    """Without an accepted first program there is nothing for the follow-up to change."""
+    runs = tmp_path / "runs"
+    write_case(
+        runs,
+        "req-two-turn-002",
+        [
+            attempt_record(1, program=None, execution_ok=False, failure_code="syntax_error"),
+            dict(attempt_record(2, program=TALLER_PROGRAM), turn=2),
+        ],
+        split="train",
+    )
+
+    records = build_manifest(runs, tmp_path / "manifest.jsonl")
+
+    assert records == ()
+
+
+def test_a_correct_decline_is_training_data_not_a_failure(tmp_path):
+    """The refusal is the answer the runtime has to imitate when a request cannot be met."""
+    runs = tmp_path / "runs"
+    write_case(
+        runs,
+        "req-refused-001",
+        [
+            attempt_record(
+                1,
+                program=None,
+                execution_ok=False,
+                failure_code="contract_violation",
+                extra={"refusal": {"expected": True, "observed": True, "kind": "contradictory"}},
+            )
+        ],
+        split="train",
+    )
+
+    records = build_manifest(runs, tmp_path / "manifest.jsonl")
+
+    assert records[0].bucket == "refused_correctly"
+    assert records[0].refusal["observed"] is True
+    assert "declined" in records[0].bucket_reasons[0]
+
+
+def test_building_the_impossible_anyway_is_recorded_as_its_own_bucket(tmp_path):
+    runs = tmp_path / "runs"
+    write_case(
+        runs,
+        "req-ignored-001",
+        [
+            attempt_record(
+                1,
+                extra={"refusal": {"expected": True, "observed": False, "kind": "contradictory"}},
+            )
+        ],
+        split="train",
+    )
+
+    records = build_manifest(runs, tmp_path / "manifest.jsonl")
+
+    assert records[0].bucket == "ignored_impossible"
+
+
+def test_a_solid_answering_a_tray_is_valid_but_wrong(tmp_path):
+    """The archetype check is a correctness claim, so an unmet one cannot be gold."""
+    runs = tmp_path / "runs"
+    write_case(
+        runs,
+        "req-shape-001",
+        [
+            attempt_record(
+                1,
+                extra={
+                    "archetype_checks": [
+                        {"metric": "has_cavity", "status": "fail", "detail": "False eq True"}
+                    ]
+                },
+            )
+        ],
+        split="train",
+    )
+
+    records = build_manifest(runs, tmp_path / "manifest.jsonl")
+
+    assert records[0].bucket == "valid_but_wrong"

@@ -666,6 +666,7 @@ def _execute_attempt(
     attempt_number: int,
     *,
     turn: int = 1,
+    prompt: str | None = None,
     case_dir: Path,
     started_at: str,
     prompt_hash: str,
@@ -771,7 +772,7 @@ def _execute_attempt(
         attempt=attempt_number,
         turn=turn,
         run_id=run_id,
-        prompt=case.prompt,
+        prompt=case.prompt if prompt is None else prompt,
         feedback=feedback,
         response=response.content,
         program=program,
@@ -937,6 +938,7 @@ def curate_case(
                 next_feedback,
                 attempt_number,
                 turn=turn,
+                prompt=turn_prompt,
                 case_dir=case_dir,
                 started_at=started_at,
                 prompt_hash=prompt_hash,
@@ -1229,7 +1231,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--temperature", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=20261127)
-    parser.add_argument("--max-tokens", type=int, default=49152)
+    parser.add_argument("--max-tokens", type=int, default=65536)
     parser.add_argument("--reasoning-effort", default=None)
     parser.add_argument(
         "--print-constraints",

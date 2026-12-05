@@ -1673,6 +1673,44 @@ not honour the seed exactly, the differences between the last three runs are ins
 number worth acting on is the mechanism tier's, because it is the ceiling any student trained on
 this corpus would inherit.
 
+### 8.22 From curated runs to training rows
+
+§8.21 produces cases and verdicts. A training corpus needs two more artefacts, and keeping them
+separate is what makes the row count auditable: the **manifest** says what each case is, and the
+**SFT file** says what the conversation looked like.
+
+1. **Manifest** (`partcraft/dataset.py`): one record per curated case — bucket, program, failed
+   program and the feedback that named the defect, measurement, print verdict, teacher provenance.
+   Buckets are ordered by precedence and report the weakest property actually known, so verified
+   geometry that did not slice is `spec_correct_unprintable`, not verified.
+2. **Transcript** (`partcraft/sft.py`): a system turn, the user's request, the assistant's answer,
+   with `train_on` naming the assistant indices. Four decisions live here rather than in the
+   trainer:
+
+- **The system prompt is the runtime prompt**, imported from `partcraft.teacher.SYSTEM`. Training on
+  a different one is train-inference skew that stays invisible until deployment.
+- **Only assistant turns are trained.** A model trained on its own user turns learns to write
+  requests instead of parts.
+- **A repair is a transcript, not a pair.** The failed program and the harness complaint both appear,
+  because that is what the model sees at inference.
+- **A correct decline is a target.** An impossible request has a right answer in prose; a model that
+  has never seen a refusal refuses nothing, and a decline recorded as a failure would delete the
+  behaviour the corpus is meant to teach.
+
+**Two bugs this work had to fix before any money was spent, both found by asking what a row would
+contain.** The manifest paired the *first* turn's prompt with the *final* turn's program, so 12% of
+rows taught "answer a request with a change nobody asked for"; a two-turn record now carries
+`followup` and `history_program`, and a revision whose first turn produced nothing is skipped rather
+than mislabelled. Separately, `AttemptRecord.prompt` recorded the case prompt on every turn, so the
+follow-up text existed nowhere in the evidence — an attempt now records the prompt the teacher
+actually read.
+
+**The eval bank is sampled from a disjoint seed and guarded at three levels** — same request key,
+same normalized prompt, 0.92 text similarity — with collisions dropped and counted rather than
+silently kept or aborting the build. 235 eval cases now exist (60 hand-authored, 175 sampled), 187 of
+them open-ended, against a training corpus of the same shape. Measuring a fine-tune's delta on the
+12 open-ended cases that existed before would have been measuring noise.
+
 ## 9. Risks
 
 | Risk | Mitigation |

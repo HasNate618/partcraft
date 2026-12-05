@@ -66,6 +66,9 @@ from partcraft.retry import RETRYABLE
 ATTEMPTS_FILE = "attempts.jsonl"
 INDEX_FILE = "curation.json"
 SIMILARITY_THRESHOLD = 0.92
+# The curated corpus is train data. The frozen case bank keeps its narrower vocabulary so a train
+# case can never be authored into the eval bank, but a manifest has to be able to say "train".
+MANIFEST_SPLITS = (*SPLITS, "train")
 
 FAILED = "failed"
 VALID_BUT_WRONG = "valid_but_wrong"
@@ -80,11 +83,18 @@ PRINTABLE_GOLD = "printable_gold"
 GOLD = "gold"
 SPEC_CORRECT_UNPRINTABLE = "spec_correct_unprintable"
 EXECUTION_ONLY = "execution_only"
+# An impossible request has a right answer: say so. The prose is the assistant turn the runtime has
+# to imitate, so a correct decline is training data rather than a failure. Building the impossible
+# anyway is its own bucket, because it is a different mistake from a part that does not fit.
+REFUSED_CORRECTLY = "refused_correctly"
+IGNORED_IMPOSSIBLE = "ignored_impossible"
 
 # Highest precedence first; a case gets exactly one bucket.
 BUCKETS = (
     FAILED,
     VALID_BUT_WRONG,
+    REFUSED_CORRECTLY,
+    IGNORED_IMPOSSIBLE,
     TEACHER_REPAIRED,
     RUNTIME_REPAIR_PAIR,
     PROMPT_VERIFIED,
@@ -98,6 +108,7 @@ BUCKETS = (
 # ``dev-open-001``; splitting on "-" is why the bracket keys carry no
 # underscore. Used only when the caller does not pass the case bank.
 FAMILY_PREFIXES = {
+    "req": "open_ended",
     "plate": "plate",
     "block": "block",
     "lbracket": "l_bracket",
@@ -165,6 +176,15 @@ class ManifestRecord:
     provenance: dict
     repair_used: bool = False
     repair_kind: str | None = None
+    # A revision is two turns. Pairing the first prompt with the second program would teach the
+    # model to answer a request with a change nobody asked for, so the history travels with the row.
+    turn: int = 1
+    # The reply as the teacher sent it. ``program`` is the extracted code, which is what a repair
+    # pairs with; a decline has no code, so its prose only exists here.
+    response: str | None = None
+    followup: str | None = None
+    history_program: str | None = None
+    refusal: dict | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -186,6 +206,11 @@ class ManifestRecord:
             "provenance": self.provenance,
             "repair_used": self.repair_used,
             "repair_kind": self.repair_kind,
+            "turn": self.turn,
+            "response": self.response,
+            "followup": self.followup,
+            "history_program": self.history_program,
+            "refusal": self.refusal,
         }
 
 
@@ -313,6 +338,17 @@ def classify_attempts(attempts: Sequence[dict]) -> Classification:
         raise ValueError("cannot classify a case with no attempts")
     final = attempts[-1]
     number = _number(final)
+    refusal = final.get("refusal") or {}
+    if refusal.get("expected"):
+        if refusal.get("observed"):
+            return Classification(
+                REFUSED_CORRECTLY,
+                (f"final attempt {number} declined a request that cannot be met",),
+            )
+        return Classification(
+            IGNORED_IMPOSSIBLE,
+            (f"final attempt {number} built a request it was asked to decline",),
+        )
     repair = _repair_classification(attempts)
     repair_fields = {
         "repair_used": repair is not None,
@@ -344,6 +380,21 @@ def classify_attempts(attempts: Sequence[dict]) -> Classification:
             (
                 f"final attempt {number} executed but {len(prompt_failures)} prompt-stated "
                 "dimension(s) do not match",
+            ),
+            **repair_fields,
+        )
+
+    shape_failures = [
+        check
+        for check in final.get("archetype_checks") or []
+        if check.get("status") == "fail"
+    ]
+    if shape_failures:
+        return Classification(
+            VALID_BUT_WRONG,
+            (
+                f"final attempt {number} executed but "
+                f"{len(shape_failures)} shape check(s) the object implies do not hold",
             ),
             **repair_fields,
         )
@@ -443,7 +494,7 @@ def _identity(
         split = provenance.get("split")
         tier = provenance.get("tier")
         family = _family_from_case_id(case_id)
-    if split not in SPLITS:
+    if split not in MANIFEST_SPLITS:
         raise ValueError(f"case {case_id!r}: unsupported split {split!r}")
     if tier not in TIERS:
         raise ValueError(f"case {case_id!r}: unsupported tier {tier!r}")
@@ -451,6 +502,22 @@ def _identity(
     if family not in FAMILIES:
         raise ValueError(f"case {case_id!r}: unsupported family {family!r}")
     return split, tier, family
+
+
+class _SkipCase(Exception):
+    """A curated case that cannot become a training row, reported rather than raised."""
+
+
+def _turns(attempts: Sequence[dict]) -> tuple[list[dict], list[dict], bool]:
+    """Split a case into its first-turn and follow-up attempts.
+
+    Returns the two lists plus whether the case has a second turn at all. A revision row is only
+    usable when the first turn produced a program to revise: without one the follow-up refers to a
+    part that does not exist.
+    """
+    first = [attempt for attempt in attempts if attempt.get("turn", 1) == 1]
+    second = [attempt for attempt in attempts if attempt.get("turn", 1) == 2]
+    return first, second, bool(second)
 
 
 def _record(
@@ -463,6 +530,16 @@ def _record(
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError(f"case {case_id!r}: curated attempts carry no prompt")
     split, tier, family = _identity(case_id, index, prompt, case)
+    first_turn, second_turn, two_turn = _turns(attempts)
+    history_program = None
+    if two_turn:
+        accepted = [attempt for attempt in first_turn if _program(attempt)]
+        if not accepted:
+            raise _SkipCase(
+                "a revision whose first turn produced no program has nothing to revise"
+            )
+        history_program = _program(accepted[-1])
+        attempts = second_turn
     classification = classify_attempts(attempts)
     final = attempts[-1]
     failed_program = None
@@ -479,6 +556,7 @@ def _record(
     if spec_hash is None:
         spec_hash = (index.get("provenance") or {}).get("spec_hash")
     measurement = _execution(final).get("measurement")
+    response = final.get("response")
     print_verdict = final.get("print_verdict")
     return ManifestRecord(
         case_id=case_id,
@@ -499,7 +577,26 @@ def _record(
         provenance={field: metadata.get(field) for field in TEACHER_FIELDS},
         repair_used=classification.repair_used,
         repair_kind=classification.repair_kind,
+        response=response if isinstance(response, str) else None,
+        turn=2 if two_turn else 1,
+        followup=_followup(second_turn, case) if two_turn else None,
+        history_program=history_program,
+        refusal=final.get("refusal") if isinstance(final.get("refusal"), dict) else None,
     )
+
+
+def _followup(attempts: Sequence[dict], case: Case | None) -> str | None:
+    """The second user turn, which ``curation.json`` does not store.
+
+    The prompt on a turn-two attempt is the follow-up, so it is read from there when the authored
+    case bank is not at hand.
+    """
+    if case is not None and case.followup:
+        return case.followup
+    for attempt in attempts:
+        if attempt.get("turn", 1) == 2 and isinstance(attempt.get("prompt"), str):
+            return attempt["prompt"]
+    return None
 
 
 def _report_skip(case_id: str, reason: str) -> None:
@@ -558,7 +655,10 @@ def build_manifest(
                 raise ValueError(
                     f"case id {case_id!r} is missing from the supplied case bank"
                 )
-        collected.append(_record(case_id, index, attempts, case))
+        try:
+            collected.append(_record(case_id, index, attempts, case))
+        except _SkipCase as exc:
+            _report_skip(case_id, str(exc))
 
     ordered = tuple(
         sorted(deduplicate(collected), key=lambda record: (record.family, record.case_id))
@@ -568,11 +668,20 @@ def build_manifest(
 
 
 def deduplicate(records: Sequence[ManifestRecord]) -> tuple[ManifestRecord, ...]:
-    """Keep the first record for each exact ``(spec, prompt, program)`` hash."""
-    seen: set[tuple[str | None, str, str]] = set()
+    """Keep the first record for each exact ``(spec, prompt, program)`` hash.
+
+    The follow-up is part of the key: the same first prompt with two different revisions is two
+    different conversations, not a duplicate.
+    """
+    seen: set[tuple] = set()
     kept = []
     for record in records:
-        key = (record.spec_hash, record.prompt_hash, record.program_hash)
+        key = (
+            record.spec_hash,
+            record.prompt_hash,
+            record.program_hash,
+            record.followup,
+        )
         if key in seen:
             continue
         seen.add(key)

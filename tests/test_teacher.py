@@ -298,7 +298,7 @@ def test_400_downgrades_max_tokens_then_stops(monkeypatch):
     with pytest.raises(TeacherHTTPError) as caught:
         client.complete("prompt", None)
     assert caught.value.status == 400
-    assert [call["max_tokens"] for call in calls] == [49152, 8192, 2048]
+    assert [call["max_tokens"] for call in calls] == [65536, 8192, 2048]
 
 
 def test_transport_retry_calls_post_three_times(monkeypatch):
@@ -582,9 +582,9 @@ def test_parse_retry_after_accepts_seconds_and_dates():
 
 def test_payload_variants_clamp_max_tokens_after_dropping_optional_fields():
     variants = teacher._payload_variants(
-        {"model": "m", "messages": [], "max_tokens": 49152, "seed": 1, "reasoning_effort": "low"}
+        {"model": "m", "messages": [], "max_tokens": 65536, "seed": 1, "reasoning_effort": "low"}
     )
-    assert variants[0]["max_tokens"] == 49152
+    assert variants[0]["max_tokens"] == 65536
     assert variants[-1]["max_tokens"] == 2048
     for variant in variants:
         assert "reasoning_effort" not in variant or variant is variants[0]

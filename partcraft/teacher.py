@@ -163,7 +163,9 @@ class TeacherConfig:
     model: str
     temperature: float = 0.2
     seed: int | None = 20261127
-    max_tokens: int = 49152
+    # Measured, not preferred: one mechanism case still truncates at 65,536, and a truncation
+    # produces no measurement at all. See docs/research/request-pilot.md, Run 5.
+    max_tokens: int = 65536
     reasoning_effort: str | None = None
     print_constraints: bool = False
     timeout_s: int = 1200
