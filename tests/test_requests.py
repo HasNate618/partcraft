@@ -11,9 +11,11 @@ from partcraft.requests import (
     MECHANISM_OBJECTS,
     MECHANISM_SHARE,
     OBJECT_ACTIONS,
+    REVISION_CHANGES,
     REVISION_SHARE,
     SIZE_CLASSES,
     SPECIFICITY_WEIGHTS,
+    RequestSpec,
     coverage,
     sample_requests,
     sample_target,
@@ -234,6 +236,67 @@ def test_a_mechanism_states_what_it_must_survive():
             assert spec.requirement, spec
         else:
             assert spec.requirement is None
+
+
+def test_a_revision_names_the_change_it_asks_for():
+    """'Make it taller' was only a flag: 161 of 1,000 requests could not be put into words."""
+    revisions = [spec for spec in sample_requests(1000, seed=31) if spec.revision]
+
+    assert revisions
+    for spec in revisions:
+        assert spec.change in REVISION_CHANGES, spec
+        assert spec.change_mm is not None and spec.change_mm > 0, spec
+
+
+def test_a_revision_keeps_the_sizes_it_started_from():
+    revisions = [
+        spec
+        for spec in sample_requests(1000, seed=37)
+        if spec.revision and spec.dimensions is not None
+    ]
+
+    assert revisions
+    for spec in revisions:
+        assert spec.revised_dimensions != spec.dimensions
+        assert all(value >= 4 for value in spec.revised_dimensions), spec
+
+
+def test_a_revision_changes_the_axis_its_words_name():
+    spec = RequestSpec(
+        object="tray",
+        action="holds",
+        target="a 30 mm copper pipe",
+        specificity="full",
+        mechanism="none",
+        constraints=(),
+        flavour=False,
+        dimensions=(120, 80, 40),
+        revision=True,
+        change="shorter",
+        change_mm=10,
+    )
+
+    assert spec.revised_dimensions == (120, 80, 30)
+
+
+def test_a_revision_of_an_unsized_request_states_a_rough_size_to_beat():
+    """A partial request states only 'about 100 mm across', so the change has to carry a number."""
+    spec = RequestSpec(
+        object="tray",
+        action="holds",
+        target="a 30 mm copper pipe",
+        specificity="partial",
+        mechanism="none",
+        constraints=(),
+        flavour=False,
+        rough_size=100,
+        revision=True,
+        change="longer",
+        change_mm=20,
+    )
+
+    assert spec.revised_dimensions is None
+    assert spec.revised_rough_size == 120
 
 
 def test_some_requests_are_revisions_of_the_previous_answer():

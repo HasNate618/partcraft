@@ -121,8 +121,22 @@ class ScriptedTeacher:
 
     finish_reasons: dict[int, str] = {}
 
-    def complete(self, prompt: str, feedback: dict | None, program: str | None = None):
-        self.requests.append({"prompt": prompt, "feedback": feedback, "program": program})
+    def complete(
+        self,
+        prompt: str,
+        feedback: dict | None,
+        program: str | None = None,
+        *,
+        history=(),
+    ):
+        self.requests.append(
+            {
+                "prompt": prompt,
+                "feedback": feedback,
+                "program": program,
+                "history": tuple(history),
+            }
+        )
         index = self.calls
         self.calls += 1
         if index >= len(self.responses):
@@ -1190,3 +1204,75 @@ def test_a_solid_answering_a_tray_earns_a_shape_repair(tmp_path):
     assert result.attempts[1].feedback["kind"] == "shape_mismatch"
     assert "has_cavity" in format_feedback(result.attempts[1].feedback)
     assert result.status == "success"
+
+
+def revision_case(
+    followup: str = "Same as before, but 15 mm taller.",
+    prompt: str = "Make a 40 mm by 25 mm plate that is 4 mm thick.",
+) -> Case:
+    from partcraft.requests import RequestSpec
+
+    request = RequestSpec(
+        object="bracket",
+        action="holds",
+        target="a 30 mm copper pipe",
+        specificity="full",
+        mechanism="none",
+        constraints=(),
+        flavour=False,
+        dimensions=(40, 25, 4),
+        revision=True,
+        change="taller",
+        change_mm=15,
+    )
+    return Case(
+        case_id="req-revision-001",
+        split="train",
+        tier=1,
+        family="open_ended",
+        assertable=False,
+        spec=None,
+        prompt=prompt,
+        followup=followup,
+        request=request,
+    )
+
+
+def test_a_revision_asks_twice_and_the_second_call_sees_the_first_program(tmp_path):
+    """The follow-up only means anything against the answer it refers to."""
+    teacher = _SessionTeacher([plate_program(), plate_program(thickness=19.0)])
+
+    result = curate_case(revision_case(), teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert teacher.calls == 2
+    second = teacher.requests[1]
+    assert second["prompt"] == "Same as before, but 15 mm taller."
+    assert second["history"][0] == ("user", "Make a 40 mm by 25 mm plate that is 4 mm thick.")
+    assert second["history"][1][0] == "assistant"
+    assert "box(40.0, 25.0, 4.0" in second["history"][1][1]
+    assert [record.turn for record in result.attempts] == [1, 2]
+    assert result.status == "success"
+
+
+def test_a_revision_the_teacher_ignored_earns_a_repair_naming_the_change(tmp_path):
+    teacher = _SessionTeacher([plate_program(), plate_program(), plate_program(thickness=19.0)])
+
+    result = curate_case(revision_case(), teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert result.attempts[2].feedback["kind"] == "claim_mismatch"
+    assert "15 mm taller" in format_feedback(result.attempts[2].feedback)
+    assert result.status == "success"
+
+
+def test_a_first_turn_that_fails_never_asks_for_the_change(tmp_path):
+    """Asking what to change about a part that was never built is a wasted call."""
+    teacher = _SessionTeacher(
+        [plate_program(length=120.0, thickness=40.0), plate_program(length=120.0, thickness=40.0)]
+    )
+    case = revision_case(prompt="Make a plate 40 x 25 x 4 mm.")
+
+    result = curate_case(case, teacher, results_dir=tmp_path, max_attempts=2)
+
+    assert teacher.calls == 2
+    assert [record.turn for record in result.attempts] == [1, 1]
+    assert result.status == "failed"

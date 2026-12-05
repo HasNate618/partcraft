@@ -8,8 +8,15 @@ import pytest
 
 from partcraft.images import extract_slots
 from partcraft.prompt_checks import extract_expectations
-from partcraft.prompting import _BED_TEXT, render_request, render_requests, slot_id_for
-from partcraft.requests import BED_LIMIT_MM, sample_requests
+from partcraft.prompting import (
+    _BED_TEXT,
+    render_change,
+    render_request,
+    render_requests,
+    render_turns,
+    slot_id_for,
+)
+from partcraft.requests import BED_LIMIT_MM, RequestSpec, sample_requests
 
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
@@ -25,7 +32,7 @@ def test_every_specification_renders():
 
 
 def test_a_revision_is_refused_rather_than_guessed():
-    """A revision spec records no change, so any wording would be this module inventing one."""
+    """A revision is two turns, so rendering it as one would invent the conversation's shape."""
     revisions = _specs(revision=True)
 
     assert revisions
@@ -162,3 +169,71 @@ def test_a_text_only_run_does_not_claim_an_attachment():
         assert "{{image:" not in prompt
         assert "attached" not in prompt
         assert extract_slots(prompt) == ()
+
+
+def test_a_revision_renders_as_two_turns():
+    spec = next(
+        spec
+        for spec in _specs(2000, seed=977, revision=True)
+        if spec.dimensions is not None
+    )
+
+    base, change = render_turns(spec)
+
+    assert f"{spec.dimensions[0]} x {spec.dimensions[1]} x {spec.dimensions[2]}" in base
+    assert str(spec.change_mm) in change
+    assert spec.change in change
+    assert "{{image:" not in change
+    # The follow-up states the delta, never the arithmetic: the model has to do the subtraction.
+    assert str(spec.revised_dimensions[0]) not in change
+
+
+def test_a_follow_up_says_it_is_the_same_part():
+    spec = next(
+        spec
+        for spec in _specs(2000, seed=983, revision=True)
+        if spec.rough_size is not None
+    )
+
+    _, change = render_turns(spec)
+
+    assert change.startswith("Same as before")
+    assert str(spec.change_mm) in change
+
+
+def test_a_follow_up_is_audited_like_any_other_prompt():
+    spec = {
+        "object": "tray",
+        "action": "holds",
+        "target": "a 30 mm copper pipe",
+        "specificity": "full",
+        "mechanism": "none",
+        "constraints": (),
+        "flavour": False,
+        "dimensions": (120, 80, 40),
+        "revision": True,
+        "change": "taller",
+        "change_mm": 15,
+    }
+    spec = RequestSpec.from_dict(spec)
+
+    assert render_change(spec) == "Same as before, but 15 mm taller."
+
+
+def test_a_change_the_vocabulary_does_not_know_is_refused():
+    spec = RequestSpec(
+        object="tray",
+        action="holds",
+        target="a 30 mm copper pipe",
+        specificity="full",
+        mechanism="none",
+        constraints=(),
+        flavour=False,
+        dimensions=(120, 80, 40),
+        revision=True,
+        change="purple",
+        change_mm=10,
+    )
+
+    with pytest.raises(ValueError, match="purple"):
+        render_change(spec)

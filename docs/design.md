@@ -1615,8 +1615,9 @@ because each can be reviewed on its own:
    a bed written that way would fail every part against the printer it was meant to fit.
 3. **The case** (`partcraft/casebuilder.py`) adds identity and tier and keeps the specification
    beside the prompt, because a prompt cannot tell a bracket from a bushing for the purpose of a
-   later archetype check. Revisions are refused rather than rendered: the specification records no
-   change, so any follow-up wording would be invented.
+   later archetype check. A revision becomes a two-turn case: the request, then what to change
+   about the answer. Rendering a revision as one prompt is still refused, because the second turn
+   only means anything against the first answer.
 4. **The verdict** (`partcraft/request_report.py`) is one of five per case: `passed`, `failed` with
    a reason, `declined`, `ignored_impossible`, or `not_run`.
 
@@ -1646,6 +1647,14 @@ because each can be reviewed on its own:
 - **A repair names every defect so far.** A model told about one defect fixes it and uncovers the
   next; three attempts then buy three discoveries. The packet carries the history, and a truncated
   reply does not spend an attempt, because being cut off says nothing about capability.
+
+- **A revision is a second request, not a repair of the first.** Turn 2 gets its own attempt
+  budget and its own measured claim, because "make it 15 mm taller" is a fresh instruction. What it
+  keeps is the conversation: the teacher sees its own accepted program before answering, which is
+  the only way the delta means anything. The gate is `revised_size` — the harness knows the
+  expected triple, the prompt states only the delta, and the model had to do the arithmetic.
+- **A follow-up on a part that was never built is never asked.** A revision that fails at turn 1
+  stops there; asking what to change about a rejected answer spends a call to learn nothing.
 
 **What the pilot measured, and what it cannot.** 22 cases through a strong cloud teacher, twice,
 plus a print-repair probe on the 8 mechanism cases. Geometry 18/22, printable 8/22, mechanisms 1 of

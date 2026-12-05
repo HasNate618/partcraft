@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from partcraft.prompt_checks import check_expectations, extract_expectations
+from partcraft.prompt_checks import (
+    check_expectations,
+    extract_expectations,
+    revised_expectation,
+)
 
 ENCLOSURE = (
     "Make a two-piece snap-fit enclosure for a 90 x 60 x 25 mm board. 2 mm walls, "
@@ -115,3 +119,14 @@ def test_the_band_still_allows_a_part_that_has_to_enclose_something():
     measured = {"bbox_mm": {"x": 150.0, "y": 120.0, "z": 30.0}}
 
     assert [result.status for result in check_expectations(expectations, measured)] == ["pass"]
+
+
+def test_a_revision_is_judged_against_the_size_it_asked_for():
+    """'Same as before, but 15 mm taller' has a known answer: the model only had to add."""
+    expectation = revised_expectation((120, 80, 55), "15 mm taller")
+    unchanged = {"bbox_mm": {"x": 120.0, "y": 80.0, "z": 40.0}}
+    taller = {"bbox_mm": {"x": 120.0, "y": 80.0, "z": 55.0}}
+
+    assert check_expectations((expectation,), unchanged)[0].status == "fail"
+    assert check_expectations((expectation,), taller)[0].status == "pass"
+    assert "55.0 mm against 55.0 mm" in check_expectations((expectation,), taller)[0].detail

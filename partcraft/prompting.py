@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import hashlib
 import re
+from dataclasses import replace
 
-from partcraft.requests import BED_LIMIT_MM, RequestSpec
+from partcraft.requests import BED_LIMIT_MM, REVISION_CHANGES, RequestSpec
 
 # Words the corpus must never contain: this is a person asking for a part, not the harness talking.
 _FORBIDDEN = ("cadquery", "python", "import", "archetype", "bracket family", "spec", "harness")
@@ -153,7 +154,7 @@ def render_request(spec: RequestSpec, *, images: bool = True) -> str:
     """
     if spec.revision:
         raise ValueError(
-            "a revision specification carries no change to state; render its base turn instead"
+            "a revision is two turns; render_turns() renders the base turn and the follow-up"
         )
     sentences = [
         _attachment(spec) if images else "",
@@ -169,6 +170,35 @@ def render_request(spec: RequestSpec, *, images: bool = True) -> str:
     return _audit(prompt, spec)
 
 
+def render_change(spec: RequestSpec) -> str:
+    """The follow-up turn: what to change about the part the teacher just made.
+
+    The sentence names the delta and never the arithmetic. "Make it 15 mm taller" leaves the model
+    to work out 40 + 15 from its own program, which is the interaction the product is for and the
+    one thing a single-turn corpus cannot teach.
+    """
+    if not spec.revision or spec.change is None or spec.change_mm is None:
+        raise ValueError("only a revision with a change and a delta has a follow-up turn")
+    if spec.change not in REVISION_CHANGES:
+        raise ValueError(f"unknown change {spec.change!r}")
+    sentence = f"Same as before, but {spec.change_mm} mm {spec.change}."
+    return _audit(sentence, spec)
+
+
+def render_turns(spec: RequestSpec, *, images: bool = True) -> tuple[str, str]:
+    """Both turns of a revision: the original request, then what to change about the answer.
+
+    Only the first turn can carry a picture: the follow-up is a change to something the teacher has
+    already been shown and built.
+    """
+    if not spec.revision:
+        raise ValueError("this request is not a revision; render it as one turn")
+    base = render_request(
+        replace(spec, revision=False, change=None, change_mm=None), images=images
+    )
+    return base, render_change(spec)
+
+
 def _numbers(text: str) -> tuple[str, ...]:
     return tuple(re.findall(r"\d+(?:\.\d+)?", text))
 
@@ -182,6 +212,8 @@ def _audit(prompt: str, spec: RequestSpec) -> str:
     allowed = {str(value) for value in (spec.dimensions or ())}
     if spec.rough_size is not None:
         allowed.add(str(spec.rough_size))
+    if spec.change_mm is not None:
+        allowed.add(str(spec.change_mm))
     allowed.update(
         _numbers(" ".join((spec.target, *spec.constraints, spec.requirement or "")))
     )

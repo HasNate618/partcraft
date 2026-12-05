@@ -87,15 +87,32 @@ def _render(case_dir: Path, attempt: dict | None) -> str:
 def _check_lines(case: Case, attempt: dict | None) -> list[str]:
     if attempt is None:
         return []
-    measurement = (attempt.get("execution") or {}).get("measurement") or {}
-    results = check_expectations(extract_expectations(case.prompt), measurement)
     lines = []
-    for result in results:
-        css = "pass" if result.status == "pass" else "fail"
+    recorded = attempt.get("prompt_checks")
+    if recorded:
+        for check in recorded:
+            css = "pass" if check.get("status") == "pass" else "fail"
+            lines.append(
+                f"<div class='kv'><b>{html.escape(str(check.get('source')))}</b> "
+                f"<span class='{css}'>{html.escape(str(check.get('status')))}</span> — "
+                f"{html.escape(str(check.get('detail')))}</div>"
+            )
+    else:
+        measurement = (attempt.get("execution") or {}).get("measurement") or {}
+        for result in check_expectations(extract_expectations(case.prompt), measurement):
+            css = "pass" if result.status == "pass" else "fail"
+            lines.append(
+                f"<div class='kv'><b>{html.escape(result.expectation.source)}</b> "
+                f"<span class='{css}'>{html.escape(result.status)}</span> — "
+                f"{html.escape(result.detail)}</div>"
+            )
+    for check in attempt.get("archetype_checks") or []:
+        css = "pass" if check.get("status") == "pass" else "fail"
         lines.append(
-            f"<div class='kv'><b>{html.escape(result.expectation.source)}</b> "
-            f"<span class='{css}'>{html.escape(result.status)}</span> — "
-            f"{html.escape(result.detail)}</div>"
+            f"<div class='kv'><b>{html.escape(str(check.get('metric')))}</b> "
+            f"<span class='{css}'>{html.escape(str(check.get('status')))}</span> — "
+            f"{html.escape(str(check.get('detail')))}"
+            f" <span class='meta'>{html.escape(str(check.get('reason') or ''))}</span></div>"
         )
     return lines
 
@@ -139,6 +156,12 @@ def _card(case: Case, outcome, case_dir: Path) -> str:
         f" · {request}</span></div>",
         f"<div class='prompt'>{html.escape(case.prompt)}</div>",
     ]
+    if case.followup:
+        # A revision is two turns, and the second one is the whole point of the case.
+        lines.append(
+            f"<div class='prompt'><span class='meta'>then:</span> "
+            f"{html.escape(case.followup)}</div>"
+        )
     if size:
         lines.append(
             f"<div class='kv'>measured <b>{size} mm</b>"

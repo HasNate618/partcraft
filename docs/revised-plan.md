@@ -140,6 +140,16 @@ Start from any verified single-part or multi-part build in Lines A–C:
   2. The targeted dimension/feature moved in the requested direction within tolerance, and
   3. Unchanged dimensions stayed within tolerance (catches silent regressions where an edit scrambles the rest of the part).
 
+**Built (2026-12-04) — single-axis dimension edits only.** `RequestSpec` carries `change`
+(`shorter/taller/longer/narrower/wider`) and `change_mm`, `revised_dimensions` applies the delta to
+the axis the words name, and a revision renders as two turns: the request, then *"Same as before,
+but 15 mm taller."* `curate_case` runs turn 2 in the same conversation, handing the teacher its own
+accepted program, with a fresh per-turn attempt budget; a follow-up on a part that was never built
+is never asked. The gate is `revised_size`: the harness knows the expected triple, the prompt states
+only the delta, and every axis must land within 25% (the teacher only had to add). Still open:
+fit/clearance tweaks and feature add/remove, and the invariance half of rule 3 — a revision that
+scrambles an unchanged dimension is not yet compared against the previous attempt.
+
 ---
 
 ## 5. Teacher Configuration & CadQuery Mechanism Idioms

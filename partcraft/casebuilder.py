@@ -19,7 +19,7 @@ from pathlib import Path
 from partcraft.archetypes import classify_object
 from partcraft.evaluation import Case
 from partcraft.images import ImageSlot
-from partcraft.prompting import render_request, slot_id_for
+from partcraft.prompting import render_request, render_turns, slot_id_for
 from partcraft.requests import RequestSpec
 
 # Tier says how much of the work is geometry rather than bookkeeping. A bracket is a prism with a
@@ -36,9 +36,10 @@ def tier_for(spec: RequestSpec) -> int:
     return _TIER_BY_ARCHETYPE.get(classify_object(spec.object), 2)
 
 
-def case_id_for(spec: RequestSpec, prompt: str) -> str:
+def case_id_for(spec: RequestSpec, prompt: str, followup: str | None = None) -> str:
     """Content-addressed so a resumed run lands on the case it already has."""
-    digest = hashlib.sha256(f"{spec.key}|{prompt}".encode()).hexdigest()[:12]
+    body = f"{spec.key}|{prompt}|{followup or ''}"
+    digest = hashlib.sha256(body.encode()).hexdigest()[:12]
     return f"req-{digest}"
 
 
@@ -66,9 +67,9 @@ def build_case(
     gate: a part that is right and does not print is evidence about the printer, not about the
     model, and failing the case for it would hide the geometry that was correct.
     """
-    prompt = render_request(spec, images=images)
+    prompt, followup = _turns(spec, images=images)
     return Case(
-        case_id=case_id_for(spec, prompt),
+        case_id=case_id_for(spec, prompt, followup),
         split=split,
         tier=tier_for(spec),
         family="open_ended",
@@ -80,7 +81,15 @@ def build_case(
             wants_print_feedback(spec) if print_feedback is None else print_feedback
         ),
         request=spec,
+        followup=followup,
     )
+
+
+def _turns(spec: RequestSpec, *, images: bool = False) -> tuple[str, str | None]:
+    """The turns the teacher reads: one prompt, or a request and what to change about the answer."""
+    if not spec.revision:
+        return render_request(spec, images=images), None
+    return render_turns(spec, images=images)
 
 
 def build_cases(
@@ -91,11 +100,10 @@ def build_cases(
     print_feedback: bool | None = None,
     images: bool = False,
 ) -> tuple[Case, ...]:
-    """Build the cases these specifications describe, skipping revisions.
+    """Build the cases these specifications describe.
 
-    A revision specification records no change, so it cannot be rendered on its own; it becomes a
-    second turn once the sampler carries the change. Dropping it here is visible in the count
-    rather than hidden behind a fabricated follow-up.
+    A revision becomes a two-turn case: the request, then what to change about the answer. It is
+    not a prompt of its own, which is why it cannot be rendered as one.
     """
     return tuple(
         build_case(
@@ -106,7 +114,6 @@ def build_cases(
             images=images,
         )
         for spec in specs
-        if not spec.revision
     )
 
 

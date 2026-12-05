@@ -40,7 +40,11 @@ from partcraft.evaluation import (
 )
 from partcraft.executor import ExecutionResult
 from partcraft.pipeline import run_program, slice_existing_run
-from partcraft.prompt_checks import check_expectations, extract_expectations
+from partcraft.prompt_checks import (
+    check_expectations,
+    extract_expectations,
+    revised_expectation,
+)
 from partcraft.retry import RETRYABLE
 from partcraft.specs import PartSpec
 from partcraft.teacher import TeacherClient, TeacherConfig, TeacherError, TeacherResponse
@@ -52,7 +56,12 @@ class Teacher(Protocol):
     """The single teacher seam the curation loop consumes."""
 
     def complete(
-        self, prompt: str, feedback: dict | None, program: str | None = None
+        self,
+        prompt: str,
+        feedback: dict | None,
+        program: str | None = None,
+        *,
+        history: tuple[tuple[str, str], ...] = (),
     ) -> TeacherResponse: ...
 
 
@@ -114,10 +123,13 @@ class AttemptRecord:
     # built. Recorded on every attempt in an impossible case so a refusal is evidence rather than
     # an absence of evidence.
     refusal: dict | None = None
+    # Which user turn this attempt answers: 1 for the request, 2 for "make it taller".
+    turn: int = 1
 
     def to_dict(self) -> dict:
         return {
             "attempt": self.attempt,
+            "turn": self.turn,
             "run_id": self.run_id,
             "prompt": self.prompt,
             "feedback": self.feedback,
@@ -151,6 +163,7 @@ class AttemptRecord:
         execution = data["execution"]
         return cls(
             attempt=int(data["attempt"]),
+            turn=int(data.get("turn", 1)),
             run_id=data["run_id"],
             prompt=data["prompt"],
             feedback=data.get("feedback"),
@@ -652,6 +665,7 @@ def _execute_attempt(
     feedback: dict | None,
     attempt_number: int,
     *,
+    turn: int = 1,
     case_dir: Path,
     started_at: str,
     prompt_hash: str,
@@ -701,6 +715,17 @@ def _execute_attempt(
             extract_expectations(case.prompt), execution.measurement
         )
         request = getattr(case, "request", None)
+        if request is not None and turn == 2 and request.revised_dimensions is not None:
+            # The follow-up states a delta, not a size, so the claim comes from the specification.
+            prompt_checks = prompt_checks + check_expectations(
+                (
+                    revised_expectation(
+                        request.revised_dimensions,
+                        f"{request.change_mm} mm {request.change}",
+                    ),
+                ),
+                execution.measurement,
+            )
         if request is not None:
             archetype_checks = tuple(
                 evaluate(checks_for(classify_object(request.object)), execution.measurement)
@@ -738,6 +763,7 @@ def _execute_attempt(
                 error = {"code": "slice_error", "message": f"{type(exc).__name__}: {exc}"}
     return AttemptRecord(
         attempt=attempt_number,
+        turn=turn,
         run_id=run_id,
         prompt=case.prompt,
         feedback=feedback,
@@ -770,6 +796,23 @@ def _pinned(teacher: Teacher, session_id: str) -> Teacher:
     if pin is None:
         return teacher
     return pin(session_id)
+
+
+def _conversation(
+    case: Case, attempts: list[AttemptRecord], turn: int
+) -> tuple[str, tuple[tuple[str, str], ...]]:
+    """The prompt this turn answers and the exchange it continues.
+
+    The follow-up is meaningless alone: "make it 15 mm taller" needs the part it refers to. The
+    teacher sees its own accepted program from turn one, exactly as a user would be looking at it.
+    """
+    if turn == 1 or not case.followup:
+        return case.prompt, ()
+    accepted = [record for record in attempts if record.turn == 1 and record.program]
+    history: list[tuple[str, str]] = [("user", case.prompt)]
+    if accepted:
+        history.append(("assistant", accepted[-1].program))
+    return case.followup, tuple(history)
 
 
 def curate_case(
@@ -839,26 +882,41 @@ def curate_case(
     complete = False
     try:
         attempt_number = len(attempts) + 1
-        spent = sum(1 for record in attempts if not _is_truncated(record))
-        truncations = sum(1 for record in attempts if _is_truncated(record))
+        turn = attempts[-1].turn if attempts else 1
+        total_turns = 2 if case.followup else 1
+        spent = sum(
+            1 for record in attempts if record.turn == turn and not _is_truncated(record)
+        )
+        truncations = sum(
+            1 for record in attempts if record.turn == turn and _is_truncated(record)
+        )
         next_feedback = (
             _feedback_for(
                 case,
                 attempts[-1],
                 can_retry=spent < max_attempts,
                 visual_critic=visual_critic,
-                earlier=attempts[:-1],
+                earlier=[
+                    record for record in attempts[:-1] if record.turn == attempts[-1].turn
+                ],
             )
             if attempts
             else None
         )
         while True:
+            turn_prompt, history = _conversation(case, attempts, turn)
+            previous = (
+                attempts[-1].response
+                if attempts and attempts[-1].turn == turn
+                else None
+            )
             started_at = _now()
             try:
                 response = teacher.complete(
-                    case.prompt,
+                    turn_prompt,
                     next_feedback,
-                    None if not attempts else attempts[-1].response,
+                    previous,
+                    **({"history": history} if history else {}),
                 )
             except TeacherError as exc:
                 text = f"{type(exc).__name__}: {exc}"
@@ -872,6 +930,7 @@ def curate_case(
                 response,
                 next_feedback,
                 attempt_number,
+                turn=turn,
                 case_dir=case_dir,
                 started_at=started_at,
                 prompt_hash=prompt_hash,
@@ -900,10 +959,20 @@ def curate_case(
                 record,
                 can_retry=spent < max_attempts,
                 visual_critic=visual_critic,
-                earlier=attempts[:-1],
+                earlier=[
+                    earlier for earlier in attempts[:-1] if earlier.turn == record.turn
+                ],
             )
             if next_feedback is None:
                 status = _attempt_outcome(case, record)
+                if status == "success" and turn < total_turns:
+                    # The part is built; now the change it was asked for. A fresh budget, because
+                    # the follow-up is a second request rather than a repair of the first.
+                    turn += 1
+                    spent = 0
+                    truncations = 0
+                    attempt_number += 1
+                    continue
                 stop_reason = "success" if status == "success" else "non_retryable_error"
                 break
             if _is_truncated(record):

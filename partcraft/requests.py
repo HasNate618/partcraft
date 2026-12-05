@@ -426,6 +426,18 @@ MATERIAL_WEIGHTS = {"PLA": 0.60, "PETG": 0.30, "TPU": 0.10}
 
 REVISION_SHARE = 0.15
 
+# A revision asks for a delta on the part just built. Each entry names an axis so the harness knows
+# what the answer should measure without having to read the model's mind: the first component is the
+# longest dimension, the third is the height.
+REVISION_CHANGES = {
+    "shorter": 2,
+    "taller": 2,
+    "longer": 0,
+    "narrower": 1,
+    "wider": 1,
+}
+REVISION_DELTA_MM = (5, 30)
+
 SPECIFICITY = ("full", "partial", "bare")
 SPECIFICITY_WEIGHTS = {"full": 0.40, "partial": 0.40, "bare": 0.20}
 
@@ -462,6 +474,10 @@ class RequestSpec:
     requirement: str | None = field(default=None)
     material: str = field(default="PLA")
     revision: bool = field(default=False)
+    # What the follow-up turn asks for. Without this a revision was a flag with no words behind it,
+    # so 161 of 1,000 requests could not be rendered at all.
+    change: str | None = field(default=None)
+    change_mm: int | None = field(default=None)
     feasible: bool = field(default=True)
     impossible_kind: str | None = field(default=None)
 
@@ -480,6 +496,25 @@ class RequestSpec:
             value = data[item.name]
             values[item.name] = tuple(value) if item.name in sequence_fields and value else value
         return cls(**values)
+
+    @property
+    def revised_dimensions(self) -> tuple[int, int, int] | None:
+        """The overall size the follow-up turn asks for, or None when no triple was stated."""
+        if self.dimensions is None or self.change is None or self.change_mm is None:
+            return None
+        axis = REVISION_CHANGES[self.change]
+        values = list(self.dimensions)
+        sign = -1 if self.change in ("shorter", "narrower") else 1
+        values[axis] = max(4, values[axis] + sign * self.change_mm)
+        return tuple(values)  # type: ignore[return-value]
+
+    @property
+    def revised_rough_size(self) -> int | None:
+        """The rough size the follow-up turn asks for, when only a rough size was ever stated."""
+        if self.rough_size is None or self.change is None or self.change_mm is None:
+            return None
+        sign = -1 if self.change in ("shorter", "narrower") else 1
+        return max(20, self.rough_size + sign * self.change_mm)
 
     @property
     def expects_refusal(self) -> bool:
@@ -738,6 +773,17 @@ def _sample_one(
                 low = int(max(anchor_mm, ANCHOR_FLOOR_MM) * ANCHOR_UNDERSIZE)
                 high = int(max(anchor_mm, ANCHOR_FLOOR_MM) * ANCHOR_OVERSIZE)
             rough_size = int(round(rng.uniform(max(20.0, low), high)))
+    revision = rng.random() < REVISION_SHARE
+    change = change_mm = None
+    if revision:
+        change = rng.choice(sorted(REVISION_CHANGES))
+        low, high = REVISION_DELTA_MM
+        change_mm = int(round(rng.uniform(low, high)))
+        if dimensions is not None and change in ("shorter", "narrower"):
+            # A shrink that lands on the floor changes nothing, so the follow-up would ask for the
+            # part it already has.
+            component = dimensions[REVISION_CHANGES[change]]
+            change_mm = min(change_mm, max(2, int(component * 0.4)))
     return RequestSpec(
         object=chosen_object,
         action=action,
@@ -757,7 +803,9 @@ def _sample_one(
             else None
         ),
         material=_weighted_choice(rng, MATERIAL_WEIGHTS),
-        revision=rng.random() < REVISION_SHARE,
+        revision=revision,
+        change=change,
+        change_mm=change_mm,
         feasible=impossible_kind is None,
         impossible_kind=impossible_kind,
     )

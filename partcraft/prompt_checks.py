@@ -51,6 +51,10 @@ _DIAMETER_WORD_FIRST = re.compile(
 )
 _ACROSS = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*mm\s+across\b", re.IGNORECASE)
 
+# A revision the harness asked for has a known answer, so it can be judged tightly: the model only
+# had to subtract. 25% covers its own rounding, nothing more.
+_REVISED_RATIO = 0.25
+
 # A rough size is a gross-miss detector, not a tolerance: a part half the size asked for is wrong,
 # and so is one 80% larger. The first pilot passed a 40 mm part answering "about 22 mm across"
 # because the upper bound was 2.0. Room to enclose something is real, but not double.
@@ -185,6 +189,36 @@ def _check_longest(expectation: Expectation, measurement: dict) -> ExpectationRe
     return ExpectationResult(expectation, "pass", detail)
 
 
+def revised_expectation(
+    dimensions: tuple[int, int, int], source: str
+) -> Expectation:
+    """The size the follow-up turn asks for, judged against the part it provokes.
+
+    The prompt states a delta ("15 mm taller") and never the sum, so nothing in the text can be
+    extracted; the expectation comes from the specification instead.
+    """
+    return Expectation(
+        kind="revised_size", values_mm=tuple(float(v) for v in dimensions), source=source
+    )
+
+
+def _check_revised(expectation: Expectation, measurement: dict) -> ExpectationResult:
+    bbox = measurement.get("bbox_mm") or {}
+    measured = sorted(value for value in (bbox.get("x"), bbox.get("y"), bbox.get("z")) if value)
+    if len(measured) != 3:
+        return ExpectationResult(expectation, "unknown", "measurement carries no bounding box")
+    expected = sorted(expectation.values_mm)
+    misses, details = [], []
+    for actual, wanted in zip(measured, expected, strict=True):
+        detail = _drift(actual, wanted)
+        details.append(detail)
+        if abs(actual - wanted) > max(_FLOOR_MM, wanted * _REVISED_RATIO):
+            misses.append(detail)
+    if misses:
+        return ExpectationResult(expectation, "fail", "; ".join(misses))
+    return ExpectationResult(expectation, "pass", "; ".join(details))
+
+
 def check_expectations(
     expectations: tuple[Expectation, ...], measurement: dict
 ) -> tuple[ExpectationResult, ...]:
@@ -197,4 +231,6 @@ def check_expectations(
             results.append(_check_diameter(expectation, measurement))
         elif expectation.kind == "longest_dimension":
             results.append(_check_longest(expectation, measurement))
+        elif expectation.kind == "revised_size":
+            results.append(_check_revised(expectation, measurement))
     return tuple(results)

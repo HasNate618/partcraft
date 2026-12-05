@@ -13,6 +13,7 @@ import random
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from email.utils import parsedate_to_datetime
 
@@ -352,11 +353,15 @@ class TeacherClient:
         program: str | None = None,
         *,
         system: str | None = None,
+        history: Sequence[tuple[str, str]] = (),
     ) -> TeacherResponse:
         """Request one program, optionally continuing from a failed one.
 
         ``system`` overrides the CAD-generation prompt for tasks that are not program synthesis —
         the interviewer, for one, is told to ask questions and never to emit code.
+
+        ``history`` is the exchange before this prompt: a revision answers "make it taller" after
+        seeing the program it just wrote, and without that turn the follow-up has no referent.
         """
         messages = [
             {
@@ -365,8 +370,9 @@ class TeacherClient:
                 if system is not None
                 else build_system_prompt(self.config.print_constraints),
             },
-            {"role": "user", "content": prompt},
         ]
+        messages.extend({"role": role, "content": content} for role, content in history)
+        messages.append({"role": "user", "content": prompt})
         if program is not None:
             messages.append({"role": "assistant", "content": program})
         if feedback is not None:

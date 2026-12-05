@@ -87,6 +87,9 @@ class Case:
     # than from a hand-authored spec. Kept so the object, archetype, mechanism and expected
     # refusal survive into scoring: the prompt alone cannot tell a bracket from a bushing.
     request: RequestSpec | None = None
+    # The second user turn, when the request is a revision: "Same as before, but 15 mm taller."
+    # The teacher answers it after its own program from the first turn, in the same conversation.
+    followup: str | None = None
 
 
 def case_from_spec(
@@ -139,6 +142,7 @@ def load_cases(path: Path) -> tuple[Case, ...]:
                         if data.get("request") is None
                         else RequestSpec.from_dict(data["request"])
                     ),
+                    followup=data.get("followup"),
                 )
             )
         except KeyError as exc:

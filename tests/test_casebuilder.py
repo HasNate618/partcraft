@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
@@ -17,7 +18,7 @@ from partcraft.casebuilder import (
 from partcraft.evaluation import load_cases, validate_cases
 from partcraft.images import SLOT_KINDS
 from partcraft.prompt_checks import extract_expectations
-from partcraft.prompting import render_request
+from partcraft.prompting import render_change, render_request
 from partcraft.requests import BED_LIMIT_MM, sample_requests
 
 
@@ -107,14 +108,10 @@ def test_the_tier_spans_the_range_the_bank_documents():
     assert len(tiers) == 3
 
 
-def test_a_revision_is_skipped_rather_than_given_made_up_words():
+def test_every_sampled_request_becomes_a_case():
     specs = sample_requests(400, seed=617)
-    revisions = [spec for spec in specs if spec.revision]
 
-    assert revisions
-    with pytest.raises(ValueError):
-        build_case(revisions[0])
-    assert len(build_cases(specs)) == len(specs) - len(revisions)
+    assert len(build_cases(specs)) == len(specs)
 
 
 def test_an_impossible_request_survives_into_the_case():
@@ -248,3 +245,40 @@ def test_a_vision_run_keeps_its_slots():
 
     assert all("{{image:" in case.prompt for case in cases)
     assert len(slots_for(cases)) == len(cases)
+
+
+def test_a_revision_becomes_a_two_turn_case():
+    """A revision is the core interaction, and one fabricated prompt is not the interaction."""
+    specs = [spec for spec in sample_requests(400, seed=653) if spec.revision]
+
+    assert specs
+    cases = build_cases(specs)
+
+    assert len(cases) == len(specs)
+    for case, spec in zip(cases, specs, strict=True):
+        assert case.followup == render_change(spec)
+        assert str(spec.change_mm) in case.followup
+        assert case.prompt != case.followup
+        assert case.request is spec
+
+
+def test_a_revision_gets_its_own_case_id():
+    """The base request and its revision must not share a checkpoint: different transcripts."""
+    spec = next(spec for spec in sample_requests(400, seed=659) if spec.revision)
+    base = build_case(dataclasses.replace(spec, revision=False, change=None, change_mm=None))
+    revised = build_case(spec)
+
+    assert base.case_id != revised.case_id
+
+
+def test_a_two_turn_case_survives_a_round_trip_through_the_file(tmp_path):
+    """A follow-up lost in the file would silently turn a revision back into a plain request."""
+    specs = [spec for spec in sample_requests(200, seed=661) if spec.revision][:3]
+    cases = build_cases(specs)
+    path = tmp_path / "cases.jsonl"
+
+    write_cases(path, cases)
+    loaded = load_cases(path)
+
+    assert [case.followup for case in loaded] == [case.followup for case in cases]
+    assert all(case.followup and "Same as before" in case.followup for case in loaded)
