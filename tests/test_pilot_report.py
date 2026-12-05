@@ -27,6 +27,10 @@ from partcraft.evaluation import (
 )
 from partcraft.verbalizer import verbalize
 
+# Slow lane: this test pays a fixed external-process price for a worker or the slicer.
+pytestmark = pytest.mark.slow
+
+
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):

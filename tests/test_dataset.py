@@ -961,3 +961,25 @@ def test_a_turn_two_recording_the_first_prompt_is_refused(tmp_path):
     records = build_manifest(runs, tmp_path / "manifest.jsonl")
 
     assert records == ()
+
+
+def test_a_rejudged_verdict_overrides_the_verdict_recorded_at_curation(tmp_path):
+    """A run judged against a profile the slicer never loaded keeps its old verdict on disk.
+
+    The correction travels alongside the run rather than being written into it, so the manifest has
+    to apply it explicitly, and has to leave every other field of the attempt untouched.
+    """
+    from partcraft.dataset import load_rejudged
+
+    path = tmp_path / "rejudge.jsonl"
+    path.write_text(
+        '{"case_id": "req-1", "attempt": 2, "old_ready": false, "new_ready": true,'
+        ' "new_warnings": []}\n'
+        '{"case_id": "req-2", "attempt": 1, "old_ready": null, "new_ready": null,'
+        ' "error": "invalid_solid"}\n'
+    )
+
+    corrected = load_rejudged(path)
+
+    assert corrected[("req-1", 2)] == {"print_ready": True, "hard_warnings": []}
+    assert ("req-2", 1) not in corrected

@@ -13,7 +13,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from partcraft.dataset import build_manifest
+from partcraft.dataset import build_manifest, load_rejudged
 from partcraft.evaluation import load_cases
 from partcraft.sft import EXCLUDED, rows
 
@@ -24,6 +24,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cases", type=Path, default=None, help="The case bank, for identity")
     parser.add_argument("--manifest", type=Path, default=Path("data/manifests/corpus.jsonl"))
     parser.add_argument("--out", type=Path, default=Path("data/sft/train.jsonl"))
+    parser.add_argument(
+        "--rejudged",
+        type=Path,
+        default=None,
+        help="Corrected print verdicts from scripts/rejudge_prints.py",
+    )
     parser.add_argument(
         "--from-manifest",
         action="store_true",
@@ -37,7 +43,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.runs is None:
             parser.error("--runs is required unless --from-manifest is given")
         cases = load_cases(args.cases) if args.cases is not None else None
-        records = build_manifest(args.runs, args.manifest, cases=cases)
+        records = build_manifest(
+            args.runs,
+            args.manifest,
+            cases=cases,
+            rejudged=load_rejudged(args.rejudged) if args.rejudged else None,
+        )
 
     built, skipped = rows(records)
     args.out.parent.mkdir(parents=True, exist_ok=True)

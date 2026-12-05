@@ -7,6 +7,12 @@ from partcraft.pipeline import run_program
 from partcraft.receipt import dump_evidence
 from partcraft.retry import execute_with_retry
 
+# Slow lane: this test pays a fixed external-process price for a worker or the slicer.
+pytestmark = pytest.mark.slow
+
+
+
+
 FIXTURES = Path(__file__).parent / "fixtures"
 # Mechanism fixtures are held to the kernel and DfAM gate but not to print_ready: print-readiness
 # is a measured metric, not a gate. A thread's underside and a cap's span legitimately draw slicer

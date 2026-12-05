@@ -256,6 +256,45 @@ def _spec_status(attempt: dict) -> str | None:
     return None
 
 
+def load_rejudged(path: Path) -> dict[tuple[str, int], dict]:
+    """Corrected print verdicts from ``scripts/rejudge_prints.py``, keyed by case and attempt.
+
+    A run can be judged against a profile the slicer never loaded: the verdict then looks ordinary
+    and measures a printer that does not exist. Re-judging cannot rewrite history, so the correction
+    is carried alongside and applied when the manifest is built.
+    """
+    corrected: dict[tuple[str, int], dict] = {}
+    for line in Path(path).read_text().splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if row.get("new_ready") is None:
+            continue
+        corrected[(row["case_id"], int(row["attempt"]))] = {
+            "print_ready": row["new_ready"],
+            "hard_warnings": list(row.get("new_warnings") or []),
+        }
+    return corrected
+
+
+def _apply_rejudged(
+    attempts: list[dict], case_id: str, rejudged: dict[tuple[str, int], dict] | None
+) -> list[dict]:
+    """Overlay corrected print verdicts onto a case's attempts, leaving everything else alone."""
+    if not rejudged:
+        return attempts
+    patched = []
+    for attempt in attempts:
+        correction = rejudged.get((case_id, int(attempt.get("attempt") or 0)))
+        if correction is None:
+            patched.append(attempt)
+            continue
+        original = attempt.get("print_verdict")
+        merged = {**(original if isinstance(original, dict) else {}), **correction}
+        patched.append({**attempt, "print_verdict": merged})
+    return patched
+
+
 def _print_ready(attempt: dict) -> bool | None:
     verdict = attempt.get("print_verdict")
     if isinstance(verdict, dict):
@@ -616,6 +655,7 @@ def build_manifest(
     output_path: Path,
     *,
     cases: Sequence[Case] | None = None,
+    rejudged: dict[tuple[str, int], dict] | None = None,
 ) -> tuple[ManifestRecord, ...]:
     """Build, deduplicate, sort, and write the manifest from curated runs.
 
@@ -648,7 +688,9 @@ def build_manifest(
         if index.get("complete") is not True:
             _report_skip(case_id, f"curation incomplete (status={index.get('status')!r})")
             continue
-        attempts = _load_attempts(case_dir / ATTEMPTS_FILE)
+        attempts = _apply_rejudged(
+            _load_attempts(case_dir / ATTEMPTS_FILE), case_id, rejudged
+        )
         if not attempts:
             _report_skip(case_id, "no attempt records")
             continue

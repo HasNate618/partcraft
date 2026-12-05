@@ -29,6 +29,7 @@ from partcraft.dataset import (
     PROMPT_VERIFIED,
     REFUSED_CORRECTLY,
     RUNTIME_REPAIR_PAIR,
+    SPEC_CORRECT_UNPRINTABLE,
     TEACHER_REPAIRED,
     ManifestRecord,
 )
@@ -42,6 +43,10 @@ TRAINABLE = {
     TEACHER_REPAIRED: "a defect was named and then fixed in the same conversation",
     RUNTIME_REPAIR_PAIR: "the program failed to run and the next one ran",
     REFUSED_CORRECTLY: "declined a request that cannot be met",
+    # Geometry the harness verified that the slicer would not print. Kept because printability is a
+    # metric recorded beside the row, not a gate on it: the request asked for a shape, and the shape
+    # is right. The print verdict travels in the row so an eval can still measure it separately.
+    SPEC_CORRECT_UNPRINTABLE: "matched every dimension the prompt stated; unprintable",
 }
 
 # Buckets deliberately excluded, with the reason stated so a smaller corpus is not a mystery.
@@ -49,7 +54,6 @@ EXCLUDED = {
     "failed": "no usable answer",
     "valid_but_wrong": "a wrong part is evaluation material, not a target",
     "ignored_impossible": "built a request it was asked to decline",
-    "spec_correct_unprintable": "right geometry, unprintable: a fact about the printer",
     "execution_only": "ran, but nothing about it was checked",
 }
 
@@ -88,9 +92,17 @@ def messages_for(record: ManifestRecord) -> list[dict] | None:
     return [{"role": "system", "content": SYSTEM}, *turns]
 
 
-def train_on(messages: list[dict]) -> list[int]:
-    """The assistant turns, where the loss belongs."""
-    return [index for index, message in enumerate(messages) if message["role"] == "assistant"]
+def train_on(messages: list[dict], *, repaired: bool = False) -> list[int]:
+    """The assistant turns, where the loss belongs.
+
+    A repair transcript shows the model the program that failed so that the complaint makes sense.
+    That turn is context, not a target: training on it rewards the student for writing the very
+    defect the teacher was paid to correct. Only the corrected turn carries loss.
+    """
+    assistant = [index for index, message in enumerate(messages) if message["role"] == "assistant"]
+    if repaired and len(assistant) > 1:
+        return assistant[-1:]
+    return assistant
 
 
 def row_for(record: ManifestRecord) -> dict | None:
@@ -101,11 +113,23 @@ def row_for(record: ManifestRecord) -> dict | None:
     return {
         "case_id": record.case_id,
         "messages": messages,
-        "train_on": train_on(messages),
+        "train_on": train_on(
+            messages, repaired=bool(record.failed_program and record.feedback)
+        ),
         "bucket": record.bucket,
         "tier": record.tier,
         "turn": record.turn,
+        # Recorded, not gated: a consumer that wants only printable rows can filter on this, and one
+        # that wants the geometry keeps it.
+        "print_ready": _print_ready(record),
     }
+
+
+def _print_ready(record: ManifestRecord) -> bool | None:
+    verdict = record.print_verdict
+    if isinstance(verdict, dict):
+        return verdict.get("print_ready")
+    return None
 
 
 def rows(records) -> tuple[list[dict], dict[str, int]]:

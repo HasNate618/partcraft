@@ -16,6 +16,10 @@ from partcraft.executor import execute
 from partcraft.measure import measure_solid, result_shape
 from partcraft.print_judge import slice_stl
 
+# Slow lane: this test pays a fixed external-process price for a worker or the slicer.
+pytestmark = pytest.mark.slow
+
+
 FIXTURES = Path(__file__).parent / "fixtures" / "good"
 MECHANISMS = (
     "threaded_bottle.py",

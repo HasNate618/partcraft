@@ -164,7 +164,8 @@ def main() -> int:
                 "result must have nonzero thickness on every axis; "
                 f"measured bbox {measurement['bbox_mm']}"
             )
-        dfam = check_dfam(shape)
+        wall_floor = os.environ.get("PARTCRAFT_MIN_WALL_MM")
+        dfam = check_dfam(shape, min_wall_mm=float(wall_floor)) if wall_floor else check_dfam(shape)
     except Exception as exc:
         _emit(_failure("invalid_solid", "measure", exc))
         return 0

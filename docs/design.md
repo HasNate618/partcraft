@@ -1758,3 +1758,59 @@ deterministic slicers beat LLM-authored toolpaths; structured pre-print question
 cut novice failures; BF16 LoRA beats QLoRA/full-FT at this scale; packing on hybrid models is
 a silent-corruption risk; 8-bit quantization is essentially free for code) and are not quoted
 as hard numbers. Where a number is a vendor claim, it is labelled.
+
+### 8.23 The judge is an instrument, and instruments drift silently
+
+The print judge slices with PrusaSlicer under `partcraft/profiles/partcraft-default.ini`. That file
+began with a preset header, `[print:partcraft-default-0.4mm-PLA]`. PrusaSlicer's `--load` ignores a
+file whose keys sit under a preset header, and **says nothing**. Every verdict of the first corpus
+run was therefore measured against factory defaults:
+
+| setting | profile says | the slicer used |
+| --- | --- | --- |
+| bed | 250 x 210 | 200 x 200 |
+| infill | 100% | 20% |
+| supports | enabled | disabled |
+| layer | 0.20 mm | 0.30 mm |
+
+A wrong verdict is not distinguishable from a right one by looking at it: `print_ready: false` with
+`hard_warnings: ["PrusaSlicer stability: Floating bridge anchors"]` is exactly what an unprintable
+part produces. The bug was found by reading the G-code header, not the verdict.
+
+Consequences, and the policy that follows from them:
+
+- **A profile test asserts the instrument against its own output.** The profile is parsed, a 220 mm
+  part is sliced, and the G-code header must match the profile. 220 mm fits the bed we declare and
+  does not fit the factory bed, so the test fails on both counts if the profile is ignored again.
+  The pre-existing oversized-part test could not catch this: 260 mm is too big for either bed.
+- **A recorded verdict is not rewritten; it is corrected alongside.** `scripts/rejudge_prints.py`
+  re-executes each program whose verdict was recorded, re-slices it with the profile as it stands,
+  and writes old-versus-new. `build_sft.py --rejudged` applies the correction when the manifest is
+  built, so the correction is reproducible and the history stays auditable. Attempts already carry
+  `profile_sha256`, so corrected and uncorrected evidence stay separable in the report.
+- **The direction of the flips is the evidence.** 409 attempts re-judged: 98 flipped, all 98 to
+  printable, none the other way; case-level print rate 42% -> 63%. A correct profile can make an
+  over-strict verdict lenient. It cannot invent a defect, and it did not: what remains unprintable
+  keeps its verdict on wall thickness (0.06-0.50 mm), which no profile influences.
+- **A preference pair whose complaint is an artifact teaches the wrong lesson.**
+  `scripts/rejudge_pairs.py` re-judges both halves of every print pair and keeps it only when the
+  rejected program still fails and the chosen one passes. 53 print pairs -> 20 kept; 33 were
+  teaching the student to avoid a defect that did not exist. Non-print pairs (execution, dimension,
+  archetype) are untouched: those verdicts come from the kernel and the prompt, which no slicer
+  profile can change.
+- **The cost is measurable.** `print_feedback` spent 108 teacher attempts chasing stability warnings
+  raised by a profile with supports disabled. That spend bought no rows, because a
+  `spec_correct_unprintable` case was already a training row.
+
+### 8.24 A per-request wall floor
+
+`minimum_wall_mm = 0.8` is the minimum printable *wall*. A living hinge is a compliant mechanism
+whose leaf thickness is the entire design, and PLA hinges are printed at 0.3-0.5 mm; judging one
+against the wall floor fails the feature that was requested, and the repair that follows thickens
+the leaf until it stops bending. A repair loop with a wrong threshold does not converge on a better
+part, it converges on a part that no longer works.
+
+So the floor is a property of the request: `_wall_floor_for` reads the case's own words and passes
+0.4 mm when the request asks for a living hinge, the profile default otherwise. The floor travels
+to the process that measures (`PARTCRAFT_MIN_WALL_MM` in the worker's environment) and is recorded
+in the verdict as `minimum_wall_threshold_mm`, so a reader can see which floor judged the part.

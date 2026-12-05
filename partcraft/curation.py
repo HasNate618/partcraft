@@ -364,6 +364,22 @@ def _print_required(case: Case) -> bool:
     return case.spec is not None and case.spec.print.intent
 
 
+def _withheld(record: AttemptRecord, earlier: Sequence[AttemptRecord]) -> bool:
+    """Whether this reply is a repeat of a reply that carried no program at all.
+
+    The sampler occasionally asks for something that cannot exist, and a model that says so is
+    right. The harness cannot tell that prose from a contract violation, so it repairs; but a second
+    programless reply is evidence enough that another attempt will produce a third.
+    """
+    programless = (record.error or {}).get("code") == "contract_violation"
+    if not programless:
+        return False
+    return any(
+        (earlier_record.error or {}).get("code") == "contract_violation"
+        for earlier_record in earlier
+    )
+
+
 def _feedback_for(
     case: Case,
     record: AttemptRecord,
@@ -373,6 +389,10 @@ def _feedback_for(
     earlier: Sequence[AttemptRecord] = (),
 ) -> dict | None:
     """Select the next repair packet, or ``None`` when the loop should stop."""
+    if _withheld(record, earlier):
+        # A reply with no program at all, twice, is not a repairable defect: the model is answering
+        # the request rather than the contract. Paying for a third attempt buys the same paragraph.
+        return None
     if _refusal_is_the_answer(record):
         # The request could not be met; naming that is the answer, and asking for a program
         # would be asking the teacher to stop being right.
@@ -659,6 +679,22 @@ def _bed_message(execution: ExecutionResult) -> str:
     )
 
 
+# One extrusion width of hinge, not a wall: below the profile's 0.8 mm wall floor and above the
+# thickness at which PLA tears instead of bending.
+LIVING_HINGE_FLOOR_MM = 0.4
+
+
+def _wall_floor_for(case: Case) -> float | None:
+    """The wall floor this request implies, or ``None`` for the profile default.
+
+    A living hinge is a compliant mechanism whose leaf thickness is the whole design, so judging it
+    against the minimum printable *wall* fails precisely the feature that was asked for. Everything
+    else keeps the wall floor.
+    """
+    text = " ".join(part for part in (case.prompt, case.followup) if part).lower()
+    return LIVING_HINGE_FLOOR_MM if "living hinge" in text else None
+
+
 def _execute_attempt(
     case: Case,
     response: TeacherResponse,
@@ -703,6 +739,7 @@ def _execute_attempt(
         typed=True,
         model_output=True,
         run_id=run_id,
+        min_wall_mm=_wall_floor_for(case),
     )
     execution = saved["execution"]
     spec_check = None

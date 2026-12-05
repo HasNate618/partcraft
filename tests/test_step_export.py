@@ -1,7 +1,15 @@
 from pathlib import Path
 
+import pytest
+
 from partcraft.executor import execute
 from partcraft.pipeline import run_program, slice_existing_run
+
+# Slow lane: this test pays a fixed external-process price for a worker or the slicer.
+pytestmark = pytest.mark.slow
+
+
+
 
 FIXTURE = Path(__file__).parent / "fixtures" / "good" / "plate.py"
 

@@ -7,6 +7,7 @@ import pytest
 from partcraft.dataset import (
     GOLD,
     REFUSED_CORRECTLY,
+    SPEC_CORRECT_UNPRINTABLE,
     TEACHER_REPAIRED,
     VALID_BUT_WRONG,
     ManifestRecord,
@@ -88,7 +89,30 @@ def test_a_repair_carries_the_failed_program_and_the_complaint():
     ]
     assert messages[2]["content"] == fenced(FAILED_PROGRAM)
     assert "bracket" not in messages[3]["content"].lower()
-    assert train_on(messages) == [2, 4]
+
+
+def test_a_repair_does_not_train_on_the_program_that_failed():
+    """The failed attempt is context, not a target.
+
+    Training on it teaches the student to write the defect we paid the teacher to correct: the loss
+    at that turn is the model being rewarded for exactly the program the complaint is about.
+    """
+    feedback = {
+        "code": "spec_mismatch",
+        "kind": "spec_mismatch",
+        "failed_checks": [{"name": "L", "expected": 60, "actual": 40}],
+    }
+    repair = record(
+        bucket=TEACHER_REPAIRED,
+        bucket_reasons=("attempt 1 failed the spec check and a later attempt passed",),
+        failed_program=FAILED_PROGRAM,
+        feedback=feedback,
+    )
+
+    row = row_for(repair)
+
+    assert row["train_on"] == [4]
+    assert row["messages"][2]["content"] == fenced(FAILED_PROGRAM)
 
 
 def test_a_revision_carries_the_part_it_revises():
@@ -105,6 +129,9 @@ def test_a_revision_carries_the_part_it_revises():
     ]
     assert messages[2]["content"] == fenced(PROGRAM)
     assert messages[3]["content"] == FOLLOWUP
+    # Both turns are targets here: turn one was an answer the harness accepted, and the revision
+    # quotes it rather than correcting it.
+    assert train_on(messages) == [2, 4]
 
 
 def test_a_revision_without_its_first_program_is_not_a_row():
@@ -149,6 +176,7 @@ def test_a_row_records_where_the_loss_belongs():
     assert row is not None
     assert row["train_on"] == [2]
     assert row["bucket"] == GOLD
+    assert row["print_ready"] is None
 
 
 def test_the_bucket_lists_do_not_overlap():
@@ -170,3 +198,18 @@ def test_every_trainable_bucket_produces_a_row_or_a_stated_refusal(bucket):
     row = row_for(built)
 
     assert row is not None, bucket
+
+
+def test_correct_geometry_that_does_not_print_is_still_a_row():
+    """Printability is recorded beside the row, not used to delete it."""
+    unprintable = record(
+        bucket=SPEC_CORRECT_UNPRINTABLE,
+        bucket_reasons=("final attempt 1 matched every stated dimension",),
+        print_verdict={"print_ready": False, "hard_warnings": ["thin wall 0.4 mm"]},
+    )
+
+    row = row_for(unprintable)
+
+    assert row is not None
+    assert row["print_ready"] is False
+    assert row["messages"][2]["content"].startswith("```python")

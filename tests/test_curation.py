@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import subprocess
@@ -24,6 +25,9 @@ from partcraft.curation import (
 from partcraft.evaluation import Case
 from partcraft.specs import PartSpec
 from partcraft.teacher import TeacherResponse, TeacherTransportError, format_feedback
+
+# Slow lane: this test pays a fixed external-process price for a worker or the slicer.
+pytestmark = pytest.mark.slow
 
 
 def print_spec(intent: bool = False) -> dict:
@@ -1139,6 +1143,7 @@ def test_one_defect_is_named_once_even_when_both_lists_carry_it():
 HOLLOW_TRAY = """```python
 import cadquery as cq
 
+
 result = (
     cq.Workplane("XY")
     .box(120, 80, 40)
@@ -1320,3 +1325,16 @@ def test_a_rough_size_revision_is_judged_against_the_size_it_now_states(tmp_path
     assert "133.0 mm" in turn_two[0].prompt_checks[0].detail
     assert turn_two[1].feedback["kind"] == "claim_mismatch"
     assert result.status == "success"
+
+
+def test_a_living_hinge_request_carries_its_own_wall_floor():
+    """The floor is a property of the request, so it comes from the request's words."""
+    from partcraft.curation import LIVING_HINGE_FLOOR_MM, _wall_floor_for
+
+    hinge = dataclasses.replace(
+        make_case(), prompt="Make a lid with a living hinge that survives 10,000 cycles."
+    )
+    plain = dataclasses.replace(make_case(), prompt="Make a 40 mm by 25 mm plate.")
+
+    assert _wall_floor_for(hinge) == LIVING_HINGE_FLOOR_MM
+    assert _wall_floor_for(plain) is None

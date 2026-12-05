@@ -55,6 +55,7 @@ def execute(
     render_path: Path | None = None,
     step_path: Path | None = None,
     model_output: bool = False,
+    min_wall_mm: float | None = None,
 ) -> ExecutionResult:
     """Execute one CadQuery program.
 
@@ -104,6 +105,9 @@ def execute(
             # shell.nix on NixOS; no ambient Python paths are inherited.
             "LD_LIBRARY_PATH": os.environ.get("LD_LIBRARY_PATH", ""),
         }
+        if min_wall_mm is not None:
+            # A living hinge is thin by design, so the floor that judges walls would fail it.
+            env["PARTCRAFT_MIN_WALL_MM"] = f"{min_wall_mm:g}"
         command = [
             sys.executable,
             "-I",
