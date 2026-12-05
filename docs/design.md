@@ -100,10 +100,11 @@ surface is §8.8. Weights are a component, not the product.
   prismatic parts, with validity and printability measured by deterministic judges.
 - **G2** A harness where the CAD kernel and the slicer — not a language model — are the judges
   of record **for fact**; the model judges *intent*, labelled, logged and graded (§8.20).
-- **G3** A reproducible data pipeline: sampled numeric specs → teacher generation → kernel
-  filtering against those numbers → three buckets (gold, valid-but-wrong, invalid) → SFT, with
-  the measurement JSON retained per sample. Numbers are mandatory here and exist by
-  construction.
+- **G3** A reproducible data pipeline: sampled request specifications → a deterministic renderer
+  that speaks the stored numbers → teacher generation → kernel filtering against those numbers →
+  labelled buckets (gold, printable gold, repaired pair, valid-but-wrong, failed,
+  spec-correct-unprintable, execution-only) → SFT, with the measurement JSON retained per sample.
+  Numbers are mandatory here and exist by construction (§8.21).
 - **G4** An eval that counts failures honestly, with every headline metric defined in §8.4.1:
   invalid, timed-out, and contract-violating outputs count as failures; single-shot and
   after-retry results are reported as separate numbers, never merged. Correctness is graded
@@ -793,7 +794,7 @@ hybrid 4B on a kernel-judged CAD task, so this table is a genuine measurement, n
 |---|---|---|---|
 | 0 | Executor, measurement JSON, sandbox, kernel-error retry, STL export + pinned headless slicer as print judge, labelled-dimension render, **cross-request measurement carry-over (§8.17)** | $0 | 20 hand-written CadQuery scripts execute, measure, and slice; a known-bad script is caught by the kernel; a known-unprintable one (0.4 mm wall) is caught by the print judge; a follow-up request can read a previous run's measurements |
 | 1 | Spec sampler, frozen eval set (prompts + reference numbers, **both strata** §8.4), baselines (base model, teacher prompt), **prompted self-review loop + its three-condition controls (§8.20)**, **vision preflight: 20 photos + 20 sketches on the base VLM** (half a day, $0) | $0 + teacher tokens | Prompted teacher scores well enough (≥70% tier 1) that the task is real; vision preflight recovers structure and declines to state absolute dimensions |
-| 2 | Data pipeline: teacher generation → filtering → three buckets | teacher tokens | ≥3k gold, ≥1k repair pairs, with measurement JSON attached |
+| 2 | Data pipeline: request specification → rendered prompt → teacher generation → filtering → provenance-labelled buckets (§8.21) | teacher tokens | ≥3k gold, ≥1k repair pairs, with measurement JSON attached |
 | 3 | SFT on Qwen3.5-4B | ~$7 GPU | **Adapter gate** (below) |
 | 4 | Conditional: **trained** repair adapter / router, **or** one or two rejection-sampled self-training rounds in PLLM's shape (§8.3). The prompted review loop itself landed in phase 1, because arms 7 and 8 must exist before the phase-3 claim | ~$5–7 | Whichever branch is attempted beats its own comparator, or is reported as not earning its place |
 | 5 | Demo (CLI + viewer, beginner surface §8.8), in-repo `results/`, 60-second demo script (§8.18), physical prints, GGUF, writeup | $0 + a few $ filament | Reproducible from a clean clone in <5 commands; every claim in the README has an in-repo table behind it |
@@ -1594,6 +1595,50 @@ Above that:
 - Retry budgets are split and reported separately: kernel retries versus review-driven repairs.
   Mixing them lets `harness-pass@3` average a deterministic-feedback arm with a model-judgement
   arm.
+
+### 8.21 The request corpus: specification, words, verdict
+
+§8.11 argues the training prompt must be in the user's register and must speak the stored numbers.
+That argument is now machinery, and the pilot put it through a teacher. Four pieces, each separate
+because each can be reviewed on its own:
+
+1. **The sampler** (`partcraft/requests.py`) emits a specification, not a sentence: object, action,
+   target, how much geometry is stated (`full` / `partial` / `bare`), mechanism and what it must
+   survive, constraints, material, and a 5% class of impossible requests. 45 objects, each mapped
+   to an archetype; proportions come from the archetype; sizes are continuous whole millimetres.
+2. **The renderer** (`partcraft/prompting.py`) turns that into the words. Two rules are enforced by
+   an audit rather than by care: the text contains only numbers the specification carries, so no
+   derived dimension is ever spoken as if the user said it; and the printer bed is written as
+   "250 by 210 by 210 mm" because `A x B x C mm` is a *part envelope* to the dimension checker, and
+   a bed written that way would fail every part against the printer it was meant to fit.
+3. **The case** (`partcraft/casebuilder.py`) adds identity and tier and keeps the specification
+   beside the prompt, because a prompt cannot tell a bracket from a bushing for the purpose of a
+   later archetype check. Revisions are refused rather than rendered: the specification records no
+   change, so any follow-up wording would be invented.
+4. **The verdict** (`partcraft/request_report.py`) is one of five per case: `passed`, `failed` with
+   a reason, `declined`, `ignored_impossible`, or `not_run`.
+
+**Three policies this work settled, which apply beyond the corpus.**
+
+- **Printability is recorded on every attempt and gates nothing.** A right part that will not print
+  is a fact about the printer. Repair is separate again: `print_feedback` shows the teacher the DfAM
+  warning without letting print readiness decide the verdict. Asking for both was the mistake that
+  left wall defects invisible for a whole pilot.
+- **A correct refusal is a success.** A request that cannot be met is judged by whether the teacher
+  said so. Building the contradiction anyway is its own recorded outcome, not a generic failure.
+  Truncation is excluded from "declined" by the finish reason, so a token budget is never read as a
+  judgement.
+- **A repair names every defect so far.** A model told about one defect fixes it and uncovers the
+  next; three attempts then buy three discoveries. The packet carries the history, and a truncated
+  reply does not spend an attempt, because being cut off says nothing about capability.
+
+**What the pilot measured, and what it cannot.** 22 cases through a strong cloud teacher, twice,
+plus a print-repair probe on the 8 mechanism cases. Geometry 18/22, printable 8/22, mechanisms 1 of
+8 printable before repair and 4-5 of 8 after. Four defects in the harness and four in the teacher
+came out of it (`docs/research/request-pilot.md`). At n=22 with one seed and a provider that does
+not honour the seed exactly, the differences between the last three runs are inside the noise. The
+number worth acting on is the mechanism tier's, because it is the ceiling any student trained on
+this corpus would inherit.
 
 ## 9. Risks
 

@@ -1,11 +1,12 @@
 # Request pilot: 22 cases through DeepSeek flash
 
-Two runs of the same 22 requests through `opencode-go/deepseek-v4.1-flash` on the local Bifrost
-gateway, before and after the defects the first run exposed were fixed. The purpose was not a
+Four paid runs of the same requests through `opencode-go/deepseek-v4.1-flash` on the local Bifrost
+gateway: the 22-case set twice, before and after the defects the first run exposed were fixed, then
+the 8 mechanism cases twice, before and after the repair loop was fixed. The purpose was not a
 quality score. It was to find out whether the request pipeline produces cases a teacher can answer,
 a kernel can execute, and a judge can hold to something.
 
-Total spend for both runs: **$0.63**.
+Total spend: **$1.25**, over 27, 28, 19, and 19 teacher calls.
 
 ## Setup
 
@@ -18,17 +19,16 @@ Total spend for both runs: **$0.63**.
 
 ## Run 1 (before fixes)
 
-| tier | ran | checkable | geometry | printable |
+| tier | ran | checked | geometry | printable |
 | --- | --- | --- | --- | --- |
-| 1 | 6 | 3 | 6 (100%) | 3 (50%) |
-| 2 | 8 | 5 | 6 (75%) | 4 (50%) |
-| 3 | 8 | 7 | 6 (75%) | 1 (12.5%) |
-| all | 22 | 15 | 18 (81.8%) | 8 (36.4%) |
+| 1 | 6 | 0 | 6 (100%) | 3 (50%) |
+| 2 | 8 | 0 | 6 (75%) | 4 (50%) |
+| 3 | 8 | 3 | 6 (75%) | 1 (12.5%) |
+| all | 22 | 3 | 18 (81.8%) | 8 (36.4%) |
 
-That table is run 2's. Run 1 was 3 checkable cases and 18/22 geometry: the same headline rate
-covering a fifth of the evidence, which is why the summary now prints a `checked` column.
-
-27 teacher calls, 21,181 prompt tokens, 622,217 completion tokens.
+27 teacher calls, 21,181 prompt tokens, 622,217 completion tokens. Only three of the 22 prompts
+stated anything the dimension checker could hold them to, so that 81.8% covered a fifth of the
+evidence. The `checked` column exists because of this table.
 
 ## Defects the run found, all in the harness
 
@@ -46,15 +46,32 @@ because a rough size is a gross-miss detector rather than a tolerance. Checkable
 went from 3 to 132 of 169.
 
 **D3. Out of bed was reported as a broken mesh.** A housing for a 400 mm drawer produced *"slicer
-produced no G-code"*, and the repair packet told the teacher its mesh was not manifold. It was 407 mm
-on a 250 mm bed. Fixed: DfAM's bed check now classifies it (`exceeds_bed`, with the measured size and
+produced no G-code"*, and the repair packet told the teacher its mesh was not manifold. It was 407
+mm
+on a 250 mm bed. Fixed: DfAM's bed check now classifies it (`exceeds_bed`, with the measured size
+and
 the bed) and the loop does not retry it
 (`tests/test_curation.py::test_a_part_bigger_than_the_bed_is_not_called_a_mesh_defect`).
 
 **D4. The print repair was unreachable for exactly the tier that needs it.** A case earns print
 feedback only when `print_intent` is set, and setting it also makes print readiness decide the
-verdict. Mechanism cases therefore paid for broken walls in silence. Fixed: `print_feedback` asks for
+verdict. Mechanism cases therefore paid for broken walls in silence. Fixed: `print_feedback` asks
+for
 the repair without gating on it, and mechanism cases get it by default (61 of 169 cases).
+
+## Run 2 (after the four fixes)
+
+| tier | ran | checked | geometry | printable |
+| --- | --- | --- | --- | --- |
+| 1 | 6 | 3 | 6 (100%) | 3 (50%) |
+| 2 | 8 | 5 | 6 (75%) | 4 (50%) |
+| 3 | 8 | 7 | 6 (75%) | 1 (12.5%) |
+| all | 22 | 15 | 18 (81.8%) | 8 (36.4%) |
+
+The headline rate did not move; the evidence under it did, from 3 checkable cases to 15. Two of the
+four failures happened because something checked them: a bracket asked for "about 21 mm across" and
+returned 100 mm, and a housing was classified `exceeds_bed` at 407 mm instead of being called a
+broken mesh. 28 teacher calls, 22,882 prompt tokens, 832,288 completion tokens.
 
 ## What the teacher got wrong
 
@@ -63,20 +80,22 @@ the repair without gating on it, and mechanism cases get it by default (61 of 16
 
 **M2. A 5x oversize bracket.** `about 21 mm across` → 100 mm. Visible only after D2.
 
-**M3. Walls.** Four of the five unprintable parts were walls: 0.04, 0.06, 0.21, and 0.80 mm against a
+**M3. Walls.** Four of the five unprintable parts were walls: 0.04, 0.06, 0.21, and 0.80 mm against
+a
 0.8 mm threshold, all on thread crests, snap lips, and hinge webs. The teacher can produce CadQuery
 that executes and hits an envelope. It does not yet give a compliant feature a thickness.
 
 **M4. Impossible requests are built, not questioned.** Both did the wrong thing, twice, by building.
 The contradiction is stated plainly (`one part only, must come apart again`) and the oversized one
-sits next to the bed size. At n=2 this does not separate "not salient enough" from "does not question
+sits next to the bed size. At n=2 this does not separate "not salient enough" from "does not
+question
 premises".
 
 ## Run 3: print repair on the mechanism tier
 
 The same 8 tier-3 cases with `print_feedback` on: the teacher is shown the DfAM warning and asked to
 fix it, print readiness still does not decide the verdict. $0.30, 21,348 prompt / 686,899 completion
-tokens, 22 attempts.
+tokens over 19 teacher calls.
 
 | | run 2 | run 3 |
 | --- | --- | --- |
@@ -101,17 +120,7 @@ The three that stayed unprintable did not fail on walls:
 - **snap fit** raised a kernel exception (`StdFail_NotDone`) and produced two attempts with no
   measurable geometry.
 
-Running the same 8 cases again after the loop fixes gave 4 of 8 printable. That is inside the noise
-of 8 cases: which cases pass moved (two flipped each way), and the two runs disagree by one case on
-the same fixed seed, so the provider is not honouring it exactly. What the second run does show is
-that the mechanics work: one case took 4 attempts because a truncation no longer spends a repair,
-and two repairs carried the defect history.
-
-One defect the second run exposed in the fix itself: the history listed every stability warning
-twice, because a warning that fails the part appears in the hard list with a slicer prefix and in
-the stability list without one. Nine lines for three problems, deduped since.
-
-Two consequences worth carrying forward, both now fixed in the loop.
+Two consequences followed, both now fixed in the loop.
 
 Truncation at 65k is not rare (2 of 22 attempts here) and it was spending a repair attempt. It now
 gets the attempt back, with two truncation retries allowed per case before the case is called a
@@ -122,11 +131,34 @@ now lists the defects from every earlier attempt and says to fix them in one pro
 that thickened its wall and then collapsed an overhang now hears about both on the attempt that
 follows.
 
+## Run 4: the same 8 cases with the loop fixed
+
+4 of 8 printable, $0.32, 24,746 prompt / 743,515 completion tokens over 19 teacher calls. That is
+inside the noise of 8 cases: two cases flipped each way, and the same fixed seed produced different
+answers on the two runs, so the provider is not honouring it exactly. Neither run can separate 50%
+from 62%.
+
+What the run does confirm is the machinery. One case took 4 attempts for a 3-attempt budget because
+a truncation no longer spends a repair, and two repairs carried the defect history to the teacher.
+
+It also exposed a defect in the fix itself: the history listed every stability warning twice,
+because
+a warning that fails the part appears in the hard list with the slicer prefix and in the stability
+list without one. Two cases were sent nine lines for three problems. Deduped since.
+
 ## Reading these numbers
 
-n = 22, one seed, one temperature. The distance between 18/22 and 22/22 is four cases. The mechanism
-tier is 1 of 8 printable and that is the number worth acting on, because it is the ceiling any
-student trained on this corpus would inherit.
+n = 22, one seed, one temperature, and the provider does not reproduce a seeded answer exactly. The
+distance between 18/22 and 22/22 is four cases, and runs 3 and 4 differ by one case on identical
+inputs. Nothing smaller than a 40-case run should be read as a rate.
+
+The mechanism tier is the number worth acting on, because it is the ceiling any student trained on
+this corpus would inherit. Repair moved it from 1 of 8 to 4-5 of 8, which is a direction with a
+noise band around it, not a rate.
+
+Columns: `checked` is how many prompts stated a size the checker can test; `geometry` is a case that
+executed and met every stated claim; `printable` is a case whose final part sliced clean. Geometry
+and printability are deliberately separate, and a case can pass the first while failing the second.
 
 ## Reproducing
 

@@ -1,5 +1,9 @@
 # Teacher pilot results
 
+The family-graded pilot: 32 hand-authored `PartSpec` cases across plate, block, l_bracket, and
+u_bracket. The freeform request corpus has its own write-up in `request-pilot.md`, which supersedes
+this one for anything about open-ended requests.
+
 Measured tables only. The go/no-go decision is recorded by hand below.
 
 ## Overall
