@@ -101,6 +101,16 @@ The three that stayed unprintable did not fail on walls:
 - **snap fit** raised a kernel exception (`StdFail_NotDone`) and produced two attempts with no
   measurable geometry.
 
+Running the same 8 cases again after the loop fixes gave 4 of 8 printable. That is inside the noise
+of 8 cases: which cases pass moved (two flipped each way), and the two runs disagree by one case on
+the same fixed seed, so the provider is not honouring it exactly. What the second run does show is
+that the mechanics work: one case took 4 attempts because a truncation no longer spends a repair,
+and two repairs carried the defect history.
+
+One defect the second run exposed in the fix itself: the history listed every stability warning
+twice, because a warning that fails the part appears in the hard list with a slicer prefix and in
+the stability list without one. Nine lines for three problems, deduped since.
+
 Two consequences worth carrying forward, both now fixed in the loop.
 
 Truncation at 65k is not rare (2 of 22 attempts here) and it was spending a repair attempt. It now

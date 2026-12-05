@@ -72,6 +72,8 @@ CURATABLE_SPLITS = frozenset({"dev", "train"})
 # emits 65k tokens twice is not going to finish the third time either.
 MAX_TRUNCATION_RETRIES = 2
 
+_STABILITY_PREFIX = "PrusaSlicer stability: "
+
 _TRACE_FRAME = re.compile(r'File "([^"]+)", line (\d+)')
 _TEACHER_FIELDS = (
     "model",
@@ -276,9 +278,17 @@ def _attempt_defects(record: AttemptRecord) -> list[str]:
     verdict = record.print_verdict
     if not isinstance(verdict, dict):
         return []
-    warnings = list(verdict.get("hard_warnings") or [])
-    warnings += list(verdict.get("stability_warnings") or [])
-    return [str(warning) for warning in warnings]
+    # A stability warning that made the part unprintable appears in both lists, once with the
+    # slicer's prefix and once without. Repeating a defect makes the packet look like nine problems
+    # where there are three.
+    seen: dict[str, str] = {}
+    for warning in list(verdict.get("hard_warnings") or []) + list(
+        verdict.get("stability_warnings") or []
+    ):
+        text = str(warning)
+        key = text.removeprefix(_STABILITY_PREFIX).strip().casefold()
+        seen.setdefault(key, text)
+    return list(seen.values())
 
 
 def _earlier_defects(attempts: Sequence[AttemptRecord]) -> list[dict]:

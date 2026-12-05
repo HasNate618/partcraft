@@ -15,6 +15,7 @@ from partcraft.contract import extract_program
 from partcraft.curation import (
     MAX_TRUNCATION_RETRIES,
     AttemptRecord,
+    _attempt_defects,
     _feedback_for,
     curate_case,
     curate_cases,
@@ -1091,3 +1092,28 @@ def test_a_repair_names_the_defects_from_every_earlier_attempt(tmp_path):
     rendered = format_feedback(third)
     assert "earlier attempts" in rendered
     assert "one program, not one per attempt" in rendered
+
+
+def test_one_defect_is_named_once_even_when_both_lists_carry_it():
+    """A stability warning that fails the part appears in two forms; the packet said nine problems
+    where there were three."""
+    from types import SimpleNamespace
+
+    record = SimpleNamespace(
+        attempt=1,
+        error=None,
+        print_verdict={
+            "hard_warnings": [
+                "minimum measured wall 0.42 mm is below 0.8 mm",
+                "PrusaSlicer stability: Floating object part",
+            ],
+            "stability_warnings": ["Floating object part"],
+        },
+    )
+
+    defects = _attempt_defects(record)
+
+    assert defects == [
+        "minimum measured wall 0.42 mm is below 0.8 mm",
+        "PrusaSlicer stability: Floating object part",
+    ]
