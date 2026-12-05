@@ -943,3 +943,21 @@ def test_a_solid_answering_a_tray_is_valid_but_wrong(tmp_path):
     records = build_manifest(runs, tmp_path / "manifest.jsonl")
 
     assert records[0].bucket == "valid_but_wrong"
+
+
+def test_a_turn_two_recording_the_first_prompt_is_refused(tmp_path):
+    """Old evidence recorded the case prompt on every turn; the transcript would repeat it."""
+    runs = tmp_path / "runs"
+    write_case(
+        runs,
+        "req-two-turn-003",
+        [
+            attempt_record(1, program=PROGRAM, prompt=PROMPT),
+            dict(attempt_record(2, program=TALLER_PROGRAM, prompt=PROMPT), turn=2),
+        ],
+        split="train",
+    )
+
+    records = build_manifest(runs, tmp_path / "manifest.jsonl")
+
+    assert records == ()

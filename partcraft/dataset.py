@@ -532,6 +532,7 @@ def _record(
     split, tier, family = _identity(case_id, index, prompt, case)
     first_turn, second_turn, two_turn = _turns(attempts)
     history_program = None
+    followup = None
     if two_turn:
         accepted = [attempt for attempt in first_turn if _program(attempt)]
         if not accepted:
@@ -539,6 +540,13 @@ def _record(
                 "a revision whose first turn produced no program has nothing to revise"
             )
         history_program = _program(accepted[-1])
+        followup = _followup(second_turn, case)
+        if followup is None or followup.strip() == prompt.strip():
+            # Evidence from before an attempt recorded the prompt it answered: turn two carries
+            # turn one's text, so the transcript would say the same request twice.
+            raise _SkipCase(
+                "turn two repeats the request: curated before attempts recorded their own prompt"
+            )
         attempts = second_turn
     classification = classify_attempts(attempts)
     final = attempts[-1]
@@ -579,7 +587,7 @@ def _record(
         repair_kind=classification.repair_kind,
         response=response if isinstance(response, str) else None,
         turn=2 if two_turn else 1,
-        followup=_followup(second_turn, case) if two_turn else None,
+        followup=followup,
         history_program=history_program,
         refusal=final.get("refusal") if isinstance(final.get("refusal"), dict) else None,
     )

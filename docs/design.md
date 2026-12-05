@@ -1703,7 +1703,9 @@ rows taught "answer a request with a change nobody asked for"; a two-turn record
 `followup` and `history_program`, and a revision whose first turn produced nothing is skipped rather
 than mislabelled. Separately, `AttemptRecord.prompt` recorded the case prompt on every turn, so the
 follow-up text existed nowhere in the evidence — an attempt now records the prompt the teacher
-actually read.
+actually read. A third surfaced only when the writer was pointed at real evidence rather than
+fixtures: runs made before that fix have turn two carrying turn one's text, and the manifest now
+refuses such a case instead of building a transcript that asks the same question twice.
 
 **The eval bank is sampled from a disjoint seed and guarded at three levels** — same request key,
 same normalized prompt, 0.92 text similarity — with collisions dropped and counted rather than
