@@ -1,59 +1,117 @@
 # PartCraft
 
-Generate and validate 3D-printable parts with AI. PartCraft is a deterministic harness for
-generated CadQuery programs: the model writes editable CAD, while the kernel and slicer decide
-whether its output is a valid solid and printable.
+**A 4B model that writes editable, 3D-printable CAD — judged by a geometry kernel and a slicer,
+not by a human reading the code.**
 
-The current milestone is the CPU-only harness. **Phase 0 is complete:** 20 checked-in parts
-execute, measure, render, and slice print-ready; bad and unprintable fixtures are rejected;
-receipts and evidence tables are reproducible. See [`results/summary.md`](results/summary.md).
-No LLM-generated results are included in the checked-in phase-0 evidence — these are harness
-self-tests, not model results.
+![Four generated parts, each rendered from four views with kernel-measured dimensions and a
+SHA-256 label tying the render to the measurement JSON it came from](docs/assets/hero.png)
 
-See [`docs/design.md`](docs/design.md) for the full design and
-[`docs/plan-phase0.md`](docs/plan-phase0.md) for the implementation plan.
+Every render above is produced by `partcraft`: the CadQuery program was executed in OpenCascade,
+measured, checked against design-for-additive-manufacturing rules, exported, and sliced with a
+pinned PrusaSlicer profile. The numbers on the card are measured from the solid, not written by a
+model.
 
-## Develop on NixOS
+## The result
 
-CadQuery's PyPI OpenCascade wheel needs OpenGL/X11 libraries that `nix-ld` alone does not supply.
-The repository shell provides them without changing system configuration:
+Fine-tuning `Qwen/Qwen3.5-4B` on 647 curated transcripts takes it from **6.0% to 58.7% executable**
+on 235 frozen evaluation cases, scored by the same kernel that judged the training data:
+
+| metric | base `Qwen3.5-4B` | tuned `sft-r32` | delta | 95% CI | W / L | McNemar *p* |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| executes (all 235 cases) | 6.0% (14/235) | **58.7% (138/235)** | **+52.8 pts** | [+46.4, +59.1] | 125 / 1 | < 0.0001 |
+| geometry pass (paired, *n*=11) | 72.7% (8/11) | 100% (11/11) | +27.3 pts | [0, +54.5] | 3 / 0 | 0.25 |
+| print-ready (paired, *n*=12) | 83.3% (10/12) | 83.3% (10/12) | 0 | — | 0 / 0 | 1.0 |
+
+Read the first row. The lower two are **conditional on execution** — the paired comparison can only
+score cases where both arms produced something the kernel could judge, so they rest on 11 and 12
+cases. The base model's 72.7% is the survivor rate of a 6% filter, not evidence that it is good at
+geometry. The honest claim is the narrow one: *a 4B model goes from almost never producing a
+runnable CAD program to doing it more than half the time.*
+
+The failure profile changed shape, not just size:
+
+| failure (code, stage) | base | tuned |
+| --- | ---: | ---: |
+| `contract_violation` at `execute` — called CadQuery wrongly | 122 | 37 |
+| `api_hallucination` — invented an argument | 49 | 8 |
+| `contract_violation` at `contract` — no code block at all | 35 | 2 |
+| `kernel_exception` | 11 | 23 |
+| `invalid_solid` | 2 | 26 |
+| `syntax_error` | 2 | 1 |
+
+The base model fails before it starts: `cq.Workplane([0, 0, 0])` is not a valid work plane, and it
+writes that 122 times. The tuned model gets the API right and fails later, building solids that turn
+out invalid. That is a different problem, and it is what the next training run attacks.
+
+Full write-up, method and every caveat: [`docs/research/finetune-run-1.md`](docs/research/finetune-run-1.md).
+
+> **Status:** this is the **SFT v1** number. Run 1 shipped with two known training defects — a
+> six-token mask shift on the 59 multi-turn rows, and head-truncation that amputated the system
+> prompt on ~82 of 647 rows over 2,048 tokens. Both are fixed, and a 4,096-token Run 2 with a
+> corrected chunked loss is in progress. The table above will be regenerated, not hand-edited, when
+> it lands.
+
+## Why a kernel and a slicer
+
+A language model describing a bracket is not a bracket. This project makes the verdict mechanical:
+
+1. **The contract is executable.** The model emits exactly one fenced `python` block that assigns a
+   single connected solid to `result`. Prose, multiple blocks, and `show_object` calls are rejected
+   before anything runs.
+2. **Execution is isolated.** The program runs in a fresh subprocess with a scrubbed environment, a
+   temporary working directory, and wall-clock/CPU/memory limits, speaking a JSON-only protocol.
+3. **Measurement comes from the solid.** Bounding box, volume, hole inventory, cavity probes and
+   wall thickness come out of OpenCascade, not out of the model's description.
+4. **Printability comes from a slicer.** The exported STL is sliced with a pinned profile and
+   `partcraft-default.ini`; wall too thin, or a feature that vanishes in G-code, fails there.
+5. **The receipt ties it together.** Every run writes a receipt whose label SHA-256 matches the
+   measurement JSON, which is what makes the renders above evidence instead of decoration.
+
+Isolation here prevents accidents. It is **not** a hardened sandbox for adversarial code; do not
+run untrusted programs from strangers through it.
+
+## How the data and the model fit in
+
+```
+request ──► teacher or spec ──► curated transcript ──► SFT (QLoRA) ──► DPO ──► arm
+                                      │
+                                      ▼
+ CadQuery program ─► subprocess executor ─► OCCT measure ─► DfAM ─► STL ─► PrusaSlicer ─► receipt
+```
+
+The corpus is not scraped code. It is 647 transcripts where each assistant turn was accepted only
+because the program it emitted passed the same funnel that scores the eval, across three tiers
+(194 / 264 / 189), including 59 two-turn revisions and 50 repair transcripts where the model is
+handed the kernel's traceback and has to fix its own part. Requests come from a deterministic
+sampler and from teacher models, and every row carries its provenance. See
+[`docs/design.md`](docs/design.md) for the full design and
+[`docs/revised-plan.md`](docs/revised-plan.md) for the curation plan.
+
+## Quickstart
+
+The harness runs on CPU. Training lives behind an extra so the pinned CAD environment does not pay
+three gigabytes of torch on every test run.
 
 ```sh
 nix develop
 uv sync --python 3.12
-make test      # fast lane, ~75 s
-make test-all  # everything, ~4 min
+make test       # 733 fast tests; the 184 slow ones each pay a subprocess + slicer toll
+make test-all   # everything, including the slow lane
 make lint
 ```
 
-`make test` runs 701 tests and skips the `slow` mark: those 183 tests each pay a fixed
-external-process price, because `execute` starts a fresh interpreter that imports CadQuery/OCP
-(~1.3 s per call, by design — untrusted programs never share a process) and the print judge runs a
-real PrusaSlicer. They are not slow logic; they are a fixed toll. `make test-all` includes them.
+CadQuery's PyPI OpenCascade wheel needs OpenGL/X11 libraries that `nix-ld` alone does not supply;
+the repository shell provides them without touching system configuration. `flake.lock` pins Nixpkgs
+and PrusaSlicer; `uv.lock` pins Python.
 
-`flake.lock` pins Nixpkgs and PrusaSlicer 2.9.6; `uv.lock` pins Python dependencies.
-`nix-shell shell.nix` resolves Nixpkgs through this repository's pinned flake lock, so the
-convenience wrapper uses the same versions as `nix develop`.
-
-## Run the complete harness
-
-`run_program` is the stable interface later model backends will call. It enforces the
-model output contract (exactly one fenced Python block, no surrounding prose), executes the CAD,
-measures it, runs DfAM checks, exports STL, renders measured labels, slices with the pinned
-profile, and writes a receipt. Raw Python is accepted only when a trusted fixture explicitly
-passes `model_output=False`:
+Run one program through the whole funnel:
 
 ```sh
 nix develop -c uv run python - <<'PY'
 from pathlib import Path
 from partcraft.pipeline import run_program
 
-program = (
-    "```python\n"
-    "import cadquery as cq\n"
-    "result = cq.Workplane('XY').box(40, 25, 4)\n"
-    "```\n"
-)
+program = "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(40, 25, 4)\n```\n"
 result = run_program(program, prompt="make a plate", results_dir=Path("results"))
 print(result["execution"].measurement["bbox_mm"])
 print(result["print_verdict"]["print_ready"])
@@ -61,77 +119,76 @@ print(result["path"])
 PY
 ```
 
-Regenerate the checked-in evidence tables with `make evidence`. Reproduce the 20-fixture
-phase-0 run with `nix develop -c uv run python -m partcraft.phase0`.
+The subprocess boundary, the eight CadQuery rules in the system prompt, and the receipt schema are
+documented in [`docs/design.md`](docs/design.md).
 
-The subprocess has a scrubbed environment, a temporary working directory, wall-clock/CPU/memory
-limits, and a JSON-only protocol. It isolates accidents; it is **not** a hardened sandbox for
-adversarial code.
+## Reproduce the benchmark
 
-## Phase-1 offline spec API
+Weights and per-run renders are gitignored (GitHub rejects files over 100 MB and they are
+reproducible from the corpus plus a GPU hour). What is checked in is the evidence that does not need
+a GPU to verify:
 
-`sample_specs` produces deterministic typed specs, `verbalize` renders them as natural-language
-requests, and `as_generator` adapts a provider-neutral backend to the `run_program` callback
-interface. For example, inspect sampled requests and wire the checked-in servo fixture as a local
-callback:
+- `data/cases/` — the frozen eval bank, 235 cases across three suites
+- `data/manifests/corpus-vault.jsonl` — the curated corpus, one row per accepted transcript
+- `results/arms/*/arm.json` — each arm's exact decoding settings, so the comparison is reproducible
+- `results/summary.md` — phase-0 harness evidence, regenerated by `make evidence`
 
-```sh
-nix develop -c uv run python - <<'PY'
-from pathlib import Path
-
-from partcraft.backends import CallbackBackend, as_generator
-from partcraft.sampler import sample_specs
-from partcraft.verbalizer import verbalize
-
-specs = sample_specs(4, seed=7)
-for spec in specs:
-    print(verbalize(spec))
-
-program = Path("tests/fixtures/good/servo_mount.py").read_text()
-generate = as_generator(
-    CallbackBackend("servo-fixture", lambda prompt, feedback: program)
-)
-PY
-```
-
-This path is entirely offline: no provider is called, no network or provider SDK is involved, and
-specs are not compiled into CadQuery. The callback above is a trusted fixture source, so its raw
-Python must be run with `model_output=False`. Frozen evaluation sets/scoring and baseline runs
-remain later phase-1 work.
-
-## Run the local CAD dashboard
-
-The dashboard is a local-only web surface around the existing harness. Start the API and
-open `http://127.0.0.1:8000`:
+With a served model and a GPU box:
 
 ```sh
-nix develop -c uv run uvicorn partcraft.web.app:create_app \
-  --factory --host 127.0.0.1 --port 8000
+# generate a new arm on the frozen bank
+python scripts/run_arm.py --cases data/cases/eval*.jsonl \
+  --name sft-v2-qwen35-4b --endpoint http://127.0.0.1:8000/v1 --model qwen3.5-4b-partcraft
+
+# compare it against the baseline, with n on every row
+python scripts/compare_arms.py --baseline base-qwen35-4b sft-v2-qwen35-4b
 ```
 
-The backend expects an OpenAI-compatible model server. Defaults:
+`compare_arms.py` prints end-to-end and conditional rates side by side on purpose. A conditional
+rate measured on eleven cases is not the same claim as one measured on 235, and printing them
+identically is how a benchmark lies without lying.
 
-- `PARTCRAFT_MODEL_BASE_URL=http://127.0.0.1:11434/v1`
-- `PARTCRAFT_MODEL=qwen3.5-4b-cad`
-- `PARTCRAFT_MODEL_LABEL=Qwen3.5 4B CAD`
-- `PARTCRAFT_MODEL_API_KEY` (optional; kept in memory only)
-- `PARTCRAFT_RESULTS_DIR=results`
-- `PARTCRAFT_MAX_ATTEMPTS=3`
-- `PARTCRAFT_MAX_CONCURRENT_RUNS=1`
-- `PARTCRAFT_MODEL_TIMEOUT_SECONDS=180`
+## The local dashboard
 
-Generated CadQuery still runs through the bounded subprocess executor. That boundary isolates
-accidents; it is not a hardened sandbox for adversarial code. Do not expose this service on a
-public interface.
-
-Use **Model settings** at the bottom of the sidebar to change the endpoint, optional API key,
-or model without restarting. The model selector reads the provider's `/models` response and
-still accepts a manually entered model ID. Endpoint and model persist in
-`<PARTCRAFT_RESULTS_DIR>/dashboard-settings.json`; the API key stays in memory and is never
-returned by the API or written to disk. Settings changes are rejected while a run is active.
-
-Run the deterministic browser smoke test without a real model:
+A local-only web surface around the harness: type a request, watch the repair loop, see the
+measured render and the print verdict.
 
 ```sh
-bash scripts/smoke-live-dashboard.sh
+nix develop -c uv run uvicorn partcraft.web.app:create_app --factory --host 127.0.0.1 --port 8000
 ```
+
+It expects an OpenAI-compatible model server (`PARTCRAFT_MODEL_BASE_URL`, default
+`http://127.0.0.1:11434/v1`), and settings can be changed in the sidebar without a restart. The API
+key stays in memory and is never returned or written to disk. Generated CadQuery still runs through
+the bounded subprocess executor, so do not expose this service on a public interface.
+
+## Where things live
+
+| path | what it is |
+| --- | --- |
+| `partcraft/` | executor, measurement, DfAM checks, slicing, receipts, sampler, curation, training and comparison code |
+| `data/cases/` | frozen evaluation bank (235) and dev splits |
+| `data/manifests/` | curated corpus and request manifests |
+| `docs/design.md` | the full design: contract, safety boundary, measurement schema, phases |
+| `docs/revised-plan.md` | the curation and training plan, including the four-tier verification stack |
+| `docs/research/finetune-run-1.md` | the first measured fine-tune, its defects, and its costs |
+| `docs/research/3d-coder-training-survey.md` | survey of published CAD-code systems and what they actually measured |
+| `results/teacher-pilot/renders/` | measured renders from the teacher pilot, each with its label SHA |
+
+## Honest limits
+
+- **Execution is the headline; geometry and print-readiness are conditional and weakly powered.**
+  With *n* = 11 and 12 the intervals are wide, and they are reported that way.
+- **No real photographs.** Every image in the project is composed from our own geometry; transfer
+  to photographs is not measured and is not claimed.
+- **The sandbox isolates accidents, not adversaries.** It is a subprocess with limits, not a
+  container or a VM.
+- **One base model at one size.** The result is about Qwen3.5-4B on this harness; it is not evidence
+  that fine-tuning scales, and the cloud teacher's ceiling is reported separately.
+- **The corpus cost $88.68 in teacher API spend.** Cheap GPU hours do not make the data free.
+
+## License and data provenance
+
+Code is [Apache-2.0](LICENSE). The corpus under `data/` is model-generated output collected through
+third-party teacher APIs, kept here for reproducibility and research use; it is not relicensed by
+this repository. Weights are not distributed in this repository.
