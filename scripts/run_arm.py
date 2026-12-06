@@ -28,6 +28,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--disable-thinking",
+        action="store_true",
+        help="send chat_template_kwargs enable_thinking=false; base and tuned must match",
+    )
     arguments = parser.parse_args(argv)
 
     cases = []
@@ -48,6 +53,11 @@ def main(argv: list[str] | None = None) -> int:
         model=arguments.model,
         max_tokens=arguments.max_tokens,
         reasoning_effort=arguments.reasoning_effort,
+        extra_body=(
+            {"chat_template_kwargs": {"enable_thinking": False}}
+            if arguments.disable_thinking
+            else None
+        ),
     )
     settings = arm.settings()
     print(f"arm {arm.name}: {len(cases)} frozen eval cases -> {results_dir}")

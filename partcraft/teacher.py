@@ -175,6 +175,10 @@ class TeacherConfig:
     user_agent: str = "partcraft-curation"
     session_id: str | None = None
     cache_key: str | None = None
+    # Server-side template switches, e.g. {"chat_template_kwargs": {"enable_thinking": false}}.
+    # The base arm and the fine-tune must be generated under the same thinking mode, or the
+    # measured gain includes a formatting change the training did not cause.
+    extra_body: dict | None = None
 
     def __post_init__(self) -> None:
         # Bifrost drops an over-long session id and silently leaves the request ungrouped, which
@@ -401,6 +405,8 @@ class TeacherClient:
         }
         if self.config.seed is not None:
             payload["seed"] = self.config.seed
+        if self.config.extra_body:
+            payload.update(self.config.extra_body)
         if self.config.reasoning_effort is not None:
             payload["reasoning_effort"] = self.config.reasoning_effort
         return payload

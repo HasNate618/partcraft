@@ -41,6 +41,7 @@ class Arm:
     model: str
     max_tokens: int = 65536
     reasoning_effort: str | None = None
+    extra_body: dict | None = None
 
     def settings(self) -> dict:
         settings = {
@@ -51,6 +52,8 @@ class Arm:
         }
         if self.reasoning_effort is not None:
             settings["reasoning_effort"] = self.reasoning_effort
+        if self.extra_body is not None:
+            settings["extra_body"] = self.extra_body
         return settings
 
 
@@ -181,6 +184,7 @@ def teacher_for(arm: Arm, api_key: str | None) -> TeacherClient:
             api_key=api_key,
             max_tokens=arm.max_tokens,
             reasoning_effort=arm.reasoning_effort,
+            extra_body=arm.extra_body,
         )
     )
 

@@ -62,15 +62,44 @@ def test_two_targets_train_on_both_turns():
     assert "make a plate" not in trained
 
 
-def test_truncation_keeps_the_answer_and_drops_earlier_context():
+def test_a_row_that_does_not_fit_the_context_is_dropped_not_amputated():
+    """A cut transcript teaches an answer to a question never seen."""
     tokenizer = StubTokenizer()
-    full = build_example(tokenizer, conversation(), [4])
 
-    short = build_example(tokenizer, conversation(), [4], max_length=12)
+    assert build_example(tokenizer, conversation(), [4], max_length=999) is not None
+    assert build_example(tokenizer, conversation(), [4], max_length=12) is None
 
-    assert short.tokens == 12
-    assert "FIXED" in decode([t for t in short.labels if t != IGNORE_INDEX])
-    assert short.tokens < full.tokens
+
+def test_a_template_that_renders_earlier_turns_by_context_does_not_shift_the_mask():
+    """Qwen3.5 opens a thinking block only on turns after the last query.
+
+    Rendering a three-message prefix therefore produces a turn the five-message rendering produces
+    differently, and a mask built from prefixes lands six tokens off -- inside the answer it means
+    to teach, and over the user turn that follows. The mask must be built in the full rendering's
+    coordinates.
+    """
+
+    class ContextualTokenizer(StubTokenizer):
+        def apply_chat_template(self, messages, *, tokenize=False, add_generation_prompt=False):
+            last_query = max(
+                (i for i, m in enumerate(messages) if m["role"] == "user"), default=len(messages)
+            )
+            parts = []
+            for index, message in enumerate(messages):
+                body = message["content"]
+                if message["role"] == "assistant" and index > last_query:
+                    body = f"<think></think>{body}"
+                parts.append(f"<|im_start|>{message['role']}\n{body}<|end|>\n")
+            return "".join(parts)
+
+    example = build_example(ContextualTokenizer(), conversation(), [2, 4])
+
+    trained = decode([token for token in example.labels if token != IGNORE_INDEX])
+
+    assert "BROKEN" in trained
+    assert "FIXED" in trained
+    assert "the program failed" not in trained
+    assert "make a plate" not in trained
 
 
 def test_a_row_truncated_away_from_its_answer_is_dropped_not_trained_on_nothing():
@@ -102,7 +131,64 @@ def test_the_packing_summary_states_the_cost_of_an_epoch(tmp_path):
     examples, dropped = build_examples(tokenizer, rows, max_length=4096)
     summary = packing_summary(examples, batch_size=2)
 
-    assert dropped == {"truncated away from its answer": 0}
+    assert dropped == {"longer than the context": 0}
     assert summary["examples"] == 2
     assert summary["optimizer_steps_per_epoch"] == 1
     assert 0 < summary["trained_fraction"] < 1
+
+
+def test_a_template_that_refuses_a_bare_system_prefix_still_masks_correctly():
+    """Qwen raises "No user query found" on a system-only prefix.
+
+    The prefix trick has to survive that: an assistant span comes from the prefixes around it, and
+    the one immediately before an assistant turn always carries its user query.
+    """
+
+    class StrictTokenizer(StubTokenizer):
+        def apply_chat_template(self, messages, *, tokenize=False, add_generation_prompt=False):
+            if [m["role"] for m in messages] == ["system"]:
+                raise ValueError("No user query found in messages.")
+            return super().apply_chat_template(
+                messages, tokenize=tokenize, add_generation_prompt=add_generation_prompt
+            )
+
+    example = build_example(StrictTokenizer(), conversation(), [4])
+
+    trained = decode([token for token in example.labels if token != IGNORE_INDEX])
+    assert "FIXED" in trained
+    assert "BROKEN" not in trained
+
+
+def test_thinking_is_off_for_training_and_the_template_is_told_so():
+    """Base and tuned must be served with the same thinking mode.
+
+    If the base model is evaluated while it emits <think> blocks and the fine-tune is not, the
+    measured gain is partly a formatting change rather than a modelling one. Training renders with
+    thinking off, and the renderer says so when the template supports it.
+    """
+
+    class ThinkingTokenizer(StubTokenizer):
+        def __init__(self):
+            self.calls = []
+
+        def apply_chat_template(self, messages, *, tokenize=False, add_generation_prompt=False,
+                                enable_thinking=True):
+            self.calls.append(enable_thinking)
+            text = super().apply_chat_template(
+                messages, tokenize=tokenize, add_generation_prompt=add_generation_prompt
+            )
+            return "<|think|>THOUGHTS<|endthink|>" + text if enable_thinking else text
+
+    tokenizer = ThinkingTokenizer()
+    example = build_example(tokenizer, conversation(), [4])
+
+    assert tokenizer.calls and not any(tokenizer.calls)
+    assert "THOUGHTS" not in decode(example.input_ids)
+    assert "FIXED" in decode([t for t in example.labels if t != IGNORE_INDEX])
+
+
+def test_a_template_without_a_thinking_flag_still_works():
+    """Parity is automatic when the template has no thinking mode to disable."""
+    example = build_example(StubTokenizer(), conversation(), [4])
+
+    assert "FIXED" in decode([t for t in example.labels if t != IGNORE_INDEX])

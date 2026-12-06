@@ -1,0 +1,266 @@
+"""Compare two model arms on the frozen eval bank, with the statistics a claim needs.
+
+Two rates and a delta are not a result: with 235 cases, a three-point difference is well inside the
+noise. So every comparison here reports the paired outcome counts, an exact McNemar test over the
+cases where the arms disagreed, and a bootstrap interval on the difference. All of it is plain
+Python -- a binomial sum and a resampler -- so the numbers can be reproduced without installing a
+statistics stack.
+
+The other half of an honest table is the denominator. Only some cases can be scored by a
+``PartSpec`` assertion; the open-ended and sampled requests carry their own prompt checks, and a
+case with neither is not a failure, it is an absence. Treating an unavailable metric as ``False``
+silently shrinks a rate to "passed the assertions divided by every case in the bank", which is how a
+77% spec-pass rate gets published as 20%.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from partcraft.evaluation import load_pilot_records
+
+
+@dataclass(frozen=True)
+class CaseVerdict:
+    """One arm's outcome on one case; optional booleans so pairing invents no failures."""
+
+    case_id: str
+    tier: int
+    exec_ok: bool
+    spec_pass: bool | None = None
+    checks_pass: bool | None = None
+    print_ready: bool | None = None
+
+    @property
+    def geometry_pass(self) -> bool | None:
+        """The best verdict this case admits: its own assertions, else its prompt checks."""
+        if self.spec_pass is not None:
+            return self.spec_pass
+        return self.checks_pass
+
+
+METRICS = ("exec_ok", "geometry_pass", "print_ready")
+
+
+def _as_optional_bool(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _checks_pass(attempt: dict | None) -> bool | None:
+    """Whether every prompt check on the attempt passed, or ``None`` when there were none."""
+    if not attempt:
+        return None
+    checks = attempt.get("prompt_checks") or []
+    statuses = [check.get("status") for check in checks if isinstance(check, dict)]
+    if not statuses:
+        return None
+    return all(status == "pass" for status in statuses)
+
+
+def _read_last_attempt(case_dir: Path) -> dict | None:
+    path = case_dir / "attempts.jsonl"
+    if not path.is_file():
+        return None
+    last = None
+    for line in path.read_text().splitlines():
+        if line.strip():
+            last = json.loads(line)
+    return last
+
+
+def verdicts_for(results_dir: Path, cases: Sequence) -> dict[str, CaseVerdict]:
+    records = load_pilot_records(results_dir, cases)
+    verdicts: dict[str, CaseVerdict] = {}
+    for record in records:
+        case_dir = Path(results_dir) / "runs" / record["case_id"]
+        verdicts[record["case_id"]] = CaseVerdict(
+            case_id=record["case_id"],
+            tier=int(record.get("tier") or 0),
+            exec_ok=record.get("exec") is True,
+            spec_pass=_as_optional_bool(record.get("final_spec_pass")),
+            checks_pass=_checks_pass(_read_last_attempt(case_dir)),
+            print_ready=_as_optional_bool(record.get("print_ready")),
+        )
+    return verdicts
+
+
+def failure_breakdown(results_dir: Path, cases: Sequence) -> dict[tuple[str, str], int]:
+    """Why each failed case failed, split by the stage that caught it.
+
+    A bare "contract_violation" count is misleading: the same code covers "your answer had no code
+    block" and "your program called CadQuery with an argument that does not exist". Those are
+    different failures with different fixes, and the stage says which one it was.
+    """
+    counts: dict[tuple[str, str], int] = {}
+    for case in cases:
+        attempts_path = Path(results_dir) / "runs" / case.case_id / "attempts.jsonl"
+        if not attempts_path.is_file():
+            continue
+        last = None
+        for line in attempts_path.read_text().splitlines():
+            if line.strip():
+                last = json.loads(line)
+        if not last:
+            continue
+        error = (last.get("execution") or {}).get("error") or {}
+        if not error:
+            continue
+        key = (str(error.get("code") or "unknown"), str(error.get("stage") or "unknown"))
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def available(verdicts: dict[str, CaseVerdict], field_name: str) -> dict[str, CaseVerdict]:
+    """The cases where this metric means something on this arm."""
+    return {
+        case_id: verdict
+        for case_id, verdict in verdicts.items()
+        if getattr(verdict, field_name) is not None
+    }
+
+
+def rate(verdicts: dict[str, CaseVerdict], field_name: str) -> float | None:
+    """Pass rate over the cases that could be scored, or ``None`` when none could."""
+    scored = available(verdicts, field_name)
+    if not scored:
+        return None
+    return sum(1 for verdict in scored.values() if getattr(verdict, field_name)) / len(scored)
+
+
+def by_tier(verdicts: dict[str, CaseVerdict], field_name: str) -> dict[int, float]:
+    tiers: dict[int, dict[str, CaseVerdict]] = {}
+    for verdict in verdicts.values():
+        tiers.setdefault(verdict.tier, {})[verdict.case_id] = verdict
+    rates = {}
+    for tier, members in sorted(tiers.items()):
+        tier_rate = rate(members, field_name)
+        if tier_rate is not None:
+            rates[tier] = tier_rate
+    return rates
+
+
+def mcnemar_p(wins: int, losses: int) -> float:
+    """Exact two-sided McNemar on the discordant pairs, by binomial sum.
+
+    The test only looks at cases where the arms disagreed: agreement carries no evidence about which
+    arm is better, which is why counting all cases would overstate the significance.
+    """
+    discordant = wins + losses
+    if discordant == 0:
+        return 1.0
+    extreme = max(wins, losses)
+    tail = sum(_choose(discordant, k) for k in range(extreme, discordant + 1)) / (2**discordant)
+    return min(1.0, 2 * tail)
+
+
+def _choose(n: int, k: int) -> int:
+    result = 1
+    for index in range(k):
+        result = result * (n - index) // (index + 1)
+    return result
+
+
+def bootstrap_delta(
+    a: dict[str, CaseVerdict],
+    b: dict[str, CaseVerdict],
+    field_name: str,
+    *,
+    samples: int = 10_000,
+    seed: int = 20261206,
+) -> tuple[float, float] | None:
+    """95% interval on (b - a), resampling the paired cases that both arms could score."""
+    shared = sorted(set(available(a, field_name)) & set(available(b, field_name)))
+    if not shared:
+        return None
+    generator = random_generator(seed)
+    deltas = []
+    for _ in range(samples):
+        draw = [generator.choice(shared) for _ in shared]
+        b_rate = sum(getattr(b[i], field_name) for i in draw) / len(draw)
+        a_rate = sum(getattr(a[i], field_name) for i in draw) / len(draw)
+        deltas.append(b_rate - a_rate)
+    deltas.sort()
+    return (deltas[int(0.025 * samples)], deltas[int(0.975 * samples)])
+
+
+def random_generator(seed: int) -> random.Random:
+    return random.Random(seed)
+
+
+@dataclass
+class Comparison:
+    baseline: str
+    candidate: str
+    per_metric: dict[str, dict] = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        return {
+            "baseline": self.baseline,
+            "candidate": self.candidate,
+            "metrics": self.per_metric,
+        }
+
+
+def compare(
+    a: dict[str, CaseVerdict], b: dict[str, CaseVerdict], *, a_name: str, b_name: str
+) -> Comparison:
+    comparison = Comparison(baseline=a_name, candidate=b_name)
+    for metric in METRICS:
+        shared = sorted(set(available(a, metric)) & set(available(b, metric)))
+        baseline_rate = rate({case: a[case] for case in shared}, metric)
+        candidate_rate = rate({case: b[case] for case in shared}, metric)
+        if baseline_rate is None or candidate_rate is None:
+            continue
+        wins = sum(
+            1 for case in shared if getattr(b[case], metric) and not getattr(a[case], metric)
+        )
+        losses = sum(
+            1 for case in shared if getattr(a[case], metric) and not getattr(b[case], metric)
+        )
+        comparison.per_metric[metric] = {
+            "baseline_rate": baseline_rate,
+            "candidate_rate": candidate_rate,
+            "wins": wins,
+            "losses": losses,
+            "ties": len(shared) - wins - losses,
+            "delta": candidate_rate - baseline_rate,
+            "delta_ci95": bootstrap_delta(a, b, metric),
+            "mcnemar_p": mcnemar_p(wins, losses),
+            "n": len(shared),
+        }
+    return comparison
+
+
+def write_markdown(comparisons: Sequence[Comparison], path: Path) -> Path:
+    lines = ["# Arm comparison", ""]
+    for comparison in comparisons:
+        lines.append(f"## {comparison.candidate} vs {comparison.baseline}")
+        lines.append("")
+        lines.append(
+            "| metric | baseline | candidate | delta | 95% CI | wins | losses | McNemar p | n |"
+        )
+        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        for metric, values in comparison.per_metric.items():
+            interval = values["delta_ci95"]
+            shown = f"[{interval[0]:+.1%}, {interval[1]:+.1%}]" if interval else "n/a"
+            lines.append(
+                f"| {metric} | {values['baseline_rate']:.1%} | {values['candidate_rate']:.1%} | "
+                f"{values['delta']:+.1%} | {shown} | {values['wins']} | "
+                f"{values['losses']} | {values['mcnemar_p']:.4f} | {values['n']} |"
+            )
+        lines.append("")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def write_json(comparisons: Sequence[Comparison], path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps([comparison.to_dict() for comparison in comparisons], indent=2) + "\n"
+    )
+    return path

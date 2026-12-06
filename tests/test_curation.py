@@ -13,7 +13,6 @@ from types import SimpleNamespace
 import pytest
 
 from partcraft.contract import extract_program
-from partcraft.executor import ExecutionResult
 from partcraft.curation import (
     MAX_TRUNCATION_RETRIES,
     AttemptRecord,
@@ -24,6 +23,7 @@ from partcraft.curation import (
     link_assembly,
 )
 from partcraft.evaluation import Case
+from partcraft.executor import ExecutionResult
 from partcraft.prompt_checks import Expectation, ExpectationResult
 from partcraft.specs import PartSpec
 from partcraft.teacher import TeacherResponse, TeacherTransportError, format_feedback
@@ -1379,7 +1379,9 @@ def test_a_reloaded_attempt_keeps_its_prompt_checks_usable():
         metadata={},
         prompt_checks=(
             ExpectationResult(
-                expectation=Expectation(kind="longest_dimension", values_mm=(40.0,), source="40 mm"),
+                expectation=Expectation(
+                    kind="longest_dimension", values_mm=(40.0,), source="40 mm"
+                ),
                 status="pass",
                 detail="ok",
             ),

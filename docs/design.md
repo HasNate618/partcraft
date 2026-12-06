@@ -1856,9 +1856,48 @@ contract is (see §8.26).
 A midtrain teaches a domain's vocabulary before the task. Its fuel is unlabelled tokens, usually
 hundreds of millions. The whole corpus -- every program in 1,000 cases -- is about 500k tokens.
 
-The measurement that settles it is the base arm's failure histogram: three `api_hallucination`s in
-235 cases, against 48 contract violations and 8 invalid solids. The model already writes CadQuery;
-what it does badly is answer in the one-fenced-block contract and produce a solid whose dimensions
-match the words. Neither is fixed by seeing more CadQuery code. The second stage worth paying for is
-DPO on the 166 pairs, which targets exactly the distinctions the harness measured -- unprintable
-versus printable, executed versus failed -- rather than a generic prior over the library.
+The measurement that settles it is the *cloud teacher's* failure histogram, and it is worth being
+precise about whose histogram it is. `deepseek-v4.1-flash` scored 73.2% valid solids on 235 frozen
+cases with three `api_hallucination`s, 48 contract violations and 8 invalid solids: a model that
+already writes CadQuery, failing on the output contract and on dimensions.
+
+That is not the student's histogram. `Qwen3.5-4B` on the same bank executes 6.0% of programs, with
+122 API misuses and 49 invented arguments (measured 2026-12-06, see
+`docs/research/finetune-run-1.md`). The student does not write CadQuery yet. That is the gap SFT
+closes -- it took execution to 58.7% -- and it is also why no amount of midtraining on code would
+have been the efficient fix: the 647 verified transcripts teach the API in one epoch, and the corpus
+is still three orders of magnitude short of what a midtrain wants.
+
+The second stage worth paying for is DPO on the 166 pairs, which targets exactly the distinctions
+the harness measured -- unprintable versus printable, executed versus failed -- rather than a generic
+prior over the library.
+
+### 8.27 What the first fine-tune actually bought
+
+Measured on 235 frozen cases, judged on the rented box with the same kernel and slicer that judged
+the corpus: **execution 6.0% -> 58.7%, 125 wins to 1 loss, McNemar p < 0.0001**. Full run report in
+`docs/research/finetune-run-1.md`. Four things about that number are worth keeping.
+
+**The shape of the failure changed, not just its size.** The base model's 122 API misuses became 37,
+and its 35 missing code blocks became 2; at the same time kernel exceptions rose from 11 to 23 and
+invalid solids from 2 to 26. The fine-tune moved the model from "cannot call the library" to
+"builds the wrong solid". A benchmark that only reported a pass rate would have hidden the second,
+which is the one the next run has to fix.
+
+**A conditional rate is not a rate.** Geometry and print-ready can only be scored on a program that
+executed, so with a base arm at 6% those metrics are measured on 11 and 12 paired cases. The base
+arm's 72.7% geometry pass is the survivor rate of its own filter, and quoting it beside the tuned
+arm's 100% would be a lie of arithmetic rather than of intent. Hence `compare.py` now distinguishes
+*unavailable* from *failed* and reports `n` on every row.
+
+**One code name was hiding two failures.** 34 cases recorded as `contract_violation` were programs
+with no code block; 122 recorded under the same name were well-formed programs that called CadQuery
+wrongly. The `stage` field separated them all along. `compare.failure_breakdown` reports
+`(code, stage)` pairs so a format failure can never again be counted as an API failure or the
+reverse.
+
+**The 4096 OOM was never a hardware limit.** `Qwen3.5-4B`'s vocabulary is 248,320, not the 151,936 of
+its predecessors, so stock cross-entropy materialises about 12.2 GB of fp32 intermediates at 4096
+tokens -- which is the entire gap between fitting and not fitting on a 15 GB card. Chunking the loss
+is the fix and needs no second GPU. The lesson generalises: when a training run OOMs, measure the
+loss path before renting hardware.
