@@ -1814,3 +1814,51 @@ So the floor is a property of the request: `_wall_floor_for` reads the case's ow
 0.4 mm when the request asks for a living hinge, the profile default otherwise. The floor travels
 to the process that measures (`PARTCRAFT_MIN_WALL_MM` in the worker's environment) and is recorded
 in the verdict as `minimum_wall_threshold_mm`, so a reader can see which floor judged the part.
+
+### 8.25 What the corpus turned out to contain
+
+The first full corpus: 1,000 sampled requests, curated by two teachers against the same deterministic
+judges, sliced with a profile that was wrong for the first 265 cases and then fixed (§8.23).
+
+| stage | count |
+| --- | --- |
+| cases curated | 1,000 |
+| manifested (complete, deduplicated, servo-free) | 995 |
+| **SFT rows** | **647** |
+| two-turn revisions | 59 |
+| repair rows | 50 |
+| preference pairs (after rejecting artifact complaints) | 166 |
+
+Bucket mix, and each one is a claim the harness verified: 518 `prompt_verified`, 101
+`spec_correct_unprintable`, 28 `refused_correctly`; excluded 161 `execution_only` (ran, nothing
+checked), 101 `failed`, 63 `valid_but_wrong`, 23 `ignored_impossible`.
+
+Tiers came out 194 / 264 / 189 across simple, medium and mechanism. That balance is not luck: the
+bank is ordered by tier, so the first run of 265 cases was 100% mechanism requests, and only letting
+the client continue into tiers 1 and 2 made the corpus trainable on the requests most users actually
+type.
+
+41% of the corpus tokens carry loss. The rest is system prompt, request, and the failed attempt a
+repair is bound to -- context the model must read, never imitate.
+
+**Printability, measured after the profile fix:** 445 of the 647 rows are print-ready, 95 are not,
+107 have no verdict (the slicer was unavailable or the case is a decline). Before the fix the same
+corpus reported 42% print-ready; the corrected figure is 63% of judged parts.
+
+**Base arm on 235 frozen eval cases:** 73.2% valid solids, 78.7% prompt-spec pass, 82.4%
+print-ready, 4.33M completion tokens, p50 103 s and p95 488 s per case. Of the failures, 48 are
+contract violations -- a reply with no fenced block, usually because the model explained instead of
+answering. That number is why a midtrain was rejected: the API is not the bottleneck, the output
+contract is (see §8.26).
+
+### 8.26 Why this project does not need a midtrain
+
+A midtrain teaches a domain's vocabulary before the task. Its fuel is unlabelled tokens, usually
+hundreds of millions. The whole corpus -- every program in 1,000 cases -- is about 500k tokens.
+
+The measurement that settles it is the base arm's failure histogram: three `api_hallucination`s in
+235 cases, against 48 contract violations and 8 invalid solids. The model already writes CadQuery;
+what it does badly is answer in the one-fenced-block contract and produce a solid whose dimensions
+match the words. Neither is fixed by seeing more CadQuery code. The second stage worth paying for is
+DPO on the 166 pairs, which targets exactly the distinctions the harness measured -- unprintable
+versus printable, executed versus failed -- rather than a generic prior over the library.
