@@ -75,7 +75,10 @@ def test_a_bfloat16_forward_still_matches_the_reference() -> None:
     """Training runs in bf16; the equivalence has to survive the cast."""
     hidden, head, labels = _fixture()
     expected = _reference(hidden, head, labels)
-    actual = chunked_lm_loss(hidden.bfloat16(), head, labels, chunk=3)
+    mixed = torch.nn.Linear(HIDDEN, VOCAB, bias=False)
+    with torch.no_grad():
+        mixed.weight.copy_(head.weight)
+    actual = chunked_lm_loss(hidden.bfloat16(), mixed.bfloat16(), labels, chunk=3)
     assert actual.item() == pytest.approx(expected.item(), abs=2e-2)
 
 
