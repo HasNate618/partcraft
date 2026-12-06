@@ -7,6 +7,7 @@ import pytest
 from partcraft.pipeline import run_program, slice_existing_run
 
 
+@pytest.mark.slow  # slices: needs PrusaSlicer on PATH, which the fast lane does not assume
 def test_run_program_persists_complete_evidence(tmp_path):
     result = run_program(
         "import cadquery as cq\nresult = cq.Workplane('XY').box(20, 10, 4)\n",

@@ -95,7 +95,7 @@ three gigabytes of torch on every test run.
 ```sh
 nix develop
 uv sync --python 3.12
-make test       # 733 fast tests; the 184 slow ones each pay a subprocess + slicer toll
+make test       # 732 fast tests; the 185 slow ones each pay a subprocess + slicer toll
 make test-all   # everything, including the slow lane
 make lint
 ```
