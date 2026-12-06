@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --python 3.12
+      - run: uv run ruff check partcraft tests
+
+  test:
+    runs-on: ubuntu-latest
+    # The fast lane: 733 tests, the 184 `slow` ones (a subprocess and a real PrusaSlicer each) are
+    # deselected by pyproject's addopts. CadQuery's OpenCascade wheel still needs these X/GL libs,
+    # which the Nix devshell provides on a workstation but a bare runner does not.
+    steps:
+      - uses: actions/checkout@v4
+      - name: CadQuery runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl1 libglu1-mesa libxkbcommon0 libxrender1 libxi6 libxext6 libxcb1 libfontconfig1
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --python 3.12
+      - run: uv run pytest -q
