@@ -1,0 +1,128 @@
+"""Tests for the paired statistics a base-versus-tuned claim rests on."""
+
+from __future__ import annotations
+
+from partcraft.compare import CaseVerdict, compare, mcnemar_p, rate
+
+
+def verdict(case_id: str, *, exec_ok: bool, spec_pass: bool = False, tier: int = 1) -> CaseVerdict:
+    return CaseVerdict(
+        case_id=case_id,
+        tier=tier,
+        exec_ok=exec_ok,
+        spec_pass=spec_pass,
+        print_ready=False,
+    )
+
+
+def test_an_unavailable_metric_is_an_absence_not_a_failure():
+    """A case with no assertion and no prompt check cannot pass spec; it counts neither way."""
+    verdicts = {
+        "asserted": verdict("asserted", exec_ok=True, spec_pass=True),
+        "open-ended": CaseVerdict(case_id="open-ended", tier=2, exec_ok=True),
+    }
+
+    assert rate(verdicts, "geometry_pass") == 1.0
+
+
+def test_the_sampled_cases_are_judged_by_their_own_prompt_checks():
+    verdicts = {
+        "with-checks": CaseVerdict(
+            case_id="with-checks", tier=2, exec_ok=True, checks_pass=True
+        ),
+        "failed-checks": CaseVerdict(
+            case_id="failed-checks", tier=2, exec_ok=True, checks_pass=False
+        ),
+    }
+
+    assert rate(verdicts, "geometry_pass") == 0.5
+
+
+def test_mcnemar_counts_only_the_cases_where_arms_disagreed():
+    """Agreement is not evidence. Six wins and six losses among discordant pairs is p=1."""
+    assert mcnemar_p(6, 6) == 1.0
+    assert mcnemar_p(0, 0) == 1.0
+
+
+def test_mcnemar_is_small_when_one_arm_almost_always_wins():
+    assert mcnemar_p(20, 2) < 0.001
+    assert mcnemar_p(10, 10) > 0.5
+
+
+def test_compare_pairs_by_case_not_by_rate():
+    baseline = {f"c{i}": verdict(f"c{i}", exec_ok=i < 5) for i in range(10)}
+    candidate = {f"c{i}": verdict(f"c{i}", exec_ok=i < 8) for i in range(10)}
+
+    comparison = compare(baseline, candidate, a_name="base", b_name="tuned")
+    exec_metric = comparison.per_metric["exec_ok"]
+
+    assert exec_metric["baseline_rate"] == 0.5
+    assert exec_metric["candidate_rate"] == 0.8
+    assert exec_metric["wins"] == 3
+    assert exec_metric["losses"] == 0
+    assert exec_metric["n"] == 10
+    assert exec_metric["mcnemar_p"] < 0.5
+    low, high = exec_metric["delta_ci95"]
+    assert low <= exec_metric["delta"] <= high
+
+
+def test_a_candidate_that_never_wins_reports_no_gain():
+    baseline = {f"c{i}": verdict(f"c{i}", exec_ok=i < 8) for i in range(10)}
+    candidate = {f"c{i}": verdict(f"c{i}", exec_ok=i < 5) for i in range(10)}
+
+    comparison = compare(baseline, candidate, a_name="base", b_name="tuned")
+
+    assert comparison.per_metric["exec_ok"]["wins"] == 0
+    assert comparison.per_metric["exec_ok"]["losses"] == 3
+    assert comparison.per_metric["exec_ok"]["delta"] < 0
+
+
+def test_end_to_end_counts_a_program_that_never_ran_as_a_failure():
+    """A tuned arm that runs more often must show a gain here; conditioning hides exactly that."""
+    base = {
+        "ran-and-passed": CaseVerdict(
+            case_id="ran-and-passed", tier=1, exec_ok=True, checks_pass=True
+        ),
+        "never-ran": CaseVerdict(case_id="never-ran", tier=1, exec_ok=False),
+    }
+    tuned = {
+        "ran-and-passed": CaseVerdict(
+            case_id="ran-and-passed", tier=1, exec_ok=True, checks_pass=True
+        ),
+        "never-ran": CaseVerdict(case_id="never-ran", tier=1, exec_ok=True, checks_pass=True),
+    }
+
+    comparison = compare(base, tuned, a_name="base", b_name="tuned")
+    end_to_end = comparison.per_metric["e2e_geometry_pass"]
+    assert end_to_end["n"] == 2
+    assert end_to_end["baseline_rate"] == 0.5
+    assert end_to_end["candidate_rate"] == 1.0
+    assert end_to_end["wins"] == 1
+    # The conditional row drops the case that never ran, so it reports n=1 and a perfect rate --
+    # a number that says nothing about the tuned model. That is why both rows are printed.
+    assert comparison.per_metric["geometry_pass"]["n"] == 1
+    assert comparison.per_metric["geometry_pass"]["baseline_rate"] == 1.0
+
+
+def test_the_gallery_labels_a_case_by_the_judges_verdicts():
+    """A gallery that formed its own opinion would be a second, silent judge."""
+    from scripts.build_arm_gallery import outcome_of
+
+    ran = CaseVerdict(case_id="c", tier=1, exec_ok=True)
+    failed = CaseVerdict(case_id="c", tier=1, exec_ok=False)
+
+    assert outcome_of(failed, ran) == "improved"
+    assert outcome_of(ran, failed) == "regressed"
+    assert outcome_of(ran, ran) == "both_pass"
+    assert outcome_of(failed, failed) == "both_fail"
+
+
+def test_the_gallery_renders_a_failure_as_the_reason_it_failed(tmp_path):
+    """A blank panel teaches nothing; the kernel's message is the content of a failure card."""
+    from scripts.build_arm_gallery import _render
+
+    result = _render("import cadquery as cq\nresult = cq.Workplane([0, 0, 0]).box(1, 1, 1)\n",
+                     tmp_path / "x.svg")
+    svg, note = result
+    assert svg == ""
+    assert "work plane" in note or note

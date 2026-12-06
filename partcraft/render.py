@@ -29,7 +29,9 @@ def _vector(values) -> str:
     return "(" + ", ".join(_fmt(value) for value in values) + ")"
 
 
-def _view_group(shape: cq.Shape, projection: tuple[float, float, float]) -> ET.Element:
+def _view_group(
+    shape: cq.Shape, projection: tuple[float, float, float], *, show_hidden: bool = True
+) -> ET.Element:
     source = getSVG(
         shape,
         {
@@ -39,7 +41,7 @@ def _view_group(shape: cq.Shape, projection: tuple[float, float, float]) -> ET.E
             "marginTop": 24,
             "projectionDir": projection,
             "showAxes": False,
-            "showHidden": False,
+            "showHidden": show_hidden,
             "strokeWidth": 0.25,
         },
     )
@@ -66,7 +68,26 @@ def _text(
     element.text = value
 
 
-def render_labelled_svg(shape: cq.Shape, measurement: dict, output_path: Path) -> dict:
+def _section_shape(shape: cq.Shape) -> cq.Shape:
+    """Cut away the near half so a cavity reads as a cavity, not as a bore.
+
+    A top view of a cup and a top view of a ring are the same drawing; only a cut distinguishes
+    them, which is why a holder whose floor exists was read as a hole in this corpus's first pass.
+    """
+    box = shape.BoundingBox()
+    cutter = cq.Solid.makeBox(
+        box.xlen * 3,
+        box.ylen * 1.5,
+        box.zlen * 3,
+        cq.Vector(box.xmin - box.xlen, box.ymin - box.ylen, box.zmin - box.zlen),
+    )
+    cut = shape.cut(cutter)
+    return shape if cut.Volume() <= 0 else cut
+
+
+def render_labelled_svg(
+    shape: cq.Shape, measurement: dict, output_path: Path, *, labelled: bool = True
+) -> dict:
     """Write top/front/iso views and a measurement panel.
 
     Geometry comes from the solid; every part number in the panel comes from
@@ -87,19 +108,35 @@ def render_labelled_svg(shape: cq.Shape, measurement: dict, output_path: Path) -
     style = ET.SubElement(root, _tag("style"))
     style.text = "text { font-family: sans-serif; fill: #172033; }"
 
+    view_width = 285
     views = [
-        ("Top", (0.0, 0.0, 1.0), 30),
-        ("Front", (0.0, -1.0, 0.0), 420),
-        ("Isometric", (1.0, -1.0, 1.0), 810),
+        ("Top", shape, (0.0, 0.0, 1.0), 20),
+        ("Front", shape, (0.0, -1.0, 0.0), 315),
+        ("Isometric", shape, (1.0, -1.0, 1.0), 610),
+        ("Section", _section_shape(shape), (1.0, -1.0, 1.0), 905),
     ]
-    for title, projection, x in views:
-        _text(root, x + 180, 55, title, size=22, weight="bold")
+    for title, view_shape, projection, x in views:
+        _text(root, x + view_width // 2 - 20, 55, title, size=22, weight="bold")
         viewport = ET.SubElement(
             root,
             _tag("svg"),
-            {"x": str(x), "y": "80", "width": "360", "height": "300", "viewBox": "0 0 360 280"},
+            {
+                "x": str(x),
+                "y": "80",
+                "width": str(view_width),
+                "height": "230",
+                "viewBox": "0 0 360 280",
+            },
         )
-        viewport.append(_view_group(shape, projection))
+        viewport.append(_view_group(view_shape, projection))
+
+    if not labelled:
+        output_path.write_text(ET.tostring(root, encoding="unicode"))
+        return {
+            "path": str(output_path),
+            "label_source": "none",
+            "views": [title for title, *_ in views],
+        }
 
     ET.SubElement(
         root,

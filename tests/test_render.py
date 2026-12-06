@@ -1,3 +1,4 @@
+import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -70,3 +71,42 @@ def test_executor_persists_render(tmp_path):
     assert outcome.render_path == str(destination)
     assert destination.is_file()
     assert "Measured dimensions" in " ".join(ET.parse(destination).getroot().itertext())
+
+
+def _pen_holder_shape() -> cq.Shape:
+    return (
+        cq.Workplane("XY")
+        .circle(27.5)
+        .extrude(95.0)
+        .faces(">Z")
+        .workplane(centerOption="CenterOfBoundBox")
+        .hole(49.0, depth=90.0)
+    ).val()
+
+
+def test_render_draws_hidden_edges_and_a_section_view(tmp_path):
+    """A cavity the outer silhouette hides must still be visible: dashed edges plus a cut."""
+    shape = _pen_holder_shape()
+    measurement = measure_solid(shape)
+    output = tmp_path / "pen.svg"
+    render_labelled_svg(shape, measurement, output)
+    text = " ".join(ET.parse(output).getroot().itertext())
+    assert "Section" in text
+    root = ET.parse(output).getroot()
+    dashed = [
+        element
+        for element in root.iter()
+        if "dash" in json.dumps(element.attrib).lower()
+    ]
+    assert dashed, "hidden edges should be drawn dashed, not omitted"
+
+
+def test_unlabelled_render_omits_measured_dimensions(tmp_path):
+    output = tmp_path / "plain.svg"
+    render_labelled_svg(
+        _pen_holder_shape(), {"bbox_mm": {"x": 55.0, "y": 55.0, "z": 95.0}}, output, labelled=False
+    )
+    text = " ".join(ET.parse(output).getroot().itertext())
+    assert "Measured dimensions" not in text
+    assert "55.00" not in text
+    assert "Isometric" in text

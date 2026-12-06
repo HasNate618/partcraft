@@ -27,6 +27,7 @@ def run_program(
     typed: bool = True,
     model_output: bool = True,
     run_id: str | None = None,
+    min_wall_mm: float | None = None,
 ) -> dict:
     """Run a program through every applicable judge and save one receipt.
 
@@ -42,6 +43,7 @@ def run_program(
     artifact_dir = Path(results_dir) / "runs" / run_id
     artifact_dir.mkdir(parents=True, exist_ok=True)
     execute_kwargs = {
+        "min_wall_mm": min_wall_mm,
         "export_stl": True,
         "stl_path": artifact_dir / "part.stl",
         "step_path": artifact_dir / "part.step",

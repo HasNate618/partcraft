@@ -100,10 +100,11 @@ surface is §8.8. Weights are a component, not the product.
   prismatic parts, with validity and printability measured by deterministic judges.
 - **G2** A harness where the CAD kernel and the slicer — not a language model — are the judges
   of record **for fact**; the model judges *intent*, labelled, logged and graded (§8.20).
-- **G3** A reproducible data pipeline: sampled numeric specs → teacher generation → kernel
-  filtering against those numbers → three buckets (gold, valid-but-wrong, invalid) → SFT, with
-  the measurement JSON retained per sample. Numbers are mandatory here and exist by
-  construction.
+- **G3** A reproducible data pipeline: sampled request specifications → a deterministic renderer
+  that speaks the stored numbers → teacher generation → kernel filtering against those numbers →
+  labelled buckets (gold, printable gold, repaired pair, valid-but-wrong, failed,
+  spec-correct-unprintable, execution-only) → SFT, with the measurement JSON retained per sample.
+  Numbers are mandatory here and exist by construction (§8.21).
 - **G4** An eval that counts failures honestly, with every headline metric defined in §8.4.1:
   invalid, timed-out, and contract-violating outputs count as failures; single-shot and
   after-retry results are reported as separate numbers, never merged. Correctness is graded
@@ -567,16 +568,35 @@ or wrong about a dimension — otherwise the interview being trained has never m
 samples and ≥40% of tokens** to carry an image, and let the **final epoch be image-heavy** — a
 text-only tail is where visual ability is quietly traded away.
 
-**Where the images come from — and the rule that keeps it honest.** Training images are
-**renders of our own parts**: free, unlimited, and with dimensions known by construction, which
-is the only way to reach a 40%-of-tokens image share honestly. Renderer settings are randomized
-(background, lighting, camera angle, clutter) so the model does not learn one tidy grey studio.
+**What an image is for, which decides where it can come from.** Most images belong to the
+*request*, not to the answer. A user arrives with a photo of the broken bracket, the gap they
+want filled, the part they already own and want adapted, or their own pencil sketch of what they
+have in mind. A picture of the finished part is the smallest share, and the least useful: it
+teaches "does this look like what I asked", not "read the problem". Requests therefore carry an
+image slot naming the picture they want, and the slot's kind decides its provenance:
 
-Optional and clearly labelled: an **image model on the same GPU** can restyle renders into
-phone-photo or pencil-sketch looks (img2img), which broadens appearance without buying a camera.
-It is used for **training only, never for eval**, because stylization can move geometry — the
-labels still describe the underlying part, so a stylized image that quietly changed the shape is
-a mislabelled example, and nothing in the pipeline can detect it.
+- **`problem`** — the situation to solve: a snapped bracket, a gap, a shelf edge, a cable on the
+  floor. The geometry is *props*, not our output, so it cannot come from rendering our own parts;
+  it is composited from prop primitives or generated behind a mask, and its labels describe the
+  situation rather than the part.
+- **`existing_part`** — an object the user already has, to be matched or adapted. Same provenance
+  as `problem`, and the reference for "same thing but 12 mm".
+- **`sketch`** — the user's rough drawing of intent. Derived from the intended geometry so that
+  sketch and built part agree, then stylised (line jitter, paper grain, uneven pressure). It is
+  evidence of intent, never a dimension source, which is why §8.4 grades sketch cases on
+  interview recall rather than on extracted numbers.
+- **`finished_part`** — a photo-look render of the result: our own part, randomised background,
+  lighting, camera angle and clutter, optionally restyled. Free and unlimited, and the only kind
+  with dimensions known by construction.
+
+**Ordering follows from that split.** `problem`, `existing_part` and `sketch` are inputs, so they
+must exist before the build; `finished_part` is derived, so it can only exist after a verified
+build. The corpus is therefore authored as prompts with slots, then builds, then finished-part
+pictures — never pictures first.
+
+**The honesty rule survives the restyling.** Stylisation can move geometry, so a stylised image
+whose shape quietly changed is a mislabelled example and nothing downstream can detect it. It is
+allowed on images that are not the dimension source, and never on eval.
 
 **There are no real photographs in this project, by decision.** No one photographs anything and
 no image is retrieved from the web (2026-11-29). Every image is composed from our own geometry, and
@@ -783,7 +803,7 @@ hybrid 4B on a kernel-judged CAD task, so this table is a genuine measurement, n
 |---|---|---|---|
 | 0 | Executor, measurement JSON, sandbox, kernel-error retry, STL export + pinned headless slicer as print judge, labelled-dimension render, **cross-request measurement carry-over (§8.17)** | $0 | 20 hand-written CadQuery scripts execute, measure, and slice; a known-bad script is caught by the kernel; a known-unprintable one (0.4 mm wall) is caught by the print judge; a follow-up request can read a previous run's measurements |
 | 1 | Spec sampler, frozen eval set (prompts + reference numbers, **both strata** §8.4), baselines (base model, teacher prompt), **prompted self-review loop + its three-condition controls (§8.20)**, **vision preflight: 20 composed photos + 20 composed sketches on the base VLM** (half a day, $0) | $0 + teacher tokens | Prompted teacher scores well enough (≥70% tier 1) that the task is real; vision preflight recovers structure and declines to state absolute dimensions |
-| 2 | Data pipeline: teacher generation → filtering → three buckets | teacher tokens | ≥3k gold, ≥1k repair pairs, with measurement JSON attached |
+| 2 | Data pipeline: request specification → rendered prompt → teacher generation → filtering → provenance-labelled buckets (§8.21) | teacher tokens | ≥3k gold, ≥1k repair pairs, with measurement JSON attached |
 | 3 | SFT on Qwen3.5-4B | ~$7 GPU | **Adapter gate** (below) |
 | 4 | Conditional: **trained** repair adapter / router, **or** one or two rejection-sampled self-training rounds in PLLM's shape (§8.3). The prompted review loop itself landed in phase 1, because arms 7 and 8 must exist before the phase-3 claim | ~$5–7 | Whichever branch is attempted beats its own comparator, or is reported as not earning its place |
 | 5 | Demo (CLI + viewer, beginner surface §8.8), in-repo `results/`, 60-second demo script (§8.18), physical prints, GGUF, writeup | $0 + a few $ filament | Reproducible from a clean clone in <5 commands; every claim in the README has an in-repo table behind it |
@@ -1590,6 +1610,123 @@ Above that:
   Mixing them lets `harness-pass@3` average a deterministic-feedback arm with a model-judgement
   arm.
 
+### 8.21 The request corpus: specification, words, verdict
+
+§8.11 argues the training prompt must be in the user's register and must speak the stored numbers.
+That argument is now machinery, and the pilot put it through a teacher. Four pieces, each separate
+because each can be reviewed on its own:
+
+1. **The sampler** (`partcraft/requests.py`) emits a specification, not a sentence: object, action,
+   target, how much geometry is stated (`full` / `partial` / `bare`), mechanism and what it must
+   survive, constraints, material, and a 5% class of impossible requests. 54 objects, each mapped
+   to an archetype, including everyday vessels so a bottle can be asked for; proportions come from
+   the archetype; sizes are continuous whole millimetres; a target's one size is drawn continuously
+   between 0.6x and 1.8x its template so a phrase does not repeat 100 times in a 7,000-row corpus.
+2. **The renderer** (`partcraft/prompting.py`) turns that into the words. Two rules are enforced by
+   an audit rather than by care: the text contains only numbers the specification carries, so no
+   derived dimension is ever spoken as if the user said it; and the printer bed is written as
+   "250 by 210 by 210 mm" because `A x B x C mm` is a *part envelope* to the dimension checker, and
+   a bed written that way would fail every part against the printer it was meant to fit.
+3. **The case** (`partcraft/casebuilder.py`) adds identity and tier and keeps the specification
+   beside the prompt, because a prompt cannot tell a bracket from a bushing for the purpose of a
+   later archetype check. A revision becomes a two-turn case: the request, then what to change
+   about the answer. Rendering a revision as one prompt is still refused, because the second turn
+   only means anything against the first answer.
+4. **The verdict** (`partcraft/request_report.py`) is one of five per case: `passed`, `failed` with
+   a reason, `declined`, `ignored_impossible`, or `not_run`.
+
+**Three policies this work settled, which apply beyond the corpus.**
+
+- **Printability is recorded on every attempt and gates nothing.** A right part that will not print
+  is a fact about the printer. Repair is separate again: `print_feedback` shows the teacher the DfAM
+  warning without letting print readiness decide the verdict. Asking for both was the mistake that
+  left wall defects invisible for a whole pilot.
+- **A correct refusal is a success.** A request that cannot be met is judged by whether the teacher
+  said so. Building the contradiction anyway is its own recorded outcome, not a generic failure.
+  Truncation is excluded from "declined" by the finish reason, so a token budget is never read as a
+  judgement.
+- **The contract must permit refusal before refusal can be measured.** The first pilot scored 0 of
+  2 impossible requests as declined, and the cause was the output contract, which demanded a code
+  block and nothing else. A teacher forbidden to explain itself will always build the impossible,
+  and the metric reads as a model property. Same shape of error as a gate that forbids what it
+  measures: check the contract before believing the score.
+- **A text-only run carries no image placeholder.** Telling a teacher "I've attached a photo" and
+  handing it none produces a completion that improvises around an absent picture; trained on, it
+  teaches that attachments carry no information. Slots are rendered only when a picture will be
+  passed with the prompt.
+- **Every failed check is a repair, and every check that gates must be wired.** Dimension claims and
+  archetype shape assertions were both computed and neither was fed back, so a 40 mm part answering
+  "about 22 mm across" spent its attempts on printing. A check that cannot cause a repair is a report
+  about the harness, not a constraint on the model.
+- **A repair names every defect so far.** A model told about one defect fixes it and uncovers the
+  next; three attempts then buy three discoveries. The packet carries the history, and a truncated
+  reply does not spend an attempt, because being cut off says nothing about capability.
+
+- **A revision is a second request, not a repair of the first.** Turn 2 gets its own attempt
+  budget and its own measured claim, because "make it 15 mm taller" is a fresh instruction. What it
+  keeps is the conversation: the teacher sees its own accepted program before answering, which is
+  the only way the delta means anything. The gate is `revised_size` — the harness knows the
+  expected triple, the prompt states only the delta, and the model had to do the arithmetic.
+- **A part that has to clear its target is floored by the target, not by its archetype.** A housing
+  asked to cover a 19 mm tube was sampled at 21 x 12 x 12 mm; the teacher declined it, and declining
+  a request we made impossible is the right answer to the wrong question. A round target needs
+  `anchor + 2 x wall` in both cross-section dimensions; a flat one (a drawer front) needs it once.
+  This is the same rule as the dimension floor: a request that cannot be met teaches nothing.
+- **A revision is judged against the turn it answers, at 8%, not at the gross-miss band.** Turn two
+  was checked against turn one's text, so a revision was scored against the size it was asked to
+  abandon. When the harness knows the answer — a stated delta or a newly stated size — the tolerance
+  is rounding, not drift; 0.6-1.6x passed a 158 mm part answering "about 133 mm across".
+- **A follow-up on a part that was never built is never asked.** A revision that fails at turn 1
+  stops there; asking what to change about a rejected answer spends a call to learn nothing.
+
+**What the pilot measured, and what it cannot.** 22 cases through a strong cloud teacher, twice,
+plus a print-repair probe on the 8 mechanism cases. Geometry 18/22, printable 8/22, mechanisms 1 of
+8 printable before repair and 4-5 of 8 after. Four defects in the harness and four in the teacher
+came out of it (`docs/research/request-pilot.md`). At n=22 with one seed and a provider that does
+not honour the seed exactly, the differences between the last three runs are inside the noise. The
+number worth acting on is the mechanism tier's, because it is the ceiling any student trained on
+this corpus would inherit.
+
+### 8.22 From curated runs to training rows
+
+§8.21 produces cases and verdicts. A training corpus needs two more artefacts, and keeping them
+separate is what makes the row count auditable: the **manifest** says what each case is, and the
+**SFT file** says what the conversation looked like.
+
+1. **Manifest** (`partcraft/dataset.py`): one record per curated case — bucket, program, failed
+   program and the feedback that named the defect, measurement, print verdict, teacher provenance.
+   Buckets are ordered by precedence and report the weakest property actually known, so verified
+   geometry that did not slice is `spec_correct_unprintable`, not verified.
+2. **Transcript** (`partcraft/sft.py`): a system turn, the user's request, the assistant's answer,
+   with `train_on` naming the assistant indices. Four decisions live here rather than in the
+   trainer:
+
+- **The system prompt is the runtime prompt**, imported from `partcraft.teacher.SYSTEM`. Training on
+  a different one is train-inference skew that stays invisible until deployment.
+- **Only assistant turns are trained.** A model trained on its own user turns learns to write
+  requests instead of parts.
+- **A repair is a transcript, not a pair.** The failed program and the harness complaint both appear,
+  because that is what the model sees at inference.
+- **A correct decline is a target.** An impossible request has a right answer in prose; a model that
+  has never seen a refusal refuses nothing, and a decline recorded as a failure would delete the
+  behaviour the corpus is meant to teach.
+
+**Two bugs this work had to fix before any money was spent, both found by asking what a row would
+contain.** The manifest paired the *first* turn's prompt with the *final* turn's program, so 12% of
+rows taught "answer a request with a change nobody asked for"; a two-turn record now carries
+`followup` and `history_program`, and a revision whose first turn produced nothing is skipped rather
+than mislabelled. Separately, `AttemptRecord.prompt` recorded the case prompt on every turn, so the
+follow-up text existed nowhere in the evidence — an attempt now records the prompt the teacher
+actually read. A third surfaced only when the writer was pointed at real evidence rather than
+fixtures: runs made before that fix have turn two carrying turn one's text, and the manifest now
+refuses such a case instead of building a transcript that asks the same question twice.
+
+**The eval bank is sampled from a disjoint seed and guarded at three levels** — same request key,
+same normalized prompt, 0.92 text similarity — with collisions dropped and counted rather than
+silently kept or aborting the build. 235 eval cases now exist (60 hand-authored, 175 sampled), 187 of
+them open-ended, against a training corpus of the same shape. Measuring a fine-tune's delta on the
+12 open-ended cases that existed before would have been measuring noise.
+
 ## 9. Risks
 
 | Risk | Mitigation |
@@ -1635,3 +1772,146 @@ deterministic slicers beat LLM-authored toolpaths; structured pre-print question
 cut novice failures; BF16 LoRA beats QLoRA/full-FT at this scale; packing on hybrid models is
 a silent-corruption risk; 8-bit quantization is essentially free for code) and are not quoted
 as hard numbers. Where a number is a vendor claim, it is labelled.
+
+### 8.23 The judge is an instrument, and instruments drift silently
+
+The print judge slices with PrusaSlicer under `partcraft/profiles/partcraft-default.ini`. That file
+began with a preset header, `[print:partcraft-default-0.4mm-PLA]`. PrusaSlicer's `--load` ignores a
+file whose keys sit under a preset header, and **says nothing**. Every verdict of the first corpus
+run was therefore measured against factory defaults:
+
+| setting | profile says | the slicer used |
+| --- | --- | --- |
+| bed | 250 x 210 | 200 x 200 |
+| infill | 100% | 20% |
+| supports | enabled | disabled |
+| layer | 0.20 mm | 0.30 mm |
+
+A wrong verdict is not distinguishable from a right one by looking at it: `print_ready: false` with
+`hard_warnings: ["PrusaSlicer stability: Floating bridge anchors"]` is exactly what an unprintable
+part produces. The bug was found by reading the G-code header, not the verdict.
+
+Consequences, and the policy that follows from them:
+
+- **A profile test asserts the instrument against its own output.** The profile is parsed, a 220 mm
+  part is sliced, and the G-code header must match the profile. 220 mm fits the bed we declare and
+  does not fit the factory bed, so the test fails on both counts if the profile is ignored again.
+  The pre-existing oversized-part test could not catch this: 260 mm is too big for either bed.
+- **A recorded verdict is not rewritten; it is corrected alongside.** `scripts/rejudge_prints.py`
+  re-executes each program whose verdict was recorded, re-slices it with the profile as it stands,
+  and writes old-versus-new. `build_sft.py --rejudged` applies the correction when the manifest is
+  built, so the correction is reproducible and the history stays auditable. Attempts already carry
+  `profile_sha256`, so corrected and uncorrected evidence stay separable in the report.
+- **The direction of the flips is the evidence.** 409 attempts re-judged: 98 flipped, all 98 to
+  printable, none the other way; case-level print rate 42% -> 63%. A correct profile can make an
+  over-strict verdict lenient. It cannot invent a defect, and it did not: what remains unprintable
+  keeps its verdict on wall thickness (0.06-0.50 mm), which no profile influences.
+- **A preference pair whose complaint is an artifact teaches the wrong lesson.**
+  `scripts/rejudge_pairs.py` re-judges both halves of every print pair and keeps it only when the
+  rejected program still fails and the chosen one passes. 53 print pairs -> 20 kept; 33 were
+  teaching the student to avoid a defect that did not exist. Non-print pairs (execution, dimension,
+  archetype) are untouched: those verdicts come from the kernel and the prompt, which no slicer
+  profile can change.
+- **The cost is measurable.** `print_feedback` spent 108 teacher attempts chasing stability warnings
+  raised by a profile with supports disabled. That spend bought no rows, because a
+  `spec_correct_unprintable` case was already a training row.
+
+### 8.24 A per-request wall floor
+
+`minimum_wall_mm = 0.8` is the minimum printable *wall*. A living hinge is a compliant mechanism
+whose leaf thickness is the entire design, and PLA hinges are printed at 0.3-0.5 mm; judging one
+against the wall floor fails the feature that was requested, and the repair that follows thickens
+the leaf until it stops bending. A repair loop with a wrong threshold does not converge on a better
+part, it converges on a part that no longer works.
+
+So the floor is a property of the request: `_wall_floor_for` reads the case's own words and passes
+0.4 mm when the request asks for a living hinge, the profile default otherwise. The floor travels
+to the process that measures (`PARTCRAFT_MIN_WALL_MM` in the worker's environment) and is recorded
+in the verdict as `minimum_wall_threshold_mm`, so a reader can see which floor judged the part.
+
+### 8.25 What the corpus turned out to contain
+
+The first full corpus: 1,000 sampled requests, curated by two teachers against the same deterministic
+judges, sliced with a profile that was wrong for the first 265 cases and then fixed (§8.23).
+
+| stage | count |
+| --- | --- |
+| cases curated | 1,000 |
+| manifested (complete, deduplicated, servo-free) | 995 |
+| **SFT rows** | **647** |
+| two-turn revisions | 59 |
+| repair rows | 50 |
+| preference pairs (after rejecting artifact complaints) | 166 |
+
+Bucket mix, and each one is a claim the harness verified: 518 `prompt_verified`, 101
+`spec_correct_unprintable`, 28 `refused_correctly`; excluded 161 `execution_only` (ran, nothing
+checked), 101 `failed`, 63 `valid_but_wrong`, 23 `ignored_impossible`.
+
+Tiers came out 194 / 264 / 189 across simple, medium and mechanism. That balance is not luck: the
+bank is ordered by tier, so the first run of 265 cases was 100% mechanism requests, and only letting
+the client continue into tiers 1 and 2 made the corpus trainable on the requests most users actually
+type.
+
+41% of the corpus tokens carry loss. The rest is system prompt, request, and the failed attempt a
+repair is bound to -- context the model must read, never imitate.
+
+**Printability, measured after the profile fix:** 445 of the 647 rows are print-ready, 95 are not,
+107 have no verdict (the slicer was unavailable or the case is a decline). Before the fix the same
+corpus reported 42% print-ready; the corrected figure is 63% of judged parts.
+
+**Base arm on 235 frozen eval cases:** 73.2% valid solids, 78.7% prompt-spec pass, 82.4%
+print-ready, 4.33M completion tokens, p50 103 s and p95 488 s per case. Of the failures, 48 are
+contract violations -- a reply with no fenced block, usually because the model explained instead of
+answering. That number is why a midtrain was rejected: the API is not the bottleneck, the output
+contract is (see §8.26).
+
+### 8.26 Why this project does not need a midtrain
+
+A midtrain teaches a domain's vocabulary before the task. Its fuel is unlabelled tokens, usually
+hundreds of millions. The whole corpus -- every program in 1,000 cases -- is about 500k tokens.
+
+The measurement that settles it is the *cloud teacher's* failure histogram, and it is worth being
+precise about whose histogram it is. `deepseek-v4.1-flash` scored 73.2% valid solids on 235 frozen
+cases with three `api_hallucination`s, 48 contract violations and 8 invalid solids: a model that
+already writes CadQuery, failing on the output contract and on dimensions.
+
+That is not the student's histogram. `Qwen3.5-4B` on the same bank executes 6.0% of programs, with
+122 API misuses and 49 invented arguments (measured 2026-12-06, see
+`docs/research/finetune-run-1.md`). The student does not write CadQuery yet. That is the gap SFT
+closes -- it took execution to 58.7% -- and it is also why no amount of midtraining on code would
+have been the efficient fix: the 647 verified transcripts teach the API in one epoch, and the corpus
+is still three orders of magnitude short of what a midtrain wants.
+
+The second stage worth paying for is DPO on the 166 pairs, which targets exactly the distinctions
+the harness measured -- unprintable versus printable, executed versus failed -- rather than a generic
+prior over the library.
+
+### 8.27 What the first fine-tune actually bought
+
+Measured on 235 frozen cases, judged on the rented box with the same kernel and slicer that judged
+the corpus: **execution 6.0% -> 58.7%, 125 wins to 1 loss, McNemar p < 0.0001**. Full run report in
+`docs/research/finetune-run-1.md`. Four things about that number are worth keeping.
+
+**The shape of the failure changed, not just its size.** The base model's 122 API misuses became 37,
+and its 35 missing code blocks became 2; at the same time kernel exceptions rose from 11 to 23 and
+invalid solids from 2 to 26. The fine-tune moved the model from "cannot call the library" to
+"builds the wrong solid". A benchmark that only reported a pass rate would have hidden the second,
+which is the one the next run has to fix.
+
+**A conditional rate is not a rate.** Geometry and print-ready can only be scored on a program that
+executed, so with a base arm at 6% those metrics are measured on 11 and 12 paired cases. The base
+arm's 72.7% geometry pass is the survivor rate of its own filter, and quoting it beside the tuned
+arm's 100% would be a lie of arithmetic rather than of intent. Hence `compare.py` now distinguishes
+*unavailable* from *failed* and reports `n` on every row.
+
+**One code name was hiding two failures.** 34 cases recorded as `contract_violation` were programs
+with no code block; 122 recorded under the same name were well-formed programs that called CadQuery
+wrongly. The `stage` field separated them all along. `compare.failure_breakdown` reports
+`(code, stage)` pairs so a format failure can never again be counted as an API failure or the
+reverse.
+
+**The 4096 OOM was never a hardware limit.** `Qwen3.5-4B`'s vocabulary is 248,320, not the 151,936 of
+its predecessors, so stock cross-entropy materialises about 12.2 GB of fp32 intermediates at 4096
+tokens -- which is the entire gap between fitting and not fitting on a 15 GB card. Chunking the loss
+is the fix and needs no second GPU. The lesson generalises: when a training run OOMs, measure the
+loss path before renting hardware.

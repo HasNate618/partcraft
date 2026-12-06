@@ -1,0 +1,67 @@
+{
+  "attempt_transcripts": [
+    {
+      "feedback": null,
+      "program": "```python\nimport cadquery as cq\nimport math\n\n# ------------------------------------------------------------------ params\nR_OUT = 4.0        # knuckle outer radius  (8 mm barrel)\nR_BORE = 2.3       # bore radius -> 4.6 mm hole = 4 mm pin + 0.3 mm radial clearance\nR_PIN = 2.0        # 4 mm pin\nCLR = 0.3          # print-in-place clearance\nZC = 3.8           # height of the hinge axis\nL = 60.0           # hinge length (Y)\nW = 40.0           # leaf depth (X)\nT = 3.0            # leaf thickness\nHG = CLR / 2.0     # half of the 0.3 mm gap between the two leaves\nSLOPE = 0.85       # knuckle underside chamfer, dx/dz (~40 deg from vertical)\n\n# --------------------------------------------- knuckle layout (5 mm each)\nKNUCKLES = [\n    (1.0,  6.0, \"A\"),\n    (6.3, 11.3, \"B\"),\n    (11.6, 16.6, \"A\"),\n    (16.9, 21.9, \"B\"),\n    (22.2, 27.2, \"A\"),\n    (27.5, 32.5, \"B\"),\n    (32.8, 37.8, \"A\"),\n    (38.1, 43.1, \"B\"),\n    (43.4, 48.4, \"A\"),\n    (48.7, 53.7, \"B\"),\n    (54.0, 59.0, \"A\"),\n]\n\n# --------------------- support-free knuckle underside (flat + 40 deg skirt)\na = math.sqrt(R_OUT * R_OUT - ZC * ZC)     # half width of the flat bottom\nz_top = (12.0 - a) / SLOPE\n\nprof_plane = cq.Plane(origin=(0.0, 70.0, 0.0), xDir=(1.0, 0.0, 0.0), normal=(0.0, -1.0, 0.0))\nunder = (\n    cq.Workplane(prof_plane)\n    .moveTo(-12.0, z_top + 20.0)\n    .lineTo(12.0, z_top + 20.0)\n    .lineTo(12.0, z_top)\n    .lineTo(a, 0.0)\n    .lineTo(-a, 0.0)\n    .lineTo(-12.0, z_top)\n    .close()\n    .extrude(160.0)\n).val()\n\n\ndef knuckle(y0, y1):\n    cyl = cq.Solid.makeCylinder(R_OUT, y1 - y0,\n                                cq.Vector(0.0, y0, ZC), cq.Vector(0.0, 1.0, 0.0))\n    return cyl.intersect(under)\n\n\ndef gaps(spans):\n    out = []\n    prev = 0.0\n    for (y0, y1) in spans:\n        if y0 > prev + 1e-6:\n            out.append((prev, y0))\n        prev = y1\n    if L > prev + 1e-6:\n        out.append((prev, L))\n    return out\n\n\nspansA = [(y0, y1) for (y0, y1, o) in KNUCKLES if o == \"A\"]\nspansB = [(y0, y1) for (y0, y1, o) in KNUCKLES if o == \"B\"]\n\n\ndef leaf(sign, cut_spans):\n    body = (cq.Workplane(\"XY\")\n            .center(sign * (W + HG) / 2.0, L / 2.0)\n            .rect(W - HG, L)\n            .extrude(T)).val()\n    for (y0, y1) in cut_spans:\n        lo = y0 - 1.0 if y0 <= 1e-6 else y0\n        hi = y1 + 1.0 if y1 >= L - 1e-6 else y1\n        tool = cq.Solid.makeCylinder(R_OUT + CLR, hi - lo,\n                                     cq.Vector(0.0, lo, ZC), cq.Vector(0.0, 1.0, 0.0))\n        body = body.cut(tool)\n    return body\n\n\n# ------------------------------------------------------------------- leaves\nbodyA = leaf(-1.0, gaps(spansA))\nbodyB = leaf(1.0, gaps(spansB))\n\nbodyA = bodyA.fuse(*[knuckle(y0, y1) for (y0, y1, o) in KNUCKLES if o == \"A\"])\nbodyB = bodyB.fuse(*[knuckle(y0, y1) for (y0, y1, o) in KNUCKLES if o == \"B\"])\n\n# --------------------------------------------------------- bore (blind ends)\nfor (y0, y1, o) in KNUCKLES:\n    lo = 2.5 if abs(y0 - 1.0) < 1e-6 else y0 - 0.05\n    hi = 57.5 if abs(y1 - 59.0) < 1e-6 else y1 + 0.05\n    tool = cq.Solid.makeCylinder(R_BORE, hi - lo,\n                                 cq.Vector(0.0, lo, ZC), cq.Vector(0.0, 1.0, 0.0))\n    if o == \"A\":\n        bodyA = bodyA.cut(tool)\n    else:\n        bodyB = bodyB.cut(tool)\n\n# --------------------------------------------------- captured pin, prints in place\npin = cq.Solid.makeCylinder(R_PIN, 57.2 - 2.8,\n                            cq.Vector(0.0, 2.8, ZC), cq.Vector(0.0, 1.0, 0.0))\n\npart = bodyA.fuse(bodyB).fuse(pin)\nresult = cq.Workplane(\"XY\").add(part)\n```"
+    }
+  ],
+  "attempts": [
+    {
+      "dfam": null,
+      "elapsed_s": 1.4823079159996269,
+      "error": {
+        "code": "invalid_solid",
+        "message": "ValueError: expected exactly one solid, found 3",
+        "stage": "measure",
+        "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/measure.py\", line 172, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 3\n"
+      },
+      "measurement": null,
+      "ok": false,
+      "render_path": null,
+      "stderr": "",
+      "step_path": null,
+      "stl_path": null
+    }
+  ],
+  "created_at": "2026-11-30T17:32:32.871443+00:00",
+  "execution": {
+    "dfam": null,
+    "elapsed_s": 1.4823079159996269,
+    "error": {
+      "code": "invalid_solid",
+      "message": "ValueError: expected exactly one solid, found 3",
+      "stage": "measure",
+      "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.worktrees/dataset-curation/partcraft/measure.py\", line 172, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 3\n"
+    },
+    "measurement": null,
+    "ok": false,
+    "render_path": null,
+    "stderr": "",
+    "step_path": null,
+    "stl_path": null
+  },
+  "metadata": {
+    "arm": "curation",
+    "attempt": 1,
+    "case_id": "cx-002",
+    "code_hash": "588a62d6aac7f1f5906833f4145e2a9461cc3e9af534859a28ae41e261131acc",
+    "endpoint": "http://bifrost.home.lab/v1",
+    "max_tokens": 65536,
+    "model": "opencode-go/deepseek-v4.1-flash",
+    "print_constraints": true,
+    "prompt_hash": "a86d72a4e2abafc94233d610403bea16f3bb32c09b4cc342e290526543ef2cf1",
+    "reasoning_effort": null,
+    "run_id": "harness-attempt-1",
+    "seed": 20261127,
+    "spec_hash": null,
+    "split": "dev",
+    "started_at": "2026-11-30T17:24:26.727566+00:00",
+    "temperature": 0.2,
+    "tier": 3
+  },
+  "print_verdict": null,
+  "prompt": "Design a hinge as one printable part: two leaves 60 x 40 mm and 3 mm thick, joined by a 4 mm pin along the 60 mm edge. Use 5 mm knuckles with 0.3 mm clearance and a captured pin that prints in place.",
+  "retry": null,
+  "run_id": "harness-attempt-1",
+  "schema_version": 3
+}

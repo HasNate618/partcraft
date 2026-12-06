@@ -9,6 +9,11 @@ from partcraft.errors import ErrorCode
 from partcraft.executor import execute
 from partcraft.measure import measure_solid, result_shape
 
+# Slow lane: this test pays a fixed external-process price for a worker or the slicer.
+pytestmark = pytest.mark.slow
+
+
+
 FIXTURES = Path(__file__).parent / "fixtures" / "good"
 
 
@@ -235,6 +240,7 @@ result = cq.Solid.makeSolid(cq.Shell.makeShell(faces[:-1]))
 def test_zero_volume_revolved_surface_is_rejected_before_export(tmp_path):
     program = """
 import cadquery as cq
+
 body_r = 35.0
 body_h = 145.0
 shoulder_h = 20.0
@@ -334,3 +340,23 @@ def test_timeout_kill_race_parses_completed_receipt(monkeypatch):
     monkeypatch.setattr(executor_module.os, "killpg", already_exited)
     outcome = execute("result = None\n", timeout_s=1)
     assert outcome.ok
+
+
+def test_a_hinge_floor_reaches_the_worker_that_measures_the_wall():
+    """The floor has to cross the process boundary: the worker is what computes DfAM.
+
+    Passing it to ``execute`` and forgetting to forward it would look like a judge that ignores it,
+    so the assertion is on the recorded threshold, not on the call.
+    """
+    program = (
+        "import cadquery as cq\n"
+        "result = cq.Workplane('XY').box(20, 20, 0.5, centered=(True, True, False))\n"
+    )
+
+    default = execute(program, timeout_s=60)
+    hinged = execute(program, timeout_s=60, min_wall_mm=0.4)
+
+    assert default.dfam["minimum_wall_threshold_mm"] == 0.8
+    assert default.dfam["dfam_pass"] is False
+    assert hinged.dfam["minimum_wall_threshold_mm"] == 0.4
+    assert hinged.dfam["dfam_pass"] is True

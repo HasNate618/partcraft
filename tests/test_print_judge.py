@@ -4,12 +4,18 @@ import pytest
 
 from partcraft.executor import execute
 from partcraft.print_judge import (
+    PROFILE_PATH,
     extrusion_roles,
     judge_print,
     parse_gcode,
     parse_stability_warnings,
     parse_summary,
 )
+
+# Slow lane: this test pays a fixed external-process price for a worker or the slicer.
+pytestmark = pytest.mark.slow
+
+
 
 
 def test_absolute_extrusion_is_grouped_by_role():
@@ -195,3 +201,37 @@ def test_real_slicer_verdict(tmp_path, program, expected_ready):
     assert verdict["print_ready"] is expected_ready
     assert verdict["slicer"]["profile_sha256"]
     assert verdict["slicer"]["version"].startswith("2.9.6")
+
+
+def test_the_slicer_actually_loads_our_profile(tmp_path):
+    """PrusaSlicer silently ignores a profile whose keys sit under a preset header.
+
+    A sectioned INI makes ``--load`` a no-op: the slice then runs on factory defaults (200x200 bed,
+    20% infill, supports off) and every verdict is measured against a printer that does not exist.
+    Nothing warns, so the only thing that catches it is comparing the G-code header to the profile.
+    """
+    settings = {}
+    for line in PROFILE_PATH.read_text().splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, value = line.split("=", 1)
+            settings[key.strip()] = value.strip()
+
+    program = (
+        "import cadquery as cq\n"
+        "result = cq.Workplane('XY').box(220, 20, 4, centered=(True, True, False))\n"
+    )
+    stl_path = tmp_path / "part.stl"
+    execution = execute(program, export_stl=True, stl_path=stl_path)
+    assert execution.ok, execution.error
+    gcode_path = tmp_path / "part.gcode"
+    verdict = judge_print(stl_path, execution.dfam, gcode_path)
+
+    header = {}
+    for line in gcode_path.read_text().splitlines():
+        if line.startswith("; ") and " = " in line:
+            key, value = line[2:].split(" = ", 1)
+            header.setdefault(key.strip(), value.strip())
+    assert header["bed_shape"] == settings["bed_shape"]
+    assert header["fill_density"] == settings["fill_density"]
+    # 220 mm only fits the bed we declare; on factory defaults the slicer rejects it.
+    assert verdict["print_ready"] is True

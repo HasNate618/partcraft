@@ -21,9 +21,15 @@ The repository shell provides them without changing system configuration:
 ```sh
 nix develop
 uv sync --python 3.12
-make test
+make test      # fast lane, ~75 s
+make test-all  # everything, ~4 min
 make lint
 ```
+
+`make test` runs 701 tests and skips the `slow` mark: those 183 tests each pay a fixed
+external-process price, because `execute` starts a fresh interpreter that imports CadQuery/OCP
+(~1.3 s per call, by design — untrusted programs never share a process) and the print judge runs a
+real PrusaSlicer. They are not slow logic; they are a fixed toll. `make test-all` includes them.
 
 `flake.lock` pins Nixpkgs and PrusaSlicer 2.9.6; `uv.lock` pins Python dependencies.
 `nix-shell shell.nix` resolves Nixpkgs through this repository's pinned flake lock, so the

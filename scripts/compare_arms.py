@@ -1,0 +1,170 @@
+"""Assemble the ladder: every arm on the same frozen bank, compared to one baseline.
+
+One arm's score is an anecdote. Four arms scored on the same 235 cases, each compared to the base
+model on the cases they both answered, is an argument -- and it is the artifact the write-up and the
+model card are built from.
+
+Two rules the output obeys, both learned the hard way:
+
+* Every rate carries its `n`. A conditional rate measured on eleven cases is not the same claim as
+  one measured on 235, and printing them identically is how a benchmark lies without lying.
+* End-to-end and conditional rows are both printed. The first says whether the product works; the
+  second says whether it works for the cases where it can be judged. A model can win one and lose
+  the other, and that is the interesting case.
+
+Usage:
+
+    python scripts/compare_arms.py --baseline base-qwen35-4b \
+        sft-v2-qwen35-4b sft-dpo-qwen35-4b tuned-qwen35-4b-repair3
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from partcraft.compare import (
+    CaseVerdict,
+    Comparison,
+    compare,
+    failure_breakdown,
+    rate,
+    verdicts_for,
+    write_markdown,
+)
+from partcraft.evaluation import load_cases
+
+DEFAULT_CASES = (
+    "data/cases/eval.jsonl",
+    "data/cases/eval_open_ended.jsonl",
+    "data/cases/eval_sampled.jsonl",
+)
+
+
+def metrics_of(verdicts: dict[str, CaseVerdict]) -> dict[str, float | None]:
+    return {
+        "exec_ok": rate(verdicts, "exec_ok"),
+        "geometry_pass": rate(verdicts, "geometry_pass"),
+        "print_ready": rate(verdicts, "print_ready"),
+    }
+
+
+def ladder_lines(arms: dict[str, dict[str, CaseVerdict]], baseline: str, cases) -> list[str]:
+    """The summary table: one row per arm, unconditional and conditional rates side by side."""
+    lines = [
+        "| arm | executes | geometry (all cases) | print-ready (all cases) | n |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    ordered = [baseline] + sorted(name for name in arms if name != baseline)
+    for name in ordered:
+        verdicts = arms[name]
+        total = len(verdicts)
+        executed = sum(1 for verdict in verdicts.values() if verdict.exec_ok)
+        geometry = sum(1 for verdict in verdicts.values() if verdict.geometry_pass)
+        printable = sum(1 for verdict in verdicts.values() if verdict.print_ready)
+        lines.append(
+            f"| {name}{' (baseline)' if name == baseline else ''} "
+            f"| {executed / total:.1%} ({executed}/{total}) "
+            f"| {geometry / total:.1%} ({geometry}/{total}) "
+            f"| {printable / total:.1%} ({printable}/{total}) | {total} |"
+        )
+    return lines
+
+
+def failure_lines(results_root: Path, arms: dict[str, dict[str, CaseVerdict]], cases) -> list[str]:
+    codes: dict[str, int] = {}
+    table: dict[str, dict[str, int]] = {}
+    for name in arms:
+        breakdown = failure_breakdown(results_root / name, cases)
+        table[name] = {f"{code}@{stage}": count for (code, stage), count in breakdown.items()}
+        for key in table[name]:
+            codes[key] = 0
+    lines = ["| failure (code@stage) | " + " | ".join(table) + " |"]
+    lines.append("| --- | " + " | ".join("---:" for _ in table) + " |")
+    for key in sorted(codes, key=lambda k: -sum(row.get(k, 0) for row in table.values())):
+        cells = " | ".join(str(table[name].get(key, 0)) for name in table)
+        lines.append(f"| {key} | {cells} |")
+    return lines
+
+
+def build_report(names: list[str], baseline: str, results_root: Path, cases) -> tuple[str, dict]:
+    arms: dict[str, dict[str, CaseVerdict]] = {
+        name: verdicts_for(results_root / name, cases) for name in names
+    }
+    lines = ["# PartCraft benchmark", ""]
+    lines.append(
+        f"Frozen bank: {len(cases)} cases. Every arm answers the same prompts under the same "
+        "decoding settings; only the model differs."
+    )
+    lines.append("")
+    lines.extend(ladder_lines(arms, baseline, cases))
+    lines.append("")
+    lines.append("## Failure shape")
+    lines.append("")
+    lines.append(
+        "`code@stage` separates a reply that broke the output contract (`contract@contract`) from "
+        "a program that called CadQuery wrongly (`contract_violation@execute`). Different causes, "
+        "different fixes."
+    )
+    lines.append("")
+    lines.extend(failure_lines(results_root, arms, cases))
+    lines.append("")
+
+    comparisons: list[Comparison] = []
+    for name in names:
+        if name == baseline:
+            continue
+        comparisons.append(compare(arms[baseline], arms[name], a_name=baseline, b_name=name))
+    temporary = Path(results_root) / ".comparison.tmp.md"
+    write_markdown(comparisons, temporary)
+    body = temporary.read_text().split("\n", 2)[2]
+    temporary.unlink()
+    lines.append("## Paired comparisons")
+    lines.append("")
+    lines.extend(body.strip().splitlines())
+    lines.append("")
+    return "\n".join(lines) + "\n", {
+        "baseline": baseline,
+        "cases": len(cases),
+        "arms": {
+            name: {
+                "metrics": metrics_of(arms[name]),
+                "failures": {
+                    f"{code}@{stage}": count
+                    for (code, stage), count in failure_breakdown(
+                        results_root / name, cases
+                    ).items()
+                },
+            }
+            for name in names
+        },
+        "comparisons": [comparison.to_dict() for comparison in comparisons],
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("arms", nargs="+", help="arm directory names under --results-root")
+    parser.add_argument("--baseline", required=True)
+    parser.add_argument("--results-root", type=Path, default=Path("results/arms"))
+    parser.add_argument("--cases", type=Path, nargs="+", default=[Path(p) for p in DEFAULT_CASES])
+    parser.add_argument("--markdown", type=Path, default=Path("results/benchmark.md"))
+    parser.add_argument("--json", type=Path, default=Path("results/benchmark.json"))
+    arguments = parser.parse_args(argv)
+
+    if arguments.baseline not in arguments.arms:
+        parser.error(f"the baseline {arguments.baseline} must be one of the arms")
+    cases = []
+    for path in arguments.cases:
+        cases.extend(load_cases(path))
+    text, payload = build_report(arguments.arms, arguments.baseline, arguments.results_root, cases)
+    arguments.markdown.parent.mkdir(parents=True, exist_ok=True)
+    arguments.markdown.write_text(text)
+    arguments.json.write_text(json.dumps(payload, indent=2) + "\n")
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

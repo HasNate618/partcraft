@@ -1,0 +1,298 @@
+"""Turn SFT rows into masked training examples, without importing a deep-learning stack.
+
+The whole risk of this stage is the mask. A chat transcript is mostly things the model must *read*:
+the system prompt, the user's request, and -- after we found the bug -- the program that failed
+and the complaint about it. Only the turns listed in ``train_on`` may carry loss. Getting that
+wrong does not raise; it quietly teaches the student to write broken programs, and the loss curve
+looks better than the model does.
+
+So the masking lives here, in pure functions over a tokenizer, and the GPU script is a thin shell
+around it that can only pass the wrong arguments, not invent a different mask.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+IGNORE_INDEX = -100
+
+
+class Tokenizer(Protocol):
+    """The slice of a Hugging Face tokenizer this module needs."""
+
+    def apply_chat_template(
+        self,
+        messages: Sequence[dict],
+        *,
+        tokenize: bool = False,
+        add_generation_prompt: bool = False,
+        **kwargs,
+    ) -> str: ...
+
+    def encode(self, text: str, *, add_special_tokens: bool = True) -> list[int]: ...
+
+
+@dataclass(frozen=True)
+class Example:
+    """One row, tokenised, with the loss limited to the turns that are targets."""
+
+    case_id: str
+    input_ids: list[int]
+    labels: list[int]
+
+    @property
+    def tokens(self) -> int:
+        return len(self.input_ids)
+
+    @property
+    def trained_tokens(self) -> int:
+        return sum(1 for label in self.labels if label != IGNORE_INDEX)
+
+
+def load_rows(path: Path) -> list[dict]:
+    """Read the SFT JSONL, refusing a row whose targets point at nothing."""
+    rows = []
+    for line_number, line in enumerate(Path(path).read_text().splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path}:{line_number}: corrupt JSON: {exc}") from exc
+        messages = row.get("messages")
+        train_on = row.get("train_on")
+        if not isinstance(messages, list) or not messages:
+            raise ValueError(f"{path}:{line_number}: row has no messages")
+        if not isinstance(train_on, list) or not train_on:
+            raise ValueError(f"{path}:{line_number}: row trains on nothing")
+        for index in train_on:
+            if not isinstance(index, int) or index < 0 or index >= len(messages):
+                raise ValueError(f"{path}:{line_number}: train_on index {index!r} is out of range")
+            if messages[index].get("role") != "assistant":
+                raise ValueError(
+                    f"{path}:{line_number}: train_on index {index} is not an assistant turn;"
+                    " training on a user turn teaches the model to write requests"
+                )
+        rows.append(row)
+    return rows
+
+
+def _render_text(
+    tokenizer: Tokenizer,
+    messages: Sequence[dict],
+    *,
+    enable_thinking: bool = False,
+) -> str | None:
+    """The template's text for this conversation, or ``None`` when it refuses it.
+
+    A template may reject a prefix that is not a valid conversation on its own -- Qwen raises
+    "No user query found" for a system-only prefix. A refused prefix is a fact about the template,
+    not a defect in the row.
+    """
+    try:
+        return tokenizer.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=False,
+            enable_thinking=enable_thinking,
+        )
+    except TypeError:
+        # A template without the flag has no thinking mode; that is parity by definition.
+        try:
+            return tokenizer.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=False
+            )
+        except Exception:  # noqa: BLE001 - a refused prefix is a fact, not an error
+            return None
+    except Exception:  # noqa: BLE001 - a refused prefix is a fact, not an error
+        return None
+
+
+def _render(
+    tokenizer: Tokenizer,
+    messages: Sequence[dict],
+    *,
+    enable_thinking: bool = False,
+) -> list[int] | None:
+    """Tokenise a conversation, or ``None`` when the template refuses it."""
+    text = _render_text(tokenizer, messages, enable_thinking=enable_thinking)
+    if text is None:
+        return None
+    return list(tokenizer.encode(text, add_special_tokens=False))
+
+
+def _prefix_offsets(
+    tokenizer: Tokenizer,
+    messages: Sequence[dict],
+    full_text: str,
+    *,
+    enable_thinking: bool = False,
+) -> list[tuple[int, int]] | None:
+    """Character span of every message, as the prefix renderings place them.
+
+    This is the generic route and it is only valid for a prefix-consistent template, so it checks
+    that instead of assuming it: a rendering that is not a string prefix of the full conversation
+    means the template rewrites earlier turns based on later ones, and the caller must not use
+    these offsets. A boundary the template refuses to render alone comes back as ``None``; only the
+    turns that need it care.
+    """
+    ends: list[int | None] = []
+    for count in range(1, len(messages) + 1):
+        text = _render_text(tokenizer, messages[:count], enable_thinking=enable_thinking)
+        if text is None:
+            ends.append(None)
+            continue
+        if not full_text.startswith(text):
+            return None
+        ends.append(len(text))
+    offsets: list[tuple[int | None, int | None]] = []
+    for index in range(len(messages)):
+        start = 0 if index == 0 else ends[index - 1]
+        offsets.append((start, ends[index]))
+    return offsets
+
+
+def _marker_offsets(full_text: str, messages: Sequence[dict]) -> list[tuple[int, int]] | None:
+    """Character span of every message, found from the turn markers in the rendered text.
+
+    Qwen3.5 renders an assistant turn differently depending on whether a later user turn exists
+    (it opens a thinking block only for turns after the last query), so its prefixes are not
+    prefixes. The rendered conversation is still a sequence of marked turns, and those markers can
+    be matched against the message roles -- refusing the match rather than guessing when they do not
+    line up.
+    """
+    pattern = re.compile(r"<\|im_start\|>([A-Za-z_]+)\n")
+    hits = [(match.start(), match.group(1)) for match in pattern.finditer(full_text)]
+    roles = [str(message.get("role")) for message in messages]
+    if [role for _, role in hits] != roles:
+        return None
+    starts = [start for start, _ in hits]
+    ends = starts[1:] + [len(full_text)]
+    return list(zip(starts, ends, strict=True))
+
+
+def _turn_spans(
+    tokenizer: Tokenizer,
+    messages: Sequence[dict],
+    train_on: Sequence[int] = (),
+    *,
+    enable_thinking: bool = False,
+) -> list[tuple[int, int]]:
+    """Token span of each message in the full rendering.
+
+    The mask is applied to one tokenised conversation, so every span has to be expressed in that
+    conversation's coordinates. Measuring each turn by rendering a prefix only works when the
+    template is prefix-consistent; when it is not, the marker match places the turn instead. If
+    neither route can place a turn, this raises: a mask that is wrong is not visibly wrong, it only
+    makes the loss curve lie.
+    """
+    full_text = _render_text(tokenizer, messages, enable_thinking=enable_thinking)
+    if full_text is None:
+        raise ValueError("the chat template refused the full conversation")
+    offsets = _prefix_offsets(tokenizer, messages, full_text, enable_thinking=enable_thinking)
+    if offsets is None:
+        offsets = _marker_offsets(full_text, messages)
+    if offsets is None:
+        raise ValueError(
+            "this template rewrites earlier turns according to later ones and has no turn markers"
+            " to place them; refusing to guess where the trainable turn begins"
+        )
+    spans: list[tuple[int, int]] = []
+    for index, (start, end) in enumerate(offsets):
+        if start is None or end is None:
+            if index in train_on:
+                raise ValueError(
+                    f"turn {index} is a training target but the template will not render it in"
+                    " place; refusing to train on a span this cannot locate"
+                )
+            spans.append((0, 0))
+            continue
+        spans.append(
+            (
+                len(tokenizer.encode(full_text[:start], add_special_tokens=False)),
+                len(tokenizer.encode(full_text[:end], add_special_tokens=False)),
+            )
+        )
+    return spans
+
+
+def build_example(
+    tokenizer: Tokenizer,
+    messages: Sequence[dict],
+    train_on: Sequence[int],
+    *,
+    max_length: int = 4096,
+    case_id: str = "",
+    enable_thinking: bool = False,
+) -> Example | None:
+    """One masked example, or ``None`` when the row does not fit the context.
+
+    A row is dropped rather than truncated. Cutting the tail teaches an answer to a question the
+    model never saw, and cutting the head amputates the system prompt -- the runtime contract the
+    student is supposed to be following. Both produce a row that runs, costs a full sequence, and
+    teaches the wrong thing, so the honest response is to leave it out and count it.
+    """
+    rendered = _render(tokenizer, messages, enable_thinking=enable_thinking)
+    if rendered is None:
+        raise ValueError("the chat template refused this conversation")
+    input_ids = rendered
+    if len(input_ids) > max_length:
+        return None
+    spans = _turn_spans(
+        tokenizer, messages, train_on=list(train_on), enable_thinking=enable_thinking
+    )
+    labels = [IGNORE_INDEX] * len(input_ids)
+    trained = 0
+    for index in train_on:
+        start, end = spans[index]
+        for position in range(start, min(end, len(input_ids))):
+            labels[position] = input_ids[position]
+            trained += 1
+    if trained == 0:
+        return None
+    return Example(case_id=case_id, input_ids=input_ids, labels=labels)
+
+
+def build_examples(
+    tokenizer: Tokenizer,
+    rows: Sequence[dict],
+    *,
+    max_length: int = 4096,
+    enable_thinking: bool = False,
+) -> tuple[list[Example], dict[str, int]]:
+    """Every example the rows can give, plus what was dropped and why."""
+    examples: list[Example] = []
+    dropped = {"longer than the context": 0}
+    for row in rows:
+        example = build_example(
+            tokenizer,
+            row["messages"],
+            row["train_on"],
+            max_length=max_length,
+            case_id=str(row.get("case_id", "")),
+            enable_thinking=enable_thinking,
+        )
+        if example is None:
+            dropped["longer than the context"] += 1
+            continue
+        examples.append(example)
+    return examples, dropped
+
+
+def packing_summary(examples: Sequence[Example], *, batch_size: int) -> dict:
+    """What one pass costs, so a run can be planned before it is paid for."""
+    tokens = sum(example.tokens for example in examples)
+    trained = sum(example.trained_tokens for example in examples)
+    return {
+        "examples": len(examples),
+        "tokens": tokens,
+        "trained_tokens": trained,
+        "longest": max((example.tokens for example in examples), default=0),
+        "optimizer_steps_per_epoch": (len(examples) + batch_size - 1) // batch_size,
+        "trained_fraction": round(trained / tokens, 3) if tokens else 0.0,
+    }
