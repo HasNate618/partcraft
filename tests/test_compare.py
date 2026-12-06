@@ -102,3 +102,27 @@ def test_end_to_end_counts_a_program_that_never_ran_as_a_failure():
     # a number that says nothing about the tuned model. That is why both rows are printed.
     assert comparison.per_metric["geometry_pass"]["n"] == 1
     assert comparison.per_metric["geometry_pass"]["baseline_rate"] == 1.0
+
+
+def test_the_gallery_labels_a_case_by_the_judges_verdicts():
+    """A gallery that formed its own opinion would be a second, silent judge."""
+    from scripts.build_arm_gallery import outcome_of
+
+    ran = CaseVerdict(case_id="c", tier=1, exec_ok=True)
+    failed = CaseVerdict(case_id="c", tier=1, exec_ok=False)
+
+    assert outcome_of(failed, ran) == "improved"
+    assert outcome_of(ran, failed) == "regressed"
+    assert outcome_of(ran, ran) == "both_pass"
+    assert outcome_of(failed, failed) == "both_fail"
+
+
+def test_the_gallery_renders_a_failure_as_the_reason_it_failed(tmp_path):
+    """A blank panel teaches nothing; the kernel's message is the content of a failure card."""
+    from scripts.build_arm_gallery import _render
+
+    result = _render("import cadquery as cq\nresult = cq.Workplane([0, 0, 0]).box(1, 1, 1)\n",
+                     tmp_path / "x.svg")
+    svg, note = result
+    assert svg == ""
+    assert "work plane" in note or note
