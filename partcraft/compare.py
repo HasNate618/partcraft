@@ -45,6 +45,16 @@ class CaseVerdict:
 
 METRICS = ("exec_ok", "geometry_pass", "print_ready")
 
+# End-to-end metrics count a case that could not be scored as a failure, because the product either
+# produces a correct part or it does not. Conditional metrics measure quality *among* the programs
+# that ran. Reporting only the conditional pair let a +52.8-point gain in execution appear as "+27
+# points of geometry on eleven cases"; reporting only the end-to-end pair hides *why* a model fails.
+# Both belong in the table, labelled, with their own n.
+END_TO_END = {
+    "e2e_geometry_pass": "geometry_pass",
+    "e2e_print_ready": "print_ready",
+}
+
 
 def _as_optional_bool(value: object) -> bool | None:
     return value if isinstance(value, bool) else None
@@ -187,6 +197,25 @@ def bootstrap_delta(
     return (deltas[int(0.025 * samples)], deltas[int(0.975 * samples)])
 
 
+def _bootstrap_proportions(left: Sequence[bool], right: Sequence[bool]) -> tuple[float, float]:
+    """Bootstrap the difference of two paired proportions over cases."""
+    if not left:
+        return (0.0, 0.0)
+    generator = random_generator(20261206)
+    deltas = []
+    pairs = list(zip(left, right, strict=True))
+    for _ in range(10_000):
+        sample = [pairs[generator.randrange(len(pairs))] for _ in range(len(pairs))]
+        deltas.append(
+            sum(int(pair[1]) for pair in sample) / len(sample)
+            - sum(int(pair[0]) for pair in sample) / len(sample)
+        )
+    deltas.sort()
+    low = deltas[int(0.025 * len(deltas))]
+    high = deltas[min(int(0.975 * len(deltas)), len(deltas) - 1)]
+    return (low, high)
+
+
 def random_generator(seed: int) -> random.Random:
     return random.Random(seed)
 
@@ -205,10 +234,17 @@ class Comparison:
         }
 
 
+def _end_to_end(verdicts: dict[str, CaseVerdict], field_name: str) -> dict[str, bool]:
+    """Every case scores: a program that never ran cannot produce a correct or printable part."""
+    return {case_id: bool(getattr(verdict, field_name)) for case_id, verdict in verdicts.items()}
+
+
 def compare(
     a: dict[str, CaseVerdict], b: dict[str, CaseVerdict], *, a_name: str, b_name: str
 ) -> Comparison:
     comparison = Comparison(baseline=a_name, candidate=b_name)
+    e2e_a = {name: _end_to_end(a, field_name) for name, field_name in END_TO_END.items()}
+    e2e_b = {name: _end_to_end(b, field_name) for name, field_name in END_TO_END.items()}
     for metric in METRICS:
         shared = sorted(set(available(a, metric)) & set(available(b, metric)))
         baseline_rate = rate({case: a[case] for case in shared}, metric)
@@ -231,6 +267,29 @@ def compare(
             "delta_ci95": bootstrap_delta(a, b, metric),
             "mcnemar_p": mcnemar_p(wins, losses),
             "n": len(shared),
+            "kind": "conditional",
+        }
+    for metric in END_TO_END:
+        shared = sorted(set(e2e_a[metric]) & set(e2e_b[metric]))
+        if not shared:
+            continue
+        left = sum(e2e_a[metric][case] for case in shared) / len(shared)
+        right = sum(e2e_b[metric][case] for case in shared) / len(shared)
+        wins = sum(1 for c in shared if e2e_b[metric][c] and not e2e_a[metric][c])
+        losses = sum(1 for c in shared if e2e_a[metric][c] and not e2e_b[metric][c])
+        comparison.per_metric[metric] = {
+            "baseline_rate": left,
+            "candidate_rate": right,
+            "wins": wins,
+            "losses": losses,
+            "ties": len(shared) - wins - losses,
+            "delta": right - left,
+            "delta_ci95": _bootstrap_proportions(
+                [e2e_a[metric][c] for c in shared], [e2e_b[metric][c] for c in shared]
+            ),
+            "mcnemar_p": mcnemar_p(wins, losses),
+            "n": len(shared),
+            "kind": "end-to-end",
         }
     return comparison
 
@@ -241,14 +300,16 @@ def write_markdown(comparisons: Sequence[Comparison], path: Path) -> Path:
         lines.append(f"## {comparison.candidate} vs {comparison.baseline}")
         lines.append("")
         lines.append(
-            "| metric | baseline | candidate | delta | 95% CI | wins | losses | McNemar p | n |"
+            "| metric | kind | baseline | candidate | delta | 95% CI | wins | losses "
+            "| McNemar p | n |"
         )
-        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
         for metric, values in comparison.per_metric.items():
             interval = values["delta_ci95"]
             shown = f"[{interval[0]:+.1%}, {interval[1]:+.1%}]" if interval else "n/a"
             lines.append(
-                f"| {metric} | {values['baseline_rate']:.1%} | {values['candidate_rate']:.1%} | "
+                f"| {metric} | {values.get('kind', 'conditional')} "
+                f"| {values['baseline_rate']:.1%} | {values['candidate_rate']:.1%} | "
                 f"{values['delta']:+.1%} | {shown} | {values['wins']} | "
                 f"{values['losses']} | {values['mcnemar_p']:.4f} | {values['n']} |"
             )

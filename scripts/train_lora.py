@@ -20,9 +20,28 @@ from __future__ import annotations
 
 import argparse
 import json
+import types
 from pathlib import Path
 
 from partcraft.training import build_examples, load_rows, packing_summary
+
+
+def _backbone_and_head(model):
+    """Split a (possibly PEFT-wrapped, possibly 4-bit) causal LM into backbone and vocabulary head.
+
+    LoRA adapters are injected inside the backbone, whose weights are quantised under QLoRA. The
+    head is projected directly: ``all-linear`` deliberately leaves the output layer alone, so the
+    head holds no adapter and needs no unwrapping.
+    """
+    target = model.get_base_model() if hasattr(model, "get_base_model") else model
+    backbone = getattr(target, "model", None)
+    head = getattr(target, "lm_head", None)
+    if backbone is None or head is None:
+        raise TypeError(
+            f"{type(target).__name__} exposes no .model/.lm_head; the chunked loss needs both "
+            "(the full-logits path is what does not fit in memory)"
+        )
+    return backbone, head
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -61,8 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--loss-chunk",
         type=int,
-        default=512,
-        help="sequence positions per cross-entropy chunk; bounds the fp32 logits allocation",
+        default=256,
+        help="trained positions per vocabulary projection; bounds the fp32 logits allocation",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="tokenise, mask and count, without a device"
@@ -84,57 +103,54 @@ def main(argv: list[str] | None = None) -> int:
         set_seed,
     )
 
+    from partcraft.loss import chunked_lm_loss
+
     set_seed(arguments.seed)
     tokenizer = AutoTokenizer.from_pretrained(arguments.base, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    examples, dropped = build_examples(
-        tokenizer, rows, max_length=arguments.max_length
-    )
+    examples, dropped = build_examples(tokenizer, rows, max_length=arguments.max_length)
     summary = packing_summary(examples, batch_size=arguments.batch_size)
     print("examples:", summary, "dropped:", dropped)
 
     class ChunkedLossTrainer(Trainer):
-        """Cross-entropy in sequence chunks.
+        """Cross-entropy without full-length logits, normalised over the accumulation window.
 
-        Qwen's vocabulary is 151,936 tokens. Upcasting a 4,096-token logits tensor to fp32 for the
-        loss is 2.5 GiB in one allocation -- on a 15 GiB card that is the difference between
-        training and an out-of-memory error at step six. Summing over chunks keeps the peak bounded
-        and changes nothing mathematically: the loss is still a token-weighted mean.
+        Qwen3.5-4B's vocabulary is 248,320 tokens, so a `[1, 4096, 248320]` fp32 logits tensor is
+        about 12 GB -- the entire reason a 4-bit 4B model ran out of memory at 4096 positions on a
+        15 GB card. This forwards the backbone once and projects only the trained positions through
+        the vocabulary head, a slice at a time. The arithmetic is a token-weighted mean either way.
+
+        It divides by ``num_items_in_batch`` when the Trainer passes one. Modern transformers stops
+        dividing by ``gradient_accumulation_steps`` once the loss accepts that argument, and a loss
+        that ignores it is silently 8x too large -- which is what produced a constant 8.383 on a
+        1.05 loss. A wrong loss that is uniformly wrong looks converged.
         """
 
-        def __init__(self, *args, chunk: int = 512, **kwargs):
+        def __init__(self, *args, chunk: int = 256, **kwargs):
             super().__init__(*args, **kwargs)
             self.chunk = chunk
+            self._logged_peak = False
 
-        def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
+        def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None, **kw):
             labels = inputs.pop("labels")
-            outputs = model(**inputs)
-            logits = outputs.logits
-            shift_logits = logits[:, :-1]
-            shift_labels = labels[:, 1:]
-            total = None
-            counted = 0
-            for start in range(0, shift_labels.size(1), self.chunk):
-                stop = min(start + self.chunk, shift_labels.size(1))
-                chunk_logits = shift_logits[:, start:stop]
-                chunk_labels = shift_labels[:, start:stop]
-                mask = chunk_labels.ne(-100)
-                if not bool(mask.any()):
-                    continue
-                piece = torch.nn.functional.cross_entropy(
-                    chunk_logits.reshape(-1, chunk_logits.size(-1)).float(),
-                    chunk_labels.reshape(-1),
-                    ignore_index=-100,
-                    reduction="sum",
-                )
-                total = piece if total is None else total + piece
-                counted += int(mask.sum())
-            if total is None:
-                total = logits.sum() * 0.0
-            loss = total / max(counted, 1)
-            return (loss, outputs) if return_outputs else loss
+            backbone, head = _backbone_and_head(model)
+            hidden = backbone(**inputs, use_cache=False).last_hidden_state
+            loss = chunked_lm_loss(
+                hidden,
+                head,
+                labels,
+                chunk=self.chunk,
+                num_items_in_batch=num_items_in_batch,
+            )
+            if not self._logged_peak and torch.cuda.is_available():
+                self._logged_peak = True
+                peak = torch.cuda.max_memory_allocated() / 1024**3
+                print(f"peak vram after step 1: {peak:.2f} GiB", flush=True)
+            if return_outputs:
+                return loss, types.SimpleNamespace(loss=loss)
+            return loss
 
     class MaskedRows(torch.utils.data.Dataset):
         """Hands the trainer only the ids and the labels the mask produced."""
@@ -262,8 +278,17 @@ def dry_run(arguments, rows: list[dict]) -> int:
     examples, dropped = build_examples(tokenizer, rows, max_length=arguments.max_length)
     summary = packing_summary(examples, batch_size=arguments.batch_size)
     steps = summary["optimizer_steps_per_epoch"] * arguments.epochs / arguments.grad_accum
-    print(json.dumps({"rows": len(rows), "dropped": dropped, **summary,
-                      "optimizer_steps": int(round(steps))}, indent=2))
+    print(
+        json.dumps(
+            {
+                "rows": len(rows),
+                "dropped": dropped,
+                **summary,
+                "optimizer_steps": int(round(steps)),
+            },
+            indent=2,
+        )
+    )
     return 0
 
 

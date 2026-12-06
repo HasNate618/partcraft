@@ -42,6 +42,13 @@ class Arm:
     max_tokens: int = 65536
     reasoning_effort: str | None = None
     extra_body: dict | None = None
+    # Decoding is part of the arm's identity: two arms compared under different sampling settings
+    # are not a controlled experiment, and the difference is invisible in the scores.
+    temperature: float = 0.0
+    top_p: float = 1.0
+    repetition_penalty: float | None = None
+    enable_thinking: bool = False
+    max_attempts: int = 1
 
     def settings(self) -> dict:
         settings = {
@@ -49,7 +56,13 @@ class Arm:
             "endpoint": self.endpoint,
             "model": self.model,
             "max_tokens": self.max_tokens,
+            "temperature": self.temperature,
+            "top_p": self.top_p,
+            "enable_thinking": self.enable_thinking,
+            "max_attempts": self.max_attempts,
         }
+        if self.repetition_penalty is not None:
+            settings["repetition_penalty"] = self.repetition_penalty
         if self.reasoning_effort is not None:
             settings["reasoning_effort"] = self.reasoning_effort
         if self.extra_body is not None:
@@ -64,8 +77,16 @@ def run_case(
     *,
     settings: dict,
     resume: bool = False,
+    max_attempts: int = 1,
+    repair=None,
 ) -> dict:
-    """Answer one case once and write its index, attempts, and receipt."""
+    """Answer one case, repairing up to ``max_attempts`` times, and write its index and attempts.
+
+    With ``max_attempts > 1`` and a ``repair`` callable, a failed attempt is handed back with the
+    complaint the kernel produced (see ``partcraft.repair``). The attempt records are the same shape
+    whether one attempt or three happened, so a repair arm is scored by the same report as a
+    single-shot arm -- on its final answer.
+    """
     case_dir = Path(results_dir) / "runs" / case.case_id
     index_path = case_dir / INDEX_FILE
     attempts_path = case_dir / ATTEMPTS_FILE
@@ -77,10 +98,12 @@ def run_case(
     if attempts_path.exists() and attempts_path.stat().st_size and not resume:
         raise FileExistsError(f"{attempts_path}: pass resume=True to continue this case")
 
+    prompt = case.prompt
+    records: list = []
     started_at = _now()
     transport_error = None
     try:
-        response = generate(case.prompt)
+        response = generate(prompt)
     except TeacherError as exc:
         transport_error = f"{type(exc).__name__}: {exc}"
         payload = index_payload(
@@ -97,31 +120,44 @@ def run_case(
         write_index(index_path, payload)
         return payload
 
-    record = execute_attempt(
-        case,
-        response,
-        None,  # no feedback: an arm answers the request, it is not told what was wrong
-        1,
-        turn=1,
-        prompt=case.prompt,
-        case_dir=case_dir,
-        started_at=started_at,
-        prompt_hash=_hash(case.prompt),
-        spec_hash=(
-            None
-            if case.spec is None
-            else _hash(json.dumps(case.spec.to_dict(), sort_keys=True))
-        ),
-        teacher_settings=settings,
-    )
-    append_attempt(attempts_path, record)
+    for attempt in range(1, max(1, max_attempts) + 1):
+        record = execute_attempt(
+            case,
+            response,
+            None,  # the complaint, if any, is appended to the prompt by ``repair`` below
+            attempt,
+            turn=1,
+            prompt=prompt,
+            case_dir=case_dir,
+            started_at=started_at,
+            prompt_hash=_hash(prompt),
+            spec_hash=(
+                None
+                if case.spec is None
+                else _hash(json.dumps(case.spec.to_dict(), sort_keys=True))
+            ),
+            teacher_settings=settings,
+        )
+        append_attempt(attempts_path, record)
+        records.append(record)
+        if record.execution.ok or repair is None or attempt >= max_attempts:
+            break
+        prompt = repair(case, records)
+        if prompt is None:
+            break
+        try:
+            response = generate(prompt)
+        except TeacherError as exc:
+            transport_error = f"{type(exc).__name__}: {exc}"
+            break
+    record = records[-1]
     status = "success" if record.execution.ok else "failed"
     payload = index_payload(
         case,
-        attempts=[record],
+        attempts=records,
         status=status,
         complete=True,
-        stop_reason="answered",
+        stop_reason="answered" if len(records) == 1 else "repaired",
         transport_error=None,
         transport_errors=[],
         provenance=settings,
@@ -145,6 +181,8 @@ def run_arm(
     settings: dict,
     workers: int = 1,
     resume: bool = False,
+    max_attempts: int = 1,
+    repair=None,
     on_done: Callable[[int, int, dict], None] | None = None,
 ) -> dict[str, int]:
     """Answer every case with one arm and report how the arm did."""
@@ -155,7 +193,14 @@ def run_arm(
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = {
             pool.submit(
-                run_case, case, generate, results_dir, settings=settings, resume=resume
+                run_case,
+                case,
+                generate,
+                results_dir,
+                settings=settings,
+                resume=resume,
+                max_attempts=max_attempts,
+                repair=repair,
             ): case
             for case in cases
         }

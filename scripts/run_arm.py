@@ -1,8 +1,12 @@
 """Run one model arm over the frozen eval bank, once per case, and report how it did.
 
-This is the base side of base-versus-tuned. It is not curation: no feedback, no repair, one answer
-per case, so the only thing that differs between arms is the model. The frozen eval split is read
-here and written only as evidence -- nothing produced by this command may reach training data.
+This is the base side of base-versus-tuned. By default it is not curation: one answer per case, so
+the only thing that differs between arms is the model. ``--max-attempts 3`` turns it into a repair
+arm, where a failed answer is handed back with the kernel's own complaint; the loop is identical for
+base and tuned models, which is what makes "loop alone" a control rather than a claim.
+
+The frozen eval split is read here and written only as evidence. Nothing produced by this command
+may reach training data.
 """
 
 from __future__ import annotations
@@ -29,6 +33,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument(
+        "--split", default="eval", choices=("eval", "dev"), help="which frozen bank this arm scores"
+    )
+    parser.add_argument(
         "--disable-thinking",
         action="store_true",
         help="send chat_template_kwargs enable_thinking=false; base and tuned must match",
@@ -40,11 +47,10 @@ def main(argv: list[str] | None = None) -> int:
         cases.extend(load_cases(path))
     if arguments.limit:
         cases = cases[: arguments.limit]
-    frozen = [case for case in cases if case.split == "eval"]
+    wanted = arguments.split
+    frozen = [case for case in cases if case.split == wanted]
     if len(frozen) != len(cases):
-        parser.error(
-            f"{len(cases) - len(frozen)} cases are not in the eval split; an arm scores eval only"
-        )
+        parser.error(f"{len(cases) - len(frozen)} cases are not in the {wanted} split")
     results_dir = arguments.results_root / arguments.name
 
     arm = Arm(
@@ -53,6 +59,11 @@ def main(argv: list[str] | None = None) -> int:
         model=arguments.model,
         max_tokens=arguments.max_tokens,
         reasoning_effort=arguments.reasoning_effort,
+        temperature=arguments.temperature,
+        top_p=arguments.top_p,
+        repetition_penalty=arguments.repetition_penalty,
+        enable_thinking=not arguments.disable_thinking,
+        max_attempts=arguments.max_attempts,
         extra_body=(
             {"chat_template_kwargs": {"enable_thinking": False}}
             if arguments.disable_thinking
@@ -67,6 +78,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {done}/{total}  last={payload.get('status')}")
 
     teacher = teacher_for(arm, os.environ.get("COHERE_API_KEY"))
+    repair = None
+    if arguments.max_attempts > 1:
+        from partcraft.repair import repair_prompt
+
+        repair = repair_prompt
     tallies = run_arm(
         cases,
         generate_with(teacher),
@@ -74,6 +90,8 @@ def main(argv: list[str] | None = None) -> int:
         settings=settings,
         workers=arguments.workers,
         resume=arguments.resume,
+        max_attempts=arguments.max_attempts,
+        repair=repair,
         on_done=progress,
     )
     (results_dir / "arm.json").write_text(json.dumps(settings, indent=2, sort_keys=True) + "\n")

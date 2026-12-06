@@ -75,3 +75,30 @@ def test_a_candidate_that_never_wins_reports_no_gain():
     assert comparison.per_metric["exec_ok"]["wins"] == 0
     assert comparison.per_metric["exec_ok"]["losses"] == 3
     assert comparison.per_metric["exec_ok"]["delta"] < 0
+
+
+def test_end_to_end_counts_a_program_that_never_ran_as_a_failure():
+    """A tuned arm that runs more often must show a gain here; conditioning hides exactly that."""
+    base = {
+        "ran-and-passed": CaseVerdict(
+            case_id="ran-and-passed", tier=1, exec_ok=True, checks_pass=True
+        ),
+        "never-ran": CaseVerdict(case_id="never-ran", tier=1, exec_ok=False),
+    }
+    tuned = {
+        "ran-and-passed": CaseVerdict(
+            case_id="ran-and-passed", tier=1, exec_ok=True, checks_pass=True
+        ),
+        "never-ran": CaseVerdict(case_id="never-ran", tier=1, exec_ok=True, checks_pass=True),
+    }
+
+    comparison = compare(base, tuned, a_name="base", b_name="tuned")
+    end_to_end = comparison.per_metric["e2e_geometry_pass"]
+    assert end_to_end["n"] == 2
+    assert end_to_end["baseline_rate"] == 0.5
+    assert end_to_end["candidate_rate"] == 1.0
+    assert end_to_end["wins"] == 1
+    # The conditional row drops the case that never ran, so it reports n=1 and a perfect rate --
+    # a number that says nothing about the tuned model. That is why both rows are printed.
+    assert comparison.per_metric["geometry_pass"]["n"] == 1
+    assert comparison.per_metric["geometry_pass"]["baseline_rate"] == 1.0

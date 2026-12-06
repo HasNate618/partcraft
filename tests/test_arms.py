@@ -90,3 +90,63 @@ def test_resume_does_not_re_answer_a_case_it_already_has(tmp_path):
     run_case(case(), generate, tmp_path, settings=SETTINGS, resume=True)
 
     assert len(calls) == 1
+
+
+def test_a_repair_arm_sees_its_own_program_and_the_complaint(tmp_path):
+    """repair@3 is only honest if the model is told what broke, in the same prompt shape."""
+    prompts: list[str] = []
+
+    def generate(prompt):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            # The kernel rejects this: a work plane is not a vector pair.
+            bad = "import cadquery as cq\nresult = cq.Workplane([0, 0, 0]).box(1, 1, 1)\n"
+            return reply(f"```python\n{bad}```\n")
+        return reply(f"```python\n{PROGRAM}```\n")
+
+    from partcraft.repair import repair_prompt
+
+    payload = run_case(
+        case(), generate, tmp_path, settings=SETTINGS, max_attempts=3, repair=repair_prompt
+    )
+
+    assert payload["status"] == "success"
+    assert payload["attempt_count"] == 2
+    assert payload["stop_reason"] == "repaired"
+    assert len(prompts) == 2
+    assert "Your previous answer was" in prompts[1]
+    assert "Workplane([0, 0, 0])" in prompts[1]
+    assert "The program failed" in prompts[1]
+
+
+def test_a_repair_loop_stops_when_the_second_answer_also_fails(tmp_path):
+    def generate(prompt):
+        bad = "import cadquery as cq\nresult = cq.Workplane([0, 0, 0]).box(1, 1, 1)\n"
+        return reply(f"```python\n{bad}```\n")
+
+    from partcraft.repair import repair_prompt
+
+    payload = run_case(
+        case(), generate, tmp_path, settings=SETTINGS, max_attempts=3, repair=repair_prompt
+    )
+
+    assert payload["status"] == "failed"
+    assert payload["attempt_count"] == 3
+
+
+def test_a_refusal_is_an_answer_and_is_not_argued_with(tmp_path):
+    """Feeding a refusal back would teach the model that declining a bad request is wrong."""
+    prompts: list[str] = []
+
+    def generate(prompt):
+        prompts.append(prompt)
+        return reply("I cannot build that as one printable part; the arms come apart.")
+
+    from partcraft.repair import repair_prompt
+
+    payload = run_case(
+        case(), generate, tmp_path, settings=SETTINGS, max_attempts=3, repair=repair_prompt
+    )
+
+    assert len(prompts) == 1
+    assert payload["attempt_count"] == 1
