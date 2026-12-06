@@ -35,6 +35,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--endpoint", default="recorded")
     parser.add_argument("--model", default="recorded")
     parser.add_argument("--results-root", type=Path, default=Path("results/arms"))
+    parser.add_argument(
+        "--split",
+        default="eval",
+        choices=("eval", "dev"),
+        help="which frozen bank the responses answer; checkpoint selection uses dev, never eval",
+    )
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument(
@@ -49,9 +55,9 @@ def main(argv: list[str] | None = None) -> int:
         cases.extend(load_cases(path))
     if arguments.limit:
         cases = cases[: arguments.limit]
-    unknown = [case.case_id for case in cases if case.split != "eval"]
+    unknown = [case.case_id for case in cases if case.split != arguments.split]
     if unknown:
-        parser.error(f"{len(unknown)} cases are not in the eval split")
+        parser.error(f"{len(unknown)} cases are not in the {arguments.split} split")
 
     answers = load_answers(arguments.responses)
     missing = [case.case_id for case in cases if case.case_id not in answers]

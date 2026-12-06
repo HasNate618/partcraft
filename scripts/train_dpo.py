@@ -115,29 +115,35 @@ def main(argv: list[str] | None = None) -> int:
 
     dataset = load_dataset("json", data_files=str(data_path), split="train")
 
-    config = DPOConfig(
-        output_dir=str(Path(arguments.out).with_name("dpo-run")),
-        beta=arguments.beta,
-        learning_rate=arguments.learning_rate,
-        num_train_epochs=arguments.epochs,
-        per_device_train_batch_size=arguments.batch_size,
-        gradient_accumulation_steps=arguments.grad_accum,
-        max_length=arguments.max_length,
-        max_prompt_length=arguments.max_prompt_length,
-        bf16=not arguments.load_4bit,
-        gradient_checkpointing=True,
-        logging_steps=1,
-        save_strategy="epoch" if not arguments.save_steps else "steps",
-        save_steps=arguments.save_steps or 500,
-        save_total_limit=3,
-        report_to=[],
-        seed=arguments.seed,
-        remove_unused_columns=False,
-    )
-    # rpo_alpha keeps the SFT likelihood in the objective, which matters at 166 pairs: a plain DPO
-    # on a set this small drifts formatting and contract behaviour.
-    if hasattr(config, "rpo_alpha"):
-        config.rpo_alpha = arguments.rpo_alpha
+    # TRL renames and removes DPO knobs between minor versions (1.x dropped max_prompt_length and
+    # rpo_alpha). Pass only what this installation defines, and say so rather than pretending the
+    # objective is what the flags claim.
+    wanted = {
+        "output_dir": str(Path(arguments.out).with_name("dpo-run")),
+        "beta": arguments.beta,
+        "learning_rate": arguments.learning_rate,
+        "num_train_epochs": arguments.epochs,
+        "per_device_train_batch_size": arguments.batch_size,
+        "gradient_accumulation_steps": arguments.grad_accum,
+        "max_length": arguments.max_length,
+        "max_prompt_length": arguments.max_prompt_length,
+        "rpo_alpha": arguments.rpo_alpha,
+        "bf16": not arguments.load_4bit,
+        "gradient_checkpointing": True,
+        "logging_steps": 1,
+        "save_strategy": "epoch" if not arguments.save_steps else "steps",
+        "save_steps": arguments.save_steps or 500,
+        "save_total_limit": 3,
+        "report_to": [],
+        "seed": arguments.seed,
+        "remove_unused_columns": False,
+    }
+    supported = set(DPOConfig.__dataclass_fields__)
+    config_kwargs = {key: value for key, value in wanted.items() if key in supported}
+    for key in ("max_prompt_length", "rpo_alpha"):
+        if key not in supported:
+            print(f"note: trl {__import__('trl').__version__} has no {key}; the run is plain DPO")
+    config = DPOConfig(**config_kwargs)
 
     trainer = DPOTrainer(
         model=model,
