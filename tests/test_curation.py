@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from partcraft.contract import extract_program
+from partcraft.executor import ExecutionResult
 from partcraft.curation import (
     MAX_TRUNCATION_RETRIES,
     AttemptRecord,
@@ -23,6 +24,7 @@ from partcraft.curation import (
     link_assembly,
 )
 from partcraft.evaluation import Case
+from partcraft.prompt_checks import Expectation, ExpectationResult
 from partcraft.specs import PartSpec
 from partcraft.teacher import TeacherResponse, TeacherTransportError, format_feedback
 
@@ -1338,3 +1340,55 @@ def test_a_living_hinge_request_carries_its_own_wall_floor():
 
     assert _wall_floor_for(hinge) == LIVING_HINGE_FLOOR_MM
     assert _wall_floor_for(plain) is None
+
+
+def test_a_reloaded_attempt_keeps_its_prompt_checks_usable():
+    """A resumed case reads its own attempts back from JSON.
+
+    Prompt checks survive that round trip as JSON objects, so anything that reloads a case must
+    rebuild them into the same type the live path produces. When it does not, the next attempt dies
+    with `'dict' object has no attribute 'status'` -- on the cases that got furthest, which is the
+    worst possible subset to lose.
+    """
+    from partcraft.curation import AttemptRecord
+
+    record = AttemptRecord(
+        attempt=1,
+        turn=1,
+        run_id="harness-attempt-1",
+        prompt="make a 40 mm plate",
+        feedback=None,
+        response="```python\nresult = None\n```",
+        program="result = None",
+        execution=ExecutionResult(
+            ok=True,
+            error=None,
+            measurement=None,
+            elapsed_s=0.1,
+            dfam=None,
+            stderr="",
+            stl_path=None,
+        ),
+        spec_check=None,
+        print_verdict=None,
+        usage={},
+        latency_s=0.0,
+        finish_reason="stop",
+        error=None,
+        created_at="2026-12-05T00:00:00Z",
+        metadata={},
+        prompt_checks=(
+            ExpectationResult(
+                expectation=Expectation(kind="longest_dimension", values_mm=(40.0,), source="40 mm"),
+                status="pass",
+                detail="ok",
+            ),
+        ),
+        archetype_checks=(),
+        refusal=None,
+    )
+
+    reloaded = AttemptRecord.from_dict(record.to_dict())
+
+    assert [check.status for check in reloaded.prompt_checks] == ["pass"]
+    assert reloaded.to_dict()["prompt_checks"] == record.to_dict()["prompt_checks"]

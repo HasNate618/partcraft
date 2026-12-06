@@ -41,6 +41,8 @@ from partcraft.evaluation import (
 from partcraft.executor import ExecutionResult
 from partcraft.pipeline import run_program, slice_existing_run
 from partcraft.prompt_checks import (
+    Expectation,
+    ExpectationResult,
     check_expectations,
     extract_expectations,
     revised_expectation,
@@ -188,7 +190,9 @@ class AttemptRecord:
             error=data.get("error"),
             created_at=data["created_at"],
             metadata=data.get("metadata") or {},
-            prompt_checks=tuple(data.get("prompt_checks") or ()),
+            prompt_checks=tuple(
+                _prompt_check_from_dict(check) for check in data.get("prompt_checks") or ()
+            ),
             archetype_checks=tuple(data.get("archetype_checks") or ()),
             refusal=data.get("refusal"),
         )
@@ -232,6 +236,19 @@ def _sha256_text(text: str) -> str:
 
 def _spec_hash(spec: PartSpec) -> str:
     return _sha256_text(json.dumps(spec.to_dict(), sort_keys=True))
+
+
+def _prompt_check_from_dict(data: dict) -> ExpectationResult:
+    """Rebuild one prompt check so a resumed case sees the same type a live attempt produced."""
+    return ExpectationResult(
+        expectation=Expectation(
+            kind=str(data.get("kind", "")),
+            values_mm=tuple(float(value) for value in data.get("values_mm") or ()),
+            source=str(data.get("source", "")),
+        ),
+        status=str(data.get("status", "")),
+        detail=str(data.get("detail", "")),
+    )
 
 
 def _spec_check_from_dict(data: dict | None) -> SpecCheck | None:
@@ -490,7 +507,7 @@ def _attempt_outcome(case: Case, record: AttemptRecord) -> str:
     return "success"
 
 
-def _append_attempt(path: Path, record: AttemptRecord) -> None:
+def append_attempt(path: Path, record: AttemptRecord) -> None:
     """Append one complete JSON line; the file is append-only evidence."""
     data = (json.dumps(record.to_dict(), sort_keys=True, allow_nan=False) + "\n").encode()
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
@@ -503,7 +520,7 @@ def _append_attempt(path: Path, record: AttemptRecord) -> None:
         os.close(descriptor)
 
 
-def _write_index(path: Path, payload: dict) -> None:
+def write_index(path: Path, payload: dict) -> None:
     """Replace the index atomically so no truncated JSON file can survive."""
     text = json.dumps(payload, indent=2, sort_keys=True, allow_nan=False) + "\n"
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -591,7 +608,7 @@ def _print_ready(verdict: dict | None) -> bool | None:
     return None
 
 
-def _index_payload(
+def index_payload(
     case: Case,
     *,
     attempts: Sequence[AttemptRecord],
@@ -695,7 +712,7 @@ def _wall_floor_for(case: Case) -> float | None:
     return LIVING_HINGE_FLOOR_MM if "living hinge" in text else None
 
 
-def _execute_attempt(
+def execute_attempt(
     case: Case,
     response: TeacherResponse,
     feedback: dict | None,
@@ -969,7 +986,7 @@ def curate_case(
                 status = "transport_error"
                 stop_reason = "teacher_error"
                 break
-            record = _execute_attempt(
+            record = execute_attempt(
                 case,
                 response,
                 next_feedback,
@@ -983,10 +1000,10 @@ def curate_case(
                 teacher_settings=teacher_settings,
             )
             attempts.append(record)
-            _append_attempt(attempts_path, record)
-            _write_index(
+            append_attempt(attempts_path, record)
+            write_index(
                 index_path,
-                _index_payload(
+                index_payload(
                     case,
                     attempts=attempts,
                     status="running",
@@ -1046,9 +1063,9 @@ def curate_case(
         complete = not interrupted and final_status != "transport_error"
         if interrupted:
             stop_reason = "interrupted"
-        _write_index(
+        write_index(
             index_path,
-            _index_payload(
+            index_payload(
                 case,
                 attempts=attempts,
                 status=final_status,
