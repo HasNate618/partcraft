@@ -62,10 +62,11 @@ checks rather than by a hand-written reference program.
   `scripts/audit_corpus.py` flags **12 of 647** rows with a rule that can prove the contradiction;
   `corpus-coherence.jsonl` lists them by `case_id` with the reason. The sampler is fixed (a spanning
   part may no longer undershoot its target), and a rebuilt bank at a fresh seed produces **0**
-  contradictions in 185 samples.
+  contradictions in 292 sampled prompts (171 template-voice and 121 reworded).
 * **One template voice.** Most prompts are rendered by one function, so they share sentence order
-  and vocabulary. A model trained on them can learn the template. A reworded subset exists in the
-  evaluation bank, not in this training set.
+  and vocabulary. A reworded subset exists in the evaluation bank, not in this training set; a model
+  trained here scored 48.0% execution on template-voice eval prompts and 52.9% on reworded ones, so
+  the template is not doing the work.
 * **Teacher-written programs.** The assistant turns were written by a stronger model and then
   verified; verification is strong (kernel + slicer + assertions) but it does not make them good
   engineering. A verified part can still be an ugly one.
