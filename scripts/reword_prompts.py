@@ -13,7 +13,7 @@ import json
 import sys
 import urllib.request
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from partcraft.reword import check
@@ -29,6 +29,8 @@ Rules, all of them strict:
 - Do not make the request easier, more specific, or more feasible. If it contradicts itself, keep
   the contradiction.
 - Vary sentence order and phrasing. Sound like a person typing a request, not a specification sheet.
+- If the request names a constraint or mechanism, keep its words: no supports, food contact,
+  prints in place, must come apart, zip-tied, nut traps, flush, clearance, tolerance.
 - No code, no explanations, no lists of rules.
 
 Reply with a JSON array of exactly {count} strings and nothing else.\
@@ -123,29 +125,42 @@ def main(argv: list[str] | None = None) -> int:
         rows = rows[: args.limit]
     prompts = [str(row.get(args.field) or "") for row in rows]
 
-    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        results = list(pool.map(lambda prompt: reword_one(args, prompt), prompts))
-
+    # Written as they arrive: a long batch that only touches disk at the end loses everything to
+    # one hung call, and a half-finished bank is still usable.
     out_rows: list[dict] = []
     rejected: Counter = Counter()
-    for row, (accepted, reasons) in zip(rows, results, strict=True):
-        rejected.update(reasons)
-        for index, rewrite in enumerate(accepted):
-            variant = dict(row)
-            variant[args.field] = rewrite
-            identity = row.get("case_id") or row.get("id") or row.get("request_id") or ""
-            if identity:
-                variant["case_id"] = f"{identity}-rw{index + 1}"
-            variant["reworded"] = True
-            variant["original_prompt"] = row.get(args.field)
-            out_rows.append(variant)
-
     args.target.parent.mkdir(parents=True, exist_ok=True)
-    args.target.write_text("".join(json.dumps(row) + "\n" for row in out_rows))
+    done = 0
+    with args.target.open("w") as sink, ThreadPoolExecutor(
+        max_workers=max(1, args.workers)
+    ) as pool:
+        futures = {
+            pool.submit(reword_one, args, prompt): row
+            for prompt, row in zip(prompts, rows, strict=True)
+        }
+        for future in as_completed(futures):
+            row = futures[future]
+            accepted, reasons = future.result()
+            done += 1
+            rejected.update(reasons)
+            for index, rewrite in enumerate(accepted):
+                variant = dict(row)
+                variant[args.field] = rewrite
+                identity = row.get("case_id") or row.get("id") or row.get("request_id") or ""
+                if identity:
+                    variant["case_id"] = f"{identity}-rw{index + 1}"
+                variant["reworded"] = True
+                variant["original_prompt"] = row.get(args.field)
+                out_rows.append(variant)
+                sink.write(json.dumps(variant) + "\n")
+                sink.flush()
+            if done % 10 == 0:
+                print(f"{done}/{len(prompts)} rows, {len(out_rows)} rewrites kept", flush=True)
+    print(f"{len(prompts)} rows, {len(out_rows)} rewrites kept", flush=True)
     summary = {
         "source": str(args.source),
         "rows": len(rows),
-        "with_any_rewrite": sum(1 for accepted, _ in results if accepted),
+        "with_any_rewrite": len({row.get("case_id") for row in out_rows}),
         "emitted": len(out_rows),
         "rejections": dict(rejected.most_common()),
     }
