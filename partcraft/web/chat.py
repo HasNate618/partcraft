@@ -23,7 +23,82 @@ from partcraft.web.runs import ModelClient, RunManager
 
 # One initial build plus one repair. Each of those may itself retry inside the executor.
 MAX_TOOL_CALLS = 2
+# A refusal does not build anything, so it must not spend the build budget -- but it must not loop
+# forever either. Rounds are capped a little above the build budget.
+MAX_ROUNDS = MAX_TOOL_CALLS + 3
 MAX_TRACEBACK_CHARS = 1200
+
+# A greeting is not a part request. This gate never extracts a dimension; it only decides whether
+# the user has asked for anything to be built, so "hi" cannot become an invented bracket.
+PART_NOUNS = (
+    "adapter",
+    "arm",
+    "base",
+    "block",
+    "bolt",
+    "bottle",
+    "boss",
+    "box",
+    "brace",
+    "bracket",
+    "bushing",
+    "cap",
+    "case",
+    "channel",
+    "clamp",
+    "clip",
+    "collar",
+    "cone",
+    "connector",
+    "cover",
+    "cube",
+    "cup",
+    "cylinder",
+    "disc",
+    "duct",
+    "enclosure",
+    "fixture",
+    "flange",
+    "frame",
+    "gasket",
+    "gear",
+    "hinge",
+    "holder",
+    "housing",
+    "hub",
+    "insert",
+    "jig",
+    "knob",
+    "leg",
+    "lid",
+    "mount",
+    "nut",
+    "panel",
+    "part",
+    "pin",
+    "plate",
+    "post",
+    "pulley",
+    "rail",
+    "ring",
+    "rod",
+    "screw",
+    "sheet",
+    "shim",
+    "sleeve",
+    "spacer",
+    "sphere",
+    "stand",
+    "strap",
+    "tab",
+    "tray",
+    "tube",
+    "wall",
+    "washer",
+)
+PART_REQUEST = re.compile(
+    r"\d|\b(?:" + "|".join(PART_NOUNS) + r")(?:s|es)?\b", re.IGNORECASE
+)
 
 # A fence is only code if it actually looks like CadQuery; a dimensions table is not a build.
 CAD_FENCE = re.compile(
@@ -83,6 +158,18 @@ def _parse_arguments(raw: Any) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def looks_like_part_request(messages: list[dict[str, str]]) -> bool:
+    """Whether the latest user turn asks for something to be built.
+
+    A number or a part noun is enough. This is a gate, not a parser: nothing is extracted from
+    the text, and no dimension is asserted against the model.
+    """
+    for message in reversed(messages):
+        if message.get("role") == "user":
+            return bool(PART_REQUEST.search(message.get("content") or ""))
+    return False
+
+
 def _plan_tool(
     name: str,
     arguments: dict[str, Any],
@@ -92,6 +179,11 @@ def _plan_tool(
     """Return (messages to build from, program to revise, immediate tool error)."""
     build_messages = [dict(message) for message in messages]
     if name == "build_part":
+        if not looks_like_part_request(messages):
+            return None, None, _tool_error(
+                "not_a_request",
+                "the user has not asked for a part yet; reply in prose and ask what to build",
+            )
         notes = arguments.get("notes")
         if isinstance(notes, str) and notes.strip():
             build_messages.append(
@@ -194,10 +286,14 @@ def run_turn(
     ]
     current_program = manager.current_program(parent_run_id)
     last_run_id = parent_run_id
+    turn_parent = parent_run_id
     tool_calls_used = 0
     corrected = False
+    rounds = 0
+    last_visible = ""
 
-    while True:
+    while rounds < MAX_ROUNDS:
+        rounds += 1
         parts: list[str] = []
         final: dict[str, Any] = {}
         emitted = 0
@@ -218,6 +314,7 @@ def run_turn(
 
         content = final.get("content") or "".join(parts)
         visible = _visible_part(content).strip()
+        last_visible = visible or last_visible
         calls = final.get("tool_calls") or parse_tool_calls(content)
 
         if not calls:
@@ -238,7 +335,6 @@ def run_turn(
             return
 
         calls = calls[: max_tool_calls - tool_calls_used]
-        tool_calls_used += len(calls)
         for call in calls:
             name = call.get("name") or ""
             arguments = _parse_arguments(call.get("arguments"))
@@ -259,15 +355,17 @@ def run_turn(
 
             label = "Editing the part" if previous else "Building the part"
             yield {"stage": "stage", "message": label}
-            run_id = manager.start(build_messages, parent_run_id)
+            tool_calls_used += 1
+            run_id = manager.start(build_messages, turn_parent)
             yield {"stage": "run", "run_id": run_id}
             outcome = manager.run_now(
                 run_id=run_id,
                 messages=build_messages,
-                parent_run_id=parent_run_id,
+                parent_run_id=turn_parent,
                 previous_program=previous,
             )
             last_run_id = run_id
+            turn_parent = run_id
             result = _tool_result(outcome)
             if result.get("ok"):
                 current_program = outcome.get("program") or current_program
@@ -280,6 +378,12 @@ def run_turn(
                 }
             )
             yield {"stage": "tool", "message": _describe(result), "run_id": run_id}
+
+    yield {
+        "stage": "done",
+        "message": last_visible or "Stopping after several attempts without a usable part.",
+        "run_id": last_run_id,
+    }
 
 
 def sse_events(**kwargs: Any) -> Iterator[str]:

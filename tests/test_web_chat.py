@@ -7,13 +7,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from partcraft.web.app import create_app
-from partcraft.web.chat import looks_like_code, parse_tool_calls
+from partcraft.web.chat import (
+    looks_like_code,
+    looks_like_part_request,
+    parse_tool_calls,
+)
 from partcraft.web.model import ModelError
 
 GOOD = "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(20, 20, 20)\n```"
 BAD_API = "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').notARealMethod()\n```"
 TALLER = "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(20, 20, 40)\n```"
 SMALL_BOX = "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(1, 1, 1)\n```"
+# No fence at all: a contract violation, which the executor does not retry on its own.
+NO_CONTRACT = "import cadquery as cq\nresult = cq.Workplane('XY').box(1, 1, 1)"
 
 
 class ChatModel:
@@ -337,3 +343,66 @@ def test_repair_passes_the_failed_program_back(program, tmp_path):
     with build_client(tmp_path, model) as client:
         chat(client, [{"role": "user", "content": "make a cube"}])
     assert model.generate_calls[1]["program"] == program
+
+
+def test_greeting_with_a_tool_call_does_not_build(tmp_path):
+    model = ChatModel(
+        [
+            {"content": "Hello! ", "tool_calls": [tool_call("build_part")]},
+            {"content": "What would you like to build?"},
+        ],
+        programs=[GOOD],
+    )
+    with build_client(tmp_path, model) as client:
+        events = chat(client, [{"role": "user", "content": "hi"}])
+        assert "run" not in stages(events)
+        assert done(events)["message"] == "What would you like to build?"
+        assert client.get("/api/runs").json()["runs"] == []
+    refusal = model.chat_calls[1]["messages"][-1]["content"]
+    assert "not_a_request" in refusal
+    assert model.generate_calls == []
+
+
+def test_build_part_is_allowed_once_the_user_names_a_part(tmp_path):
+    model = ChatModel(
+        [{"content": "", "tool_calls": [tool_call("build_part")]}, {"content": "Built."}],
+        programs=[GOOD],
+    )
+    with build_client(tmp_path, model) as client:
+        events = chat(client, [{"role": "user", "content": "a bracket please"}])
+        assert "run" in stages(events)
+
+
+def test_repair_run_is_parented_to_the_failed_run(tmp_path):
+    model = ChatModel(
+        [
+            {"content": "", "tool_calls": [tool_call("build_part")]},
+            {"content": "", "tool_calls": [tool_call("edit_part", {"instruction": "fix it"})]},
+            {"content": "Fixed."},
+        ],
+        programs=[NO_CONTRACT, GOOD],
+    )
+    with build_client(tmp_path, model) as client:
+        events = chat(client, [{"role": "user", "content": "make a 20 mm cube"}])
+        run_ids = [event["run_id"] for event in events if event["stage"] == "run"]
+        assert len(run_ids) == 2
+        failed, repaired = run_ids
+        assert wait_for_completion(client, failed)["status"] == "failed"
+        payload = wait_for_completion(client, repaired)
+        assert payload["receipt"]["metadata"]["parent_run_id"] == failed
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("hi", False),
+        ("hello there!", False),
+        ("what can you do?", False),
+        ("make me a box", True),
+        ("a bracket", True),
+        ("40 mm wide", True),
+        ("can you make a few brackets?", True),
+    ],
+)
+def test_part_request_gate(text, expected):
+    assert looks_like_part_request([{"role": "user", "content": text}]) is expected
