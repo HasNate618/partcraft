@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from partcraft.compare import (
     CaseVerdict,
@@ -123,6 +124,17 @@ def test_the_gallery_labels_a_case_by_the_judges_verdicts():
     assert outcome_of(ran, failed) == "regressed"
     assert outcome_of(ran, ran) == "both_pass"
     assert outcome_of(failed, failed) == "both_fail"
+
+
+def test_the_gallery_renders_a_stored_program(tmp_path):
+    """The stored program is a bare program, not a model reply; it still has to render."""
+    from scripts.build_arm_gallery import _render
+
+    program = Path("tests/fixtures/good/plate_two_holes.py").read_text()
+    svg, note = _render(program, tmp_path / "plate.svg")
+    assert note == ""
+    assert "<svg" in svg
+    assert len(svg) > 1000
 
 
 def test_the_gallery_renders_a_failure_as_the_reason_it_failed(tmp_path):

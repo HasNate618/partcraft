@@ -59,8 +59,14 @@ def _render(program: str, path: Path) -> tuple[str, str]:
     """Execute and render one program; return (svg markup, note)."""
     from partcraft.executor import execute
 
+    # The recorded program is already the extracted body of the one fenced block, so it must not be
+    # re-parsed as a model reply -- doing so rejected every stored program as "prose outside it".
     result = execute(
-        program, timeout_s=120, export_stl=True, render_path=path, model_output=True
+        program,
+        timeout_s=120,
+        export_stl=False,
+        render_path=path,
+        model_output=False,
     )
     if result.ok and path.is_file():
         return path.read_text(), ""
