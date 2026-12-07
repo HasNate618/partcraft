@@ -290,6 +290,18 @@ class Comparison:
         }
 
 
+def end_to_end(verdicts: dict[str, CaseVerdict], field_name: str) -> tuple[int, int, int]:
+    """(passed, scored, unscored) for one end-to-end metric.
+
+    One definition, used by both the summary table and the paired statistics. Two definitions is
+    how the same benchmark reported 34.0% in a table and 37.7% in the comparison underneath it.
+    """
+    scored = _end_to_end(verdicts, field_name)
+    passed = sum(1 for value in scored.values() if value is True)
+    available = sum(1 for value in scored.values() if value is not None)
+    return passed, available, len(scored) - available
+
+
 def _end_to_end(
     verdicts: dict[str, CaseVerdict], field_name: str
 ) -> dict[str, bool | None]:

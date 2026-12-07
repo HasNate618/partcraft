@@ -28,6 +28,7 @@ from partcraft.compare import (
     CaseVerdict,
     Comparison,
     compare,
+    end_to_end,
     failure_breakdown,
     rate,
     verdicts_for,
@@ -53,7 +54,7 @@ def metrics_of(verdicts: dict[str, CaseVerdict]) -> dict[str, float | None]:
 def ladder_lines(arms: dict[str, dict[str, CaseVerdict]], baseline: str, cases) -> list[str]:
     """The summary table: one row per arm, unconditional and conditional rates side by side."""
     lines = [
-        "| arm | executes | geometry (all cases) | print-ready (all cases) | n |",
+        "| arm | executes | geometry (scored cases) | print-ready (scored cases) | unscored |",
         "| --- | --- | --- | --- | --- |",
     ]
     ordered = [baseline] + sorted(name for name in arms if name != baseline)
@@ -61,13 +62,14 @@ def ladder_lines(arms: dict[str, dict[str, CaseVerdict]], baseline: str, cases) 
         verdicts = arms[name]
         total = len(verdicts)
         executed = sum(1 for verdict in verdicts.values() if verdict.exec_ok)
-        geometry = sum(1 for verdict in verdicts.values() if verdict.geometry_pass)
-        printable = sum(1 for verdict in verdicts.values() if verdict.print_ready)
+        geometry, geometry_n, _ = end_to_end(verdicts, "geometry_pass")
+        printable, printable_n, unscored = end_to_end(verdicts, "print_ready")
         lines.append(
             f"| {name}{' (baseline)' if name == baseline else ''} "
             f"| {executed / total:.1%} ({executed}/{total}) "
-            f"| {geometry / total:.1%} ({geometry}/{total}) "
-            f"| {printable / total:.1%} ({printable}/{total}) | {total} |"
+            f"| {geometry / geometry_n:.1%} ({geometry}/{geometry_n}) "
+            f"| {printable / printable_n:.1%} ({printable}/{printable_n}) "
+            f"| {unscored} |"
         )
     return lines
 

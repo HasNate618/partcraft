@@ -48,3 +48,24 @@ def test_an_arm_that_answered_the_whole_bank_is_in_the_ladder(tmp_path):
         _answered(tmp_path / "arm" / "runs", case.case_id)
 
     assert covers_whole_bank(tmp_path, "arm", cases) is True
+
+
+def test_the_summary_table_and_the_statistics_share_one_denominator():
+    """The same benchmark reported 34.0% in a table and 37.7% in the comparison beneath it.
+
+    The table divided by every case, the paired rows dropped cases with nothing to check. One
+    definition now serves both: a program that never ran is a failure, a case with no checks is
+    unscored and counted separately.
+    """
+    from partcraft.compare import CaseVerdict, end_to_end
+
+    verdicts = {
+        "ran_and_passed": CaseVerdict("a", 1, True, spec_pass=True),
+        "ran_but_wrong": CaseVerdict("b", 1, True, spec_pass=False),
+        "ran_nothing_to_check": CaseVerdict("c", 1, True, spec_pass=None, checks_pass=None),
+        "never_ran": CaseVerdict("d", 1, False, spec_pass=None, checks_pass=None),
+    }
+
+    passed, scored, unscored = end_to_end(verdicts, "geometry_pass")
+
+    assert (passed, scored, unscored) == (1, 3, 1)
