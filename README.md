@@ -4,11 +4,30 @@ Generate and validate 3D-printable parts with AI. PartCraft is a deterministic h
 generated CadQuery programs: the model writes editable CAD, while the kernel and slicer decide
 whether its output is a valid solid and printable.
 
-The current milestone is the CPU-only harness. **Phase 0 is complete:** 20 checked-in parts
-execute, measure, render, and slice print-ready; bad and unprintable fixtures are rejected;
-receipts and evidence tables are reproducible. See [`results/summary.md`](results/summary.md).
-No LLM-generated results are included in the checked-in phase-0 evidence — these are harness
-self-tests, not model results.
+## Result, in one paragraph
+
+A 4B model fine-tuned on 647 judged CAD transcripts goes from **6.0% to 62.1%** of requests producing
+a program the kernel accepts, and from **4.2% to 37.7%** producing a part that also passes the
+request's own geometry checks. Paired on a frozen 235-case bank: 135 wins, 3 losses, exact McNemar
+p < 1e-35. The retry loop on its own changes nothing (6.0% → 6.8%, p = 0.83) — the loop is only worth
+what the model can do with it. A preference-tuning stage on 166 pairs then moved nothing measurable
+(execution −1.2 points, end-to-end geometry +1.3, all inside the interval).
+
+The interesting part of this repository is not the delta. It is that four separate wiring defects
+were found *after* the deltas had been written down — a temperature that was recorded but never sent,
+a repair loop that stopped before repairing anything but a crash, unscored cases counted as failures,
+and a refusal scored as a contract violation. Each is documented with the number it changed
+([`docs/design.md` §8.28](docs/design.md), [`docs/research/finetune-run-1.md`](docs/research/finetune-run-1.md)).
+A deterministic judge removes disagreement about what the answer is, not about whether the pipeline
+measured it.
+
+Model card: [`MODEL_CARD.md`](MODEL_CARD.md). Dataset card: [`DATASET_CARD.md`](DATASET_CARD.md).
+
+## The harness
+
+Phase 0 is complete: 20 checked-in parts execute, measure, render, and slice print-ready; bad and
+unprintable fixtures are rejected; receipts and evidence tables are reproducible. See
+[`results/summary.md`](results/summary.md).
 
 See [`docs/design.md`](docs/design.md) for the full design and
 [`docs/plan-phase0.md`](docs/plan-phase0.md) for the implementation plan.
