@@ -89,7 +89,17 @@ def main(argv: list[str] | None = None) -> int:
     tokenizer = AutoTokenizer.from_pretrained(arguments.base, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
-    load = {"torch_dtype": torch.bfloat16, "trust_remote_code": True}
+    # transformers renamed torch_dtype to dtype in 5.x and still warns on the old name.
+    import inspect
+
+    from transformers import PreTrainedModel
+
+    dtype_key = (
+        "dtype"
+        if "dtype" in inspect.signature(PreTrainedModel.from_pretrained).parameters
+        else "torch_dtype"
+    )
+    load = {dtype_key: torch.bfloat16, "trust_remote_code": True}
     if arguments.load_4bit:
         from transformers import BitsAndBytesConfig
 
@@ -102,7 +112,19 @@ def main(argv: list[str] | None = None) -> int:
         load["device_map"] = "cuda:0"
     model = AutoModelForCausalLM.from_pretrained(arguments.base, **load)
     if arguments.load_4bit:
-        model = prepare_model_for_kbit_training(model, use_reentrant=True)
+        # peft renamed and reshaped this between releases: use_reentrant became
+        # gradient_checkpointing_kwargs, and 4-bit models now enable checkpointing themselves.
+        kbit = inspect.signature(prepare_model_for_kbit_training).parameters
+        if "use_reentrant" in kbit:
+            model = prepare_model_for_kbit_training(model, use_reentrant=True)
+        elif "gradient_checkpointing_kwargs" in kbit:
+            model = prepare_model_for_kbit_training(
+                model,
+                use_gradient_checkpointing=True,
+                gradient_checkpointing_kwargs={"use_reentrant": True},
+            )
+        else:
+            model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
     model = get_peft_model(
         model,
         LoraConfig(
@@ -114,7 +136,11 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     # After get_peft_model: peft re-wraps the model and discards a flag set before it.
-    model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": True})
+    enable = model.gradient_checkpointing_enable
+    if "gradient_checkpointing_kwargs" in inspect.signature(enable).parameters:
+        enable(gradient_checkpointing_kwargs={"use_reentrant": True})
+    else:
+        enable()
     model.config.use_cache = False
 
     rows = [pair.to_row() for pair in pairs]
