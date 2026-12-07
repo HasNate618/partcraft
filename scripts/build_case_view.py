@@ -168,7 +168,9 @@ pre {{ background: #0b0e13; padding: .75rem; border-radius: 6px; overflow: auto;
 <div class="controls">
 <input type="search" id="q" placeholder="search prompts and slots">
 {"".join(f'<button data-filter="split:{s}" aria-pressed="false">{s}</button>' for s in splits)}
-{"".join(f'<button data-filter="tier:{t}" aria-pressed="false">tier {t}</button>' for t in (1, 2, 3))}
+{"".join(
+    f'<button data-filter="tier:{t}" aria-pressed="false">tier {t}</button>' for t in (1, 2, 3)
+)}
 <button data-filter="asserted" aria-pressed="false">asserted only</button>
 <button data-filter="all" aria-pressed="true">all</button>
 </div>
