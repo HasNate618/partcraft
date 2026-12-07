@@ -5,8 +5,8 @@ the slots it was composed from, the dimensions it asserts, the checks that will 
 answer -- so a reader can tell a model failure from a case that asked for something incoherent.
 
 Requests are machine-composed from slots (`partcraft.prompting.render_request`), which is why they
-read oddly: "a hook that holds a 350 mm spanner ... It should use a compliant clip". That sentence is
-an object, an action, a target, a mechanism and a constraint stapled together, not a person
+read oddly: "a hook that holds a 350 mm spanner ... It should use a compliant clip". That sentence
+is an object, an action, a target, a mechanism and a constraint stapled together, not a person
 speaking. Seeing the slots makes the oddness legible instead of mysterious.
 """
 
@@ -65,16 +65,24 @@ def card(row: dict, accepted: str | None) -> str:
     )
     assert_html = ""
     if spec:
-        sizes = ", ".join(
-            f"{name}={value}" for name, value in spec.items() if name in
-            ("length_mm", "width_mm", "height_mm", "thickness_mm", "hole_count",
-             "hole_diameter_mm", "wall_mm", "longest_mm")
+        shown = {
+            "length_mm",
+            "width_mm",
+            "height_mm",
+            "thickness_mm",
+            "hole_count",
+            "hole_diameter_mm",
+            "wall_mm",
+            "longest_mm",
+        }
+        sizes = ", ".join(f"{n}={v}" for n, v in spec.items() if n in shown)
+        assert_html = (
+            f'<div class="asserted">asserted: {html.escape(sizes or str(spec)[:200])}</div>'
         )
-        assert_html = f'<div class="asserted">asserted: {html.escape(sizes or str(spec)[:200])}</div>'
     program = ""
     if accepted:
         program = (
-            '<details><summary>accepted program</summary><pre>'
+            "<details><summary>accepted program</summary><pre>"
             f"{html.escape(accepted[:3000])}</pre></details>"
         )
     return (
@@ -84,7 +92,7 @@ def card(row: dict, accepted: str | None) -> str:
         f'<header><span class="tag">{html.escape(row["split"])}</span>'
         f'<span class="tag">tier {row["tier"]}</span>'
         f'<span class="tag">{html.escape(str(row.get("family")))}</span>'
-        f'<code>{html.escape(row["case_id"])}</code></header>'
+        f"<code>{html.escape(row['case_id'])}</code></header>"
         f'<p class="prompt">{html.escape(row.get("prompt") or "")}</p>'
         f'<div class="slots">{slot_html}</div>{assert_html}{program}</article>'
     )
@@ -106,7 +114,10 @@ def build(cases_paths: list[Path], out: Path) -> int:
             rows.append(row)
 
     accepted: dict[str, str] = {}
-    for candidate in (Path("data/sft/corpus-vault.jsonl"), Path("data/manifests/corpus-vault.jsonl")):
+    for candidate in (
+        Path("data/sft/corpus-vault.jsonl"),
+        Path("data/manifests/corpus-vault.jsonl"),
+    ):
         if not candidate.is_file():
             continue
         for line in candidate.read_text().splitlines():
@@ -124,7 +135,6 @@ def build(cases_paths: list[Path], out: Path) -> int:
 
     cards = [card(row, accepted.get(row["case_id"])) for row in rows]
     splits = sorted({row["split"] for row in rows})
-    families = sorted({str(row.get("family")) for row in rows})
     document = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>PartCraft case bank</title>
 <style>
