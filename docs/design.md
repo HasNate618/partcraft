@@ -65,7 +65,9 @@ The user experience is one freeform chat and one artifact.
    **part of the fine-tune**, not a system prompt alone: the model learns what is worth asking
    for each kind of request, from transcripts that begin underspecified.
 2. **Generation.** A LoRA-tuned `Qwen3.5-4B` receives that conversation and emits exactly one
-   CadQuery Python program.
+   CadQuery Python program. The chat model asks for it by calling `build_part` (or `edit_part`
+   for a change); the harness owns the call and the retry, so a greeting is never a build and a
+   code block in a chat reply is never executed (§8.7).
 3. **Execution, measurement, retry on kernel failure.** The program runs in a sandboxed
    subprocess under OpenCascade. The harness records validity, solid count, bounding box,
    volume, face/edge counts, and analytic cylinder radii/axes/centres — as JSON, not prose.
@@ -859,13 +861,20 @@ Run before committing any remaining budget:
 5. **GRPO smoke** (optional, labelled toy): `num_generations=2`, 3 steps with the real CadQuery
    reward. Expect ~300 s/step; this documents the infeasibility claim rather than producing a model.
 
-### 8.7 Deferred: agentic tool use
+### 8.7 Deferred: model-driven kernel tools
 
-A version where the model calls `execute`/`render`/`measure` itself is deliberately out of scope.
-It needs multi-turn traces, tool-schema formatting, and credit assignment across turns, and small
-models are measurably poor at it. In v1 the harness owns the loop and the model is a pure code
-generator. Tool-calling is preserved as a **regression test** (20–30 prompts before and after
-SFT), reported as a delta either way.
+A version where the model calls `execute`/`render`/`measure` itself is still out of scope. It needs
+multi-turn traces, tool-schema formatting, and credit assignment across turns, and small models are
+measurably poor at it. In v1 the harness owns the kernel loop and the model never sees more than a
+typed result packet. Tool-calling on those primitives is preserved as a **regression test** (20–30
+prompts before and after SFT), reported as a delta either way.
+
+**What the runtime does expose** (`partcraft/web/chat.py`): two conversation tools, `build_part`
+and `edit_part`. They carry intent and prose, not kernel operations. The harness turns each call
+into one CadQuery generation, one sandboxed execution, and one structured result -- passing the
+model its own program back on a failure so the retry repairs instead of restarting. A reply that
+contains CadQuery code is treated as a protocol violation and is never executed, which is what
+keeps a greeting from becoming a build.
 
 ### 8.8 Print judge and beginner surface
 

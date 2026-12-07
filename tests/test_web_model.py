@@ -257,3 +257,163 @@ def test_transport_failure_is_model_unavailable():
     with pytest.raises(ModelError) as caught:
         client.generate([{"role": "user", "content": "make a part"}])
     assert caught.value.code == "model_unavailable"
+
+
+def test_generate_with_program_puts_it_in_an_assistant_turn():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "```python\nresult = 1\n```"}}]},
+        )
+
+    client = _client(handler)
+    client.generate(
+        [{"role": "user", "content": "make it taller"}],
+        program="```python\nresult = 0\n```",
+    )
+
+    payload = json.loads(requests[0].content)
+    assert payload["messages"] == [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": "make it taller"},
+        {"role": "assistant", "content": "```python\nresult = 0\n```"},
+        {
+            "role": "user",
+            "content": (
+                "Revise the program above to satisfy the latest request and return "
+                "exactly one fenced python code block."
+            ),
+        },
+    ]
+
+
+def test_generate_puts_program_before_feedback():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "```python\nresult = 1\n```"}}]},
+        )
+
+    client = _client(handler)
+    client.generate(
+        [{"role": "user", "content": "make a cube"}],
+        feedback={"code": "api_hallucination", "message": "nope", "stage": "execute"},
+        program="result = 0",
+    )
+
+    roles = [message["role"] for message in json.loads(requests[0].content)["messages"]]
+    assert roles == ["system", "user", "assistant", "user", "user"]
+
+
+def test_chat_stream_assembles_native_tool_calls():
+    chunks = [
+        {"choices": [{"delta": {"content": "Hang on. "}}]},
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [
+                            {
+                                "index": 0,
+                                "id": "call_1",
+                                "function": {"name": "build_part", "arguments": '{"no'},
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {
+            "choices": [
+                {
+                    "delta": {
+                        "tool_calls": [{"index": 0, "function": {"arguments": 'tes": "40 mm"}'}}]
+                    }
+                }
+            ]
+        },
+    ]
+    body = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            200, text=body, headers={"Content-Type": "text/event-stream"}
+        )
+
+    client = _client(handler)
+    events = list(client.chat_stream([{"role": "user", "content": "hi"}], tools=[{"x": 1}]))
+
+    assert events[0] == {"type": "delta", "content": "Hang on. "}
+    assert events[-1] == {
+        "type": "final",
+        "content": "Hang on. ",
+        "tool_calls": [
+            {"id": "call_1", "name": "build_part", "arguments": '{"notes": "40 mm"}'}
+        ],
+    }
+    payload = json.loads(requests[0].content)
+    assert payload["tools"] == [{"x": 1}]
+    assert payload["tool_choice"] == "auto"
+    assert payload["messages"] == [{"role": "user", "content": "hi"}]
+
+
+def test_chat_stream_reads_tool_calls_from_plain_json():
+    client = _client(
+        lambda request: httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": "",
+                            "tool_calls": [
+                                {
+                                    "id": "call_9",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "edit_part",
+                                        "arguments": '{"instruction": "taller"}',
+                                    },
+                                }
+                            ],
+                        }
+                    }
+                ]
+            },
+        )
+    )
+
+    events = list(client.chat_stream([{"role": "user", "content": "taller"}]))
+    assert events == [
+        {
+            "type": "final",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "call_9",
+                    "name": "edit_part",
+                    "arguments": '{"instruction": "taller"}',
+                }
+            ],
+        }
+    ]
+
+
+def test_chat_stream_rejects_an_empty_turn():
+    body = 'data: {"choices":[{"delta":{}}]}\n\ndata: [DONE]\n\n'
+    client = _client(
+        lambda request: httpx.Response(
+            200, text=body, headers={"Content-Type": "text/event-stream"}
+        )
+    )
+    with pytest.raises(ModelError) as caught:
+        list(client.chat_stream([{"role": "user", "content": "hi"}]))
+    assert caught.value.code == "model_empty_response"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import threading
 import time
@@ -29,7 +30,12 @@ ACTIVE_STATUSES = frozenset({"queued", "generating", "executing", "retrying", "s
 class ModelClient(Protocol):
     def health(self) -> bool: ...
 
-    def generate(self, messages: list[dict[str, str]], feedback: dict | None = None) -> str: ...
+    def generate(
+        self,
+        messages: list[dict[str, str]],
+        feedback: dict | None = None,
+        program: str | None = None,
+    ) -> str: ...
 
 
 class RunManager:
@@ -57,6 +63,14 @@ class RunManager:
     def _set_status(self, run_id: str, status: str) -> None:
         with self._lock:
             self._status[run_id] = status
+
+    @staticmethod
+    def _accepts_program(func: object) -> bool:
+        try:
+            parameters = inspect.signature(func).parameters
+        except (TypeError, ValueError):
+            return False
+        return "program" in parameters
 
     def _get_status(self, run_id: str) -> str | None:
         with self._lock:
@@ -157,20 +171,13 @@ class RunManager:
         finally:
             temporary.unlink(missing_ok=True)
 
-    def create(
-        self,
-        *,
-        messages: list[dict[str, str]],
-        parent_run_id: str | None,
-        slice_part: bool,
-    ) -> str:
+    def _register(self, messages: list[dict[str, str]], parent_run_id: str | None) -> str:
         run_id = uuid.uuid4().hex
-        created_at = datetime.now(UTC).isoformat()
         metadata = {
             "title": self._title(messages),
             "prompt": self._prompt(messages),
             "parent_run_id": parent_run_id,
-            "created_at": created_at,
+            "created_at": datetime.now(UTC).isoformat(),
             "messages": messages,
         }
         with self._lock:
@@ -184,6 +191,16 @@ class RunManager:
                 name=f"partcraft-name-{run_id[:8]}",
                 daemon=True,
             ).start()
+        return run_id
+
+    def create(
+        self,
+        *,
+        messages: list[dict[str, str]],
+        parent_run_id: str | None,
+        slice_part: bool,
+    ) -> str:
+        run_id = self._register(messages, parent_run_id)
         self._executor.submit(
             self._run,
             run_id=run_id,
@@ -192,6 +209,61 @@ class RunManager:
             slice_part=slice_part,
         )
         return run_id
+
+    def start(self, messages: list[dict[str, str]], parent_run_id: str | None) -> str:
+        """Register a run and return its id, without starting it."""
+        return self._register(messages, parent_run_id)
+
+    def run_now(
+        self,
+        *,
+        run_id: str,
+        messages: list[dict[str, str]],
+        parent_run_id: str | None,
+        previous_program: str | None = None,
+        slice_part: bool = False,
+    ) -> dict:
+        """Run a registered run to completion in the calling thread."""
+        return self._run_sync(
+            run_id=run_id,
+            messages=messages,
+            parent_run_id=parent_run_id,
+            slice_part=slice_part,
+            previous_program=previous_program,
+        )
+
+    def build_now(
+        self,
+        *,
+        messages: list[dict[str, str]],
+        parent_run_id: str | None,
+        previous_program: str | None = None,
+        slice_part: bool = False,
+    ) -> dict:
+        """Register and run one build to completion, for the chat tool loop."""
+        run_id = self.start(messages, parent_run_id)
+        return self.run_now(
+            run_id=run_id,
+            messages=messages,
+            parent_run_id=parent_run_id,
+            previous_program=previous_program,
+            slice_part=slice_part,
+        )
+
+    def current_program(self, run_id: str | None) -> str | None:
+        """Return the last program a run generated, for chat-driven edits."""
+        if not run_id:
+            return None
+        try:
+            receipt = self._load_valid_receipt(run_id)
+        except (KeyError, ValueError, OSError):
+            return None
+        transcripts = receipt.get("attempt_transcripts")
+        if not isinstance(transcripts, list) or not transcripts:
+            return None
+        last = transcripts[-1]
+        program = last.get("program") if isinstance(last, dict) else None
+        return program if isinstance(program, str) and program.strip() else None
 
     def _save_failure(
         self,
@@ -239,8 +311,30 @@ class RunManager:
         parent_run_id: str | None,
         slice_part: bool,
     ) -> None:
+        self._run_sync(
+            run_id=run_id,
+            messages=messages,
+            parent_run_id=parent_run_id,
+            slice_part=slice_part,
+        )
+
+    def _run_sync(
+        self,
+        *,
+        run_id: str,
+        messages: list[dict[str, str]],
+        parent_run_id: str | None,
+        slice_part: bool,
+        previous_program: str | None = None,
+    ) -> dict:
+        """Generate, execute, and persist one run.
+
+        Returns the outcome so the chat tool loop can hand the model its own program and the
+        exact kernel error. ``previous_program`` is the program a repair or edit starts from.
+        """
         prompt = self._prompt(messages)
         attempt = 0
+        last_program = {"program": previous_program}
 
         def generate(_prompt: str, feedback: dict | None) -> str:
             nonlocal attempt
@@ -253,11 +347,23 @@ class RunManager:
                 "Retrying with typed harness feedback" if feedback else "Generating CadQuery",
                 attempt=attempt,
             )
-            response = self._generate_with_stream(run_id, messages, feedback, attempt)
+            response = self._generate_with_stream(
+                run_id, messages, feedback, attempt, last_program["program"]
+            )
+            last_program["program"] = response
             self._set_status(run_id, "executing")
             self._events.publish(run_id, "executing", "Executing and measuring", attempt=attempt)
             return response
 
+        outcome: dict = {
+            "run_id": run_id,
+            "ok": False,
+            "execution": None,
+            "program": previous_program,
+            "receipt": None,
+            "attempts": 0,
+            "error": None,
+        }
         try:
             result = run_program(
                 None,
@@ -277,6 +383,19 @@ class RunManager:
                 run_id=run_id,
             )
             execution = result["execution"]
+            receipt = result.get("receipt") if isinstance(result.get("receipt"), dict) else {}
+            transcripts = receipt.get("attempt_transcripts") or []
+            final = transcripts[-1].get("program") if transcripts else None
+            outcome.update(
+                {
+                    "ok": execution.ok,
+                    "execution": execution,
+                    "program": final or last_program["program"],
+                    "receipt": receipt,
+                    "attempts": attempt,
+                    "error": execution.error,
+                }
+            )
             if execution.ok:
                 if slice_part:
                     self._events.publish(
@@ -314,6 +433,12 @@ class RunManager:
                 self._save_failure(run_id, prompt, exc, messages, parent_run_id)
             self._set_status(run_id, "failed")
             self._events.publish(run_id, "failed", str(exc), attempt=attempt or None, terminal=True)
+            outcome["error"] = {
+                "code": exc.code if isinstance(exc, ModelError) else "run_failed",
+                "message": str(exc),
+                "stage": "generate",
+            }
+        return outcome
 
     def _generate_with_stream(
         self,
@@ -321,16 +446,23 @@ class RunManager:
         messages: list[dict[str, str]],
         feedback: dict | None,
         attempt: int,
+        program: str | None = None,
     ) -> str:
         with self._lock:
             model_client = self.model_client
         stream = getattr(model_client, "generate_stream", None)
         if stream is None:
+            if program is not None and self._accepts_program(model_client.generate):
+                return model_client.generate(messages, feedback, program=program)
             return model_client.generate(messages, feedback)
         parts: list[str] = []
         buffer: list[str] = []
         buffer_size = 0
-        for piece in stream(messages, feedback):
+        if program is not None and self._accepts_program(stream):
+            pieces = stream(messages, feedback, program=program)
+        else:
+            pieces = stream(messages, feedback)
+        for piece in pieces:
             if not isinstance(piece, str) or not piece:
                 continue
             parts.append(piece)

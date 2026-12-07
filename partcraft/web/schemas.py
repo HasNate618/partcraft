@@ -21,6 +21,12 @@ class CreateRunRequest(BaseModel):
     slice: bool = False
 
 
+class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    messages: list[ChatMessage] = Field(min_length=1, max_length=50)
+    parent_run_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
 def _validate_base_url(value: str) -> str:
     value = value.strip().rstrip("/")
     parsed = urlsplit(value)

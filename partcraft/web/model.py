@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Iterator
 from typing import Any
 
@@ -17,6 +18,78 @@ Use millimetres. Do not invent printability or measurement claims.
 NAME_SYSTEM_PROMPT = """Name the CAD part described by the user.
 Return only a short plain-text part name, two to eight words, with no punctuation or code.
 """
+
+CHAT_SYSTEM = """You are PartCraft, a CAD assistant that talks a user through specifying a
+3D-printable part.
+
+Your job is the conversation, not the geometry. Never write CadQuery or any other code.
+
+1. Interview first. When a request is missing a dimension that changes the part, ask for it,
+   one or two questions at a time, naming the specific dimension: length, width, thickness,
+   height, bore diameter, or the gap between two features. Never ask for "size", "dimensions",
+   "measurements" or "scale"; they name nothing and cannot be answered.
+2. State any default you intend to use before building, and say why. Never answer your own
+   question with a number the user did not give.
+3. When the request is specific enough, or the user tells you to just build it, call the
+   `build_part` tool. Do not say a part exists until the tool reports success.
+4. When the user asks to change a part that already exists, call `edit_part` with the change.
+   Do not rebuild from scratch.
+5. Greetings, questions, and small talk get a short reply and no tool call. Never build a part
+   nobody asked for.
+6. Report only measurements the tools returned. Never invent a dimension, a mass, or a
+   printability claim.
+"""
+
+CHAT_TOOLS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "function": {
+            "name": "build_part",
+            "description": (
+                "Generate, execute, and measure a new CadQuery part from the conversation so "
+                "far. Call only when the request is specific enough or the user asked to build."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "notes": {
+                        "type": "string",
+                        "description": (
+                            "Defaults you announced to the user, and any clarification worth "
+                            "carrying into generation."
+                        ),
+                    }
+                },
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_part",
+            "description": (
+                "Revise the current part program. Use for any change to an existing part; "
+                "never rebuild a part from scratch to apply an edit."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "instruction": {
+                        "type": "string",
+                        "description": "The change to apply to the current program.",
+                    }
+                },
+                "required": ["instruction"],
+            },
+        },
+    },
+]
+
+CHAT_TOOL_NAMES = frozenset(tool["function"]["name"] for tool in CHAT_TOOLS)
+
+_FENCE = re.compile(r"```[A-Za-z]*\s*(.*?)```", re.DOTALL)
+
 
 
 class ModelError(RuntimeError):
@@ -79,22 +152,9 @@ class OpenAIModelClient:
         self,
         messages: Iterable[dict[str, str]],
         feedback: dict[str, Any] | None = None,
+        program: str | None = None,
     ) -> Iterator[str]:
-        payload_messages: list[dict[str, str]] = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            *[dict(message) for message in messages],
-        ]
-        if feedback is not None:
-            payload_messages.append(
-                {
-                    "role": "user",
-                    "content": (
-                        "The previous CadQuery attempt failed. Fix the program using "
-                        "this typed harness feedback:\n"
-                        f"{json.dumps(feedback, sort_keys=True)}"
-                    ),
-                }
-            )
+        payload_messages = self._cad_messages(messages, feedback, program)
 
         try:
             with self._client.stream(
@@ -194,15 +254,39 @@ class OpenAIModelClient:
             raise TypeError("message must be an object")
         return message.get("content")
 
-    def generate(
-        self,
+    @classmethod
+    def _cad_messages(
+        cls,
         messages: Iterable[dict[str, str]],
-        feedback: dict[str, Any] | None = None,
-    ) -> str:
-        payload_messages: list[dict[str, str]] = [
+        feedback: dict[str, Any] | None,
+        program: str | None,
+    ) -> list[dict[str, Any]]:
+        """Build the CAD-generation message list.
+
+        ``program`` is the previous attempt (a repair, or the part being edited). It goes in as an
+        assistant turn, like the teacher client does, because a model cannot repair code it can
+        no longer see.
+        """
+        payload_messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
             *[dict(message) for message in messages],
         ]
+        if program is not None:
+            payload_messages.append(
+                {
+                    "role": "assistant",
+                    "content": f"```python\n{cls._strip_fence(program)}\n```",
+                }
+            )
+            payload_messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "Revise the program above to satisfy the latest request and return "
+                        "exactly one fenced python code block."
+                    ),
+                }
+            )
         if feedback is not None:
             payload_messages.append(
                 {
@@ -214,6 +298,149 @@ class OpenAIModelClient:
                     ),
                 }
             )
+        return payload_messages
+
+    @staticmethod
+    def _strip_fence(program: str) -> str:
+        match = _FENCE.search(program)
+        return match.group(1).strip() if match else program.strip()
+
+    def chat_stream(
+        self,
+        messages: Iterable[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """Stream one chat turn, returning prose deltas and any assembled tool calls.
+
+        Yields ``{"type": "delta", "content": str}`` while the model talks, then exactly one
+        ``{"type": "final", "content": str, "tool_calls": [...]}``. Tool calls may arrive as
+        OpenAI-native fragments across chunks, or already complete in a plain JSON response.
+        """
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": [dict(message) for message in messages],
+            "temperature": 0.2,
+            "max_tokens": 4096,
+            "stream": True,
+        }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
+
+        try:
+            with self._client.stream("POST", "/chat/completions", json=payload) as response:
+                response.raise_for_status()
+                if "text/event-stream" not in response.headers.get("content-type", ""):
+                    response.read()
+                    message = self._assistant_message(response.json())
+                    content = message.get("content")
+                    text = content if isinstance(content, str) else ""
+                    calls = self._normalize_tool_calls(message.get("tool_calls"))
+                    if not text.strip() and not calls:
+                        raise ModelError(
+                            "model_empty_response", "model returned no assistant content"
+                        )
+                    yield {"type": "final", "content": text, "tool_calls": calls}
+                    return
+
+                parts: list[str] = []
+                calls: dict[int, dict[str, str]] = {}
+                for line in response.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if raw == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(raw)
+                        choices = chunk["choices"]
+                        if not isinstance(choices, list) or not choices:
+                            raise TypeError("choices must be a non-empty list")
+                        delta = choices[0]["delta"]
+                        if not isinstance(delta, dict):
+                            raise TypeError("delta must be an object")
+                    except (ValueError, KeyError, IndexError, TypeError) as exc:
+                        raise ModelError(
+                            "model_invalid_response",
+                            "model returned an invalid streaming response",
+                        ) from exc
+                    content = delta.get("content")
+                    if isinstance(content, str) and content:
+                        parts.append(content)
+                        yield {"type": "delta", "content": content}
+                    self._accumulate_tool_calls(calls, delta.get("tool_calls"))
+
+                final_calls = [
+                    {"id": value["id"], "name": value["name"], "arguments": value["arguments"]}
+                    for _, value in sorted(calls.items())
+                    if value["name"]
+                ]
+                text = "".join(parts)
+                if not text.strip() and not final_calls:
+                    raise ModelError("model_empty_response", "model returned no assistant content")
+                yield {"type": "final", "content": text, "tool_calls": final_calls}
+        except httpx.HTTPError as exc:
+            raise ModelError("model_unavailable", str(exc)) from exc
+
+    @staticmethod
+    def _accumulate_tool_calls(calls: dict[int, dict[str, str]], fragments: Any) -> None:
+        if not isinstance(fragments, list):
+            return
+        for fragment in fragments:
+            if not isinstance(fragment, dict):
+                continue
+            index = fragment.get("index")
+            if not isinstance(index, int):
+                index = 0
+            entry = calls.setdefault(index, {"id": "", "name": "", "arguments": ""})
+            call_id = fragment.get("id")
+            if isinstance(call_id, str) and call_id:
+                entry["id"] = call_id
+            function = fragment.get("function")
+            if not isinstance(function, dict):
+                continue
+            name = function.get("name")
+            if isinstance(name, str) and name:
+                entry["name"] = name
+            arguments = function.get("arguments")
+            if isinstance(arguments, str) and arguments:
+                entry["arguments"] += arguments
+
+    @classmethod
+    def _normalize_tool_calls(cls, raw: Any) -> list[dict[str, str]]:
+        if not isinstance(raw, list):
+            return []
+        calls: dict[int, dict[str, str]] = {}
+        for index, fragment in enumerate(raw):
+            if not isinstance(fragment, dict):
+                continue
+            cloned = dict(fragment)
+            cloned["index"] = index
+            cls._accumulate_tool_calls(calls, [cloned])
+        return [
+            {"id": value["id"], "name": value["name"], "arguments": value["arguments"]}
+            for _, value in sorted(calls.items())
+            if value["name"]
+        ]
+
+    @staticmethod
+    def _assistant_message(data: Any) -> dict[str, Any]:
+        choices = data["choices"]
+        if not isinstance(choices, list) or not choices:
+            raise TypeError("choices must be a non-empty list")
+        message = choices[0]["message"]
+        if not isinstance(message, dict):
+            raise TypeError("message must be an object")
+        return message
+
+    def generate(
+        self,
+        messages: Iterable[dict[str, str]],
+        feedback: dict[str, Any] | None = None,
+        program: str | None = None,
+    ) -> str:
+        payload_messages = self._cad_messages(messages, feedback, program)
 
         try:
             response = self._client.post(

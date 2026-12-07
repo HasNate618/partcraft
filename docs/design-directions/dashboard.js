@@ -651,29 +651,80 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
   return source;
 }
 
-async function createRun(parentRunId, generation, measuring) {
-  if (!isCurrentRun(generation, null)) return null;
-  const response = await fetch('/api/runs', {
+async function chatTurn(parentRunId, generation, measuring) {
+  if (state.loadGeneration !== generation) return null;
+  const response = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      messages: state.messages,
-      parent_run_id: parentRunId,
-      slice: false,
-    }),
+    body: JSON.stringify({ messages: state.messages, parent_run_id: parentRunId }),
   });
-  if (!isCurrentRun(generation, null)) return null;
-  if (!response.ok) throw new Error(`Run creation failed: ${response.status}`);
-  const payload = await response.json();
-  if (!isCurrentRun(generation, null)) return null;
-  state.activeRunId = payload.run_id;
-  state.runStatus = payload.status;
-  if (measuring?.isConnected) beginAssistantStream(measuring);
-  syncActiveSidebar();
-  loadRecentRuns();
-  scheduleSidebarRefresh();
-  subscribeToRun(payload.run_id);
-  return payload.run_id;
+  if (!response.ok || !response.body) {
+    throw new Error(`Chat failed: ${response.status}`);
+  }
+  return readChatStream(response, generation, measuring);
+}
+
+async function readChatStream(response, generation, measuring) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const stream = beginAssistantStream(measuring);
+  let buffer = '';
+  let text = '';
+  let runId = null;
+
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let split;
+    while ((split = buffer.indexOf('\n\n')) >= 0) {
+      const chunk = buffer.slice(0, split);
+      buffer = buffer.slice(split + 2);
+      const line = chunk.split('\n').find((item) => item.startsWith('data: '));
+      if (!line) continue;
+      let event;
+      try {
+        event = JSON.parse(line.slice(6));
+      } catch {
+        continue;
+      }
+      if (event.stage === 'delta') {
+        text += event.message || '';
+        updateAssistantDelta(stream, event.message || '');
+      } else if (event.stage === 'stage' || event.stage === 'tool') {
+        updateAssistantStage(stream, event.message || 'Working…');
+      } else if (event.stage === 'run' && event.run_id) {
+        runId = event.run_id;
+        state.activeRunId = runId;
+        state.runStatus = 'generating';
+        updateAssistantStage(stream, 'Generating CadQuery');
+        syncActiveSidebar();
+        loadRecentRuns();
+        subscribeToRun(runId, 0);
+      } else if (event.stage === 'done') {
+        if (event.run_id) runId = event.run_id;
+        if (event.message) text = event.message;
+      } else if (event.stage === 'failed') {
+        text = event.message || 'The turn failed.';
+      }
+    }
+  }
+
+  if (runId) {
+    const reply = text.trim();
+    if (state.streamMessage) await loadRun(runId, '', true);
+    if (reply) state.messages.push({ role: 'assistant', content: reply });
+    scheduleSidebarRefresh();
+    return runId;
+  }
+  if (!text.trim()) {
+    stream.remove();
+    if (state.streamMessage === stream) state.streamMessage = null;
+    return null;
+  }
+  finalizeAssistantStream(stream, text);
+  state.messages.push({ role: 'assistant', content: text });
+  return null;
 }
 
 async function loadRun(runId, eventError = '', preserveStream = false) {
@@ -953,11 +1004,10 @@ function setupChat() {
         state.messages.push({ role: 'user', content });
         const generation = beginRunTransition();
         try {
-          const runId = await createRun(parentRunId, generation, measuring);
-          if (!runId && measuring.isConnected) measuring.remove();
+          await chatTurn(parentRunId, generation, measuring);
         } catch (error) {
           finalizeAssistantStream(measuring, error.message);
-          if (isCurrentRun(generation, null)) showViewerError(error.message);
+          if (state.loadGeneration === generation) showViewerError(error.message);
         }
       } else {
         await new Promise((resolve) => setTimeout(resolve, 900));

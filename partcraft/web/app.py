@@ -18,10 +18,12 @@ from partcraft.web.artifacts import (
     sanitize_receipt,
     valid_run_id,
 )
+from partcraft.web.chat import sse_events
 from partcraft.web.events import EventBroker
 from partcraft.web.model import ModelError, OpenAIModelClient
 from partcraft.web.runs import ModelClient, RunManager
 from partcraft.web.schemas import (
+    ChatRequest,
     CreateRunRequest,
     ModelEndpointRequest,
     ModelSettingsRequest,
@@ -236,6 +238,22 @@ def create_app(
             close = getattr(draft, "close", None)
             if close:
                 close()
+
+    @app.post("/api/chat")
+    def chat(payload: ChatRequest):
+        with runtime_lock:
+            model_client = manager.model_client
+        messages = [message.model_dump() for message in payload.messages]
+        return StreamingResponse(
+            sse_events(
+                client=model_client,
+                manager=manager,
+                messages=messages,
+                parent_run_id=payload.parent_run_id,
+            ),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @app.post("/api/runs", status_code=202)
     def create_run(payload: CreateRunRequest):
