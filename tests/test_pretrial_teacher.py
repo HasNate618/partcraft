@@ -9,10 +9,7 @@ from __future__ import annotations
 
 import argparse
 
-import cadquery as cq
-
-from partcraft.measure import measure_solid
-from scripts.pretrial_teacher import Attempt, Case, geometry_census, next_action
+from scripts.pretrial_teacher import Attempt, Case, next_action
 
 
 def _args(**overrides) -> argparse.Namespace:
@@ -32,6 +29,20 @@ def _attempt(index: int, **fields) -> Attempt:
     for key, value in fields.items():
         setattr(attempt, key, value)
     return attempt
+
+
+def _verdict(pass_: bool, score: int, intent: int | None = None, defects=None) -> dict:
+    """A judge verdict in the shape the documented accept rule reads.
+
+    The rule is `pass` and overall_score >= 4 and matches_object_intent >= 4 and no fatal
+    defects, so a fixture carrying only two of those keys is not a passing verdict.
+    """
+    return {
+        "pass": pass_,
+        "overall_score": score,
+        "matches_object_intent": score if intent is None else intent,
+        "fatal_defects": list(defects or []),
+    }
 
 
 def _case(*attempts: Attempt) -> Case:
@@ -86,25 +97,25 @@ def test_an_empty_reply_at_the_token_limit_is_recovered_not_retried_blindly():
 
 
 def test_only_a_rejection_of_a_part_that_runs_earns_a_visual_repair():
-    runs_but_wrong = _case(_attempt(1, executable=True, judge={"pass": False, "overall_score": 2}))
+    runs_but_wrong = _case(_attempt(1, executable=True, judge=_verdict(False, 2)))
     assert next_action(runs_but_wrong, _args(), _counts()) == "visual_repair"
 
-    already_passing = _case(_attempt(1, executable=True, judge={"pass": True, "overall_score": 4}))
+    already_passing = _case(_attempt(1, executable=True, judge=_verdict(True, 4)))
     assert next_action(already_passing, _args(), _counts()) is None
 
 
 def test_the_attempt_limit_is_a_ceiling_not_a_target():
     case = _case(
-        _attempt(1, executable=True, judge={"pass": False, "overall_score": 2}),
-        _attempt(2, executable=True, judge={"pass": False, "overall_score": 2}),
+        _attempt(1, executable=True, judge=_verdict(False, 2)),
+        _attempt(2, executable=True, judge=_verdict(False, 2)),
     )
     assert next_action(case, _args(max_attempts=2), _counts()) is None
 
 
 def test_a_repair_that_scores_worse_does_not_replace_the_earlier_attempt():
     """savant's hanger went 3/5 -> 1/5; keeping the last attempt would have shipped that."""
-    first = _attempt(1, executable=True, judge={"pass": False, "overall_score": 3})
-    second = _attempt(2, executable=True, judge={"pass": False, "overall_score": 1})
+    first = _attempt(1, executable=True, judge=_verdict(False, 3))
+    second = _attempt(2, executable=True, judge=_verdict(False, 1))
     case = _case(first, second)
     assert case.best is first
     assert case.regressed is True
@@ -112,8 +123,8 @@ def test_a_repair_that_scores_worse_does_not_replace_the_earlier_attempt():
 
 
 def test_an_accepted_repair_wins_on_score_not_on_recency():
-    first = _attempt(1, executable=True, judge={"pass": False, "overall_score": 2})
-    second = _attempt(2, executable=True, judge={"pass": True, "overall_score": 4})
+    first = _attempt(1, executable=True, judge=_verdict(False, 2))
+    second = _attempt(2, executable=True, judge=_verdict(True, 4))
     case = _case(first, second)
     assert case.best is second
     assert case.accepted is True
@@ -121,24 +132,17 @@ def test_an_accepted_repair_wins_on_score_not_on_recency():
 
 
 def test_a_program_that_does_not_run_never_beats_one_that_does():
-    broken = _attempt(2, executable=False, judge={"pass": True, "overall_score": 5})
-    runs = _attempt(1, executable=True, judge={"pass": False, "overall_score": 2})
+    broken = _attempt(2, executable=False, judge=_verdict(True, 5))
+    runs = _attempt(1, executable=True, judge=_verdict(False, 2))
     assert _case(runs, broken).best is runs
 
 
-def test_the_census_reports_surfaces_a_line_drawing_cannot_show():
-    """A knurled, threaded cap must not look featureless just because SVG draws outlines."""
-    shape = (
-        cq.Workplane("XY")
-        .circle(20)
-        .extrude(15)
-        .faces(">Z")
-        .workplane()
-        .hole(30, depth=12)
-    ).val()
-    census = geometry_census(measure_solid(shape))
-    assert "The kernel measured this solid:" in census
-    assert "1 solid, valid=True, watertight=True" in census
-    assert "faces:" in census and "cylinder" in census
-    assert "cylindrical faces" in census and "concave" in census
-    assert "1 recognised bore(s)" in census
+def test_a_judge_that_says_pass_without_meeting_the_rule_is_not_accepted():
+    """The accept rule is the harness's, so a lenient judge cannot widen the gate."""
+    lenient = _attempt(1, executable=True, judge=_verdict(True, score=3))
+    assert _case(lenient).accepted is False
+
+
+def test_fatal_defects_block_acceptance_even_at_a_high_score():
+    defect = _attempt(1, executable=True, judge=_verdict(True, 5, defects=["hook opens sideways"]))
+    assert _case(defect).accepted is False

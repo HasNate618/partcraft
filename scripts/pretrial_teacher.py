@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -40,32 +39,14 @@ from pathlib import Path
 from typing import Any
 
 from partcraft.contract import OutputContractError, extract_program
+from partcraft.features import analyse as analyse_features
 from partcraft.prompts import CAD_SYSTEM_PROMPT, CAD_SYSTEM_PROMPT_SHA256
 from partcraft.retry import _failure_line, is_retryable
-
-JUDGE_RUBRIC = """You are a strict quality judge for a 3D-printable CAD part.
-
-You are shown a 4-view card (top, front, isometric, section) rendered straight from the geometry
-kernel, and the kernel's own census of the solid.
-
-The user's request was: <<PROMPT>>
-
-<<CENSUS>>
-
-Judge the geometry against the request, not against good intentions. Missing features, wrong
-proportions, a part that would not work in the situation described, and any feature that reads as
-a different object are defects. The render draws silhouettes only: a dense band of parallel lines
-on a cylindrical surface is knurling or a thread, not a defect, and fine features may be hard to
-make out -- say they are unclear rather than that they are absent if the census lists faces you
-cannot see.
-
-Return ONLY this JSON object, with no prose and no code fences:
-{"matches_object_intent": 1-5, "features_complete": 1-5, "proportions_and_dimensions": 1-5,
- "overall_score": 1-5, "fatal_defects": ["..."], "pass": true, "brief_critique": "..."}
-
-`pass` is true only when overall_score is at least 4, matches_object_intent is at least 4, and
-fatal_defects is empty. Name at most three defects and keep brief_critique under 80 words.
-"""
+from partcraft.vlm_judge import (
+    accepts,
+    build_judge_messages,
+    parse_verdict,
+)
 
 KERNEL_REPAIR = """The program you wrote did not build a part.
 
@@ -130,6 +111,7 @@ class Attempt:
     executable: bool = False
     execution_error: dict | None = None
     measurement: dict | None = None
+    features: dict | None = None
     montage_png: str | None = None
     judge: dict | None = None
     judge_error: str | None = None
@@ -144,7 +126,7 @@ class Attempt:
         verdict = self.judge or {}
         return (
             1 if self.executable else 0,
-            1 if verdict.get("pass") is True else 0,
+            1 if accepts(verdict) else 0,
             float(verdict.get("overall_score") or 0.0),
             -self.index,
         )
@@ -162,102 +144,12 @@ class Case:
 
     @property
     def accepted(self) -> bool:
-        return (self.best.judge or {}).get("pass") is True
+        return accepts(self.best.judge or {})
 
     @property
     def regressed(self) -> bool:
         """True when keeping the first attempt beat keeping the last one."""
         return len(self.attempts) > 1 and self.best is not self.attempts[-1]
-
-
-def parse_json_object(text: str) -> dict:
-    """Accept the JSON object a judge was asked for, with the usual leniency."""
-    stripped = text.strip()
-    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", stripped, re.S)
-    if fenced:
-        stripped = fenced.group(1)
-    if not stripped.startswith("{"):
-        start, end = stripped.find("{"), stripped.rfind("}")
-        if start == -1 or end == -1:
-            raise ValueError(f"no JSON object in judge reply: {text[:200]!r}")
-        stripped = stripped[start : end + 1]
-    return json.loads(stripped)
-
-
-def slice_profile(shape, *, fractions: tuple[float, ...] = (0.05, 0.25, 0.5, 0.75, 0.95)) -> list:
-    """Material area at a few heights through the solid, in square millimetres.
-
-    A closed top and an open collar are the same four outlines to a line drawing, and the judge
-    that called a threaded cap "an open tube" was reading a 3 mm wall as three pixels of nothing.
-    A cross-section area is not ambiguous: an annulus stays at wall area and a closed end jumps to
-    a full disc, and the jump is measured from the geometry rather than inferred from a picture.
-    """
-    import cadquery as cq  # noqa: PLC0415
-
-    bounds = shape.BoundingBox()
-    height = bounds.zmax - bounds.zmin
-    if height <= 0:
-        return []
-    profile = []
-    for fraction in fractions:
-        z = bounds.zmin + height * fraction
-        slab = cq.Solid.makeBox(
-            bounds.xlen * 2,
-            bounds.ylen * 2,
-            0.02,
-            cq.Vector(bounds.xmin - bounds.xlen / 2, bounds.ymin - bounds.ylen / 2, z),
-        )
-        cut = shape.intersect(slab)
-        area = 0.0 if cut is None or cut.Volume() <= 0 else cut.Area() / 2.0
-        profile.append((round(z, 2), round(area, 1)))
-    return profile
-
-
-def geometry_census(measurement: dict, profile: list | None = None) -> str:
-    """The kernel's own account of the solid, as a few lines of text for the judge.
-
-    A 4-view line drawing cannot show a thread: the crests are 0.5 mm apart and the card draws
-    outlines, so the honest thing to hand a judge alongside the picture is what the kernel found.
-    """
-    bbox = measurement.get("bbox_mm") or {}
-    surfaces = measurement.get("surface_types") or {}
-    cylinders = measurement.get("cylinders") or []
-    holes = measurement.get("holes") or []
-    lines = [
-        "The kernel measured this solid:",
-        f"- {measurement.get('solid_count')} solid, valid={measurement.get('valid')}, "
-        f"watertight={measurement.get('watertight')}, "
-        f"volume {measurement.get('volume_mm3', 0):.1f} mm3",
-        f"- bounding box X {bbox.get('x', 0):.2f} x Y {bbox.get('y', 0):.2f} x "
-        f"Z {bbox.get('z', 0):.2f} mm",
-        f"- {measurement.get('face_count', 0)} faces: "
-        + ", ".join(f"{count} {name}" for name, count in sorted(surfaces.items())),
-    ]
-    if cylinders:
-        radii = sorted({round(float(item["radius"]), 2) for item in cylinders})
-        concave = sum(1 for item in cylinders if item.get("concave"))
-        lines.append(
-            f"- {len(cylinders)} cylindrical faces ({concave} concave), radii "
-            f"{radii[0]:.2f}-{radii[-1]:.2f} mm"
-        )
-    lines.append(f"- {len(holes)} recognised bore(s)")
-    for index, hole in enumerate(holes[:4], start=1):
-        lines.append(f"    bore {index}: diameter {hole['radius'] * 2:.2f} mm")
-    if profile:
-        areas = [area for _, area in profile]
-        span = f"{min(areas):.0f}-{max(areas):.0f} mm2"
-        detail = ", ".join(f"z={z}: {area:.0f} mm2" for z, area in profile)
-        lines.append(
-            f"- material cross-section area at heights through the part ({span}): {detail}"
-        )
-        if max(areas) > 0 and max(areas) / max(1e-9, min(areas)) > 1.8:
-            where = [z for z, area in profile if area > min(areas) * 1.8]
-            lines.append(
-                "    A much larger area at "
-                + ", ".join(f"z={z}" for z in where)
-                + " means the part is closed at that end, not an open tube."
-            )
-    return "\n".join(lines)
 
 
 def post_json(base_url: str, payload: dict, *, timeout_s: int, api_key: str | None) -> dict:
@@ -346,26 +238,6 @@ def record_reasoning(attempt: Attempt, message: dict, usage: dict) -> None:
     )
 
 
-def judge_messages(
-    prompt: str, montage_png: Path, measurement: dict, profile: list | None = None
-) -> list[dict]:
-    import base64
-
-    image = base64.b64encode(Path(montage_png).read_bytes()).decode("ascii")
-    text = JUDGE_RUBRIC.replace("<<PROMPT>>", prompt).replace(
-        "<<CENSUS>>", geometry_census(measurement, profile)
-    )
-    return [
-        {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": text},
-                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}},
-            ],
-        }
-    ]
-
-
 def shape_from_program(program: str):
     namespace: dict[str, Any] = {}
     try:
@@ -444,9 +316,10 @@ def run_attempt(
         return attempt
 
     montage = case_dir / f"attempt-{index}.png"
-    profile: list = []
     try:
-        profile = slice_profile(shape)
+        # Features are measured, never inferred from the picture: blind bore, closed end and a
+        # helical ridge are predicates here so the judge is not asked to confirm them.
+        attempt.features = analyse_features(shape, attempt.measurement).to_dict()
         render_views_png(shape, attempt.measurement, montage)
         attempt.montage_png = str(montage)
     except Exception as error:
@@ -458,12 +331,13 @@ def run_attempt(
         return attempt
     try:
         verdict_reply, _ = judge.chat(
-            judge_messages(case.prompt, montage, attempt.measurement, profile), effort="none"
+            build_judge_messages(case.prompt, montage, attempt.measurement, attempt.features),
+            effort="none",
         )
         verdict_text = ((verdict_reply.get("choices") or [{}])[0].get("message") or {}).get(
             "content"
         ) or ""
-        attempt.judge = parse_json_object(verdict_text)
+        attempt.judge = parse_verdict(verdict_text)
         (case_dir / f"attempt-{index}.verdict.json").write_text(
             json.dumps(attempt.judge, indent=2) + "\n"
         )
@@ -551,8 +425,9 @@ def next_action(case: Case, args: argparse.Namespace, counts: dict[str, int]) ->
             return "kernel_repair"
         return None
     verdict = last.judge or {}
-    if verdict.get("pass") is False and counts["visual"] < args.max_visual_repairs:
-        return "visual_repair"
+    if last.judge is not None and not accepts(verdict):
+        if counts["visual"] < args.max_visual_repairs:
+            return "visual_repair"
     return None
 
 
@@ -668,6 +543,7 @@ def summarise(case: Case, model: str) -> dict:
             "montage_png": best.montage_png,
             "judge_error": best.judge_error,
             "execution_error": best.execution_error,
+            "features": best.features,
         },
         "first": {
             "executable": first.executable,
