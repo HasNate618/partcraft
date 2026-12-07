@@ -229,3 +229,30 @@ def test_the_unscored_count_is_reported_rather_than_hidden():
 
     assert values["n"] == 1
     assert values["unscored"] == 1
+
+
+def test_a_correct_refusal_is_scored_as_the_right_answer():
+    """An impossible request answered with prose is the model being right, not failing to run.
+
+    The refusal lives on the attempts, so a scorer reading only ``exec`` counts the best possible
+    answer to an impossible case as a contract violation.
+    """
+    from partcraft.compare import _refusal_met
+
+    record = {
+        "exec": False,
+        "attempts": [{"refusal": {"expected": True, "observed": True, "kind": "exceeds_bed"}}],
+    }
+
+    assert _refusal_met(record) is True
+
+
+def test_a_contract_violation_on_a_feasible_request_is_not_a_refusal():
+    from partcraft.compare import _refusal_met
+
+    record = {
+        "exec": False,
+        "attempts": [{"refusal": {"expected": False, "observed": True, "kind": None}}],
+    }
+
+    assert _refusal_met(record) is False

@@ -83,11 +83,22 @@ def _read_last_attempt(case_dir: Path) -> dict | None:
 
 
 def _refusal_met(record: dict) -> bool:
-    """Whether the request was impossible and the model said so, which is the right answer."""
-    refusal = record.get("refusal") or {}
-    if not isinstance(refusal, dict):
-        return False
-    return bool(refusal.get("expected")) and bool(refusal.get("observed"))
+    """Whether the request was impossible and the model said so, which is the right answer.
+
+    The refusal is recorded per attempt, on every attempt of an impossible case, so a correct
+    refusal looks exactly like a contract violation to a scorer that only reads ``exec``. Both the
+    top-level and the nested shape are read: curation writes it into ``attempts[]``.
+    """
+    candidates = [record.get("refusal")]
+    candidates.extend(
+        attempt.get("refusal")
+        for attempt in record.get("attempts") or ()
+        if isinstance(attempt, dict)
+    )
+    for refusal in candidates:
+        if isinstance(refusal, dict) and refusal.get("expected") and refusal.get("observed"):
+            return True
+    return False
 
 
 def verdicts_for(results_dir: Path, cases: Sequence) -> dict[str, CaseVerdict]:
