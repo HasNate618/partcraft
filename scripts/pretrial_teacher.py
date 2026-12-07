@@ -1,0 +1,793 @@
+"""Stage-0 pre-trial: one teacher, a few freeform prompts, a bounded repair loop.
+
+Three questions have to be answered before a teacher bake-off means anything, and each is
+cheaper to answer on five prompts than on fifteen:
+
+1. **Does the teacher emit a program at all, and does it stop thinking?** A reasoning model whose
+   thinking outruns the token budget returns an empty string that looks like a refusal and is not
+   one. Every attempt records ``finish_reason``, reasoning tokens and output length so that
+   failure is named, and a truncated reply is retried once with the plan already assumed done.
+2. **Is the thinking readable?** ``reasoning_chars`` against ``encrypted_reasoning_blobs`` is the
+   direct I1 probe. A teacher that returns only encrypted reasoning can be a judge or a repairer,
+   but it cannot be the source of a trained-in trace.
+3. **Does the repair loop converge?** Two feedback channels, both bounded: the kernel's typed
+   error packet when the program does not run, and the judge's critique when it runs and does not
+   look like the request. Attempts are scored and the best one is kept, because a "repair" round
+   can make a part worse and a loop that keeps the last answer instead of the best one ships it.
+
+What this script is not: a benchmark. n=5 with a hand-checked card is a screen. Nothing here
+computes a rate with a confidence interval, and no number it prints should be quoted as one.
+
+Run it where cadquery and an SVG rasteriser are installed::
+
+    nix develop -c uv run python scripts/pretrial_teacher.py \\
+        --model opencode-go/deepseek-v4.1-flash \\
+        --prompts /tmp/pretrial/prompts.jsonl --out /tmp/pretrial/run-x
+
+The prompt file is JSONL with ``{"case_id": ..., "prompt": ...}`` per line.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from partcraft.contract import OutputContractError, extract_program
+from partcraft.prompts import CAD_SYSTEM_PROMPT, CAD_SYSTEM_PROMPT_SHA256
+from partcraft.retry import _failure_line, is_retryable
+
+JUDGE_RUBRIC = """You are a strict quality judge for a 3D-printable CAD part.
+
+You are shown a 4-view card (top, front, isometric, section) rendered straight from the geometry
+kernel, and the kernel's own census of the solid.
+
+The user's request was: <<PROMPT>>
+
+<<CENSUS>>
+
+Judge the geometry against the request, not against good intentions. Missing features, wrong
+proportions, a part that would not work in the situation described, and any feature that reads as
+a different object are defects. The render draws silhouettes only: a dense band of parallel lines
+on a cylindrical surface is knurling or a thread, not a defect, and fine features may be hard to
+make out -- say they are unclear rather than that they are absent if the census lists faces you
+cannot see.
+
+Return ONLY this JSON object, with no prose and no code fences:
+{"matches_object_intent": 1-5, "features_complete": 1-5, "proportions_and_dimensions": 1-5,
+ "overall_score": 1-5, "fatal_defects": ["..."], "pass": true, "brief_critique": "..."}
+
+`pass` is true only when overall_score is at least 4, matches_object_intent is at least 4, and
+fatal_defects is empty. Name at most three defects and keep brief_critique under 80 words.
+"""
+
+KERNEL_REPAIR = """The program you wrote did not build a part.
+
+Failure: {code} at the {stage} stage
+Message: {message}
+{line_block}
+Kernel output:
+```
+{detail}
+```
+
+Fix the cause and reply with one complete corrected program in a fenced python block. Keep every
+feature the request asked for: a program that runs because it dropped the hard part is a worse
+answer than one that fails honestly.
+"""
+
+FORMAT_REPAIR = """Your reply did not contain a program I can execute as-is: {reason}
+
+Reply with exactly one fenced python code block and nothing else, starting with ```python.
+"""
+
+TRUNCATED_RECOVERY = """{prompt}
+
+You have already thought this through. Write the program now: one fenced python code block, and
+nothing outside it.
+"""
+
+VISUAL_REPAIR = """A reviewer looked at a 4-view render of the part your last program built and
+rejected it.
+
+{critique}
+
+Here is the program that produced it:
+
+```python
+{program}```
+
+Fix the part so it passes. Keep everything the reviewer did not complain about, and reply with the
+complete corrected program.
+"""
+
+THINKING_BUDGET = (
+    "\nSpend at most {words} words of reasoning, then write the code. Do not keep planning past "
+    "that point; a workable program now beats a perfect one that is never written."
+)
+
+
+@dataclass
+class Attempt:
+    index: int
+    prompt_kind: str
+    latency_s: float
+    finish_reason: str | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    reasoning_chars: int = 0
+    encrypted_reasoning_blobs: int = 0
+    content_chars: int = 0
+    contract_error: str | None = None
+    program: str | None = None
+    executable: bool = False
+    execution_error: dict | None = None
+    measurement: dict | None = None
+    montage_png: str | None = None
+    judge: dict | None = None
+    judge_error: str | None = None
+
+    @property
+    def bbox_mm(self) -> dict | None:
+        return (self.measurement or {}).get("bbox_mm")
+
+    @property
+    def score(self) -> tuple:
+        """Ordering used to keep the best attempt, not the last one."""
+        verdict = self.judge or {}
+        return (
+            1 if self.executable else 0,
+            1 if verdict.get("pass") is True else 0,
+            float(verdict.get("overall_score") or 0.0),
+            -self.index,
+        )
+
+
+@dataclass
+class Case:
+    case_id: str
+    prompt: str
+    attempts: list[Attempt] = field(default_factory=list)
+
+    @property
+    def best(self) -> Attempt:
+        return max(self.attempts, key=lambda attempt: attempt.score)
+
+    @property
+    def accepted(self) -> bool:
+        return (self.best.judge or {}).get("pass") is True
+
+    @property
+    def regressed(self) -> bool:
+        """True when keeping the first attempt beat keeping the last one."""
+        return len(self.attempts) > 1 and self.best is not self.attempts[-1]
+
+
+def parse_json_object(text: str) -> dict:
+    """Accept the JSON object a judge was asked for, with the usual leniency."""
+    stripped = text.strip()
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", stripped, re.S)
+    if fenced:
+        stripped = fenced.group(1)
+    if not stripped.startswith("{"):
+        start, end = stripped.find("{"), stripped.rfind("}")
+        if start == -1 or end == -1:
+            raise ValueError(f"no JSON object in judge reply: {text[:200]!r}")
+        stripped = stripped[start : end + 1]
+    return json.loads(stripped)
+
+
+def slice_profile(shape, *, fractions: tuple[float, ...] = (0.05, 0.25, 0.5, 0.75, 0.95)) -> list:
+    """Material area at a few heights through the solid, in square millimetres.
+
+    A closed top and an open collar are the same four outlines to a line drawing, and the judge
+    that called a threaded cap "an open tube" was reading a 3 mm wall as three pixels of nothing.
+    A cross-section area is not ambiguous: an annulus stays at wall area and a closed end jumps to
+    a full disc, and the jump is measured from the geometry rather than inferred from a picture.
+    """
+    import cadquery as cq  # noqa: PLC0415
+
+    bounds = shape.BoundingBox()
+    height = bounds.zmax - bounds.zmin
+    if height <= 0:
+        return []
+    profile = []
+    for fraction in fractions:
+        z = bounds.zmin + height * fraction
+        slab = cq.Solid.makeBox(
+            bounds.xlen * 2,
+            bounds.ylen * 2,
+            0.02,
+            cq.Vector(bounds.xmin - bounds.xlen / 2, bounds.ymin - bounds.ylen / 2, z),
+        )
+        cut = shape.intersect(slab)
+        area = 0.0 if cut is None or cut.Volume() <= 0 else cut.Area() / 2.0
+        profile.append((round(z, 2), round(area, 1)))
+    return profile
+
+
+def geometry_census(measurement: dict, profile: list | None = None) -> str:
+    """The kernel's own account of the solid, as a few lines of text for the judge.
+
+    A 4-view line drawing cannot show a thread: the crests are 0.5 mm apart and the card draws
+    outlines, so the honest thing to hand a judge alongside the picture is what the kernel found.
+    """
+    bbox = measurement.get("bbox_mm") or {}
+    surfaces = measurement.get("surface_types") or {}
+    cylinders = measurement.get("cylinders") or []
+    holes = measurement.get("holes") or []
+    lines = [
+        "The kernel measured this solid:",
+        f"- {measurement.get('solid_count')} solid, valid={measurement.get('valid')}, "
+        f"watertight={measurement.get('watertight')}, "
+        f"volume {measurement.get('volume_mm3', 0):.1f} mm3",
+        f"- bounding box X {bbox.get('x', 0):.2f} x Y {bbox.get('y', 0):.2f} x "
+        f"Z {bbox.get('z', 0):.2f} mm",
+        f"- {measurement.get('face_count', 0)} faces: "
+        + ", ".join(f"{count} {name}" for name, count in sorted(surfaces.items())),
+    ]
+    if cylinders:
+        radii = sorted({round(float(item["radius"]), 2) for item in cylinders})
+        concave = sum(1 for item in cylinders if item.get("concave"))
+        lines.append(
+            f"- {len(cylinders)} cylindrical faces ({concave} concave), radii "
+            f"{radii[0]:.2f}-{radii[-1]:.2f} mm"
+        )
+    lines.append(f"- {len(holes)} recognised bore(s)")
+    for index, hole in enumerate(holes[:4], start=1):
+        lines.append(f"    bore {index}: diameter {hole['radius'] * 2:.2f} mm")
+    if profile:
+        areas = [area for _, area in profile]
+        span = f"{min(areas):.0f}-{max(areas):.0f} mm2"
+        detail = ", ".join(f"z={z}: {area:.0f} mm2" for z, area in profile)
+        lines.append(
+            f"- material cross-section area at heights through the part ({span}): {detail}"
+        )
+        if max(areas) > 0 and max(areas) / max(1e-9, min(areas)) > 1.8:
+            where = [z for z, area in profile if area > min(areas) * 1.8]
+            lines.append(
+                "    A much larger area at "
+                + ", ".join(f"z={z}" for z in where)
+                + " means the part is closed at that end, not an open tube."
+            )
+    return "\n".join(lines)
+
+
+def post_json(base_url: str, payload: dict, *, timeout_s: int, api_key: str | None) -> dict:
+    import httpx
+
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    url = f"{base_url.rstrip('/')}/chat/completions"
+    response = httpx.post(url, json=payload, headers=headers, timeout=timeout_s)
+    response.raise_for_status()
+    return response.json()
+
+
+class Teacher:
+    """One OpenAI-compatible endpoint, with the sampling knobs optional on purpose.
+
+    ``temperature`` is omitted rather than defaulted: some reasoning endpoints reject any value
+    other than 1, and a pre-trial that 400s on turn one learns nothing about the geometry.
+    """
+
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        *,
+        max_tokens: int,
+        temperature: float | None,
+        top_p: float | None,
+        reasoning_effort: str | None,
+        timeout_s: int,
+        api_key: str | None,
+    ) -> None:
+        self.base_url = base_url
+        self.model = model
+        self.max_tokens = max_tokens
+        self.temperature = temperature
+        self.top_p = top_p
+        self.reasoning_effort = reasoning_effort
+        self.timeout_s = timeout_s
+        self.api_key = api_key
+
+    def child(self, model: str, *, max_tokens: int) -> Teacher:
+        return Teacher(
+            self.base_url,
+            model,
+            max_tokens=max_tokens,
+            temperature=None,
+            top_p=None,
+            reasoning_effort=self.reasoning_effort,
+            timeout_s=self.timeout_s,
+            api_key=self.api_key,
+        )
+
+    def chat(self, messages: list[dict], *, effort: str | None = None) -> tuple[dict, float]:
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": self.max_tokens,
+        }
+        for key, value in (
+            ("temperature", self.temperature),
+            ("top_p", self.top_p),
+            ("reasoning_effort", effort if effort is not None else self.reasoning_effort),
+        ):
+            if value is not None:
+                payload[key] = value
+        started = time.monotonic()
+        reply = post_json(
+            self.base_url, payload, timeout_s=self.timeout_s, api_key=self.api_key
+        )
+        return reply, time.monotonic() - started
+
+
+def record_reasoning(attempt: Attempt, message: dict, usage: dict) -> None:
+    """Capture what arrived, and refuse to call encrypted reasoning an absent answer."""
+    details = message.get("reasoning_details") or []
+    encrypted = [item for item in details if str(item.get("type", "")).endswith("encrypted")]
+    readable = message.get("reasoning_content") or message.get("reasoning") or ""
+    attempt.reasoning_chars = len(readable.strip())
+    attempt.encrypted_reasoning_blobs = len(encrypted)
+    attempt.prompt_tokens = usage.get("prompt_tokens")
+    attempt.completion_tokens = usage.get("completion_tokens")
+    attempt.reasoning_tokens = (usage.get("completion_tokens_details") or {}).get(
+        "reasoning_tokens"
+    )
+
+
+def judge_messages(
+    prompt: str, montage_png: Path, measurement: dict, profile: list | None = None
+) -> list[dict]:
+    import base64
+
+    image = base64.b64encode(Path(montage_png).read_bytes()).decode("ascii")
+    text = JUDGE_RUBRIC.replace("<<PROMPT>>", prompt).replace(
+        "<<CENSUS>>", geometry_census(measurement, profile)
+    )
+    return [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": text},
+                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}},
+            ],
+        }
+    ]
+
+
+def shape_from_program(program: str):
+    namespace: dict[str, Any] = {}
+    try:
+        exec(compile(program, "<teacher>", "exec"), namespace)  # noqa: S102
+    except Exception:
+        return None
+    result = namespace.get("result")
+    if result is None:
+        return None
+    return result.val() if hasattr(result, "val") else result
+
+
+def run_attempt(
+    teacher: Teacher,
+    case: Case,
+    messages: list[dict],
+    case_dir: Path,
+    *,
+    index: int,
+    prompt_kind: str,
+    effort: str | None,
+    judge: Teacher | None,
+) -> Attempt:
+    from partcraft.executor import execute
+    from partcraft.render import render_views_png
+
+    attempt = Attempt(index=index, prompt_kind=prompt_kind, latency_s=0.0)
+    try:
+        reply, elapsed = teacher.chat(messages, effort=effort)
+    except Exception as error:  # transport, or a rejected sampling knob
+        attempt.contract_error = f"request failed: {error}"
+        return attempt
+    attempt.latency_s = elapsed
+
+    choice = (reply.get("choices") or [{}])[0]
+    attempt.finish_reason = choice.get("finish_reason")
+    message = choice.get("message") or {}
+    record_reasoning(attempt, message, reply.get("usage") or {})
+
+    content = message.get("content") or ""
+    attempt.content_chars = len(content)
+    if not content.strip():
+        attempt.contract_error = (
+            f"empty content after {attempt.completion_tokens} tokens "
+            f"({attempt.reasoning_tokens} reasoning) with finish_reason={attempt.finish_reason}"
+        )
+        return attempt
+
+    try:
+        program = extract_program(content)
+    except OutputContractError as error:
+        attempt.contract_error = f"{error}: {content[:200]!r}"
+        return attempt
+    attempt.program = program
+    (case_dir / f"attempt-{index}.py").write_text(program)
+
+    outcome = execute(program, timeout_s=120)
+    attempt.executable = outcome.ok
+    if not outcome.ok:
+        attempt.execution_error = outcome.error
+        return attempt
+    attempt.measurement = outcome.measurement
+
+    if (attempt.measurement or {}).get("solid_count") != 1 or attempt.bbox_mm is None:
+        attempt.executable = False
+        attempt.execution_error = {"stage": "measure", "message": "not one solid to render"}
+        return attempt
+
+    # Rendering needs the shape itself: re-running a program the sandbox has already accepted is
+    # cheaper than a second export format. A failure here is a rendering problem, not a geometry
+    # verdict, so it is recorded as such.
+    shape = shape_from_program(program)
+    if shape is None:
+        attempt.execution_error = {"stage": "render", "message": "could not rebuild shape"}
+        attempt.executable = False
+        return attempt
+
+    montage = case_dir / f"attempt-{index}.png"
+    profile: list = []
+    try:
+        profile = slice_profile(shape)
+        render_views_png(shape, attempt.measurement, montage)
+        attempt.montage_png = str(montage)
+    except Exception as error:
+        attempt.execution_error = {"stage": "render", "message": str(error)}
+        attempt.executable = False
+        return attempt
+
+    if judge is None:
+        return attempt
+    try:
+        verdict_reply, _ = judge.chat(
+            judge_messages(case.prompt, montage, attempt.measurement, profile), effort="none"
+        )
+        verdict_text = ((verdict_reply.get("choices") or [{}])[0].get("message") or {}).get(
+            "content"
+        ) or ""
+        attempt.judge = parse_json_object(verdict_text)
+        (case_dir / f"attempt-{index}.verdict.json").write_text(
+            json.dumps(attempt.judge, indent=2) + "\n"
+        )
+    except Exception as error:
+        attempt.judge_error = str(error)
+    return attempt
+
+
+def kernel_repair_messages(prompt: str, attempt: Attempt) -> list[dict]:
+    error = attempt.execution_error or {}
+    line = _failure_line(error) if error.get("traceback") else None
+    detail = (error.get("traceback") or error.get("message") or "").strip().splitlines()
+    body = KERNEL_REPAIR.format(
+        code=error.get("code", "unknown"),
+        stage=error.get("stage", "execute"),
+        message=(error.get("message") or "no message").strip()[:600],
+        line_block=f"At line {line} of your program.\n" if line else "",
+        detail="\n".join(detail[-15:]),
+    )
+    return [
+        {"role": "system", "content": base_system_prompt()},
+        {"role": "user", "content": f"{prompt}\n\n{body}"},
+    ]
+
+
+def format_repair_messages(prompt: str, attempt: Attempt) -> list[dict]:
+    reason = attempt.contract_error or "no fenced python block"
+    return [
+        {"role": "system", "content": base_system_prompt()},
+        {"role": "user", "content": f"{prompt}\n\n" + FORMAT_REPAIR.format(reason=reason)},
+    ]
+
+
+def recovery_messages(prompt: str) -> list[dict]:
+    return [
+        {"role": "system", "content": base_system_prompt()},
+        {"role": "user", "content": TRUNCATED_RECOVERY.format(prompt=prompt)},
+    ]
+
+
+def visual_repair_messages(prompt: str, attempt: Attempt) -> list[dict]:
+    verdict = attempt.judge or {}
+    complaint = str(verdict.get("brief_critique") or "").strip()
+    defects = verdict.get("fatal_defects") or []
+    if defects:
+        complaint += "\nDefects:\n" + "\n".join(f"- {item}" for item in defects)
+    return [
+        {"role": "system", "content": base_system_prompt()},
+        {
+            "role": "user",
+            "content": f"{prompt}\n\n"
+            + VISUAL_REPAIR.format(critique=complaint, program=attempt.program or ""),
+        },
+    ]
+
+
+_THINKING_BUDGET_WORDS = 0
+
+
+def base_system_prompt() -> str:
+    """The spec's prompt, plus an optional reasoning budget for generation attempts."""
+    if _THINKING_BUDGET_WORDS:
+        return CAD_SYSTEM_PROMPT + THINKING_BUDGET.format(words=_THINKING_BUDGET_WORDS)
+    return CAD_SYSTEM_PROMPT
+
+
+def next_action(case: Case, args: argparse.Namespace, counts: dict[str, int]) -> str | None:
+    """Which repair, if any, this case earns next.
+
+    Kernel and format failures repair the *failing* program. A visual rejection repairs the *best*
+    program so far, because repairing the last one is how a loop compounds its own regression.
+    """
+    last = case.attempts[-1]
+    if len(case.attempts) >= args.max_attempts:
+        return None
+
+    truncated = last.finish_reason == "length" and last.content_chars == 0
+    if truncated and counts["recovery"] < 1:
+        return "truncated_recovery"
+    if last.contract_error and counts["format"] < 1:
+        return "format_repair"
+    if not last.executable:
+        error = last.execution_error or {}
+        if error and is_retryable(error) and counts["kernel"] < args.max_kernel_repairs:
+            return "kernel_repair"
+        return None
+    verdict = last.judge or {}
+    if verdict.get("pass") is False and counts["visual"] < args.max_visual_repairs:
+        return "visual_repair"
+    return None
+
+
+def one_case(teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespace) -> Case:
+    case_dir = out_dir / case.case_id
+    case_dir.mkdir(parents=True, exist_ok=True)
+    judge = teacher if args.judge_model in (None, teacher.model) else teacher.child(
+        args.judge_model, max_tokens=args.judge_max_tokens
+    )
+    counts = {"recovery": 0, "format": 0, "kernel": 0, "visual": 0}
+    index = 1
+    case.attempts.append(
+        run_attempt(
+            teacher,
+            case,
+            [
+                {"role": "system", "content": base_system_prompt()},
+                {"role": "user", "content": case.prompt},
+            ],
+            case_dir,
+            index=index,
+            prompt_kind="generate",
+            effort=args.effort,
+            judge=judge,
+        )
+    )
+
+    while True:
+        action = next_action(case, args, counts)
+        if action is None:
+            break
+        last = case.attempts[-1]
+        if action == "truncated_recovery":
+            counts["recovery"] += 1
+            messages, source, effort = (
+                recovery_messages(case.prompt),
+                last,
+                args.effort_repair,
+            )
+        elif action == "format_repair":
+            counts["format"] += 1
+            messages, source, effort = (
+                format_repair_messages(case.prompt, last),
+                last,
+                args.effort_repair,
+            )
+        elif action == "kernel_repair":
+            counts["kernel"] += 1
+            messages, source, effort = (
+                kernel_repair_messages(case.prompt, last),
+                last,
+                args.effort_repair,
+            )
+        else:
+            counts["visual"] += 1
+            best = case.best
+            messages, source, effort = (
+                visual_repair_messages(case.prompt, best),
+                best,
+                args.effort_repair,
+            )
+        index += 1
+        case.attempts.append(
+            run_attempt(
+                teacher,
+                case,
+                messages,
+                case_dir,
+                index=index,
+                prompt_kind=action,
+                effort=effort,
+                judge=judge,
+            )
+        )
+        del source
+    return case
+
+
+def load_prompts(path: Path) -> list[Case]:
+    cases = []
+    for index, line in enumerate(Path(path).read_text().splitlines(), start=1):
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        cases.append(
+            Case(case_id=str(row.get("case_id") or f"case-{index:02d}"), prompt=row["prompt"])
+        )
+    return cases
+
+
+def summarise(case: Case, model: str) -> dict:
+    best = case.best
+    first = case.attempts[0]
+    verdict = best.judge or {}
+    return {
+        "case_id": case.case_id,
+        "prompt": case.prompt,
+        "teacher_model": model,
+        "attempts": [attempt.prompt_kind for attempt in case.attempts],
+        "attempt_count": len(case.attempts),
+        "best_index": best.index,
+        "accepted": case.accepted,
+        "regressed": case.regressed,
+        "best": {
+            "executable": best.executable,
+            "judge": {
+                key: verdict.get(key)
+                for key in ("overall_score", "pass", "matches_object_intent")
+            },
+            "brief_critique": verdict.get("brief_critique"),
+            "bbox_mm": best.bbox_mm,
+            "solid_count": (best.measurement or {}).get("solid_count"),
+            "montage_png": best.montage_png,
+            "judge_error": best.judge_error,
+            "execution_error": best.execution_error,
+        },
+        "first": {
+            "executable": first.executable,
+            "reasoning_chars": first.reasoning_chars,
+            "encrypted_reasoning_blobs": first.encrypted_reasoning_blobs,
+            "reasoning_tokens": first.reasoning_tokens,
+            "latency_s": round(first.latency_s, 1),
+            "finish_reason": first.finish_reason,
+            "contract_error": first.contract_error,
+        },
+        "wall_s": round(sum(attempt.latency_s for attempt in case.attempts), 1),
+        "system_prompt_sha256": CAD_SYSTEM_PROMPT_SHA256,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-url", default="http://bifrost.home.lab/v1")
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--judge-model", default=None, help="defaults to --model")
+    parser.add_argument("--prompts", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--max-tokens", type=int, default=24000)
+    parser.add_argument("--judge-max-tokens", type=int, default=8000)
+    parser.add_argument("--temperature", type=float, default=None)
+    parser.add_argument("--top-p", type=float, default=None)
+    parser.add_argument("--effort", default=None, help="generation effort, e.g. low")
+    parser.add_argument("--effort-repair", default=None, help="effort for repair turns")
+    parser.add_argument("--thinking-budget-words", type=int, default=0)
+    parser.add_argument("--max-attempts", type=int, default=4)
+    parser.add_argument("--max-kernel-repairs", type=int, default=1)
+    parser.add_argument("--max-visual-repairs", type=int, default=1)
+    parser.add_argument("--timeout-s", type=int, default=1200)
+    parser.add_argument("--concurrency", type=int, default=1)
+    parser.add_argument("--no-repair", action="store_true")
+    parser.add_argument("--api-key", default=None)
+    args = parser.parse_args(argv)
+
+    global _THINKING_BUDGET_WORDS
+    _THINKING_BUDGET_WORDS = args.thinking_budget_words
+    if args.no_repair:
+        args.max_attempts = 1
+
+    api_key = args.api_key
+    if api_key is None:
+        import os
+
+        api_key = os.environ.get("PARTCRAFT_MODEL_API_KEY")
+
+    teacher = Teacher(
+        args.base_url,
+        args.model,
+        max_tokens=args.max_tokens,
+        temperature=args.temperature,
+        top_p=args.top_p,
+        reasoning_effort=args.effort,
+        timeout_s=args.timeout_s,
+        api_key=api_key,
+    )
+    cases = load_prompts(args.prompts)
+    if not cases:
+        print("no prompts loaded", file=sys.stderr)
+        return 2
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    print(
+        f"{len(cases)} cases, model={args.model}, max_tokens={args.max_tokens}, "
+        f"effort={args.effort}/repair={args.effort_repair}, "
+        f"budget_words={args.thinking_budget_words}, "
+        f"max_attempts={args.max_attempts}, prompt_sha256={CAD_SYSTEM_PROMPT_SHA256[:12]}",
+        file=sys.stderr,
+    )
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
+        finished = list(pool.map(lambda case: one_case(teacher, case, args.out, args), cases))
+
+    manifest_path = args.out / "manifest.jsonl"
+    with manifest_path.open("w") as handle:
+        for case in finished:
+            row = summarise(case, args.model)
+            handle.write(json.dumps(row) + "\n")
+            (args.out / case.case_id / "case.json").write_text(
+                json.dumps(
+                    {"case": asdict(case), "teacher_model": args.model}, indent=2, default=str
+                )
+                + "\n"
+            )
+
+    print(f"\n{'case':<24} {'tries':<6} {'best':<6} {'exec':<5} {'pass':<5} {'score':<6} note")
+    for case in finished:
+        row = summarise(case, args.model)
+        best = row["best"]
+        score = (best["judge"] or {}).get("overall_score")
+        bbox = best["bbox_mm"]
+        note = (
+            f"{bbox['x']:.0f}x{bbox['y']:.0f}x{bbox['z']:.0f} mm"
+            if bbox
+            else (best["execution_error"] or {}).get("message")
+            or (row["first"]["contract_error"] or "")[:70]
+            or "no judge"
+        )
+        if row["regressed"]:
+            note += "  [kept earlier attempt]"
+        kinds = ",".join(row["attempts"])
+        print(
+            f"{case.case_id:<24} {kinds:<6} {str(row['best_index']):<6} "
+            f"{'y' if best['executable'] else 'n':<5} "
+            f"{'y' if (best['judge'] or {}).get('pass') else 'n':<5} "
+            f"{str(score if score is not None else '-'):<6} {note}"
+        )
+
+    accepted = sum(1 for case in finished if case.accepted)
+    elapsed = time.monotonic() - started
+    print(
+        f"\n{accepted}/{len(finished)} accepted after repair in "
+        f"{elapsed / 60:.1f} min -> {args.out}"
+    )
+    print(f"manifest: {manifest_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

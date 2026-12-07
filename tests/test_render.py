@@ -3,10 +3,11 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import cadquery as cq
+import pytest
 
 from partcraft.executor import execute
 from partcraft.measure import measure_solid
-from partcraft.render import render_labelled_svg
+from partcraft.render import render_labelled_svg, render_views_png
 
 SVG_NS = {"svg": "http://www.w3.org/2000/svg"}
 
@@ -71,6 +72,30 @@ def test_executor_persists_render(tmp_path):
     assert outcome.render_path == str(destination)
     assert destination.is_file()
     assert "Measured dimensions" in " ".join(ET.parse(destination).getroot().itertext())
+
+
+def test_view_png_rasterises_the_same_card_the_judge_reads(tmp_path):
+    """The judge artefact is the measured card as a PNG, not a second view layout."""
+    shape = cq.Workplane("XY").box(40, 25, 4, centered=(True, True, False)).val()
+    measurement = measure_solid(shape)
+    measurement["bbox_mm"]["x"] = 99.0
+    output = tmp_path / "montage.png"
+
+    try:
+        metadata = render_views_png(shape, measurement, output)
+    except RuntimeError as error:  # no resvg / rsvg-convert / cairosvg on this machine
+        pytest.skip(f"no SVG rasteriser available: {error}")
+
+    assert output.is_file() and output.stat().st_size > 0
+    assert output.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert metadata["path"] == str(output)
+    assert metadata["views"] == ["Top", "Front", "Isometric", "Section"]
+
+    # The numbers a judge sees must be the measurement it was handed, not the solid's extent.
+    svg_text = " ".join(ET.parse(metadata["svg_path"]).getroot().itertext())
+    assert "Measured dimensions" in svg_text
+    assert "99.00" in svg_text
+    assert "40.00" not in svg_text
 
 
 def _pen_holder_shape() -> cq.Shape:

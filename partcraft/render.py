@@ -6,6 +6,8 @@ import copy
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -86,13 +88,24 @@ def _section_shape(shape: cq.Shape) -> cq.Shape:
 
 
 def render_labelled_svg(
-    shape: cq.Shape, measurement: dict, output_path: Path, *, labelled: bool = True
+    shape: cq.Shape,
+    measurement: dict,
+    output_path: Path,
+    *,
+    labelled: bool = True,
+    hidden_edges: bool = True,
 ) -> dict:
     """Write top/front/iso views and a measurement panel.
 
     Geometry comes from the solid; every part number in the panel comes from
     ``measurement``. The function never reads names or values from the model's
     program namespace.
+
+    ``hidden_edges`` is for parts whose hidden lines are noise rather than information. A
+    knurled cap carries 52 grooves; drawn with hidden edges every one of them prints twice and
+    the view becomes a solid band of hatching, so a reader cannot tell a thick wall from a
+    knurl. Silhouette-only views stay legible there, at the cost of the dashed interior that
+    makes a cavity read as a cavity.
     """
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -128,7 +141,7 @@ def render_labelled_svg(
                 "viewBox": "0 0 360 280",
             },
         )
-        viewport.append(_view_group(view_shape, projection))
+        viewport.append(_view_group(view_shape, projection, show_hidden=hidden_edges))
 
     if not labelled:
         output_path.write_text(ET.tostring(root, encoding="unicode"))
@@ -204,4 +217,107 @@ def render_labelled_svg(
         "path": str(output_path),
         "label_source": "measurement_json",
         "measurement_sha256": digest,
+    }
+
+
+class RasteriserMissingError(RuntimeError):
+    """No SVG-to-PNG converter is installed, so a PNG montage cannot be produced."""
+
+
+def rasterise_svg(svg_path: Path, png_path: Path, *, width: int = 1400) -> str:
+    """Rasterise ``svg_path`` to ``png_path`` and return the name of the tool used.
+
+    None of these converters is a Python dependency, so the choice is whatever the machine has:
+    ``resvg`` (also available as ``nix run nixpkgs#resvg``), then ``rsvg-convert``, then
+    ``cairosvg`` when it happens to be importable. A missing converter is an error rather than a
+    silent fallback to SVG, because a vision judge that is fed an SVG gets nothing at all and
+    would score the part on its absence.
+
+    ``PARTCRAFT_FONT_DIR`` is passed to ``resvg`` as an explicit font directory when set. resvg
+    carries its own text shaper and ignores fontconfig, so a headless machine with no system
+    fonts turns every label into a blank rectangle -- an image that looks like a part with no
+    measurements on it. The dev shell exports the directory; other environments may leave it
+    unset and take whatever the converter finds.
+    """
+    svg_path = Path(svg_path)
+    png_path = Path(png_path)
+    png_path.parent.mkdir(parents=True, exist_ok=True)
+    font_dir = os.environ.get("PARTCRAFT_FONT_DIR")
+    font_family = os.environ.get("PARTCRAFT_FONT_FAMILY")
+
+    resvg = shutil.which("resvg")
+    if resvg is not None:
+        flags: list[str] = []
+        if font_dir:
+            flags += ["--use-fonts-dir", font_dir]
+        if font_family:
+            # resvg maps CSS `sans-serif` to Arial by default, which is not installed on a
+            # headless machine: the labels then rasterise as nothing at all.
+            flags += ["--sans-serif-family", font_family]
+        _run([resvg, *flags, str(svg_path), str(png_path), "--width", str(width)])
+        return "resvg"
+
+    rsvg_convert = shutil.which("rsvg-convert")
+    if rsvg_convert is not None:
+        _run([rsvg_convert, "-w", str(width), "-o", str(png_path), str(svg_path)])
+        return "rsvg-convert"
+
+    try:
+        import cairosvg
+    except ImportError:
+        cairosvg = None
+    if cairosvg is not None:
+        cairosvg.svg2png(url=str(svg_path), write_to=str(png_path), output_width=width)
+        return "cairosvg"
+
+    raise RasteriserMissingError(
+        "no SVG-to-PNG converter found: install resvg, rsvg-convert, or cairosvg"
+    )
+
+
+def _run(command: list[str]) -> None:
+    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"{Path(command[0]).name} failed with exit {completed.returncode}: "
+            f"{(completed.stderr or completed.stdout).strip()[:400]}"
+        )
+
+
+def render_views_png(
+    shape: cq.Shape,
+    measurement: dict,
+    output_path: Path,
+    *,
+    width: int = 1400,
+    hidden_edges: bool = False,
+) -> dict:
+    """Write the PNG a vision judge is shown: four views, plus measured dimensions.
+
+    This is the artefact a judge grades, and the only thing it is given besides the prompt: the
+    geometry and the numbers the kernel measured. The program and any reasoning trace stay out of
+    the image, so a plausible-looking program cannot earn marks for a part that is not there.
+
+    The view layout is :func:`render_labelled_svg`'s, not a second one invented here. That card's
+    four views (top, front, isometric, and a section cut) and its dashed hidden edges are already
+    the project's accepted evidence, and a quarter-turn of CadQuery's SVG frame is easy to get
+    backwards: a 60 x 30 x 10 plate drawn with ``projectionDir=(0, -1, 0)`` comes out taller than
+    it is wide, so a hand-built "front" cell can label a rotated drawing.
+
+    Hidden edges are off by default here, unlike on the human-facing card. On a threaded or
+    knurled part the dashed interior turns three of the four views into hatching, and a blind
+    bore's rim then reads as a hole through the part. A judge shown that rejects correct geometry.
+    """
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    card = render_labelled_svg(
+        shape, measurement, output_path.with_suffix(".svg"), hidden_edges=hidden_edges
+    )
+    tool = rasterise_svg(Path(card["path"]), output_path, width=width)
+    return {
+        "path": str(output_path),
+        "svg_path": card["path"],
+        "views": ["Top", "Front", "Isometric", "Section"],
+        "measurement_sha256": card["measurement_sha256"],
+        "rasteriser": tool,
     }
