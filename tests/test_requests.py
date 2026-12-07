@@ -531,3 +531,32 @@ def test_a_living_hinge_is_never_also_asked_to_come_apart():
 
     assert hinges
     assert all("must come apart again" not in spec.constraints for spec in hinges)
+
+
+def test_a_part_that_must_span_its_target_is_never_smaller_than_it():
+    """A cap that covers a 193 mm pot cannot be 164 mm across.
+
+    The full-specificity branch always knew this; the partial branch drew every rough size from
+    0.85x the target, so every "covers a 193 mm pot ... about 164 mm across" in the eval bank was
+    an unwinnable case counting against the model.
+    """
+    from partcraft.requests import (
+        ANCHORED_ACTIONS,
+        SPANNING_ACTIONS,
+        sample_requests,
+        target_millimetres,
+    )
+
+    offenders = []
+    for spec in sample_requests(4000, seed=11):
+        if spec.action not in SPANNING_ACTIONS or spec.action not in ANCHORED_ACTIONS:
+            continue
+        anchor = target_millimetres(spec.target)
+        if anchor is None:
+            continue
+        size = spec.rough_size if spec.rough_size is not None else (
+            spec.dimensions[0] if spec.dimensions else None
+        )
+        if size is not None and size < max(anchor, 20):
+            offenders.append((spec.object, spec.action, spec.target, size, anchor))
+    assert offenders == [], offenders[:5]

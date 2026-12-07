@@ -802,7 +802,14 @@ def _sample_one(
         else:
             low, high = SIZE_CLASSES[size_class]
             if anchor_mm is not None:
-                low = int(max(anchor_mm, ANCHOR_FLOOR_MM) * ANCHOR_UNDERSIZE)
+                # A partial request states only a rough size, and this branch used to ignore
+                # SPANNING_ACTIONS entirely: every "housing that covers a 193 mm pot" got a size
+                # drawn from 0.85x the pot, which cannot enclose it. A part that must span its
+                # target may not undershoot it, whichever way the size was drawn.
+                undersize = (
+                    SPANNING_UNDERSIZE if action in SPANNING_ACTIONS else ANCHOR_UNDERSIZE
+                )
+                low = int(max(anchor_mm, ANCHOR_FLOOR_MM) * undersize)
                 high = int(max(anchor_mm, ANCHOR_FLOOR_MM) * ANCHOR_OVERSIZE)
             rough_size = int(round(rng.uniform(max(20.0, low), high)))
     # A bare request states no size, so there is nothing for a follow-up to change: "make it
