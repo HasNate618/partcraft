@@ -30,6 +30,30 @@ number: 77% of exact specifications execute and 30% satisfy every assertion.
 Full writeup: [`docs/research/benchmark-v2.md`](docs/research/benchmark-v2.md). Model card:
 [`MODEL_CARD.md`](MODEL_CARD.md). Dataset card: [`DATASET_CARD.md`](DATASET_CARD.md).
 
+## Run the fine-tune locally
+
+The merged weights are on the Hub (`hasnate/partcraft-qwen35-4b`). Convert them to GGUF and serve
+with llama.cpp; no GPU is required to serve, but a small one helps.
+
+```bash
+llama-server -m partcraft-cad-q4_k_m.gguf -ngl 99 -c 32768 -np 1 --jinja \
+  -a qwen3.5-4b-cad --host 127.0.0.1 --port 11434
+```
+
+Measured on an RTX 4060 Laptop (8 GB): Q8_0 4.48 GB at 41.1 tok/s, Q4_K_M 2.71 GB at 47.9 tok/s,
+both at 32k context. The model declares 262,144 tokens of context; 64k fits that card, 128k does not.
+Conversion needs two non-obvious fixes (split SSM tensors, forced `no_mtp`) — see
+[`docs/research/local-serving.md`](docs/research/local-serving.md).
+
+Then run the dashboard against it:
+
+```bash
+uvicorn partcraft.web.app:create_app --factory --port 8000
+```
+
+It expects the model at `127.0.0.1:11434/v1` under the name `qwen3.5-4b-cad`, and produces the
+generated program, a rendered SVG, STEP/STL artifacts and a slicer verdict per run.
+
 ## The harness
 
 Phase 0 is complete: 20 checked-in parts execute, measure, render, and slice print-ready; bad and

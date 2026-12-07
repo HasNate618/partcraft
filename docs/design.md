@@ -1933,3 +1933,32 @@ implemented in `evaluation.score_case` and never reached the table.
 The general lesson for this project: a deterministic judge removes disagreement about *what the
 answer is*, not about *whether the pipeline measured it*. Every claim needs a test that fails when
 the wiring changes, because the wiring is where the errors were.
+
+### 8.29 A GGUF is a claim about a runtime, not just a model
+
+The first GGUF conversion produced a file that no installed llama.cpp would load, in two different
+ways, and both were invisible until the file was put in front of a loader:
+
+* **Tensor layout is a version.** Master's converter fuses `ssm_beta` and `ssm_alpha` into one
+  tensor; the installed build predates the fusion and looks for the split names. The same weights,
+  two file formats, and no error message that mentions versions.
+* **Metadata can declare layers that do not exist.** The checkpoint's config names
+  `Qwen3_5ForConditionalGeneration`, which bypassed the converter's "text model, no MTP head" guard,
+  so the file declared 33 blocks for a 32-layer model. The loader then asked for `blk.32.attn_norm`
+  and refused the file with a message about a missing tensor rather than a wrong block count.
+
+The lesson is the same one the benchmark taught: a file that "is the model" is really a set of
+agreements between a converter and a runtime, and the disagreements only surface at load time. So
+the local-serving recipe records the runtime generation it was verified against, and a conversion
+without a successful load is not counted as done.
+
+Two further facts are worth keeping in the design rather than in a chat log:
+
+* **Context is cheap here.** Qwen3.5 is hybrid — 24 Gated DeltaNet layers and 8 attention layers —
+  so only the attention layers pay KV per token. 64k fits an 8 GB card at 6.6 GB; 128k does not.
+  The model declares 262,144.
+* **A projector makes the server multimodal, not the model.** `--mmproj` attaches a vision tower to
+  our text weights and the encoder genuinely works: given a render, the model described it correctly
+  and wrote a program from it. The program was wrong about the part's wall and thread, because the
+  LoRA is `all-linear` over the layers that consume those embeddings and was trained on 647
+  text-only transcripts. Capability we never trained must not appear in a card as capability we did.

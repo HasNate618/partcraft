@@ -128,13 +128,48 @@ model learned the language and now has to learn the geometry.
 * **Prompt distribution.** Most training prompts come from one template. 132 of the v2 prompts are
   reworded into a human voice precisely to test whether that matters.
 
+## Running it locally
+
+The merged weights convert to GGUF and run under llama.cpp. Measured on an RTX 4060 Laptop (8 GB):
+
+| quant | size | VRAM @32k ctx | tok/s |
+| --- | ---: | ---: | ---: |
+| Q8_0 | 4.48 GB | 5.6 GB | 41.1 |
+| Q4_K_M | 2.71 GB | 3.9 GB | 47.9 |
+
+```bash
+llama-server -m partcraft-cad-q4_k_m.gguf -ngl 99 -c 32768 -np 1 --jinja \
+  -a qwen3.5-4b-cad --host 127.0.0.1 --port 11434
+```
+
+Context: the model declares 262,144 tokens; 64k fits this card (6.6 GB), 128k does not. Because
+Qwen3.5 is hybrid (24 DeltaNet layers, 8 attention layers), only the attention layers pay KV.
+
+Two details are load-bearing, both documented in `docs/research/local-serving.md`: the converter
+must emit **split** `ssm_beta`/`ssm_alpha` tensors for older runtimes, and a checkpoint whose config
+says `Qwen3_5ForConditionalGeneration` needs `no_mtp` forced or it declares 33 blocks for 32 layers.
+
+**These GGUF files are not on the Hub yet**, because they have not been scored against the
+evaluation bank. bf16 in vLLM produced every number in this card; quantised quality is unknown.
+
+## Vision
+
+The base Qwen3.5-4B is vision-capable, but **this fine-tune is not**. The adapter was merged through
+`Qwen3_5ForCausalLM` (426 tensors, no `visual.*`), and the training corpus has zero image rows.
+
+Attaching a third-party projector (`unsloth/Qwen3.5-4B-GGUF` `mmproj-BF16.gguf`) does load — the
+server reports `loaded multimodal model` — and the model can describe a rendered part correctly and
+emit a CadQuery program from it. Treat that as the **base model's** visual ability passed through
+text-only LoRA weights: the program written from a threaded-cap render extruded a solid cylinder and
+never cut the bore or the thread. Image requests must also send
+`chat_template_kwargs: {"enable_thinking": false}`, or the answer arrives empty in
+`reasoning_content`.
+
 ## Files
 
 * SFT adapter: `sft-v2-r32/`
 * DPO adapter: `dpo-r16/`
 * Merged bf16 weights: `sft-v2-bf16/`, `sft-dpo-bf16/`
-* GGUF quantisations: not published yet. The model is served as bf16 in vLLM for every number
-  above; a quantised build would need its own measurement rather than an assumption.
 
 ## Citation
 
