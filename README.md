@@ -7,11 +7,11 @@ whether its output is a valid solid and printable.
 ## Result, in one paragraph
 
 A 4B model fine-tuned on 647 judged CAD transcripts goes from **6.0% to 62.1%** of requests producing
-a program the kernel accepts, and from **4.2% to 37.7%** producing a part that also passes the
+a program the kernel accepts, and from **3.9% to 37.7%** producing a part that also passes the
 request's own geometry checks. Paired on a frozen 235-case bank: 135 wins, 3 losses, exact McNemar
 p < 1e-35. The retry loop on its own changes nothing (6.0% → 6.8%, p = 0.83) — the loop is only worth
 what the model can do with it. A preference-tuning stage on 166 pairs then moved nothing measurable
-(execution −1.2 points, end-to-end geometry +1.3, all inside the interval).
+(execution −1.2 points, end-to-end geometry +1.3 points, both inside the interval).
 
 The interesting part of this repository is not the delta. It is that four separate wiring defects
 were found *after* the deltas had been written down — a temperature that was recorded but never sent,

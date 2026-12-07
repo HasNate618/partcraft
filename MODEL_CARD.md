@@ -77,10 +77,10 @@ could not be scored at all rather than folding them in as failures.
 
 | arm | executes | e2e geometry | e2e print-ready |
 | --- | --- | --- | --- |
-| base Qwen3.5-4B | 6.0% | 4.2% | 5.4% |
+| base Qwen3.5-4B | 6.0% | 3.9% | 4.7% |
 | base + repair@3 | 6.8% | — | — |
-| SFT (epoch 2) | 62.1% | 37.7% | 39.0% |
-| SFT + DPO | 60.9% | 39.0% | 40.2% |
+| SFT (epoch 2) | 62.1% | 37.7% | 38.8% |
+| SFT + DPO | 60.9% | 39.0% | 40.0% |
 
 SFT against base: 135 wins / 3 losses, exact McNemar p < 1e-35, bootstrap 95% CI on execution
 [+49.4, +63.0] points. The retry loop on the base model alone: 6.0% → 6.8%, 12 wins / 10 losses,
