@@ -20,6 +20,20 @@ RETRYABLE = {
     "timeout",
 }
 
+# A contract violation is two different failures wearing one name. At the contract and protocol
+# stages the program never became something that can run -- no fenced block, no `result`, no
+# receipt -- and feeding that back only teaches the model to argue with the harness. At the
+# execute stage the program did run and threw: the worker has no generic "model Python bug" class,
+# so a plain ValueError about a fillet lands here. That one is repairable feedback.
+NON_RETRYABLE_CONTRACT_STAGES = frozenset({"contract", "protocol"})
+
+
+def is_retryable(error: dict) -> bool:
+    code = error.get("code")
+    if code in RETRYABLE:
+        return True
+    return code == "contract_violation" and error.get("stage") not in NON_RETRYABLE_CONTRACT_STAGES
+
 Generate = Callable[[str, dict | None], str]
 
 
@@ -74,7 +88,7 @@ def execute_with_retry(
         outcome = execute(program, model_output=model_output, **execute_kwargs)
         attempts.append(outcome)
         transcripts.append({"program": program, "feedback": feedback})
-        if outcome.ok or outcome.error is None or outcome.error["code"] not in RETRYABLE:
+        if outcome.ok or outcome.error is None or not is_retryable(outcome.error):
             break
         if typed:
             feedback = {

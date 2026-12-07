@@ -28,92 +28,26 @@ MAX_TOOL_CALLS = 2
 MAX_ROUNDS = MAX_TOOL_CALLS + 3
 MAX_TRACEBACK_CHARS = 1200
 
-# A greeting is not a part request. This gate never extracts a dimension; it only decides whether
-# the user has asked for anything to be built, so "hi" cannot become an invented bracket.
-PART_NOUNS = (
-    "adapter",
-    "arm",
-    "base",
-    "block",
-    "bolt",
-    "bottle",
-    "boss",
-    "box",
-    "brace",
-    "bracket",
-    "bushing",
-    "cap",
-    "case",
-    "channel",
-    "clamp",
-    "clip",
-    "collar",
-    "cone",
-    "connector",
-    "cover",
-    "cube",
-    "cup",
-    "cylinder",
-    "disc",
-    "duct",
-    "enclosure",
-    "fixture",
-    "flange",
-    "frame",
-    "gasket",
-    "gear",
-    "hinge",
-    "holder",
-    "housing",
-    "hub",
-    "insert",
-    "jig",
-    "knob",
-    "leg",
-    "lid",
-    "mount",
-    "nut",
-    "panel",
-    "part",
-    "pin",
-    "plate",
-    "post",
-    "pulley",
-    "rail",
-    "ring",
-    "rod",
-    "screw",
-    "sheet",
-    "shim",
-    "sleeve",
-    "spacer",
-    "sphere",
-    "stand",
-    "strap",
-    "tab",
-    "tray",
-    "tube",
-    "wall",
-    "washer",
-)
-PART_REQUEST = re.compile(
-    r"\d|\b(?:" + "|".join(PART_NOUNS) + r")(?:s|es)?\b", re.IGNORECASE
-)
-
-# "just build it" and "yes" carry no noun and no number, so the gate has to read the whole
-# conversation. A bare greeting is the one latest turn that must not revive an earlier request.
-GREETING_ONLY = re.compile(
-    r"^(?:hi|hey|hello|yo|sup|howdy|"
-    r"good (?:morning|afternoon|evening)|thanks|thank you|cool|nice|ok|okay|great)"
-    r"[\s!.?,]*$",
-    re.IGNORECASE,
-)
-
 # A fence is only code if it actually looks like CadQuery; a dimensions table is not a build.
 CAD_FENCE = re.compile(
     r"```[A-Za-z]*\s*[^`]*(?:import\s+cadquery|cq\.|result\s*=)", re.IGNORECASE
 )
 JSON_FENCE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+
+# A greeting is not a part request. This is a denylist on purpose: the first version was an
+# allowlist of part nouns, and it refused "make an coat hanger" and "just build it" -- a user
+# naming a part the list had never heard of is a much worse failure than letting one odd
+# conversational turn through. Nothing is extracted from the text and no dimension is asserted;
+# the only job here is stopping "hi" from starting an invented build.
+CONVERSATIONAL = re.compile(
+    r"^(?:"
+    r"hi|hey|hello|yo|sup|howdy|greetings|thanks|thank you|cheers|"
+    r"good (?:morning|afternoon|evening)|"
+    r"what can you do|what do you do|who are you|what are you|"
+    r"what is this|how does this work|help"
+    r")(?:[\s,]+(?:there|again|all|everyone))?[\s!.?,]*$",
+    re.IGNORECASE,
+)
 
 CODE_CORRECTION = (
     "That reply contained CadQuery code and was not run. Do not write code; this interface only "
@@ -168,23 +102,20 @@ def _parse_arguments(raw: Any) -> dict[str, Any]:
 
 
 def looks_like_part_request(messages: list[dict[str, str]]) -> bool:
-    """Whether this conversation asks for something to be built.
+    """Whether this conversation turn is asking for something to be built.
 
-    Any user turn naming a part or a number is enough, because "just build it" answers a request
-    made earlier and carries neither. A bare greeting as the latest turn is the exception: after a
-    finished part, "hi" must not start an invented build. Nothing is extracted from the text and
-    no dimension is asserted against the model.
+    Everything that is not small talk counts, because "just build it" and "an coat hanger" are
+    both requests. Only a purely conversational latest turn is refused, so that a greeting cannot
+    revive a finished part or start an invented one.
     """
     user_turns = [
-        (message.get("content") or "")
+        (message.get("content") or "").strip()
         for message in messages
         if message.get("role") == "user"
     ]
-    if not user_turns:
+    if not user_turns or not user_turns[-1]:
         return False
-    if GREETING_ONLY.match(user_turns[-1].strip()):
-        return False
-    return any(PART_REQUEST.search(text) for text in user_turns)
+    return not CONVERSATIONAL.match(user_turns[-1])
 
 
 def _plan_tool(

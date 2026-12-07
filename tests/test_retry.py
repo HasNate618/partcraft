@@ -94,3 +94,34 @@ def test_model_output_contract_violation_is_not_retried():
     assert calls == 1
     assert outcome.final.error["code"] == "contract_violation"
     assert outcome.final.error["stage"] == "contract"
+
+
+BOOM = "```python\nimport cadquery as cq\nraise ValueError('edges were not selected')\n```"
+FENCED_GOOD = "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(10, 10, 10)\n```"
+
+
+def test_execute_stage_contract_violation_is_retried():
+    """A program that ran and threw is repairable, whatever the class is called."""
+    feedback_seen = []
+
+    def generate(prompt, feedback):
+        feedback_seen.append(feedback)
+        return BOOM if feedback is None else FENCED_GOOD
+
+    outcome = execute_with_retry("make a cube", generate, model_output=True)
+    assert outcome.ok
+    assert len(outcome.attempts) == 2
+    assert outcome.attempts[0].error["code"] == "contract_violation"
+    assert outcome.attempts[0].error["stage"] == "execute"
+    assert feedback_seen[1]["code"] == "contract_violation"
+
+
+def test_contract_stage_violation_is_not_retried():
+    """No fenced block is not a program the model should be asked to argue with."""
+    def generate(prompt, feedback):
+        return "import cadquery as cq\nresult = 1\n"
+
+    outcome = execute_with_retry("make a cube", generate, model_output=True)
+    assert not outcome.ok
+    assert len(outcome.attempts) == 1
+    assert outcome.attempts[0].error["stage"] == "contract"

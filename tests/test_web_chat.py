@@ -404,11 +404,17 @@ def test_repair_run_is_parented_to_the_failed_run(tmp_path):
     [
         ("hi", False),
         ("hello there!", False),
+        ("hey again", False),
+        ("thanks!", False),
         ("what can you do?", False),
         ("make me a box", True),
         ("a bracket", True),
         ("40 mm wide", True),
         ("can you make a few brackets?", True),
+        # The part-noun allowlist this replaced refused these, which is why the model kept asking.
+        ("make an coat hanger. dont ask just build with reasonable dimensions", True),
+        ("just build it", True),
+        ("yes", True),
     ],
 )
 def test_part_request_gate(text, expected):
@@ -427,6 +433,7 @@ def _turns(*texts):
         (_turns("a water bottle with screw on cap", "yes"), True),
         (_turns("a water bottle with screw on cap", "yes just build it"), True),
         (_turns("a bracket", "choose yourself. build it"), True),
+        (_turns("a coat hanger", "choose yourself. build it"), True),
         # A greeting after a finished part must not revive the old request.
         (_turns("a water bottle with screw on cap", "hi"), False),
         (_turns("a water bottle with screw on cap", "thanks!"), False),
