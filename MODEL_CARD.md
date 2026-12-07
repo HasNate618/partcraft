@@ -116,7 +116,8 @@ model learned the language and now has to learn the geometry.
 * SFT adapter: `sft-v2-r32/`
 * DPO adapter: `dpo-r16/`
 * Merged bf16 weights: `sft-v2-bf16/`, `sft-dpo-bf16/`
-* GGUF quantisations: `gguf/` (Q8_0, Q4_K_M)
+* GGUF quantisations: not published yet. The model is served as bf16 in vLLM for every number
+  above; a quantised build would need its own measurement rather than an assumption.
 
 ## Citation
 

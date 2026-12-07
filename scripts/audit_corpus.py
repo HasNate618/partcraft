@@ -20,7 +20,9 @@ from pathlib import Path
 # weaker test than the sampler's own invariants, and it is the one available after the fact: it
 # catches exactly the contradiction that was shipped, and nothing subtler.
 _ENCLOSE = re.compile(
-    r"\b(?:covers|seals|houses|encloses|wraps|surrounds)\s+(?:a|an|the)\s+([\d.]+)\s*mm",
+    r"\b(?:covers|seals|houses|encloses|wraps|surrounds|fits|holds|grips|clamps|retains|locates"
+    r"|housing|case|cover|cap|sleeve|bracket|tray|caddy|holder|lid)"
+    r"(?:\s+for)?\s+(?:a|an|the)?\s*([\d.]+)\s*(?:[x×]\s*([\d.]+)\s*)?mm",
     re.IGNORECASE,
 )
 _SIZE = re.compile(
@@ -42,16 +44,35 @@ def stated_size(prompt: str) -> float | None:
     return max(sizes) if sizes else None
 
 
+def part_dimensions(prompt: str) -> list[float]:
+    """The part's own stated dimensions, largest first, when the prompt states a triple."""
+    for match in _SIZE.finditer(prompt):
+        values = [float(value) for value in match.groups() if value]
+        if len(values) >= 2:
+            return sorted(values, reverse=True)
+    return []
+
+
 def verdicts(prompt: str) -> list[str]:
     """Every reason this request cannot be built as asked, by a rule that can prove it."""
     reasons: list[str] = []
     size = stated_size(prompt)
+    part = part_dimensions(prompt)
     for match in _ENCLOSE.finditer(prompt):
-        anchor = float(match.group(1))
-        if size is not None and size < anchor * 0.97:
-            reasons.append(
-                f"enclosing part {size:g} mm for a {anchor:g} mm target"
-            )
+        target = sorted(float(value) for value in match.groups() if value)
+        if size is None:
+            continue
+        # A flat target needs the part's two largest dimensions to clear it, not just the longest:
+        # a 52 x 41 x 31 mm housing cannot hold a 90 x 60 mm board even though 52 > 41.
+        if len(target) >= 2 and part and len(part) >= 2:
+            if part[0] < max(target) * 0.97 or part[1] < min(target) * 0.97:
+                reasons.append(
+                    f"enclosing part {part[0]:g} x {part[1]:g} mm for a "
+                    f"{max(target):g} x {min(target):g} mm target"
+                )
+                break
+        elif size < max(target) * 0.97:
+            reasons.append(f"enclosing part {size:g} mm for a {max(target):g} mm target")
             break
     # A large part is not a defect by itself: it can be printed in pieces. It is a contradiction
     # only when the same request also demands that it fit the printer.

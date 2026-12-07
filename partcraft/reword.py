@@ -53,6 +53,12 @@ _FINISHERS = (
     "infill",
 )
 
+# Enclosure is the one relation that changes what can be built: "a sleeve that aligns a board" and
+# "a sleeve for a board" are the same alignment, while "a sleeve that covers a board" is larger than
+# the board. Only the enclosing verbs are compared, because requiring every verb to survive would
+# reject honest paraphrases ("holds a pipe" -> "for a pipe").
+_ACTIONS = ("covers", "seals", "houses", "encloses")
+
 _REFUSAL = re.compile(
     r"\b(?:cannot|can't|impossible|not possible|unable|sorry|afraid)\b", re.IGNORECASE
 )
@@ -107,6 +113,7 @@ def check(original: str, rewrite: str) -> Verdict:
         ("material", _MATERIALS),
         ("mechanism", _MECHANISMS),
         ("constraint", _FINISHERS),
+        ("relation", _ACTIONS),
     ):
         before, after = _vocabulary(original, words), _vocabulary(rewrite, words)
         if before != after:
