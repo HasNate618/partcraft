@@ -100,6 +100,15 @@ PART_REQUEST = re.compile(
     r"\d|\b(?:" + "|".join(PART_NOUNS) + r")(?:s|es)?\b", re.IGNORECASE
 )
 
+# "just build it" and "yes" carry no noun and no number, so the gate has to read the whole
+# conversation. A bare greeting is the one latest turn that must not revive an earlier request.
+GREETING_ONLY = re.compile(
+    r"^(?:hi|hey|hello|yo|sup|howdy|"
+    r"good (?:morning|afternoon|evening)|thanks|thank you|cool|nice|ok|okay|great)"
+    r"[\s!.?,]*$",
+    re.IGNORECASE,
+)
+
 # A fence is only code if it actually looks like CadQuery; a dimensions table is not a build.
 CAD_FENCE = re.compile(
     r"```[A-Za-z]*\s*[^`]*(?:import\s+cadquery|cq\.|result\s*=)", re.IGNORECASE
@@ -159,15 +168,23 @@ def _parse_arguments(raw: Any) -> dict[str, Any]:
 
 
 def looks_like_part_request(messages: list[dict[str, str]]) -> bool:
-    """Whether the latest user turn asks for something to be built.
+    """Whether this conversation asks for something to be built.
 
-    A number or a part noun is enough. This is a gate, not a parser: nothing is extracted from
-    the text, and no dimension is asserted against the model.
+    Any user turn naming a part or a number is enough, because "just build it" answers a request
+    made earlier and carries neither. A bare greeting as the latest turn is the exception: after a
+    finished part, "hi" must not start an invented build. Nothing is extracted from the text and
+    no dimension is asserted against the model.
     """
-    for message in reversed(messages):
-        if message.get("role") == "user":
-            return bool(PART_REQUEST.search(message.get("content") or ""))
-    return False
+    user_turns = [
+        (message.get("content") or "")
+        for message in messages
+        if message.get("role") == "user"
+    ]
+    if not user_turns:
+        return False
+    if GREETING_ONLY.match(user_turns[-1].strip()):
+        return False
+    return any(PART_REQUEST.search(text) for text in user_turns)
 
 
 def _plan_tool(

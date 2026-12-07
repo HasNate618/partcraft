@@ -33,6 +33,9 @@ from partcraft.web.settings import load_model_settings, save_model_settings
 ROOT = Path(__file__).resolve().parents[2]
 DASHBOARD = ROOT / "docs" / "design-directions" / "dashboard.html"
 DASHBOARD_JS = ROOT / "docs" / "design-directions" / "dashboard.js"
+# The dashboard is served from disk on every request and edited in place, so a cached copy is
+# always a bug report about the wrong version. Revalidate every time.
+NO_STORE = {"Cache-Control": "no-store, must-revalidate"}
 
 
 @dataclass(frozen=True)
@@ -155,11 +158,11 @@ def create_app(
 
     @app.get("/")
     def dashboard():
-        return FileResponse(DASHBOARD)
+        return FileResponse(DASHBOARD, headers=NO_STORE)
 
     @app.get("/dashboard.js")
     def dashboard_js():
-        return FileResponse(DASHBOARD_JS, media_type="text/javascript")
+        return FileResponse(DASHBOARD_JS, media_type="text/javascript", headers=NO_STORE)
 
     @app.get("/api/health")
     def health():

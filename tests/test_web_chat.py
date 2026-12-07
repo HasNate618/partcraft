@@ -12,7 +12,7 @@ from partcraft.web.chat import (
     looks_like_part_request,
     parse_tool_calls,
 )
-from partcraft.web.model import ModelError
+from partcraft.web.model import CHAT_SYSTEM, ModelError
 
 GOOD = "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(20, 20, 20)\n```"
 BAD_API = "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').notARealMethod()\n```"
@@ -281,6 +281,13 @@ def test_tool_budget_bounds_repair_rounds(tmp_path):
     assert len(model.generate_calls) <= 6
 
 
+def test_chat_prompt_asks_for_one_solid_per_build():
+    lowered = CHAT_SYSTEM.lower()
+    assert "one part per call" in lowered
+    assert "exactly one solid" in lowered
+    assert "never put a part and its lid in the same build" in lowered
+
+
 def test_chat_requires_at_least_one_message(tmp_path):
     model = ChatModel([{"content": "hi"}])
     with build_client(tmp_path, model) as client:
@@ -406,3 +413,25 @@ def test_repair_run_is_parented_to_the_failed_run(tmp_path):
 )
 def test_part_request_gate(text, expected):
     assert looks_like_part_request([{"role": "user", "content": text}]) is expected
+
+
+def _turns(*texts):
+    return [{"role": "user", "content": text} for text in texts]
+
+
+@pytest.mark.parametrize(
+    ("messages", "expected"),
+    [
+        # "just build it" answers a request made earlier, so one user turn is not enough.
+        (_turns("a water bottle with screw on cap", "just make it"), True),
+        (_turns("a water bottle with screw on cap", "yes"), True),
+        (_turns("a water bottle with screw on cap", "yes just build it"), True),
+        (_turns("a bracket", "choose yourself. build it"), True),
+        # A greeting after a finished part must not revive the old request.
+        (_turns("a water bottle with screw on cap", "hi"), False),
+        (_turns("a water bottle with screw on cap", "thanks!"), False),
+        (_turns("hi", "hello"), False),
+    ],
+)
+def test_part_request_gate_reads_the_whole_conversation(messages, expected):
+    assert looks_like_part_request(messages) is expected

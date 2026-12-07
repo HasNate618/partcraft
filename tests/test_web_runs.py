@@ -93,6 +93,15 @@ def event_stages(client, run_id):
     return [event["stage"] for event in event_payloads(client, run_id)]
 
 
+def test_dashboard_is_served_without_cache(tmp_path):
+    app = create_app(results_dir=tmp_path, model_client=FakeModel())
+    with TestClient(app) as client:
+        for path in ("/", "/dashboard.js"):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert "no-store" in response.headers["cache-control"]
+
+
 def test_model_identity_defaults(tmp_path, monkeypatch):
     monkeypatch.delenv("PARTCRAFT_MODEL", raising=False)
     monkeypatch.delenv("PARTCRAFT_MODEL_LABEL", raising=False)
