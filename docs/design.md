@@ -1901,3 +1901,35 @@ its predecessors, so stock cross-entropy materialises about 12.2 GB of fp32 inte
 tokens -- which is the entire gap between fitting and not fitting on a 15 GB card. Chunking the loss
 is the fix and needs no second GPU. The lesson generalises: when a training run OOMs, measure the
 loss path before renting hardware.
+
+### 8.28 The measurement can be wrong in ways the model cannot be
+
+Four defects found on 2026-12-07, each of which had already been written into a number. They share a
+shape: the harness recorded one thing and did another, and the difference was not visible from any
+output the report printed.
+
+**Decoding that was recorded but never sent.** `arms.py::teacher_for` constructed a `TeacherConfig`
+without `temperature`, so it used the client default of 0.2 while every `arm.json` recorded 0.0. The
+comparison of a repair arm against a single-shot arm was therefore not a comparison of two decoding
+strategies; it was two samples. The retry loop's "effect" on print-readiness was 80 vs 71 with
+McNemar p = 0.328 — nothing. A settings block in a report is a claim about the request; the only way
+to keep it honest is to read it back off the client object in a test.
+
+**A repair loop that could only repair a crash.** `run_case` broke as soon as `execution.ok` was
+true. A program that ran and was the wrong size, the wrong shape, or unprintable was never retried,
+and the feedback packets that name those defects were unreachable. Executing is not being right, and
+the loop now asks the repairer whether anything is left to fix.
+
+**An absence scored as a failure.** `_end_to_end` mapped `None` to `False`, so 44 of 235 cases with
+no assertions and no prompt checks counted as wrong parts. That put a ceiling of 79% on the metric
+for a bank whose perfect oracle could not do better. A program that never ran is still a failure; a
+case with nothing to check against is unscored, and the table now says how many.
+
+**A refusal scored as a contract violation.** The refusal record lives on attempts, and the scorer
+read it from the top level, where it never was. The six impossible cases in the bank therefore
+punished the only correct answer. The harness's own rule — a correct refusal is a success — was
+implemented in `evaluation.score_case` and never reached the table.
+
+The general lesson for this project: a deterministic judge removes disagreement about *what the
+answer is*, not about *whether the pipeline measured it*. Every claim needs a test that fails when
+the wiring changes, because the wiring is where the errors were.
