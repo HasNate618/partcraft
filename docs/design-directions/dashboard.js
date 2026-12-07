@@ -25,6 +25,8 @@ const state = {
   modelKeyCleared: false,
   modelListRequest: 0,
   streamMessage: null,
+  turn: null,
+  evidenceHost: null,
 };
 
 function formatNumber(value, digits = 2) {
@@ -304,8 +306,8 @@ function renderSidebar(runs) {
 }
 
 function renderJudgeReceipt(receipt, evidence, status) {
-  const message = $('judgeMessage');
-  message.textContent = 'Generated part.step. Geometry and judge evidence are measured locally.';
+  const host = state.evidenceHost;
+  if (!host) return;
 
   const details = document.createElement('details');
   details.className = 'receipt';
@@ -340,13 +342,11 @@ function renderJudgeReceipt(receipt, evidence, status) {
     <div>&nbsp; <span class="k">"slicer":</span> { <span class="k">"printable":</span> <span class="v">${evidence.printValid}</span>, <span class="k">"est_time_min":</span> <span class="v" id="judgePrintTime">${duration}</span> }</div>
     <div><span class="k">}</span></div>
   `;
-  $('judgeReceipt').replaceChildren(details);
+  host.replaceChildren(details);
 }
 
 function renderRunFailure(receipt) {
-  ensureJudgeEvidence();
   state.receipt = receipt;
-  state.messages = [...(receipt.metadata?.messages || [])];
   const title = receipt.metadata?.title || 'Untitled part';
   const error = receipt.execution?.error;
   $('partName').textContent = title;
@@ -362,32 +362,72 @@ function renderRunFailure(receipt) {
     ? error.stage
     : 'unknown stage';
   $('partChecks').append(dot, document.createTextNode(`${error?.code || 'run_failed'} · ${stage}`));
-  $('judgeMessage').textContent = `${error?.code || 'run_failed'} · ${stage}: ${error?.message || 'The run did not produce a valid solid.'}`;
-  $('judgeReceipt').replaceChildren();
+  if (state.evidenceHost) state.evidenceHost.replaceChildren();
+  appendTrace(
+    state.turn,
+    `${error?.code || 'run_failed'} · ${stage}: ${error?.message || 'The run did not produce a valid solid.'}`,
+    'fail',
+  );
   $('exportStepBtn').removeAttribute('href');
   $('exportStepBtn').setAttribute('aria-disabled', 'true');
   setSliceReady(false);
   setDashboardReady(false);
 }
 
-function ensureJudgeEvidence() {
-  if ($('judgeMessage') && $('judgeReceipt')) return;
-  const finalMessage = appendMessage('assistant', '');
-  finalMessage.querySelector('.bubble').id = 'judgeMessage';
-  const receiptHost = document.createElement('div');
-  receiptHost.id = 'judgeReceipt';
-  finalMessage.querySelector('.message-body').append(receiptHost);
+function ensureTurnParts(message) {
+  const body = message.querySelector('.message-body');
+  let bubble = body.querySelector('.bubble');
+  if (!bubble) {
+    bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    body.append(bubble);
+  }
+  let tokens = bubble.querySelector('.stream-tokens');
+  if (!tokens) {
+    const existing = bubble.textContent || '';
+    bubble.replaceChildren();
+    tokens = document.createElement('pre');
+    tokens.className = 'stream-tokens';
+    bubble.append(tokens);
+    if (existing) tokens.textContent = existing;
+  }
+  let trace = body.querySelector('.turn-trace');
+  if (!trace) {
+    trace = document.createElement('div');
+    trace.className = 'turn-trace';
+    body.append(trace);
+  }
+  let receipt = body.querySelector('.turn-receipt');
+  if (!receipt) {
+    receipt = document.createElement('div');
+    receipt.className = 'turn-receipt';
+    body.append(receipt);
+  }
+  return { body, bubble, tokens, trace, receipt };
+}
+
+function appendTrace(message, text, tone = '') {
+  if (!message || !text) return;
+  const { trace } = ensureTurnParts(message);
+  const last = trace.lastElementChild;
+  if (last && last.textContent === text) return;
+  const line = document.createElement('div');
+  line.className = 'turn-line';
+  if (tone) line.dataset.tone = tone;
+  line.textContent = text;
+  trace.append(line);
+  $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
 }
 
 function resetTranscript() {
   state.messages = [];
   state.streamMessage = null;
+  state.turn = null;
+  state.evidenceHost = null;
   $('chatScroll').replaceChildren();
 }
 
 function renderReceiptlessFailure(message) {
-  resetTranscript();
-  ensureJudgeEvidence();
   $('partName').textContent = 'Untitled part';
   $('partMeta').textContent = 'run failed · no receipt';
   $('revPill').textContent = 'rev —';
@@ -398,31 +438,29 @@ function renderReceiptlessFailure(message) {
   dot.className = 'dot';
   $('partChecks').dataset.tone = 'fail';
   $('partChecks').append(dot, document.createTextNode('Run failed'));
-  $('judgeMessage').textContent = message;
-  $('judgeReceipt').replaceChildren();
-  $('chatScroll').replaceChildren();
-  appendMessage('assistant', message);
+  if (state.evidenceHost) state.evidenceHost.replaceChildren();
+  appendTrace(state.turn, message, 'fail');
   $('exportStepBtn').removeAttribute('href');
   $('exportStepBtn').setAttribute('aria-disabled', 'true');
   setSliceReady(false);
   setDashboardReady(false);
 }
 
-function renderChat(receipt) {
-  $('chatScroll').replaceChildren();
+function renderStoredTranscript(receipt) {
+  resetTranscript();
   const messages = receipt.metadata?.messages || [];
-  for (const message of messages) appendMessage(message.role, message.content);
-  const finalMessage = appendMessage('assistant', receipt.execution?.ok === true
+  for (const message of messages) {
+    appendMessage(message.role, message.content);
+  }
+  const turn = appendMessage('assistant', receipt.execution?.ok === true
     ? 'Generated part.step. Geometry and judge evidence are measured locally.'
     : `${receipt.execution?.error?.code || 'run_failed'}: ${receipt.execution?.error?.message || 'Generation failed'}`);
-  finalMessage.querySelector('.bubble').id = 'judgeMessage';
-  const receiptHost = document.createElement('div');
-  receiptHost.id = 'judgeReceipt';
-  finalMessage.querySelector('.message-body').append(receiptHost);
+  const parts = ensureTurnParts(turn);
+  state.turn = turn;
+  state.evidenceHost = parts.receipt;
 }
 
 function renderReceipt(receipt, status = 'completed') {
-  ensureJudgeEvidence();
   state.receipt = receipt;
   const measurement = receipt.execution?.measurement;
   const evidence = receiptEvidence(receipt, status);
@@ -452,7 +490,6 @@ function renderReceipt(receipt, status = 'completed') {
     ? 'slicing…'
     : formatDuration(receipt.print_verdict?.print_time_seconds);
 
-  state.messages = [...(receipt.metadata?.messages || [])];
   $('exportStepBtn').href = artifactUrl(receipt.run_id, 'part.step');
   $('exportStepBtn').setAttribute('aria-disabled', 'false');
   renderJudgeReceipt(receipt, evidence, status);
@@ -481,8 +518,7 @@ function clearEvidence() {
   $('viewportBbox').textContent = '— × — × — mm';
   $('viewportVolume').textContent = '—';
   $('viewportPrintTime').textContent = 'not sliced';
-  if ($('judgeMessage')) $('judgeMessage').textContent = 'Waiting for measured geometry and judge evidence…';
-  $('judgeReceipt')?.replaceChildren();
+  if (state.evidenceHost) state.evidenceHost.replaceChildren();
   $('exportStepBtn').removeAttribute('href');
   $('exportStepBtn').setAttribute('aria-disabled', 'true');
 }
@@ -493,10 +529,19 @@ function clearViewerError() {
   $('viewerError').classList.remove('visible');
 }
 
+function ensureEvidenceTurn() {
+  const turn = state.streamMessage || state.turn || appendMessage('assistant', '');
+  const parts = ensureTurnParts(turn);
+  state.turn = turn;
+  state.evidenceHost = parts.receipt;
+  return turn;
+}
+
 async function loadSample() {
   const generation = ++state.loadGeneration;
   clearEvidence();
   clearViewerError();
+  ensureEvidenceTurn();
   setDashboardReady(false);
   $('viewportStatus').textContent = 'loading STEP…';
   try {
@@ -577,7 +622,17 @@ function scheduleSidebarRefresh() {
 }
 
 async function selectRun(runId) {
-  if (state.mode === 'live') await loadRun(runId);
+  if (state.mode !== 'live') return;
+  try {
+    const response = await fetch(`/api/runs/${runId}`);
+    if (response.ok) {
+      const payload = await response.json();
+      if (payload.receipt) renderStoredTranscript(payload.receipt);
+    }
+  } catch {
+    // The viewer load below reports the real failure.
+  }
+  await loadRun(runId);
 }
 
 function closeEventSource(source = state.eventSource) {
@@ -612,23 +667,20 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
     if (!isCurrent()) return;
     const eventId = Number(event.lastEventId || payload.id);
     if (Number.isInteger(eventId) && eventId >= 0) state.eventCursor = eventId;
-    if (payload.stage === 'delta') {
-      updateAssistantDelta(state.streamMessage, payload.message);
-      return;
-    }
+    // The generated CadQuery streams as `delta`. That is the harness doing its job, not the
+    // conversation, so it belongs in the trace, never in the reply text.
+    if (payload.stage === 'delta') return;
     state.runStatus = payload.stage;
-    const measuringText = $('chatScroll').querySelector('.measuring .t');
-    if (measuringText) measuringText.textContent = payload.message;
-    updateAssistantStage(state.streamMessage, payload.message);
+    appendTrace(state.turn, payload.message, payload.stage === 'failed' ? 'fail' : '');
+    $('viewportStatus').textContent = payload.message;
     if (payload.stage === 'slicing') {
       setSliceReady(false, 'Slicing…');
       if (state.receipt?.run_id === runId) renderReceipt(state.receipt, 'slicing');
       updateSidebarRunStatus(runId, 'slicing');
     }
-    $('viewportStatus').textContent = payload.message;
     if (isTerminalEvent(payload)) {
       closeEventSource(source);
-      loadRun(runId, payload.stage === 'failed' ? payload.message : '', true).catch(() => {});
+      loadRun(runId, payload.stage === 'failed' ? payload.message : '').catch(() => {});
     }
   });
   source.onerror = () => {
@@ -643,7 +695,7 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
         if (!isCurrent()) return;
         if (payload?.status === 'completed' || payload?.status === 'failed') {
           closeEventSource(source);
-          loadRun(runId, payload.error || '', Boolean(state.streamMessage)).catch(() => {});
+          loadRun(runId, payload.error || '').catch(() => {});
         }
       })
       .catch(() => {});
@@ -692,12 +744,12 @@ async function readChatStream(response, generation, measuring) {
         text += event.message || '';
         updateAssistantDelta(stream, event.message || '');
       } else if (event.stage === 'stage' || event.stage === 'tool') {
-        updateAssistantStage(stream, event.message || 'Working…');
+        const message = event.message || 'Working…';
+        appendTrace(stream, message, message.startsWith('Build failed') ? 'fail' : '');
       } else if (event.stage === 'run' && event.run_id) {
         runId = event.run_id;
         state.activeRunId = runId;
         state.runStatus = 'generating';
-        updateAssistantStage(stream, 'Generating CadQuery');
         syncActiveSidebar();
         loadRecentRuns();
         subscribeToRun(runId, 0);
@@ -706,29 +758,19 @@ async function readChatStream(response, generation, measuring) {
         if (event.message) text = event.message;
       } else if (event.stage === 'failed') {
         text = event.message || 'The turn failed.';
+        appendTrace(stream, text, 'fail');
       }
     }
   }
 
-  if (runId) {
-    const reply = text.trim();
-    if (state.streamMessage) await loadRun(runId, '', true);
-    if (reply) state.messages.push({ role: 'assistant', content: reply });
-    scheduleSidebarRefresh();
-    return runId;
-  }
-  if (!text.trim()) {
-    stream.remove();
-    if (state.streamMessage === stream) state.streamMessage = null;
-    return null;
-  }
   finalizeAssistantStream(stream, text);
-  state.messages.push({ role: 'assistant', content: text });
-  return null;
+  const reply = (stream.querySelector('.stream-tokens')?.textContent || '').trim();
+  if (reply) state.messages.push({ role: 'assistant', content: reply });
+  if (runId) scheduleSidebarRefresh();
+  return runId;
 }
 
-async function loadRun(runId, eventError = '', preserveStream = false) {
-  if (!preserveStream || !state.streamMessage) resetTranscript();
+async function loadRun(runId, eventError = '') {
   const generation = beginRunTransition();
   state.activeRunId = runId;
   syncActiveSidebar();
@@ -766,13 +808,8 @@ async function loadRun(runId, eventError = '', preserveStream = false) {
         ? error.stage
         : 'unknown stage';
       const failure = `${error?.code || 'run_failed'} · ${stage}: ${error?.message || 'Generation failed'}`;
-      if (preserveStream && state.streamMessage) {
-        finalizeAssistantStream(state.streamMessage, eventError || failure);
-      } else {
-        renderChat(receipt);
-      }
       renderRunFailure(receipt);
-      if (eventError && !preserveStream) appendMessage('assistant', eventError);
+      appendTrace(state.turn, eventError || failure, 'fail');
       await loadRecentRuns();
       return false;
     }
@@ -781,23 +818,13 @@ async function loadRun(runId, eventError = '', preserveStream = false) {
     if (!state.viewer) throw new Error('The CAD viewer is unavailable.');
     await state.viewer.loadStep(artifactUrl(runId, 'part.step'));
     if (!isCurrentRun(generation, runId)) return null;
-    const completion = 'Generated part.step. Geometry and judge evidence are measured locally.';
-    if (preserveStream && state.streamMessage) {
-      finalizeAssistantStream(
-        state.streamMessage,
-        eventError ? `${completion}\n${eventError}` : completion,
-      );
-    } else {
-      renderChat(receipt);
-    }
     renderReceipt(receipt, payload.status);
-    if (eventError && !preserveStream) appendMessage('assistant', eventError);
+    if (eventError) appendTrace(state.turn, eventError, 'fail');
     clearViewerError();
     state.geometryGeneration = generation;
     setDashboardReady(true);
     if (payload.status === 'slicing') {
       setSliceReady(false, 'Slicing…');
-      updateAssistantStage(state.streamMessage, 'Slicing with PrusaSlicer…');
       subscribeToRun(runId);
     } else {
       setSliceReady(
@@ -943,50 +970,46 @@ function beginAssistantStream(measuring) {
   const message = measuring?.isConnected
     ? measuring
     : appendMessage('assistant', '');
-  const bubble = message.querySelector('.bubble');
-  bubble.replaceChildren();
+  const body = message.querySelector('.message-body');
+  body.querySelector('.bubble')?.replaceChildren();
+  const parts = ensureTurnParts(message);
   const stage = document.createElement('div');
   stage.className = 'stream-stage';
-  stage.textContent = 'Processing…';
-  const tokens = document.createElement('pre');
-  tokens.className = 'stream-tokens';
-  bubble.append(stage, tokens);
+  stage.textContent = 'Thinking…';
+  parts.bubble.insertBefore(stage, parts.tokens);
   message.dataset.streaming = 'true';
   state.streamMessage = message;
+  state.turn = message;
+  state.evidenceHost = parts.receipt;
   $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
   return message;
 }
 
-function updateAssistantStage(message, text) {
-  const stage = message?.querySelector('.stream-stage');
-  if (stage) stage.textContent = text;
-}
-
 function updateAssistantDelta(message, text) {
   const tokens = message?.querySelector('.stream-tokens');
-  if (!tokens) return;
-  tokens.textContent += text;
+  if (!tokens || !text) return;
+  tokens.append(document.createTextNode(text));
   $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
 }
 
 function finalizeAssistantStream(message, content) {
-  const finalMessage = message?.isConnected
-    ? message
-    : appendMessage('assistant', content);
-  const bubble = finalMessage.querySelector('.bubble');
-  bubble.replaceChildren();
-  bubble.id = 'judgeMessage';
-  bubble.textContent = content;
-  delete finalMessage.dataset.streaming;
-  let receiptHost = finalMessage.querySelector('#judgeReceipt');
-  if (!receiptHost) {
-    receiptHost = document.createElement('div');
-    receiptHost.id = 'judgeReceipt';
-    finalMessage.querySelector('.message-body').append(receiptHost);
+  const turn = message?.isConnected ? message : appendMessage('assistant', '');
+  const parts = ensureTurnParts(turn);
+  const current = parts.tokens.textContent || '';
+  const next = content || '';
+  if (next && next !== current) {
+    if (next.startsWith(current)) {
+      parts.tokens.append(document.createTextNode(next.slice(current.length)));
+    } else if (!current) {
+      parts.tokens.textContent = next;
+    }
   }
-  state.streamMessage = null;
+  parts.bubble.querySelector('.stream-stage')?.remove();
+  delete turn.dataset.streaming;
+  if (state.streamMessage === turn) state.streamMessage = null;
+  state.turn = turn;
   $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
-  return finalMessage;
+  return turn;
 }
 
 function setupChat() {
@@ -1012,6 +1035,7 @@ function setupChat() {
       } else {
         await new Promise((resolve) => setTimeout(resolve, 900));
         if (state.disposed) return;
+        beginAssistantStream(measuring);
         const loaded = await loadSample();
         if (loaded === null) return;
         finalizeAssistantStream(measuring, loaded
@@ -1338,7 +1362,7 @@ export async function initDashboard() {
     if (state.mode === 'live') {
       await loadRecentRuns();
       const requestedRun = new URLSearchParams(location.search).get('run');
-      if (requestedRun) return loadRun(requestedRun);
+      if (requestedRun) return selectRun(requestedRun);
       resetTranscript();
       $('partName').textContent = 'New part';
       $('partMeta').textContent = 'describe a part to begin';
