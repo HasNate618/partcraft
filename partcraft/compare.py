@@ -98,6 +98,43 @@ def verdicts_for(results_dir: Path, cases: Sequence) -> dict[str, CaseVerdict]:
     return verdicts
 
 
+def repair_effect(results_dir: Path, cases: Sequence) -> dict[str, int]:
+    """How often a repair turn fixed a failure, measured inside one arm.
+
+    This exists because a cross-arm comparison of a single-shot arm against a repair arm is
+    contaminated: two runs of the same model on the same server differ on a few percent of cases
+    purely from batch composition, and at 235 cases that noise is worth more than a weak effect.
+
+    Measured within the arm instead: of the cases whose *first* attempt failed, how many did a later
+    attempt fix? That is immune to the noise, because both numbers come from the same requests.
+    """
+    first_failures = 0
+    repaired = 0
+    first_successes = 0
+    for case in cases:
+        attempts_path = Path(results_dir) / "runs" / case.case_id / "attempts.jsonl"
+        if not attempts_path.is_file():
+            continue
+        rows = [
+            json.loads(line) for line in attempts_path.read_text().splitlines() if line.strip()
+        ]
+        if not rows:
+            continue
+        ok = [bool((row.get("execution") or {}).get("ok")) for row in rows]
+        if ok[0]:
+            first_successes += 1
+        else:
+            first_failures += 1
+            repaired += int(any(ok[1:]))
+    rate_fixed = repaired / first_failures if first_failures else None
+    return {
+        "first_attempt_successes": first_successes,
+        "first_attempt_failures": first_failures,
+        "repaired": repaired,
+        "repair_rate": rate_fixed,
+    }
+
+
 def failure_breakdown(results_dir: Path, cases: Sequence) -> dict[tuple[str, str], int]:
     """Why each failed case failed, split by the stage that caught it.
 

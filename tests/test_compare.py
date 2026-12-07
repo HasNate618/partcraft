@@ -2,7 +2,15 @@
 
 from __future__ import annotations
 
-from partcraft.compare import CaseVerdict, compare, mcnemar_p, rate
+import json
+
+from partcraft.compare import (
+    CaseVerdict,
+    compare,
+    mcnemar_p,
+    rate,
+    repair_effect,
+)
 
 
 def verdict(case_id: str, *, exec_ok: bool, spec_pass: bool = False, tier: int = 1) -> CaseVerdict:
@@ -126,3 +134,33 @@ def test_the_gallery_renders_a_failure_as_the_reason_it_failed(tmp_path):
     svg, note = result
     assert svg == ""
     assert "work plane" in note or note
+
+
+def test_the_repair_effect_is_measured_inside_one_arm(tmp_path):
+    """Of its own first-attempt failures, how many did a later attempt fix?
+
+    Comparing a repair arm against a separately generated single-shot arm would mix the repair
+    effect with batch-composition noise, which measured about as large as the effect itself.
+    """
+    class Case:
+        def __init__(self, case_id):
+            self.case_id = case_id
+
+    def write(case_id, outcomes):
+        run = tmp_path / "runs" / case_id
+        run.mkdir(parents=True)
+        lines = []
+        for ok in outcomes:
+            lines.append(json.dumps({"execution": {"ok": ok}}))
+        (run / "attempts.jsonl").write_text("\n".join(lines) + "\n")
+
+    write("fixed-on-second", [False, True])
+    write("never-fixed", [False, False, False])
+    write("first-time", [True])
+
+    cases = [Case("fixed-on-second"), Case("never-fixed"), Case("first-time")]
+    result = repair_effect(tmp_path, cases)
+    assert result["first_attempt_successes"] == 1
+    assert result["first_attempt_failures"] == 2
+    assert result["repaired"] == 1
+    assert result["repair_rate"] == 0.5

@@ -37,7 +37,13 @@ HELD_OUT = (
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pairs", type=Path, default=Path("data/sft/corpus-pairs-rejudged.jsonl"))
-    parser.add_argument("--manifests", type=Path, default=Path("data/manifests/corpus-vault.jsonl"))
+    parser.add_argument(
+        "--prompts",
+        type=Path,
+        nargs="+",
+        default=[Path("data/sft/corpus-vault.jsonl"), Path("data/sft/pair-prompts.jsonl")],
+        help="prompt sources, first wins; the prompt is read from data, never rebuilt",
+    )
     parser.add_argument(
         "--base", default="Qwen/Qwen3.5-4B", help="merged SFT weights, not the base model"
     )
@@ -59,10 +65,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="build the pairs and report, no GPU")
     arguments = parser.parse_args(argv)
 
-    pairs, dropped = build_pairs(arguments.pairs, arguments.manifests)
+    pairs, dropped = build_pairs(arguments.pairs, arguments.prompts)
     leaked = leakage(pairs, [Path(path) for path in HELD_OUT])
     if leaked:
         parser.error(f"{len(leaked)} pairs come from the frozen banks, e.g. {leaked[:3]}")
+    if not pairs:
+        parser.error(f"no pairs could be built; dropped: {dropped}")
     kinds: dict[str, int] = {}
     for pair in pairs:
         for kind in pair.kinds:
@@ -91,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
             bnb_4bit_compute_dtype=torch.bfloat16,
             bnb_4bit_use_double_quant=True,
         )
-        load["device_map"] = "single"
+        load["device_map"] = "cuda:0"
     model = AutoModelForCausalLM.from_pretrained(arguments.base, **load)
     if arguments.load_4bit:
         model = prepare_model_for_kbit_training(model, use_reentrant=True)

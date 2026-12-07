@@ -20,6 +20,20 @@ from partcraft.arms import Arm, generate_with, run_arm, teacher_for
 from partcraft.evaluation import load_cases
 
 
+def _extra_body(arguments) -> dict:
+    """Sampling settings the OpenAI request body carries beyond temperature and max_tokens.
+
+    These must reach the server, not just the record: an arm whose settings are written down but
+    never sent is an arm that quietly ran under different decoding from the arm it is compared to.
+    """
+    body: dict = {"top_p": arguments.top_p}
+    if arguments.repetition_penalty is not None:
+        body["repetition_penalty"] = arguments.repetition_penalty
+    if arguments.disable_thinking:
+        body["chat_template_kwargs"] = {"enable_thinking": False}
+    return body
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, nargs="+", required=True)
@@ -39,6 +53,20 @@ def main(argv: list[str] | None = None) -> int:
         "--disable-thinking",
         action="store_true",
         help="send chat_template_kwargs enable_thinking=false; base and tuned must match",
+    )
+    parser.add_argument("--temperature", type=float, default=0.0)
+    parser.add_argument("--top-p", type=float, default=1.0)
+    parser.add_argument(
+        "--repetition-penalty",
+        type=float,
+        default=1.05,
+        help="greedy decoding loops on this model; both arms must be given the same value",
+    )
+    parser.add_argument(
+        "--max-attempts",
+        type=int,
+        default=1,
+        help="1 is single-shot; 3 is repair@3, where a failure returns with its complaint",
     )
     arguments = parser.parse_args(argv)
 
@@ -64,11 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         repetition_penalty=arguments.repetition_penalty,
         enable_thinking=not arguments.disable_thinking,
         max_attempts=arguments.max_attempts,
-        extra_body=(
-            {"chat_template_kwargs": {"enable_thinking": False}}
-            if arguments.disable_thinking
-            else None
-        ),
+        extra_body=_extra_body(arguments),
     )
     settings = arm.settings()
     print(f"arm {arm.name}: {len(cases)} frozen eval cases -> {results_dir}")

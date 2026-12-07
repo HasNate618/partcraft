@@ -150,3 +150,18 @@ def test_a_refusal_is_an_answer_and_is_not_argued_with(tmp_path):
 
     assert len(prompts) == 1
     assert payload["attempt_count"] == 1
+
+
+def test_the_arm_cli_accepts_every_flag_the_repair_stage_passes():
+    """A flag recorded in settings but missing from the parser is a stage that never runs."""
+    import subprocess
+    import sys
+
+    output = subprocess.run(
+        [sys.executable, "scripts/run_arm.py", "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    for flag in ("--split", "--max-attempts", "--repetition-penalty", "--temperature", "--top-p"):
+        assert flag in output, flag

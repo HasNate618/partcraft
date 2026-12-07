@@ -88,6 +88,20 @@ def failure_lines(results_root: Path, arms: dict[str, dict[str, CaseVerdict]], c
     return lines
 
 
+def covers_whole_bank(results_root: Path, name: str, cases) -> bool:
+    """An arm belongs in the ladder only if it answered the whole frozen bank.
+
+    A dev-selected checkpoint leaves a directory full of dev answers and none for eval; scoring it
+    against the eval bank fails outright, and counting its missing cases as failures would smear a
+    selection run into the headline table.
+    """
+    runs = results_root / name / "runs"
+    if not runs.is_dir():
+        return False
+    present = len({path.parent.name for path in runs.glob("*/curation.json")})
+    return present >= len(cases)
+
+
 def build_report(names: list[str], baseline: str, results_root: Path, cases) -> tuple[str, dict]:
     arms: dict[str, dict[str, CaseVerdict]] = {
         name: verdicts_for(results_root / name, cases) for name in names
@@ -143,6 +157,13 @@ def build_report(names: list[str], baseline: str, results_root: Path, cases) -> 
     }
 
 
+def cases_of(paths) -> list:
+    cases = []
+    for path in paths:
+        cases.extend(load_cases(path))
+    return cases
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arms", nargs="+", help="arm directory names under --results-root")
@@ -155,9 +176,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if arguments.baseline not in arguments.arms:
         parser.error(f"the baseline {arguments.baseline} must be one of the arms")
-    cases = []
-    for path in arguments.cases:
-        cases.extend(load_cases(path))
+    arguments.arms = [
+        name
+        for name in arguments.arms
+        if covers_whole_bank(arguments.results_root, name, cases_of(arguments.cases))
+    ]
+    if arguments.baseline not in arguments.arms:
+        parser.error("the baseline directory has no eval answers")
+    cases = cases_of(arguments.cases)
     text, payload = build_report(arguments.arms, arguments.baseline, arguments.results_root, cases)
     arguments.markdown.parent.mkdir(parents=True, exist_ok=True)
     arguments.markdown.write_text(text)
