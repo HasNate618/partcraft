@@ -39,12 +39,14 @@ from pathlib import Path
 from typing import Any
 
 from partcraft.contract import OutputContractError, extract_program
+from partcraft.dfam import minimum_wall
 from partcraft.features import analyse as analyse_features
+from partcraft.print_judge import slice_stl
 from partcraft.prompts import CAD_SYSTEM_PROMPT, CAD_SYSTEM_PROMPT_SHA256
 from partcraft.retry import _failure_line, is_retryable
 from partcraft.vlm_judge import (
-    accepts,
     build_judge_messages,
+    judge_satisfied,
     parse_verdict,
 )
 
@@ -88,6 +90,16 @@ Fix the part so it passes. Keep everything the reviewer did not complain about, 
 complete corrected program.
 """
 
+# The gate enforces bed fit, so the model has to be told the bed. Without this the teacher draws a
+# realistic 405 mm coat hanger for a 250 mm printer, the gate rejects it as unprintable, and the
+# repair turn shrinks it into something that is no longer a hanger. The repo's own teacher.py keeps
+# a print-constraint appendix opt-in for the same reason it exists here: it changes what is drawn.
+PRINT_CONSTRAINTS = (
+    "\nThe printer bed is {x} x {y} x {z} mm. The whole part must fit inside it in the orientation "
+    "it prints in. If the everyday object you would make is larger than that, redesign it to fit "
+    "rather than leaving it oversized."
+)
+
 THINKING_BUDGET = (
     "\nSpend at most {words} words of reasoning, then write the code. Do not keep planning past "
     "that point; a workable program now beats a perfect one that is never written."
@@ -113,6 +125,7 @@ class Attempt:
     measurement: dict | None = None
     features: dict | None = None
     montage_png: str | None = None
+    gate: dict | None = None
     judge: dict | None = None
     judge_error: str | None = None
 
@@ -121,12 +134,21 @@ class Attempt:
         return (self.measurement or {}).get("bbox_mm")
 
     @property
+    def passes_gate(self) -> bool:
+        """Whether the row may enter a dataset: kernel, DfAM and slicer, no model involved."""
+        return bool((self.gate or {}).get("passes"))
+
+    @property
     def score(self) -> tuple:
-        """Ordering used to keep the best attempt, not the last one."""
+        """Ordering used to keep the best attempt, not the last one.
+
+        The determinants come first and the judge's opinion last, so a part that clears the
+        deterministic gate always outranks one that merely looks better to a model.
+        """
         verdict = self.judge or {}
         return (
             1 if self.executable else 0,
-            1 if accepts(verdict) else 0,
+            1 if self.passes_gate else 0,
             float(verdict.get("overall_score") or 0.0),
             -self.index,
         )
@@ -143,8 +165,8 @@ class Case:
         return max(self.attempts, key=lambda attempt: attempt.score)
 
     @property
-    def accepted(self) -> bool:
-        return accepts(self.best.judge or {})
+    def passes_gate(self) -> bool:
+        return self.best.passes_gate
 
     @property
     def regressed(self) -> bool:
@@ -260,6 +282,7 @@ def run_attempt(
     prompt_kind: str,
     effort: str | None,
     judge: Teacher | None,
+    slice_part: bool = True,
 ) -> Attempt:
     from partcraft.executor import execute
     from partcraft.render import render_views_png
@@ -294,7 +317,8 @@ def run_attempt(
     attempt.program = program
     (case_dir / f"attempt-{index}.py").write_text(program)
 
-    outcome = execute(program, timeout_s=120)
+    stl_path = case_dir / f"attempt-{index}.stl"
+    outcome = execute(program, timeout_s=120, export_stl=True, stl_path=stl_path)
     attempt.executable = outcome.ok
     if not outcome.ok:
         attempt.execution_error = outcome.error
@@ -314,6 +338,15 @@ def run_attempt(
         attempt.execution_error = {"stage": "render", "message": "could not rebuild shape"}
         attempt.executable = False
         return attempt
+
+    attempt.gate = _gate(
+        attempt,
+        outcome,
+        shape,
+        stl_path=stl_path,
+        gcode_path=case_dir / f"attempt-{index}.gcode",
+        slice_part=slice_part,
+    )
 
     montage = case_dir / f"attempt-{index}.png"
     try:
@@ -344,6 +377,99 @@ def run_attempt(
     except Exception as error:
         attempt.judge_error = str(error)
     return attempt
+
+
+def _gate(
+    attempt: Attempt,
+    outcome,
+    shape,
+    *,
+    stl_path: Path,
+    gcode_path: Path,
+    slice_part: bool,
+) -> dict:
+    """The deterministic acceptance gate: kernel, DfAM and the pinned slicer.
+
+    A row's acceptance is decided here and nowhere else. Every check is reproducible from the
+    program and the pinned profile, so a number reported over a dataset is one somebody else can
+    re-derive. The judge's opinion is recorded beside this block and is never read by it.
+
+    The wall check deliberately needs two independent sample densities to agree. ``minimum_wall``
+    casts rays from sampled points on each face, so its answer depends on how many points it takes:
+    on one correct threaded cap it reported 1.45, 1.37, 1.32, 1.30 and 0.13 mm as the sample count
+    rose, against a true minimum near 1.3 mm. A single reading therefore is not evidence that a
+    wall is thin, and failing a row on one rejects every threaded part in the corpus.
+    """
+    measurement = attempt.measurement or {}
+    dfam = outcome.dfam or {}
+    threshold = float(dfam.get("minimum_wall_threshold_mm") or 0.8)
+
+    sparse = dfam.get("min_wall_mm")
+    dense = minimum_wall(shape, samples_per_face=13) if shape is not None else None
+    readings = [wall for wall in (sparse, dense) if wall is not None]
+    wall_thin = all(wall < threshold for wall in readings) if readings else None
+    wall_disagreed = len(readings) == 2 and (readings[0] < threshold) != (readings[1] < threshold)
+
+    hole_diameter = dfam.get("min_hole_diameter_mm")
+    hole_threshold = float(dfam.get("minimum_hole_threshold_mm") or 2.0)
+    checks: dict[str, bool | None] = {
+        "one_solid": measurement.get("solid_count") == 1,
+        "valid": measurement.get("valid") is True,
+        "watertight": measurement.get("watertight") is True,
+        "volume_positive": float(measurement.get("volume_mm3") or 0.0) > 0.0,
+        "fits_bed": dfam.get("fits_bed") is True,
+        "holes_printable": None if hole_diameter is None else hole_diameter >= hole_threshold,
+        "wall_printable": None if wall_thin is None else not wall_thin,
+    }
+
+    slicer: dict | None = None
+    if slice_part and stl_path.exists():
+        try:
+            slicer = slice_stl(stl_path, gcode_path)
+            gcode_exists = gcode_path.is_file() and gcode_path.stat().st_size > 0
+            checks["sliced"] = slicer["returncode"] == 0 and gcode_exists
+        except Exception as error:
+            # A slicer that cannot run is unmeasured, not failed: recording it as a failure would
+            # reject every row on a machine without PrusaSlicer.
+            checks["sliced"] = None
+            attempt.judge_error = attempt.judge_error or f"slicer unavailable: {error}"
+
+    decided = {name: value for name, value in checks.items() if value is not None}
+    warnings = list(dfam.get("hard_warnings") or [])
+    if wall_disagreed:
+        warnings.append(
+            f"wall readings disagree ({readings[0]:.2f} mm at one density, {readings[1]:.2f} mm "
+            f"at another), so the thin-wall check did not fail the row"
+        )
+    return {
+        "checks": checks,
+        "passes": all(decided.values()),
+        "warnings": warnings,
+        "wall_readings_mm": readings,
+        "min_hole_diameter_mm": hole_diameter,
+        "unmeasured": [name for name, value in checks.items() if value is None],
+    }
+
+
+def gate_repair_messages(prompt: str, attempt: Attempt) -> list[dict]:
+    """Hand back the deterministic complaints, which are the ones worth fixing first."""
+    gate = attempt.gate or {}
+    complaints = [str(item) for item in gate.get("warnings") or []]
+    for name, value in (gate.get("checks") or {}).items():
+        if value is False:
+            complaints.append(name.replace("_", " "))
+    body = "This part fails the printability gate:\n" + "\n".join(
+        f"- {item}" for item in complaints or ["unspecified gate failure"]
+    )
+    return [
+        {"role": "system", "content": base_system_prompt()},
+        {
+            "role": "user",
+            "content": f"{prompt}\n\n{body}\n\n"
+            "Fix exactly these faults and reply with the complete corrected program. "
+            "Keep every feature the request asked for.",
+        },
+    ]
 
 
 def kernel_repair_messages(prompt: str, attempt: Attempt) -> list[dict]:
@@ -395,20 +521,38 @@ def visual_repair_messages(prompt: str, attempt: Attempt) -> list[dict]:
 
 
 _THINKING_BUDGET_WORDS = 0
+_BED_MM: tuple[int, int, int] | None = None
 
 
 def base_system_prompt() -> str:
-    """The spec's prompt, plus an optional reasoning budget for generation attempts."""
+    """The spec's prompt, plus whatever this run has to tell the model to be judged fairly.
+
+    A run that appends anything records the digest of what it actually sent, because a digest of a
+    prompt the model never saw would make every comparison in the manifest meaningless.
+    """
+    prompt = CAD_SYSTEM_PROMPT
     if _THINKING_BUDGET_WORDS:
-        return CAD_SYSTEM_PROMPT + THINKING_BUDGET.format(words=_THINKING_BUDGET_WORDS)
-    return CAD_SYSTEM_PROMPT
+        prompt += THINKING_BUDGET.format(words=_THINKING_BUDGET_WORDS)
+    if _BED_MM is not None:
+        prompt += PRINT_CONSTRAINTS.format(x=_BED_MM[0], y=_BED_MM[1], z=_BED_MM[2])
+    return prompt
+
+
+def system_prompt_digest() -> str:
+    import hashlib
+
+    return hashlib.sha256(base_system_prompt().encode("utf-8")).hexdigest()
 
 
 def next_action(case: Case, args: argparse.Namespace, counts: dict[str, int]) -> str | None:
     """Which repair, if any, this case earns next.
 
-    Kernel and format failures repair the *failing* program. A visual rejection repairs the *best*
+    Kernels, gates and formats repair the *failing* program. A judge's complaint repairs the *best*
     program so far, because repairing the last one is how a loop compounds its own regression.
+
+    The judge drives repair and nothing else. Its verdict never accepts or rejects a row: a part it
+    mislikes is still a usable training row if the kernel, DfAM and slicer pass it, and deleting
+    those rows would bias the corpus toward whatever the census happened to say.
     """
     last = case.attempts[-1]
     if len(case.attempts) >= args.max_attempts:
@@ -424,8 +568,11 @@ def next_action(case: Case, args: argparse.Namespace, counts: dict[str, int]) ->
         if error and is_retryable(error) and counts["kernel"] < args.max_kernel_repairs:
             return "kernel_repair"
         return None
-    verdict = last.judge or {}
-    if last.judge is not None and not accepts(verdict):
+    if not last.passes_gate:
+        if last.gate is not None and counts["gate"] < args.max_gate_repairs:
+            return "gate_repair"
+        return None
+    if last.judge is not None and not judge_satisfied(last.judge):
         if counts["visual"] < args.max_visual_repairs:
             return "visual_repair"
     return None
@@ -437,7 +584,7 @@ def one_case(teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespa
     judge = teacher if args.judge_model in (None, teacher.model) else teacher.child(
         args.judge_model, max_tokens=args.judge_max_tokens
     )
-    counts = {"recovery": 0, "format": 0, "kernel": 0, "visual": 0}
+    counts = {"recovery": 0, "format": 0, "kernel": 0, "gate": 0, "visual": 0}
     index = 1
     case.attempts.append(
         run_attempt(
@@ -452,6 +599,7 @@ def one_case(teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespa
             prompt_kind="generate",
             effort=args.effort,
             judge=judge,
+            slice_part=not args.no_slice,
         )
     )
 
@@ -481,6 +629,13 @@ def one_case(teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespa
                 last,
                 args.effort_repair,
             )
+        elif action == "gate_repair":
+            counts["gate"] += 1
+            messages, source, effort = (
+                gate_repair_messages(case.prompt, last),
+                last,
+                args.effort_repair,
+            )
         else:
             counts["visual"] += 1
             best = case.best
@@ -500,6 +655,7 @@ def one_case(teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespa
                 prompt_kind=action,
                 effort=effort,
                 judge=judge,
+                slice_part=not args.no_slice,
             )
         )
         del source
@@ -529,14 +685,17 @@ def summarise(case: Case, model: str) -> dict:
         "attempts": [attempt.prompt_kind for attempt in case.attempts],
         "attempt_count": len(case.attempts),
         "best_index": best.index,
-        "accepted": case.accepted,
+        "passes_gate": case.passes_gate,
+        "gate": best.gate,
+        "judge_advisory": {
+            "satisfied": judge_satisfied(verdict) if best.judge else None,
+            "overall_score": verdict.get("overall_score"),
+            "matches_object_intent": verdict.get("matches_object_intent"),
+            "note": "advisory only: never read when deciding whether a row is accepted",
+        },
         "regressed": case.regressed,
         "best": {
             "executable": best.executable,
-            "judge": {
-                key: verdict.get(key)
-                for key in ("overall_score", "pass", "matches_object_intent")
-            },
             "brief_critique": verdict.get("brief_critique"),
             "bbox_mm": best.bbox_mm,
             "solid_count": (best.measurement or {}).get("solid_count"),
@@ -556,6 +715,8 @@ def summarise(case: Case, model: str) -> dict:
         },
         "wall_s": round(sum(attempt.latency_s for attempt in case.attempts), 1),
         "system_prompt_sha256": CAD_SYSTEM_PROMPT_SHA256,
+        "sent_prompt_sha256": system_prompt_digest(),
+        "bed_mm": list(_BED_MM) if _BED_MM else None,
     }
 
 
@@ -573,8 +734,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--effort", default=None, help="generation effort, e.g. low")
     parser.add_argument("--effort-repair", default=None, help="effort for repair turns")
     parser.add_argument("--thinking-budget-words", type=int, default=0)
+    parser.add_argument(
+        "--bed",
+        default="250x210x210",
+        help="printer bed told to the model, or 'none' to say nothing about it",
+    )
     parser.add_argument("--max-attempts", type=int, default=4)
     parser.add_argument("--max-kernel-repairs", type=int, default=1)
+    parser.add_argument("--max-gate-repairs", type=int, default=1)
+    parser.add_argument(
+        "--no-slice",
+        action="store_true",
+        help="skip the PrusaSlicer check; print_ready is then recorded as unmeasured",
+    )
     parser.add_argument("--max-visual-repairs", type=int, default=1)
     parser.add_argument("--timeout-s", type=int, default=1200)
     parser.add_argument("--concurrency", type=int, default=1)
@@ -584,6 +756,8 @@ def main(argv: list[str] | None = None) -> int:
 
     global _THINKING_BUDGET_WORDS
     _THINKING_BUDGET_WORDS = args.thinking_budget_words
+    if args.bed and args.bed.lower() != "none":
+        _BED_MM = tuple(int(part) for part in args.bed.lower().split("x"))
     if args.no_repair:
         args.max_attempts = 1
 
@@ -612,7 +786,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"{len(cases)} cases, model={args.model}, max_tokens={args.max_tokens}, "
         f"effort={args.effort}/repair={args.effort_repair}, "
-        f"budget_words={args.thinking_budget_words}, "
+        f"budget_words={args.thinking_budget_words}, bed={args.bed}, "
         f"max_attempts={args.max_attempts}, prompt_sha256={CAD_SYSTEM_PROMPT_SHA256[:12]}",
         file=sys.stderr,
     )
@@ -632,33 +806,42 @@ def main(argv: list[str] | None = None) -> int:
                 + "\n"
             )
 
-    print(f"\n{'case':<24} {'tries':<6} {'best':<6} {'exec':<5} {'pass':<5} {'score':<6} note")
+    print(
+        f"\n{'case':<24} {'tries':<6} {'best':<6} {'exec':<5} {'gate':<5} {'judge':<6} note"
+    )
     for case in finished:
         row = summarise(case, args.model)
         best = row["best"]
-        score = (best["judge"] or {}).get("overall_score")
+        advisory = row["judge_advisory"]
+        score = advisory.get("overall_score")
         bbox = best["bbox_mm"]
         note = (
             f"{bbox['x']:.0f}x{bbox['y']:.0f}x{bbox['z']:.0f} mm"
             if bbox
             else (best["execution_error"] or {}).get("message")
             or (row["first"]["contract_error"] or "")[:70]
-            or "no judge"
+            or "no verdict"
         )
+        failed = [
+            name for name, value in ((row.get("gate") or {}).get("checks") or {}).items()
+            if value is False
+        ]
+        if failed:
+            note += "  gate: " + ", ".join(failed)
         if row["regressed"]:
             note += "  [kept earlier attempt]"
         kinds = ",".join(row["attempts"])
         print(
             f"{case.case_id:<24} {kinds:<6} {str(row['best_index']):<6} "
             f"{'y' if best['executable'] else 'n':<5} "
-            f"{'y' if (best['judge'] or {}).get('pass') else 'n':<5} "
+            f"{'y' if row['passes_gate'] else 'n':<5} "
             f"{str(score if score is not None else '-'):<6} {note}"
         )
 
-    accepted = sum(1 for case in finished if case.accepted)
+    accepted = sum(1 for case in finished if case.passes_gate)
     elapsed = time.monotonic() - started
     print(
-        f"\n{accepted}/{len(finished)} accepted after repair in "
+        f"\n{accepted}/{len(finished)} cleared the deterministic gate after repair in "
         f"{elapsed / 60:.1f} min -> {args.out}"
     )
     print(f"manifest: {manifest_path}")

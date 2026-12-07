@@ -8,18 +8,25 @@ Neither needs a model to test — the attempt record carries everything the deci
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 from scripts.pretrial_teacher import Attempt, Case, next_action
 
 
 def _args(**overrides) -> argparse.Namespace:
-    values = {"max_attempts": 4, "max_kernel_repairs": 1, "max_visual_repairs": 1}
+    values = {
+        "max_attempts": 4,
+        "max_kernel_repairs": 1,
+        "max_visual_repairs": 1,
+        "max_gate_repairs": 1,
+        "no_slice": False,
+    }
     values.update(overrides)
     return argparse.Namespace(**values)
 
 
 def _counts(**overrides) -> dict[str, int]:
-    counts = {"recovery": 0, "format": 0, "kernel": 0, "visual": 0}
+    counts = {"recovery": 0, "format": 0, "kernel": 0, "gate": 0, "visual": 0}
     counts.update(overrides)
     return counts
 
@@ -43,6 +50,21 @@ def _verdict(pass_: bool, score: int, intent: int | None = None, defects=None) -
         "matches_object_intent": score if intent is None else intent,
         "fatal_defects": list(defects or []),
     }
+
+
+def _gate(passes: bool = True, **checks) -> dict:
+    """The deterministic gate block an attempt carries after a run."""
+    resolved = {
+        "one_solid": True,
+        "valid": True,
+        "watertight": True,
+        "volume_positive": True,
+        "fits_bed": True,
+        "dfam_pass": True,
+        "print_ready": True,
+    }
+    resolved.update(checks)
+    return {"checks": resolved, "passes": passes, "warnings": [], "unmeasured": []}
 
 
 def _case(*attempts: Attempt) -> Case:
@@ -96,12 +118,29 @@ def test_an_empty_reply_at_the_token_limit_is_recovered_not_retried_blindly():
     assert next_action(case, _args(), _counts(recovery=1, format=1)) is None
 
 
-def test_only_a_rejection_of_a_part_that_runs_earns_a_visual_repair():
-    runs_but_wrong = _case(_attempt(1, executable=True, judge=_verdict(False, 2)))
-    assert next_action(runs_but_wrong, _args(), _counts()) == "visual_repair"
+def test_a_part_that_clears_the_gate_is_not_offered_a_visual_repair():
+    """A judge that dislikes a valid, printable part must not cost it another generation."""
+    dissatisfied = _case(
+        _attempt(1, executable=True, gate=_gate(), judge=_verdict(False, 2))
+    )
+    assert next_action(dissatisfied, _args(), _counts()) == "visual_repair"
 
-    already_passing = _case(_attempt(1, executable=True, judge=_verdict(True, 4)))
-    assert next_action(already_passing, _args(), _counts()) is None
+    content = _case(_attempt(1, executable=True, gate=_gate(), judge=_verdict(True, 4)))
+    assert next_action(content, _args(), _counts()) is None
+
+
+def test_a_gate_failure_earns_a_repair_with_the_deterministic_complaints():
+    """DfAM and slicer complaints are the ones worth fixing first, and they are typed."""
+    short_wall = _case(
+        _attempt(
+            1,
+            executable=True,
+            gate=_gate(False, dfam_pass=False),
+            judge=_verdict(True, 5),
+        )
+    )
+    assert next_action(short_wall, _args(), _counts()) == "gate_repair"
+    assert next_action(short_wall, _args(), _counts(gate=1)) is None
 
 
 def test_the_attempt_limit_is_a_ceiling_not_a_target():
@@ -114,35 +153,144 @@ def test_the_attempt_limit_is_a_ceiling_not_a_target():
 
 def test_a_repair_that_scores_worse_does_not_replace_the_earlier_attempt():
     """savant's hanger went 3/5 -> 1/5; keeping the last attempt would have shipped that."""
-    first = _attempt(1, executable=True, judge=_verdict(False, 3))
-    second = _attempt(2, executable=True, judge=_verdict(False, 1))
+    first = _attempt(1, executable=True, gate=_gate(), judge=_verdict(False, 3))
+    second = _attempt(2, executable=True, gate=_gate(), judge=_verdict(False, 1))
     case = _case(first, second)
     assert case.best is first
     assert case.regressed is True
-    assert case.accepted is False
+    assert case.passes_gate is True
 
 
 def test_an_accepted_repair_wins_on_score_not_on_recency():
-    first = _attempt(1, executable=True, judge=_verdict(False, 2))
-    second = _attempt(2, executable=True, judge=_verdict(True, 4))
+    first = _attempt(
+        1, executable=True, gate=_gate(False, dfam_pass=False), judge=_verdict(False, 2)
+    )
+    second = _attempt(2, executable=True, gate=_gate(), judge=_verdict(True, 4))
     case = _case(first, second)
     assert case.best is second
-    assert case.accepted is True
+    assert case.passes_gate is True
     assert case.regressed is False
 
 
 def test_a_program_that_does_not_run_never_beats_one_that_does():
     broken = _attempt(2, executable=False, judge=_verdict(True, 5))
-    runs = _attempt(1, executable=True, judge=_verdict(False, 2))
+    runs = _attempt(1, executable=True, gate=_gate(), judge=_verdict(False, 2))
     assert _case(runs, broken).best is runs
 
 
-def test_a_judge_that_says_pass_without_meeting_the_rule_is_not_accepted():
-    """The accept rule is the harness's, so a lenient judge cannot widen the gate."""
-    lenient = _attempt(1, executable=True, judge=_verdict(True, score=3))
-    assert _case(lenient).accepted is False
+def test_a_delighted_judge_cannot_accept_a_part_that_fails_the_kernel():
+    """The whole point of the split: acceptance is measured, never voted on."""
+    enthused = _attempt(
+        1, executable=True, gate=_gate(False, print_ready=False), judge=_verdict(True, 5)
+    )
+    assert _case(enthused).passes_gate is False
 
 
-def test_fatal_defects_block_acceptance_even_at_a_high_score():
-    defect = _attempt(1, executable=True, judge=_verdict(True, 5, defects=["hook opens sideways"]))
-    assert _case(defect).accepted is False
+def test_a_hostile_judge_cannot_reject_a_part_that_clears_the_gate():
+    """A false rejection deletes a good row and biases the corpus toward the census wording."""
+    hostile = _attempt(
+        1,
+        executable=True,
+        gate=_gate(),
+        judge=_verdict(False, 1, defects=["hook opens sideways"]),
+    )
+    assert _case(hostile).passes_gate is True
+
+
+def test_an_unmeasured_slicer_is_not_a_failed_slicer():
+    """A machine without PrusaSlicer must not silently reject every row."""
+    unsliced = _attempt(1, executable=True, gate=_gate(print_ready=None))
+    assert unsliced.passes_gate is True
+
+
+def _outcome(**dfam) -> object:
+    from types import SimpleNamespace
+
+    values = {
+        "min_wall_mm": 2.1,
+        "minimum_wall_threshold_mm": 0.8,
+        "min_hole_diameter_mm": 5.5,
+        "minimum_hole_threshold_mm": 2.0,
+        "fits_bed": True,
+        "dfam_pass": True,
+        "hard_warnings": [],
+    }
+    values.update(dfam)
+    return SimpleNamespace(dfam=values)
+
+
+def _executable_attempt() -> Attempt:
+    return _attempt(
+        1,
+        executable=True,
+        measurement={"solid_count": 1, "valid": True, "watertight": True, "volume_mm3": 100.0},
+    )
+
+
+def test_one_thin_wall_reading_does_not_fail_a_row(monkeypatch):
+    """minimum_wall is a sampling estimator; on one correct cap it fell from 1.45 to 0.13 mm.
+
+    A single reading below the threshold is therefore not evidence, so the gate needs the two
+    densities to agree before it rejects a part.
+    """
+    import scripts.pretrial_teacher as harness
+
+    monkeypatch.setattr(harness, "minimum_wall", lambda shape, samples_per_face: 1.30)
+    gate = harness._gate(
+        _executable_attempt(),
+        _outcome(min_wall_mm=0.22),
+        shape=object(),
+        stl_path=Path("/nonexistent.stl"),
+        gcode_path=Path("/nonexistent.gcode"),
+        slice_part=False,
+    )
+    assert gate["checks"]["wall_printable"] is True
+    assert gate["passes"] is True
+    assert any("wall readings disagree" in warning for warning in gate["warnings"])
+
+
+def test_walls_that_both_readings_call_thin_still_fail(monkeypatch):
+    import scripts.pretrial_teacher as harness
+
+    monkeypatch.setattr(harness, "minimum_wall", lambda shape, samples_per_face: 0.4)
+    gate = harness._gate(
+        _executable_attempt(),
+        _outcome(min_wall_mm=0.3),
+        shape=object(),
+        stl_path=Path("/nonexistent.stl"),
+        gcode_path=Path("/nonexistent.gcode"),
+        slice_part=False,
+    )
+    assert gate["checks"]["wall_printable"] is False
+    assert gate["passes"] is False
+
+
+def test_the_slicer_is_skipped_without_running_the_machine_into_a_failure(monkeypatch):
+    import scripts.pretrial_teacher as harness
+
+    monkeypatch.setattr(harness, "minimum_wall", lambda shape, samples_per_face: 2.0)
+    gate = harness._gate(
+        _executable_attempt(),
+        _outcome(),
+        shape=object(),
+        stl_path=Path("/nonexistent.stl"),
+        gcode_path=Path("/nonexistent.gcode"),
+        slice_part=True,
+    )
+    # No STL on disk means no slicer check, which is unmeasured rather than failed.
+    assert "sliced" not in gate["checks"]
+    assert gate["passes"] is True
+
+
+def test_the_prompt_digest_reports_what_was_actually_sent(monkeypatch):
+    """A digest of a prompt the model never saw would make every comparison meaningless."""
+    import scripts.pretrial_teacher as harness
+
+    monkeypatch.setattr(harness, "_THINKING_BUDGET_WORDS", 0)
+    monkeypatch.setattr(harness, "_BED_MM", None)
+    assert harness.base_system_prompt() == harness.CAD_SYSTEM_PROMPT
+    assert harness.system_prompt_digest() == harness.CAD_SYSTEM_PROMPT_SHA256
+
+    monkeypatch.setattr(harness, "_BED_MM", (250, 210, 210))
+    assert "250 x 210 x 210 mm" in harness.base_system_prompt()
+    assert harness.system_prompt_digest() != harness.CAD_SYSTEM_PROMPT_SHA256

@@ -9,9 +9,9 @@ import pytest
 from partcraft.vlm_judge import (
     CENSUS_FIELDS,
     JUDGE_RUBRIC,
-    accepts,
     build_judge_messages,
     geometry_census,
+    judge_satisfied,
     parse_verdict,
 )
 
@@ -233,11 +233,11 @@ def test_a_reply_without_json_is_refused():
     ],
 )
 def test_the_accept_rule_rejects_each_boundary_case(change):
-    assert accepts({**good_verdict(), **change}) is False
+    assert judge_satisfied({**good_verdict(), **change}) is False
 
 
 def test_a_good_verdict_is_accepted():
-    assert accepts(good_verdict()) is True
+    assert judge_satisfied(good_verdict()) is True
 
 
 def test_judge_messages_carry_the_text_then_a_png_data_url(tmp_path):

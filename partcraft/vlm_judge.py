@@ -373,8 +373,14 @@ def _score_or_zero(value: object) -> int:
         return 0
 
 
-def accepts(verdict: Mapping) -> bool:
-    """The accept rule, kept identical so existing verdict records stay comparable."""
+def judge_satisfied(verdict: Mapping) -> bool:
+    """Whether the judge is content, which is advice and not an acceptance decision.
+
+    A pipeline that accepts rows on this returns a claim about a model, not about a part: the
+    same correct cap drew 2/5 twice and 4/5 once as only the census wording changed. Rows are
+    accepted by the kernel, DfAM and the slicer; this only decides whether another repair
+    turn is worth asking for.
+    """
     return (
         verdict.get("pass") is True
         and _score_or_zero(verdict.get("overall_score")) >= 4
