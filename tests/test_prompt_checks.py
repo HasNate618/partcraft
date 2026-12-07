@@ -130,3 +130,54 @@ def test_a_revision_is_judged_against_the_size_it_asked_for():
     assert check_expectations((expectation,), unchanged)[0].status == "fail"
     assert check_expectations((expectation,), taller)[0].status == "pass"
     assert "55.0 mm against 55.0 mm" in check_expectations((expectation,), taller)[0].detail
+
+
+def test_a_hole_diameter_is_not_the_diameter_of_the_part():
+    """`4 holes of 6 mm diameter` sizes the holes; demanding a 6 mm part is a different request."""
+    prompt = "Make a block 40 x 25 x 4 mm with 4 holes of 6 mm diameter, 11 mm apart."
+
+    diameters = [e for e in extract_expectations(prompt) if e.kind == "diameter"]
+
+    assert diameters == []
+    assert [e.values_mm for e in extract_expectations(prompt) if e.kind == "bbox_triple"] == [
+        (40.0, 25.0, 4.0)
+    ]
+
+
+def test_hole_spacing_is_not_a_second_diameter():
+    """`diameter 11 mm apart` read the pitch between holes as the part's own size."""
+    prompt = "A block with 4 holes of 6 mm diameter 11 mm apart."
+
+    assert [e for e in extract_expectations(prompt) if e.kind == "diameter"] == []
+
+
+def test_an_outer_diameter_still_counts():
+    prompt = "A gearbox cover with a 110 mm outer diameter, 12 mm tall."
+
+    diameters = [e for e in extract_expectations(prompt) if e.kind == "diameter"]
+
+    assert [e.values_mm for e in diameters] == [(110.0,)]
+
+
+def test_a_unitless_triple_is_not_a_millimetre_envelope():
+    """`2 x 3 x 4 grid` describes a layout, not a 2 mm part."""
+    assert extract_expectations("Arrange a 2 x 3 x 4 grid of slots.") == ()
+
+
+def test_a_two_millimetre_wall_is_not_satisfied_by_a_sheet_thinner_than_paper():
+    """The lower bound subtracted a 3 mm allowance, so a 2 mm expectation accepted 0.01 mm."""
+    expectation = extract_expectations("Make a plate 40 x 25 x 2 mm overall.")[0]
+
+    thin = check_expectations((expectation,), _bbox(40.0, 25.0, 0.01))
+    close = check_expectations((expectation,), _bbox(40.0, 25.0, 1.8))
+
+    assert thin[0].status == "fail"
+    assert close[0].status == "pass"
+
+
+def test_a_zero_thickness_axis_is_a_failure_not_a_missing_measurement():
+    expectation = extract_expectations("Make a plate 40 x 25 x 2 mm overall.")[0]
+
+    result = check_expectations((expectation,), _bbox(40.0, 25.0, 0.0))
+
+    assert result[0].status == "fail"

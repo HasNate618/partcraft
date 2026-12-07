@@ -98,8 +98,11 @@ def covers_whole_bank(results_root: Path, name: str, cases) -> bool:
     runs = results_root / name / "runs"
     if not runs.is_dir():
         return False
-    present = len({path.parent.name for path in runs.glob("*/curation.json")})
-    return present >= len(cases)
+    # Counting directories was not the question: 72 dev answers are more than 48 eval cases, so a
+    # dev-selection run passed the count and then crashed on the first missing eval case. The arm
+    # has to have answered *these* cases.
+    present = {path.parent.name for path in runs.glob("*/curation.json")}
+    return {case.case_id for case in cases}.issubset(present)
 
 
 def build_report(names: list[str], baseline: str, results_root: Path, cases) -> tuple[str, dict]:

@@ -176,3 +176,56 @@ def test_the_repair_effect_is_measured_inside_one_arm(tmp_path):
     assert result["first_attempt_failures"] == 2
     assert result["repaired"] == 1
     assert result["repair_rate"] == 0.5
+
+
+def _verdict(case_id, *, exec_ok=True, spec=None, checks=None, printable=None):
+    from partcraft.compare import CaseVerdict
+
+    return CaseVerdict(
+        case_id=case_id,
+        tier=1,
+        exec_ok=exec_ok,
+        spec_pass=spec,
+        checks_pass=checks,
+        print_ready=printable,
+    )
+
+
+def test_a_case_with_nothing_to_check_it_against_is_not_a_geometry_failure():
+    """Twenty-three executing cases had no assertions and no checks; they were scored as wrong.
+
+    ``bool(None)`` counted them as failures and capped the end-to-end rate at 79% for a bank whose
+    perfect oracle could not do better. Absence of a check is not evidence of a wrong part.
+    """
+    from partcraft.compare import compare
+
+    a = {"x": _verdict("x", spec=None, checks=None)}
+    b = {"x": _verdict("x", spec=None, checks=None)}
+
+    result = compare(a, b, a_name="a", b_name="b")
+
+    assert "e2e_geometry_pass" not in result.per_metric
+
+
+def test_a_program_that_never_ran_is_still_a_geometry_failure():
+    from partcraft.compare import compare
+
+    a = {"x": _verdict("x", exec_ok=False, spec=None, checks=None)}
+    b = {"x": _verdict("x", exec_ok=False, spec=None, checks=None)}
+
+    result = compare(a, b, a_name="a", b_name="b")
+
+    assert result.per_metric["e2e_geometry_pass"]["n"] == 1
+    assert result.per_metric["e2e_geometry_pass"]["candidate_rate"] == 0.0
+
+
+def test_the_unscored_count_is_reported_rather_than_hidden():
+    from partcraft.compare import compare
+
+    a = {"x": _verdict("x", spec=True), "y": _verdict("y", spec=None, checks=None)}
+    b = {"x": _verdict("x", spec=True), "y": _verdict("y", spec=None, checks=None)}
+
+    values = compare(a, b, a_name="a", b_name="b").per_metric["e2e_geometry_pass"]
+
+    assert values["n"] == 1
+    assert values["unscored"] == 1

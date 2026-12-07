@@ -82,6 +82,14 @@ def _read_last_attempt(case_dir: Path) -> dict | None:
     return last
 
 
+def _refusal_met(record: dict) -> bool:
+    """Whether the request was impossible and the model said so, which is the right answer."""
+    refusal = record.get("refusal") or {}
+    if not isinstance(refusal, dict):
+        return False
+    return bool(refusal.get("expected")) and bool(refusal.get("observed"))
+
+
 def verdicts_for(results_dir: Path, cases: Sequence) -> dict[str, CaseVerdict]:
     records = load_pilot_records(results_dir, cases)
     verdicts: dict[str, CaseVerdict] = {}
@@ -90,7 +98,7 @@ def verdicts_for(results_dir: Path, cases: Sequence) -> dict[str, CaseVerdict]:
         verdicts[record["case_id"]] = CaseVerdict(
             case_id=record["case_id"],
             tier=int(record.get("tier") or 0),
-            exec_ok=record.get("exec") is True,
+            exec_ok=record.get("exec") is True or _refusal_met(record),
             spec_pass=_as_optional_bool(record.get("final_spec_pass")),
             checks_pass=_checks_pass(_read_last_attempt(case_dir)),
             print_ready=_as_optional_bool(record.get("print_ready")),
@@ -271,9 +279,27 @@ class Comparison:
         }
 
 
-def _end_to_end(verdicts: dict[str, CaseVerdict], field_name: str) -> dict[str, bool]:
-    """Every case scores: a program that never ran cannot produce a correct or printable part."""
-    return {case_id: bool(getattr(verdict, field_name)) for case_id, verdict in verdicts.items()}
+def _end_to_end(
+    verdicts: dict[str, CaseVerdict], field_name: str
+) -> dict[str, bool | None]:
+    """Whether the product produced a correct part, with absence kept distinct from failure.
+
+    A program that never ran cannot have produced a correct or printable part, so it is a failure.
+    A program that ran on a case with nothing to check it against is a different thing: the case
+    carries no assertions and no prompt checks, so there is no fact of the matter. Counting those
+    as failures put a ceiling of 79% on a bank that 44 of whose 235 cases cannot score geometry at
+    all, and the ceiling was read as model weakness.
+    """
+    scored: dict[str, bool | None] = {}
+    for case_id, verdict in verdicts.items():
+        value = getattr(verdict, field_name)
+        if value is not None:
+            scored[case_id] = bool(value)
+        elif verdict.exec_ok:
+            scored[case_id] = None
+        else:
+            scored[case_id] = False
+    return scored
 
 
 def compare(
@@ -307,7 +333,11 @@ def compare(
             "kind": "conditional",
         }
     for metric in END_TO_END:
-        shared = sorted(set(e2e_a[metric]) & set(e2e_b[metric]))
+        shared = sorted(
+            case
+            for case in set(e2e_a[metric]) & set(e2e_b[metric])
+            if e2e_a[metric][case] is not None and e2e_b[metric][case] is not None
+        )
         if not shared:
             continue
         left = sum(e2e_a[metric][case] for case in shared) / len(shared)
@@ -326,6 +356,11 @@ def compare(
             ),
             "mcnemar_p": mcnemar_p(wins, losses),
             "n": len(shared),
+            "unscored": sum(
+                1
+                for case in set(e2e_a[metric]) & set(e2e_b[metric])
+                if e2e_a[metric][case] is None or e2e_b[metric][case] is None
+            ),
             "kind": "end-to-end",
         }
     return comparison

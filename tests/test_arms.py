@@ -165,3 +165,69 @@ def test_the_arm_cli_accepts_every_flag_the_repair_stage_passes():
     ).stdout
     for flag in ("--split", "--max-attempts", "--repetition-penalty", "--temperature", "--top-p"):
         assert flag in output, flag
+
+
+def test_decoding_settings_reach_the_server_and_not_only_the_record(tmp_path):
+    """An arm whose settings are written down but never sent is a different arm.
+
+    ``teacher_for`` used to build a ``TeacherConfig`` without ``temperature``, so every arm decoded
+    at the client default of 0.2 while its ``arm.json`` said 0.0. The record then described a
+    controlled experiment that never happened.
+    """
+    from partcraft.arms import Arm, teacher_for
+
+    arm = Arm(
+        name="tuned",
+        endpoint="http://stub",
+        model="stub",
+        temperature=0.0,
+        top_p=0.9,
+        repetition_penalty=1.05,
+        enable_thinking=False,
+    )
+    client = teacher_for(arm, None)
+
+    assert client.config.temperature == 0.0
+    body = client.config.extra_body or {}
+    assert body["top_p"] == 0.9
+    assert body["repetition_penalty"] == 1.05
+    assert body["chat_template_kwargs"]["enable_thinking"] is False
+
+
+def test_a_program_that_runs_but_misses_the_stated_size_is_repaired(tmp_path):
+    """Executing is not being right, and the loop used to treat it as if it were.
+
+    The first program is valid CadQuery and runs cleanly; it is simply 20 mm wide where the request
+    says 40 mm. Nothing about the kernel result distinguishes it from a correct answer, so a loop
+    that stops on ``execution.ok`` can never repair it.
+    """
+    prompts: list[str] = []
+
+    def generate(prompt):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            wrong = (
+                "import cadquery as cq\n"
+                "result = cq.Workplane('XY').box(20, 25, 4, centered=(True, True, False))\n"
+            )
+            return reply(f"```python\n{wrong}```\n")
+        return reply(f"```python\n{PROGRAM}```\n")
+
+    from partcraft.repair import repair_prompt
+
+    sized = Case(
+        case_id="req-0002",
+        split="eval",
+        tier=1,
+        family="open_ended",
+        assertable=False,
+        spec=None,
+        prompt="Make a plate that is 40 x 25 x 4 mm overall.",
+    )
+    payload = run_case(
+        sized, generate, tmp_path, settings=SETTINGS, max_attempts=3, repair=repair_prompt
+    )
+
+    assert payload["attempt_count"] == 2, payload
+    assert "the request says" in prompts[1]
+    assert "sizes" in prompts[1]

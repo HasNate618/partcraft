@@ -140,7 +140,11 @@ def run_case(
         )
         append_attempt(attempts_path, record)
         records.append(record)
-        if record.execution.ok or repair is None or attempt >= max_attempts:
+        # Executing is not being right. The loop used to stop the moment the kernel accepted the
+        # program, so a case that ran but missed its stated dimensions, its shape checks or the
+        # print check was never repaired -- and ``repair``'s dimension and print feedback was dead
+        # code. Whether there is anything left to fix is ``repair``'s question, not the kernel's.
+        if repair is None or attempt >= max_attempts:
             break
         prompt = repair(case, records)
         if prompt is None:
@@ -227,11 +231,28 @@ def teacher_for(arm: Arm, api_key: str | None) -> TeacherClient:
             endpoint=arm.endpoint,
             model=arm.model,
             api_key=api_key,
+            # Decoding settings are part of the arm's identity. They were recorded on every result
+            # and never sent: TeacherConfig defaults to 0.2, so every arm decoded at 0.2 while its
+            # arm.json claimed 0.0, and single-shot arms were compared against repair arms under
+            # different sampling. The measurement is only controlled if the request carries them.
+            temperature=arm.temperature,
             max_tokens=arm.max_tokens,
             reasoning_effort=arm.reasoning_effort,
-            extra_body=arm.extra_body,
+            extra_body=_server_body(arm),
         )
     )
+
+
+def _server_body(arm: Arm) -> dict | None:
+    """The sampling switches that live in the request body rather than in the client config."""
+    body = dict(arm.extra_body or {})
+    body.setdefault("top_p", arm.top_p)
+    if arm.repetition_penalty is not None:
+        body.setdefault("repetition_penalty", arm.repetition_penalty)
+    template = dict(body.get("chat_template_kwargs") or {})
+    template.setdefault("enable_thinking", arm.enable_thinking)
+    body["chat_template_kwargs"] = template
+    return body
 
 
 def generate_with(teacher: TeacherClient) -> Generate:
