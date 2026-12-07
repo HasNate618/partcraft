@@ -21,7 +21,14 @@ and a refusal scored as a contract violation. Each is documented with the number
 A deterministic judge removes disagreement about what the answer is, not about whether the pipeline
 measured it.
 
-Model card: [`MODEL_CARD.md`](MODEL_CARD.md). Dataset card: [`DATASET_CARD.md`](DATASET_CARD.md).
+On the rebuilt 363-case bank the same arms read: base 4.5% execution, SFT 54.0% / 28.6% / 36.5%,
+SFT+DPO 53.1% / 26.2% / 37.4%, and SFT with a working repair loop **61.4% / 36.5% / 46.2%** — repair
+adds +7.4 points of execution and +9.7 of print-readiness on top of single-shot SFT, and 29 of 163
+first-attempt failures were fixed by a later attempt. The parametric slice is the uncomfortable
+number: 77% of exact specifications execute and 30% satisfy every assertion.
+
+Full writeup: [`docs/research/benchmark-v2.md`](docs/research/benchmark-v2.md). Model card:
+[`MODEL_CARD.md`](MODEL_CARD.md). Dataset card: [`DATASET_CARD.md`](DATASET_CARD.md).
 
 ## The harness
 

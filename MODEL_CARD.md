@@ -89,6 +89,23 @@ p = 0.83 — the loop does nothing without a model that can use it.
 DPO against SFT is level: execution −1.2 points, end-to-end geometry +1.3, print-ready +1.2, all
 inside the interval. On this data, preference tuning did not buy anything that SFT had not.
 
+### Results on v2 (n=352 answerable + 11 refusal cases)
+
+| arm | executes | e2e geometry | e2e print-ready |
+| --- | --- | --- | --- |
+| base Qwen3.5-4B | 4.5% | 1.7% | 3.7% |
+| SFT | 54.0% | 28.6% | 36.5% |
+| SFT + DPO | 53.1% | 26.2% | 37.4% |
+| SFT + repair@3 | 61.4% | 36.5% | 46.2% |
+
+The bank is 48 exact specifications, 12 hand-authored requests, 171 sampler prompts and 121 of those
+reworded into a human voice. The model does **better** on the reworded prompts (52.9% versus 48.0%
+execution), so it is not memorising the training template. On the 48 exact specifications it executes
+77% of requests and satisfies every assertion on 30% — closer to the truth than any coarse rate.
+
+Refusals: both tuned arms refuse 6 of 11 impossible requests and never refuse a feasible one; the
+base model refuses none and answers 10.5% of feasible requests with prose.
+
 ### What the failures look like
 
 Base failures are almost entirely contract and API: 122 cases pass something that is not a workplane

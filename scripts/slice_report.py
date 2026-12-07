@@ -14,7 +14,14 @@ from pathlib import Path
 from partcraft.compare import rate, verdicts_for
 from partcraft.evaluation import load_cases
 
-SLICES = ("parametric", "open", "sampled-template", "sampled-human", "refusal")
+# The bank's files predate the slice names: the parametric slice is written as ``eval.jsonl``.
+SLICE_FILES = {
+    "parametric": "eval.jsonl",
+    "open": "open.jsonl",
+    "sampled-template": "sampled-template.jsonl",
+    "sampled-human": "sampled-human.jsonl",
+    "refusal": "refusal.jsonl",
+}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -22,12 +29,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("arms", nargs="+")
     parser.add_argument("--cases-dir", type=Path, default=Path("data/cases/eval-v2"))
     parser.add_argument("--results-root", type=Path, default=Path("results/arms"))
+    parser.add_argument(
+        "--slices",
+        nargs="+",
+        default=list(SLICE_FILES),
+        choices=list(SLICE_FILES),
+        help="Which slices to score; an arm that did not face a slice must not be asked about it",
+    )
     parser.add_argument("--json", type=Path, default=Path("results/slices.json"))
     parser.add_argument("--markdown", type=Path, default=Path("results/slices.md"))
     args = parser.parse_args(argv)
 
     slices = {
-        name: load_cases(args.cases_dir / f"{name}.jsonl") for name in SLICES
+        name: load_cases(args.cases_dir / SLICE_FILES[name]) for name in args.slices
     }
     report: dict[str, dict] = {}
     for arm in args.arms:
