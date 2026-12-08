@@ -20,10 +20,8 @@ dozen lines inside a loop.
 
 from __future__ import annotations
 
-import base64
 import json
 from dataclasses import dataclass
-from pathlib import Path
 
 BUILD = "build"
 EDIT = "edit"
@@ -288,58 +286,6 @@ def assistant_turn(message: dict) -> dict:
 
 def tool_turn(call_id: str, content: str) -> dict:
     return {"role": "tool", "tool_call_id": call_id, "content": content}
-
-
-def render_turn(png_path: str) -> dict:
-    """The render comes back as a user turn carrying the PNG bytes, not a path to them.
-
-    Tool messages are text-only in the OpenAI shape, so the picture rides as a user turn. It rides
-    as bytes because a path is worse than no picture at all: a template that cannot render images
-    stringifies the content list, and the student's context then literally contained
-    ``{'type': 'image_path', 'path': '/tmp/a.png'}`` -- verified, not guessed. That is a
-    machine-specific path pretending to be a picture, and the model has no way to tell the
-    difference.
-
-    The wire shape is the one :func:`partcraft.vlm_judge.build_judge_messages` already sends, so a
-    render is encoded the same way wherever it enters a conversation. Reading the file is the whole
-    of the function's effect on the world: it holds no state, writes nothing, and returns the same
-    turn for the same bytes.
-    """
-    image = base64.b64encode(Path(png_path).read_bytes()).decode("ascii")
-    return {
-        "role": "user",
-        "content": [
-            {
-                "type": "text",
-                "text": (
-                    # Wrapped as a tool response on purpose. Qwen3.5 renders assistant reasoning
-                    # only for turns after the last *real* user query, and it decides that by
-                    # testing whether the user content starts with "<tool_response>". A bare user
-                    # turn here silently drops the thinking from every earlier build -- the trace
-                    # this project exists to capture -- so the render announces itself as a tool
-                    # response and leaves `last_query_index` alone.
-                    "<tool_response>\n4-view render of the part you just built: front, right, "
-                    "top and isometric. The measurements are in the tool result above.\n"
-                    "</tool_response>"
-                ),
-            },
-            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}},
-        ],
-    }
-
-
-def train_on(conversation: list[dict]) -> list[int]:
-    """Every assistant turn is a target: the tool calls are the behaviour being taught.
-
-    A turn that produced neither text nor a call is kept in the transcript because it happened, but
-    training on silence teaches silence.
-    """
-    return [
-        index
-        for index, message in enumerate(conversation)
-        if message.get("role") == "assistant"
-        and (str(message.get("content") or "").strip() or message.get("tool_calls"))
-    ]
 
 
 def finished(message: dict) -> bool:
