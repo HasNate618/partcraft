@@ -115,6 +115,32 @@ Observed 4.7 attempts per gate-passing row for DeepSeek under a 400-word budget 
 3,000 accepted rows as 3,000 calls understates it by ~5×: it is ~14,100 calls. A teacher's cost
 figure is meaningless without its attempts-per-pass and its thinking budget attached.
 
+**A8 — The loop shows the model a real image, and the student is trained on it.**
+The 4-view render is a content part in the conversation (`image` / `image_url`, base64), not a file
+path. A path is worse than nothing: a text-only template stringifies the content list, so the
+student's context contained the literal text `{'type': 'image_path', 'path': '/tmp/a.png'}` —
+verified — which is a machine-specific path pretending to be a picture. Rendering is therefore
+retuned for a vision model: a 2×2 grid of front/right/top/isometric filling the canvas at ~512 px
+per view, one thin caption strip, **no measured-dimension card**. The numbers stay in the tool text
+where they are exact; printing them into pixels invites the model to read them off the image instead
+of measuring. Images are read-only context and are never targets: loss stays on assistant turns.
+
+Consequences that must be settled before a training run, not after: an image costs ~1–1.5K tokens, so
+a three-call transcript grows by 3–4.5K and the window in A6 moves from 40K to ~45K with
+`max_length`; and training on renders means **inference must supply renders**, so the web app has to
+render and attach one before the student is trained to use it. Existing cases can be re-rendered from
+their `.step` files — no regeneration needed.
+
+**A9 — The census is written for the reader, and `edit` is on probation.**
+The tool result led with a full census, so the model scanned six `PASS` lines to find the one `FAIL`.
+It now leads with the verdict and the single offending measurement against its threshold, then bbox,
+holes, and the remaining checks — plus, where measurable, what the request asked for and the part
+does not provide. Separately: in the 127-case pilot the model called `build` again instead of using
+`edit` in almost every case (1 refusal in 127 conversations, and the observed repairs were
+`build, build`). `edit` therefore stays in the schema only if a measured run shows it being used;
+otherwise it is removed rather than carried as dead weight that the student learns to ignore.
+
+---
 ---
 
 ## 1. Product & Model Contract
