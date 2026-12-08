@@ -318,6 +318,9 @@ MONTAGE_VIEWS: tuple[tuple[str, tuple[float, float, float], tuple[float, float, 
 # device pixels, and the header line that names each view. The name sits above its own cell rather
 # than in one strip under the grid: a reader should not have to map a position to a name, and the
 # four views are the whole point of the picture.
+# Bumped when the montage's geometry or labels change, so a re-render can tell a current card from
+# one drawn by an older renderer. A file timestamp cannot: it only knows when something was written.
+MONTAGE_VERSION = 2
 MONTAGE_INSET = 14.0
 MONTAGE_STROKE_PX = 1.4
 MONTAGE_LABEL_PX = 34

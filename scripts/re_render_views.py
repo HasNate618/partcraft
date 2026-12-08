@@ -18,18 +18,28 @@ from pathlib import Path
 
 import cadquery as cq
 
-from partcraft.render import render_views_png
+from partcraft.render import MONTAGE_VERSION, render_views_png
 
 
 def re_render(step: Path, *, force: bool) -> str:
     png = step.with_suffix(".png")
-    if png.exists() and not force and png.stat().st_mtime >= step.stat().st_mtime:
+    stamp = png.with_suffix(".png.render")
+    # A timestamp cannot see that the renderer changed: the first sweep skipped 204 of 220 as
+    # "current" on mtime alone. The stamp records which renderer drew this card.
+    if (
+        not force
+        and png.exists()
+        and stamp.is_file()
+        and stamp.read_text().strip() == str(MONTAGE_VERSION)
+        and png.stat().st_mtime >= step.stat().st_mtime
+    ):
         return "current"
     shape = cq.importers.importStep(str(step)).val()
     box = shape.BoundingBox()
     render_views_png(
         shape, {"bbox_mm": {"x": box.xlen, "y": box.ylen, "z": box.zlen}}, png
     )
+    stamp.write_text(f"{MONTAGE_VERSION}\n")
     return "rendered"
 
 
