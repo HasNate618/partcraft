@@ -180,56 +180,63 @@ def _flag(value: object) -> str:
 
 
 def census_text(measurement: dict | None, gate: dict | None, features: dict | None = None) -> str:
-    """The observation, in a fixed order a small model can read.
+    """The observation, written the way its reader needs it: verdict first.
 
-    Compact key=value lines rather than nested JSON: a 4B reads this reliably and a transcript full
-    of float arrays teaches nothing. Units are always millimetres and the field order never moves,
-    because the model learns to read it and a reordering would be a silent distribution change.
+    The model reads this on every turn, and it used to arrive as a full census whose six PASS lines
+    outnumbered the one FAIL. So the first line is now the verdict, and a failure names the single
+    offending measurement against its threshold -- "0.40mm, needs >= 0.80mm" is actionable, while
+    "wall_printable=FAIL" among six PASSes is a scan the model often loses.
+
+    Units are always millimetres and the field order never moves: the model learns to read this
+    layout, and reordering it would be a silent distribution change.
     """
     measurement = measurement or {}
     gate = gate or {}
     features = features or {}
-    bbox = measurement.get("bbox_mm") or {}
-    if {"x", "y", "z"} <= set(bbox):
-        box = f"{bbox['x']:.1f}x{bbox['y']:.1f}x{bbox['z']:.1f}mm"
-    else:
-        box = "unknown"
-
-    lines = [
-        f"ok=True solid={measurement.get('solid_count', '?')} "
-        f"valid={measurement.get('valid')} watertight={measurement.get('watertight')} "
-        f"bbox={box} volume={float(measurement.get('volume_mm3') or 0.0):.1f}mm3",
-    ]
-
+    checks = dict(gate.get("checks") or {})
     readings = gate.get("wall_readings_mm") or []
-    checks = []
-    for name, value in (gate.get("checks") or {}).items():
-        if name == "wall_printable" and readings:
-            checks.append(f"wall_printable={_flag(value)}({min(readings):.2f}mm)")
-        else:
-            checks.append(f"{name}={_flag(value)}")
-    if checks:
-        lines.append("gate: " + " ".join(checks))
-    if gate.get("passes"):
-        lines.append("verdict: printable")
-    elif gate.get("checks"):
-        failed = [n for n, v in (gate.get("checks") or {}).items() if v is False]
-        lines.append("verdict: NOT printable: " + ", ".join(failed or ["unspecified"]))
+    bbox = measurement.get("bbox_mm") or {}
+    box = (
+        f"{bbox['x']:.1f}x{bbox['y']:.1f}x{bbox['z']:.1f}mm"
+        if {"x", "y", "z"} <= set(bbox)
+        else "unknown"
+    )
 
-    if features.get("closed_end"):
-        lines.append(f"features: closed_end=+{features['closed_end']}")
-    if features.get("blind_bore"):
-        depth = features.get("bore_depth_mm")
-        lines.append(
-            f"features: blind_bore depth={depth:.2f}mm" if depth else "features: blind_bore"
-        )
-    if features.get("thread_like"):
-        lines.append(f"features: thread_evidence={features.get('thread_evidence') or 'none'}")
+    failed = [name for name, value in checks.items() if value is False]
+    lines: list[str] = []
+    if gate.get("passes"):
+        lines.append("PASS: printable, all gate checks clear")
+    elif failed:
+        detail = ", ".join(failed)
+        if "wall_printable" in failed and readings:
+            detail = (
+                f"wall_printable: {min(readings):.2f}mm at the thinnest point, needs >= "
+                f"0.80mm; failing: {', '.join(failed)}"
+            )
+        lines.append(f"FAIL {detail}")
+    else:
+        lines.append("PARTIAL: not gated (no checks reported)")
+
+    lines.append(
+        f"bbox={box} volume={float(measurement.get('volume_mm3') or 0.0):.1f}mm3 "
+        f"solid={measurement.get('solid_count', '?')} "
+        f"valid={measurement.get('valid')} watertight={measurement.get('watertight')}"
+    )
     if (features.get("hole_count") or 0) > 0:
         diameters = features.get("hole_diameters_mm") or []
-        shown = ",".join(f"{d:.1f}" for d in diameters[:6])
-        lines.append(f"features: holes={features['hole_count']} diameters={shown}mm")
+        shown = ",".join(f"{d:.2f}" for d in diameters[:6])
+        lines.append(f"holes={features['hole_count']} diameters={shown}mm")
+    if features.get("closed_end"):
+        lines.append(f"closed_end=+{features['closed_end']}")
+    if features.get("blind_bore"):
+        depth = features.get("bore_depth_mm")
+        lines.append(f"blind_bore depth={depth:.2f}mm" if depth else "blind_bore")
+    if features.get("thread_like"):
+        lines.append(f"thread_evidence={features.get('thread_evidence') or 'none'}")
 
+    rest = [f"{name}={_flag(value)}" for name, value in checks.items() if name not in failed]
+    if rest:
+        lines.append("other checks: " + " ".join(rest))
     for warning in gate.get("warnings") or []:
         lines.append(f"warning: {warning}")
     return "\n".join(lines)

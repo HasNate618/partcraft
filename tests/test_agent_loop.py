@@ -137,8 +137,9 @@ def test_the_census_is_fixed_order_text_with_units_a_small_model_can_read():
 
     assert "bbox=30.0x30.0x30.0mm" in text
     assert "volume=27000.0mm3" in text
-    assert "wall_printable=PASS(1.90mm)" in text
-    assert "verdict: printable" in text
+    # The verdict leads, so the model reads one line instead of scanning six PASSes.
+    assert text.splitlines()[0].startswith("PASS")
+    assert "wall_printable=PASS" in text
 
 
 def test_a_failed_gate_names_the_failed_checks_rather_than_a_score():
@@ -146,7 +147,8 @@ def test_a_failed_gate_names_the_failed_checks_rather_than_a_score():
 
     text = census_text({"solid_count": 1}, gate)
 
-    assert "verdict: NOT printable: sliced" in text
+    assert text.splitlines()[0].startswith("FAIL")
+    assert "sliced" in text.splitlines()[0]
     assert "warning: x" in text
     assert "score" not in text
 
