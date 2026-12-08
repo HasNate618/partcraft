@@ -6,6 +6,7 @@ import pytest
 
 from partcraft.training import (
     IGNORE_INDEX,
+    _marker_offsets,
     build_example,
     build_examples,
     load_rows,
@@ -252,3 +253,23 @@ def test_a_tool_row_that_lost_its_answer_is_dropped_not_trained_on_a_prefix():
     example = build_example(ToolTokenizer(), tool_conversation(), [2, 4], max_length=50)
 
     assert example is None
+
+
+def test_a_trainable_turn_starts_after_its_role_header():
+    """The template writes `<|im_start|>assistant`; training it teaches the model to write it too."""
+    messages = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "a bracket"},
+        {"role": "assistant", "content": "HELLO"},
+    ]
+    text = (
+        "<|im_start|>system\nS<|im_end|>"
+        "<|im_start|>user\na bracket<|im_end|>"
+        "<|im_start|>assistant\nHELLO<|im_end|>"
+    )
+
+    offsets = _marker_offsets(text, messages)
+
+    start, _ = offsets[2]
+    assert text[start:].startswith("HELLO"), text[start:]
+    assert "<|im_start|>" not in text[start:]

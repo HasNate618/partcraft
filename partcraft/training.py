@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from partcraft.agent_loop import TOOL_SPECS
+
 IGNORE_INDEX = -100
 
 
@@ -93,24 +95,32 @@ def _render_text(
     A template may reject a prefix that is not a valid conversation on its own -- Qwen raises
     "No user query found" for a system-only prefix. A refused prefix is a fact about the template,
     not a defect in the row.
+
+    The tools are passed because the student is being trained to emit `<tool_call>` blocks: without
+    the definitions in the system prompt it learns to call tools it was never shown. Templates that
+    do not accept `tools` or `enable_thinking` are given the arguments they can take rather than
+    being treated as broken.
     """
-    try:
-        return tokenizer.apply_chat_template(
-            messages,
-            tokenize=False,
-            add_generation_prompt=False,
-            enable_thinking=enable_thinking,
-        )
-    except TypeError:
-        # A template without the flag has no thinking mode; that is parity by definition.
+    attempts: list[dict] = [
+        {"enable_thinking": enable_thinking, "tools": TOOL_SPECS},
+        {"tools": TOOL_SPECS},
+        {"enable_thinking": enable_thinking},
+        {},
+    ]
+    for extra in attempts:
         try:
             return tokenizer.apply_chat_template(
-                messages, tokenize=False, add_generation_prompt=False
+                messages,
+                tokenize=False,
+                add_generation_prompt=False,
+                **extra,
             )
+        except TypeError:
+            # This template does not take one of these arguments; try the next combination.
+            continue
         except Exception:  # noqa: BLE001 - a refused prefix is a fact, not an error
             return None
-    except Exception:  # noqa: BLE001 - a refused prefix is a fact, not an error
-        return None
+    return None
 
 
 def _render(
@@ -192,7 +202,9 @@ def _marker_offsets(full_text: str, messages: Sequence[dict]) -> list[tuple[int,
     hits = [(match.start(), match.group(1)) for match in pattern.finditer(full_text)]
     if [role for _, role in hits] != rendered_roles(messages):
         return None
-    starts = [start for start, _ in hits]
+    # Loss on "<|im_start|>assistant" teaches the model to emit a role header, which the template
+    # emits for it. The turn starts after the newline that closes the header.
+    starts = [full_text.find("\n", start) + 1 for start, _ in hits]
     ends = starts[1:] + [len(full_text)]
     return list(zip(starts, ends, strict=True))
 
