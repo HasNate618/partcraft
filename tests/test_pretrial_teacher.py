@@ -545,6 +545,48 @@ def test_the_tool_loop_is_capped_and_still_records_a_conversation(tmp_path, monk
 
     record = json.loads((tmp_path / "c" / "conversation.json").read_text())
     assert record["tool_calls"] == 2
-    # Two calls, then the closing answer the harness asks for so the row ends on an artefact.
-    assert len(record["train_on"]) == 3
+    # Every build failed, so nothing is trained: a case that never produced a gated part carries no
+    # loss, and the conversation is still recorded because it is evidence of what was tried.
+    assert record["train_on"] == []
     assert record["messages"][-1]["role"] == "assistant"
+
+
+def test_only_turns_that_produced_a_gated_part_carry_loss():
+    """A failed build answered a clean prompt: training it teaches the broken program."""
+    from scripts.pretrial_teacher import trained_turns
+
+    conversation = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "a bracket"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "ok=False"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2"}]},
+        {"role": "tool", "tool_call_id": "c2", "content": "PASS"},
+        {"role": "assistant", "content": "```python\nresult = good\n```"},
+    ]
+    failed = _attempt(1, executable=False, gate=_gate(passes=False))
+    passed = _attempt(2, executable=True, gate=_gate(passes=True), program="result = good")
+    passed.executable = True
+
+    keep = trained_turns(conversation, [(failed, 2), (passed, 4)])
+
+    assert keep == [4, 6], keep  # the failing turn is out; the passing build and its answer stay
+
+
+def test_a_retyped_closing_answer_is_not_trained_unless_it_matches_a_gated_build():
+    from scripts.pretrial_teacher import trained_turns
+
+    passed = _attempt(1, executable=True, gate=_gate(passes=True), program="result = built\n")
+    built = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "p"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "PASS"},
+        {"role": "assistant", "content": "```python\nresult = built\n```"},
+    ]
+    retyped = built[:4] + [
+        {"role": "assistant", "content": "```python\nresult = built\nprint(1)\n```"}
+    ]
+
+    assert trained_turns(built, [(passed, 2)]) == [2, 4]
+    assert trained_turns(retyped, [(passed, 2)]) == [2]  # 31 of 40 pilot cases looked like this

@@ -49,9 +49,9 @@ from partcraft.agent_loop import (
     finished,
     render_turn,
     resolve,
+    strip_fence,
     tool_calls,
     tool_turn,
-    train_on,
 )
 from partcraft.contract import OutputContractError, extract_program
 from partcraft.dfam import minimum_wall
@@ -750,6 +750,9 @@ def run_agent_case(
     max_calls = int(getattr(args, "max_tool_calls", 4) or 4)
 
     state = ProgramState()
+    # Which conversation turn carried which attempt, so loss can be decided by what the build did
+    # rather than by a turn having any text in it.
+    attempt_turns: list[tuple[Attempt, int]] = []
     conversation: list[dict] = [
         {"role": "system", "content": base_system_prompt()},
         {"role": "user", "content": case.prompt},
@@ -772,6 +775,7 @@ def run_agent_case(
             break
         message = (reply.get("choices") or [{}])[0].get("message") or {}
         conversation.append(assistant_turn(message))
+        reply_turn = len(conversation) - 1
         if finished(message):
             break
 
@@ -808,6 +812,7 @@ def run_agent_case(
                 judge_effort=args.judge_effort,
             )
             case.attempts.append(attempt)
+            attempt_turns.append((attempt, reply_turn))
 
             if not attempt.executable:
                 conversation.append(
@@ -849,7 +854,7 @@ def run_agent_case(
         "case_id": case.case_id,
         "prompt": case.prompt,
         "messages": conversation,
-        "train_on": train_on(conversation),
+        "train_on": trained_turns(conversation, attempt_turns),
         "tool_calls": calls_made,
         "context_capped": capped,
         "conversation_tokens_estimate": conversation_tokens(conversation),
@@ -860,6 +865,31 @@ def run_agent_case(
     }
     (case_dir / "conversation.json").write_text(json.dumps(record, indent=2) + "\n")
     return case
+
+
+def trained_turns(
+    conversation: list[dict], attempt_turns: list[tuple[Attempt, int]]
+) -> list[int]:
+    """Only the turns that produced a part the gate accepted.
+
+    A turn that writes a broken program in answer to a clean prompt has, in its input, exactly the
+    shape of a first-try pass: the model is shown a request and nothing about failure. Training it
+    teaches the student to write that program. Measured on the pilot, 181 of 339 trained turns
+    followed a failed build, so this is most of the harm in the corpus.
+
+    The closing tool-free turn is trained only when it reproduces a gated program. A model that
+    retypes from memory usually does not -- 31 of 40 sampled cases differed -- and that retyped
+    program was never executed by anything.
+    """
+    gated = {attempt.index: attempt for attempt, _ in attempt_turns if attempt.passes_gate}
+    keep = {turn for attempt, turn in attempt_turns if attempt.passes_gate}
+    if gated and conversation and conversation[-1].get("role") == "assistant":
+        closing = strip_fence(str(conversation[-1].get("content") or ""))
+        if closing and any(
+            closing == strip_fence(attempt.program or "") for attempt in gated.values()
+        ):
+            keep.add(len(conversation) - 1)
+    return sorted(keep)
 
 
 def one_case(teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespace) -> Case:
