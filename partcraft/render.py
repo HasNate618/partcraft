@@ -5,7 +5,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,9 +16,17 @@ from pathlib import Path
 
 import cadquery as cq
 from cadquery.occ_impl.exporters import getSVG
+from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 SVG_NS = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG_NS)
+
+# getSVG writes its scale and offset into one transform on the group that holds every path, and the
+# montage has to read both back to put four independently-fitted views on a single scale.
+_VIEW_TRANSFORM = re.compile(
+    r"scale\(([-+\d.eE]+),\s*-\s*([-+\d.eE]+)\)\s*translate\(([-+\d.eE]+),\s*([-+\d.eE]+)\)"
+)
+_NUMBER = re.compile(r"[-+]?\d*\.?\d+(?:[eE][-+]?\d+)?")
 
 
 def _tag(name: str) -> str:
@@ -284,40 +294,273 @@ def _run(command: list[str]) -> None:
         )
 
 
+# The montage is read by a vision model, so it carries no measurements at all. Every number the
+# model acts on is in the tool text, where it is exact; a dimension printed into pixels is the one
+# number in a row that cannot be checked, and a model shown one reads it off the picture instead of
+# measuring. What the picture is for is form: which face is which, where the cavity is, whether the
+# walls line up.
+#
+# Each entry is (name, projection direction, screen-right, screen-up). The last two are the
+# orientation the view must come out in, because CadQuery does not take one: getSVG builds a
+# gp_Ax2 from the direction alone and lets OCC choose the in-plane axes, so a box 60 x 20 x 10
+# drawn with projectionDir=(0, -1, 0) lands with its 60 mm axis vertical and a hand-built "front"
+# cell labels a rotated drawing. The rotation that fixes it is computed from the frame OCC actually
+# chose rather than hardcoded, so it stays correct if that choice moves.
+MONTAGE_VIEWS: tuple[tuple[str, tuple[float, float, float], tuple[float, float, float],
+                           tuple[float, float, float]], ...] = (
+    ("Front", (0.0, -1.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+    ("Right", (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    ("Top", (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+    ("Isometric", (1.0, -1.0, 1.0), (1.0, 1.0, 0.0), (-1.0, 1.0, 2.0)),
+)
+
+# Clearance inside each cell so a silhouette never touches its neighbour, the stroke width in
+# device pixels, and the header line that names each view. The name sits above its own cell rather
+# than in one strip under the grid: a reader should not have to map a position to a name, and the
+# four views are the whole point of the picture.
+MONTAGE_INSET = 14.0
+MONTAGE_STROKE_PX = 1.4
+MONTAGE_LABEL_PX = 34
+
+
+def _unit(values: tuple[float, float, float]) -> cq.Vector:
+    vector = cq.Vector(*values)
+    return vector.multiply(1.0 / vector.Length)
+
+
+def _projected_diameter(projection: cq.Vector, box) -> float:
+    """The largest in-plane distance between two corners of the solid's bounding box.
+
+    One scale serves all four views, and no view may be drawn larger than its cell allows. The
+    solid lies inside its bounding box and projection is linear, so the projected extent of the
+    solid is bounded by that of the box; the in-plane distance between two corners does not depend
+    on which way the projection frame is turned, so this bounds both axes of a view without having
+    to know the frame. It is conservative -- an isometric view of a cylinder comes out smaller than
+    it needs to be -- and conservative is the point: one scale on every view is what lets a reader
+    compare them, and a per-view fit is what stops them being comparable at all.
+    """
+    corners = [
+        cq.Vector(x, y, z)
+        for x in (box.xmin, box.xmax)
+        for y in (box.ymin, box.ymax)
+        for z in (box.zmin, box.zmax)
+    ]
+    worst = 0.0
+    for index, start in enumerate(corners):
+        for end in corners[index + 1:]:
+            delta = end.sub(start)
+            worst = max(worst, delta.sub(projection.multiply(delta.dot(projection))).Length)
+    return worst
+
+
+def _cadquery_frame(projection: tuple[float, float, float]) -> tuple[cq.Vector, cq.Vector]:
+    """The screen-right and screen-up directions getSVG's own projection frame will use.
+
+    Read from the same gp_Ax2 call getSVG makes, so the montage cannot drift out of orientation if
+    OCC's choice of in-plane axes changes: the rotation is derived from whatever that call returns.
+    """
+    axis = gp_Ax2(gp_Pnt(), gp_Dir(*projection))
+    return (
+        cq.Vector(axis.XDirection().X(), axis.XDirection().Y(), axis.XDirection().Z()),
+        cq.Vector(axis.YDirection().X(), axis.YDirection().Y(), axis.YDirection().Z()),
+    )
+
+
+def _montage_view(
+    shape: cq.Shape,
+    name: str,
+    projection: tuple[float, float, float],
+    right: tuple[float, float, float],
+    up: tuple[float, float, float],
+    *,
+    cell: int,
+    scale: float,
+    origin: tuple[float, float],
+    hidden_edges: bool,
+) -> ET.Element:
+    """One view, placed in a ``cell`` x ``cell`` box at the montage's shared ``scale``.
+
+    getSVG fits each view to the box it is given, so four calls at the same size return four
+    different scales and no two views can be compared. The scale each call chose is read back out
+    of its transform and divided out here, and the drawing is centred on its cell before the
+    rotation that puts it upright. Without that rotation a front view of a wide plate comes out on
+    its side, which is the defect the old card's docstring warned about and never fixed.
+    """
+    source = getSVG(
+        shape,
+        {
+            "width": cell,
+            "height": cell,
+            "marginLeft": 0,
+            "marginTop": 0,
+            "projectionDir": projection,
+            "showAxes": False,
+            "showHidden": hidden_edges,
+            # getSVG's stroke width lives in the projected coordinate system and is multiplied by
+            # every scale applied above it, so it is divided by the montage scale to come out at
+            # MONTAGE_STROKE_PX on the raster however large or small the part is.
+            "strokeWidth": MONTAGE_STROKE_PX / scale,
+        },
+    )
+    root = ET.fromstring(source)
+    drawn = root.find(_tag("g"))
+    transform = (drawn.attrib.get("transform") or "") if drawn is not None else ""
+    match = _VIEW_TRANSFORM.match(transform)
+    if match is None:
+        raise RuntimeError(f"getSVG returned an unreadable transform: {transform!r}")
+    view_scale, _, x_shift, y_shift = (float(value) for value in match.groups())
+
+    horizontal: list[float] = []
+    vertical: list[float] = []
+    for path in drawn.iter(_tag("path")):
+        numbers = [float(value) for value in _NUMBER.findall(path.attrib.get("d") or "")]
+        for px, py in zip(numbers[0::2], numbers[1::2], strict=False):
+            horizontal.append(view_scale * (px + x_shift))
+            vertical.append(-view_scale * (py + y_shift))
+    if not horizontal:
+        raise RuntimeError(f"the {name} view projected to nothing")
+    centre_x = (min(horizontal) + max(horizontal)) / 2
+    centre_y = (min(vertical) + max(vertical)) / 2
+
+    frame_right, frame_up = _cadquery_frame(projection)
+    angle = math.degrees(
+        math.atan2(_unit(right).dot(frame_up), _unit(right).dot(frame_right))
+    )
+    group = ET.Element(
+        _tag("g"),
+        {
+            "data-view": name,
+            "transform": (
+                f"translate({origin[0] + cell / 2},{origin[1] + cell / 2}) "
+                f"rotate({angle:.6f}) scale({scale / view_scale:.9f}) "
+                f"translate({-centre_x},{-centre_y})"
+            ),
+        },
+    )
+    for child in root:
+        group.append(copy.deepcopy(child))
+    return group
+
+
 def render_views_png(
     shape: cq.Shape,
     measurement: dict,
     output_path: Path,
     *,
-    width: int = 1400,
+    cell: int = 512,
     hidden_edges: bool = False,
 ) -> dict:
-    """Write the PNG a vision judge is shown: four views, plus measured dimensions.
+    """Write the PNG the loop shows the model: four views on one scale, and no numbers.
 
-    This is the artefact a judge grades, and the only thing it is given besides the prompt: the
-    geometry and the numbers the kernel measured. The program and any reasoning trace stay out of
+    This is the artefact the agent loop attaches to its observation and the judge grades, and the
+    only thing either is given besides the prompt. The program and any reasoning trace stay out of
     the image, so a plausible-looking program cannot earn marks for a part that is not there.
 
-    The view layout is :func:`render_labelled_svg`'s, not a second one invented here. That card's
-    four views (top, front, isometric, and a section cut) and its dashed hidden edges are already
-    the project's accepted evidence, and a quarter-turn of CadQuery's SVG frame is easy to get
-    backwards: a 60 x 30 x 10 plate drawn with ``projectionDir=(0, -1, 0)`` comes out taller than
-    it is wide, so a hand-built "front" cell can label a rotated drawing.
+    The layout is a 2x2 grid -- front, right, top, isometric -- filling the canvas at ``cell``
+    pixels a view, with one thin caption strip naming them and no measured-dimension card. The card
+    that used to sit below the views took half the canvas to restate numbers the tool text already
+    gives exactly, and a model shown a number in pixels treats it as a measurement rather than as a
+    label. :func:`render_labelled_svg` is untouched: it is the human-facing evidence and still
+    carries its panel.
 
     Hidden edges are off by default here, unlike on the human-facing card. On a threaded or
     knurled part the dashed interior turns three of the four views into hatching, and a blind
-    bore's rim then reads as a hole through the part. A judge shown that rejects correct geometry.
+    bore's rim then reads as a hole through the part. A reader shown that rejects correct geometry.
+
+    ``measurement`` is no longer drawn, but it is still taken and still hashed into the returned
+    metadata: the render has to stay traceable to the measurement it was made from, or a re-render
+    cannot be told from a stale one.
     """
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    card = render_labelled_svg(
-        shape, measurement, output_path.with_suffix(".svg"), hidden_edges=hidden_edges
+
+    box = shape.BoundingBox()
+    scale = min(
+        (cell - 2 * MONTAGE_INSET) / _projected_diameter(_unit(projection), box)
+        for _, projection, _, _ in MONTAGE_VIEWS
     )
-    tool = rasterise_svg(Path(card["path"]), output_path, width=width)
+    canvas_width = 2 * cell
+    canvas_height = 2 * (cell + MONTAGE_LABEL_PX)
+
+    root = ET.Element(
+        _tag("svg"),
+        {
+            "width": str(canvas_width),
+            "height": str(canvas_height),
+            "viewBox": f"0 0 {canvas_width} {canvas_height}",
+        },
+    )
+    ET.SubElement(
+        root,
+        _tag("rect"),
+        {
+            "width": str(canvas_width),
+            "height": str(canvas_height),
+            "fill": "white",
+        },
+    )
+    style = ET.SubElement(root, _tag("style"))
+    style.text = "text { font-family: sans-serif; fill: #172033; }"
+
+    for index, (name, projection, right, up) in enumerate(MONTAGE_VIEWS):
+        root.append(
+            _montage_view(
+                shape,
+                name,
+                projection,
+                right,
+                up,
+                cell=cell,
+                scale=scale,
+                origin=(
+                    (index % 2) * cell,
+                    (index // 2) * (cell + MONTAGE_LABEL_PX) + MONTAGE_LABEL_PX,
+                ),
+                hidden_edges=hidden_edges,
+            )
+        )
+
+    for index, (name, *_) in enumerate(MONTAGE_VIEWS):
+        _text(
+            root,
+            (index % 2) * cell + MONTAGE_INSET,
+            (index // 2) * (cell + MONTAGE_LABEL_PX) + MONTAGE_LABEL_PX - 10,
+            name,
+            size=22,
+        )
+    ET.SubElement(
+        root,
+        _tag("line"),
+        {
+            "x1": "0",
+            "y1": str(cell + MONTAGE_LABEL_PX),
+            "x2": str(canvas_width),
+            "y2": str(cell + MONTAGE_LABEL_PX),
+            "stroke": "#c8d2e3",
+            "stroke-width": "1",
+        },
+    )
+    canonical = json.dumps(measurement, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    digest = hashlib.sha256(canonical.encode()).hexdigest()
+
+    svg_path = output_path.with_suffix(".svg")
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            prefix=f".{svg_path.name}.", suffix=".tmp", dir=output_path.parent, delete=False
+        ) as temporary:
+            temporary_path = Path(temporary.name)
+        ET.ElementTree(root).write(temporary_path, encoding="utf-8", xml_declaration=True)
+        os.replace(temporary_path, svg_path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+    tool = rasterise_svg(svg_path, output_path, width=canvas_width)
     return {
         "path": str(output_path),
-        "svg_path": card["path"],
-        "views": ["Top", "Front", "Isometric", "Section"],
-        "measurement_sha256": card["measurement_sha256"],
+        "svg_path": str(svg_path),
+        "views": [name for name, *_ in MONTAGE_VIEWS],
+        "measurement_sha256": digest,
         "rasteriser": tool,
     }

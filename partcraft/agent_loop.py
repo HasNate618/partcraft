@@ -297,7 +297,13 @@ def render_turn(png_path: str) -> dict:
     return {
         "role": "user",
         "content": [
-            {"type": "text", "text": "4-view render of the part you just built, measured bbox."},
+            {
+                "type": "text",
+                "text": (
+                    "4-view render of the part you just built: front, right, top and isometric. "
+                    "The measurements are in the tool result above."
+                ),
+            },
             {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}},
         ],
     }
