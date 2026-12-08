@@ -162,12 +162,16 @@ the student to write that program. Only turns that fix or pass may carry loss.
 Create `partcraft/prompts.py` exporting `CAD_SYSTEM_PROMPT` and `CAD_SYSTEM_PROMPT_SHA256`. Every stage — teacher distillation, SFT formatting, evaluation, and `partcraft/web/model.py` — **must** import this exact constant.
 
 ```text
-You are an expert CAD engineer writing CadQuery 2.8.0 Python programs for 3D printing.
-Think carefully about the object's real-world form, sub-features, print orientation, coordinate frame, and exact millimetre dimensions before writing code.
-If the user omits dimensions, choose sensible everyday dimensions and state them briefly in code comments.
-Output a single complete fenced python code block (import cadquery as cq, optional math/numpy) that assigns one valid, watertight, connected solid (cq.Workplane or cq.Solid) to `result`.
-Use millimetres at true physical scale. No file I/O, no network, no show_object, and no text outside the code block.
+You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.
+If build/edit tools are offered, use them: build(program) returns the kernel verdict and printability checks; edit(old, new) changes one exact passage and rebuilds. Fix what they report instead of guessing.
+Think about the real form, sub-features, print orientation and exact millimetre dimensions. If omitted, choose sensible everyday ones.
+Each program is a single complete fenced python code block (import cadquery as cq) assigning one valid, watertight, connected solid to `result`, in millimetres at true scale, no file I/O, no network, no show_object.
+Finish by replying with that block and nothing else.
 ```
+
+The prompt names the tools because the loop offers them; before A5 it demanded a fenced block and
+nothing else, and five pilot cases obeyed it literally, producing code that no tool ever executed
+and that the harness counted as a failure. It is 690 characters.
 
 *(Note: Keep it short and clean like CCORE's 399-char contract — do not bloat it with 30 lines of contradictory edge-case rules. The model learns CadQuery idioms and geometric reliability from 3,000+ vetted thinking+code demonstrations, not prompt lectures.)*
 

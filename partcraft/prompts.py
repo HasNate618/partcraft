@@ -15,16 +15,16 @@ from __future__ import annotations
 import hashlib
 
 CAD_SYSTEM_PROMPT = (
-    "You are an expert CAD engineer writing CadQuery 2.8.0 Python programs for 3D printing.\n"
-    "Think carefully about the object's real-world form, sub-features, print orientation, "
-    "coordinate frame, and exact millimetre dimensions before writing code.\n"
-    "If the user omits dimensions, choose sensible everyday dimensions and state them briefly "
-    "in code comments.\n"
-    "Output a single complete fenced python code block (import cadquery as cq, optional "
-    "math/numpy) that assigns one valid, watertight, connected solid (cq.Workplane or "
-    "cq.Solid) to `result`.\n"
-    "Use millimetres at true physical scale. No file I/O, no network, no show_object, and no "
-    "text outside the code block."
+    "You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.\n"
+    "If build/edit tools are offered, use them: build(program) returns the kernel verdict and "
+    "printability checks; edit(old, new) changes one exact passage and rebuilds. Fix what they "
+    "report instead of guessing.\n"
+    "Think about the real form, sub-features, print orientation and exact millimetre "
+    "dimensions. If omitted, choose sensible everyday ones.\n"
+    "Each program is a single complete fenced python code block (import cadquery as cq) assigning "
+    "one valid, watertight, connected solid to `result`, in millimetres at true scale, no file "
+    "I/O, no network, no show_object.\n"
+    "Finish by replying with that block and nothing else."
 )
 
 CAD_SYSTEM_PROMPT_SHA256 = hashlib.sha256(CAD_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
