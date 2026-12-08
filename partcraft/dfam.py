@@ -69,6 +69,30 @@ def minimum_wall(shape: cq.Shape, *, samples_per_face: int = 5) -> float | None:
     return min(measurements) if measurements else None
 
 
+# The six ways a box can be set down on a bed: which of its axes ends up on each of x, y, z.
+PERMUTATIONS: tuple[tuple[int, int, int], ...] = (
+    (0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0),
+)
+
+
+def bed_orientation(
+    dimensions: tuple[float, float, float], bed_mm: tuple[float, float, float]
+) -> str | None:
+    """The first axis permutation that fits the bed, or None.
+
+    A part is not required to be built in the orientation it prints in. Three pilot cases were
+    rejected for measuring 220 x 108 x 180 against a 250 x 210 x 210 bed purely because the
+    comparison was axis-aligned: turn the part and it fits with room to spare. Failing them told the
+    model its geometry was wrong when only its orientation was.
+    """
+    names = "xyz"
+    for order in PERMUTATIONS:
+        rotated = tuple(dimensions[index] for index in order)
+        if all(actual <= allowed + 1e-6 for actual, allowed in zip(rotated, bed_mm, strict=True)):
+            return "".join(names[index] for index in order)
+    return None
+
+
 def check_dfam(
     shape: cq.Shape,
     *,
@@ -79,10 +103,8 @@ def check_dfam(
     """Check measured bed fit and minimum feature sizes for the fixed profile."""
     bounds = shape.BoundingBox()
     dimensions = (bounds.xlen, bounds.ylen, bounds.zlen)
-    fits_bed = all(
-        actual <= allowed + 1e-6
-        for actual, allowed in zip(dimensions, bed_mm, strict=True)
-    )
+    orientation = bed_orientation(dimensions, bed_mm)
+    fits_bed = orientation is not None
     wall = minimum_wall(shape)
     cylinders = cylinder_inventory(shape)
     holes = hole_inventory(cylinders)
@@ -107,6 +129,10 @@ def check_dfam(
         "bed_mm": list(bed_mm),
         "bbox_mm": list(dimensions),
         "fits_bed": fits_bed,
+        # Which way round it fits, so a part that only fits rotated can be told from one that fits
+        # as built. The slicer still judges the orientation that will actually be printed: this
+        # says the bed can hold the part, not that the model's choice of orientation prints well.
+        "bed_orientation": orientation,
         "min_wall_mm": wall,
         "minimum_wall_threshold_mm": min_wall_mm,
         "min_hole_diameter_mm": hole_diameter,
