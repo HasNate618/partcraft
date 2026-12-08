@@ -7,6 +7,8 @@ when they go wrong.
 
 from __future__ import annotations
 
+import base64
+
 import pytest
 
 from partcraft.agent_loop import (
@@ -29,6 +31,18 @@ from partcraft.agent_loop import (
 )
 
 PROGRAM = "import cadquery as cq\nPOCKET = 9.2\nresult = cq.Workplane('XY').box(10, 10, POCKET)\n"
+
+# A 1x1 PNG. render_turn encodes the bytes and never decodes them, so a real header is enough and
+# the test does not need an imaging dependency.
+PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def write_png(tmp_path, name: str = "render.png"):
+    path = tmp_path / name
+    path.write_bytes(PNG_BYTES)
+    return path
 
 
 def test_build_installs_the_program_the_harness_will_hold():
@@ -168,7 +182,7 @@ def test_the_turn_keeps_the_tool_calls_and_the_reasoning():
     assert turn["tool_calls"][0]["id"] == "c1"
 
 
-def test_a_tool_transcript_trains_every_assistant_turn_including_the_calls():
+def test_a_tool_transcript_trains_every_assistant_turn_including_the_calls(tmp_path):
     """The calls are the behaviour; a row that trains only the last answer teaches one-shot only."""
     conversation = [
         {"role": "system", "content": "S"},
@@ -177,7 +191,7 @@ def test_a_tool_transcript_trains_every_assistant_turn_including_the_calls():
                         "tool_calls": [{"id": "c1", "function": {"name": "build",
                                                                 "arguments": "{}"}}]}),
         tool_turn("c1", "ok=True"),
-        render_turn("/tmp/x.png"),
+        render_turn(str(write_png(tmp_path))),
         assistant_turn({"content": "```python\nresult = ...\n```", "reasoning_content": "done"}),
         assistant_turn({"content": ""}),
     ]
@@ -193,3 +207,35 @@ def test_the_model_finishes_by_answering_instead_of_calling():
 
 def test_a_fence_with_no_closing_line_is_still_unwrapped():
     assert strip_fence("```python\nresult = x\n") == "result = x"
+
+
+def test_the_render_turn_carries_the_png_bytes_and_no_path_to_them(tmp_path):
+    """A path is worse than no picture: a text-only template prints it as though it were one.
+
+    Verified defect: the student's context literally contained
+    ``{'type': 'image_path', 'path': '/tmp/a.png'}``. The turn therefore carries the encoded bytes,
+    and the machine-specific path has to be absent from every rendering of the conversation -- not
+    merely from the image part, because the rendering that broke is the one that stringifies the
+    whole content list.
+    """
+    png = write_png(tmp_path, "attempt-7.png")
+
+    turn = render_turn(str(png))
+
+    blocks = turn["content"]
+    assert [block["type"] for block in blocks] == ["text", "image_url"]
+    url = blocks[1]["image_url"]["url"]
+    assert url.startswith("data:image/png;base64,")
+    assert base64.b64decode(url.split(",", 1)[1]) == PNG_BYTES
+
+    rendered = str(turn)
+    assert "attempt-7.png" not in rendered
+    assert "image_path" not in rendered
+    assert str(tmp_path) not in rendered
+
+
+def test_the_render_turn_is_a_function_of_the_bytes_it_was_given(tmp_path):
+    """Same file, same turn: the harness holds the conversation, so a render must not vary."""
+    png = write_png(tmp_path)
+
+    assert render_turn(str(png)) == render_turn(str(png))

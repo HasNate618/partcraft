@@ -20,8 +20,10 @@ dozen lines inside a loop.
 
 from __future__ import annotations
 
+import base64
 import json
 from dataclasses import dataclass
+from pathlib import Path
 
 BUILD = "build"
 EDIT = "edit"
@@ -277,12 +279,26 @@ def tool_turn(call_id: str, content: str) -> dict:
 
 
 def render_turn(png_path: str) -> dict:
-    """The render comes back as a user turn: tool messages are text-only in the OpenAI shape."""
+    """The render comes back as a user turn carrying the PNG bytes, not a path to them.
+
+    Tool messages are text-only in the OpenAI shape, so the picture rides as a user turn. It rides
+    as bytes because a path is worse than no picture at all: a template that cannot render images
+    stringifies the content list, and the student's context then literally contained
+    ``{'type': 'image_path', 'path': '/tmp/a.png'}`` -- verified, not guessed. That is a
+    machine-specific path pretending to be a picture, and the model has no way to tell the
+    difference.
+
+    The wire shape is the one :func:`partcraft.vlm_judge.build_judge_messages` already sends, so a
+    render is encoded the same way wherever it enters a conversation. Reading the file is the whole
+    of the function's effect on the world: it holds no state, writes nothing, and returns the same
+    turn for the same bytes.
+    """
+    image = base64.b64encode(Path(png_path).read_bytes()).decode("ascii")
     return {
         "role": "user",
         "content": [
             {"type": "text", "text": "4-view render of the part you just built, measured bbox."},
-            {"type": "image_path", "path": png_path},
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}},
         ],
     }
 

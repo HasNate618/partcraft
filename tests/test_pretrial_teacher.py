@@ -8,10 +8,17 @@ Neither needs a model to test — the attempt record carries everything the deci
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 from pathlib import Path
 
 from scripts.pretrial_teacher import Attempt, Case, next_action
+
+# A 1x1 PNG. The agent loop base64-encodes the render's bytes into the conversation, so a stubbed
+# evaluate has to leave a real file behind or the turn has nothing to encode.
+PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
 
 
 def _args(**overrides) -> argparse.Namespace:
@@ -447,7 +454,9 @@ def test_the_agent_loop_builds_edits_and_finishes(tmp_path, monkeypatch):
                                "volume_mm3": 1.0, "bbox_mm": {"x": 1.0, "y": 1.0, "z": 1.0}}
         attempt.gate = _gate(passes=True)
         attempt.features = {}
-        attempt.montage_png = str(case_dir / f"attempt-{index}.png")
+        montage = case_dir / f"attempt-{index}.png"
+        montage.write_bytes(PNG_BYTES)
+        attempt.montage_png = str(montage)
         return attempt
 
     monkeypatch.setattr(harness, "evaluate_program", fake_evaluate)
@@ -476,6 +485,10 @@ def test_the_agent_loop_builds_edits_and_finishes(tmp_path, monkeypatch):
     # Every assistant turn is a target, including the one that only called a tool.
     assert record["train_on"] == [2, 5, 8]
     assert case.row_shape == "tool_transcript"
+    # The render rides in the row as encoded bytes, so the path it was read from cannot reappear
+    # anywhere in the transcript a student is trained on.
+    assert record["messages"][4]["content"][1]["type"] == "image_url"
+    assert "attempt-1.png" not in json.dumps(record)
 
 
 def test_a_refused_edit_is_reported_and_the_loop_continues(tmp_path, monkeypatch):
