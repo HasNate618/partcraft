@@ -659,3 +659,20 @@ def test_a_regressed_repair_still_records_the_program_the_gate_accepted(tmp_path
     assert written["final_program"] == "A = 2", written["final_program"]
     assert written["best_program"] == "A = 1", written["best_program"]
     assert written["best_attempt_index"] == 1
+
+
+def test_a_message_with_one_failed_call_is_not_trained_at_all():
+    """A turn is the smallest mask there is: a passing call cannot rescue a failing sibling."""
+    from scripts.pretrial_teacher import trained_turns
+
+    failed = _attempt(1, executable=True, gate=_gate(passes=False), program="broken")
+    passed = _attempt(2, executable=True, gate=_gate(passes=True), program="result = good")
+    conversation = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "p"},
+        {"role": "assistant", "content": "", "tool_calls": [{"id": "a"}, {"id": "b"}]},
+        {"role": "tool", "tool_call_id": "a", "content": "FAIL"},
+        {"role": "tool", "tool_call_id": "b", "content": "PASS"},
+    ]
+
+    assert trained_turns(conversation, [(failed, 2), (passed, 2)]) == []

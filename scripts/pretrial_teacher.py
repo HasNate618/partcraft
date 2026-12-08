@@ -885,7 +885,13 @@ def trained_turns(
     program was never executed by anything.
     """
     gated = {attempt.index: attempt for attempt, _ in attempt_turns if attempt.passes_gate}
-    keep = {turn for attempt, turn in attempt_turns if attempt.passes_gate}
+    # One assistant message can carry several calls. If any of them failed, the message contains
+    # the failing program and there is no turn-level mask that can separate the two halves -- so the
+    # whole message is out. Keeping it retrains a build the gate refused.
+    by_turn: dict[int, list[Attempt]] = {}
+    for attempt, turn in attempt_turns:
+        by_turn.setdefault(turn, []).append(attempt)
+    keep = {turn for turn, group in by_turn.items() if all(a.passes_gate for a in group)}
     if gated and conversation and conversation[-1].get("role") == "assistant":
         closing = strip_fence(str(conversation[-1].get("content") or ""))
         if closing and any(

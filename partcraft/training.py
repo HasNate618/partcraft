@@ -115,8 +115,12 @@ def _render_text(
                 add_generation_prompt=False,
                 **extra,
             )
-        except TypeError:
-            # This template does not take one of these arguments; try the next combination.
+        except TypeError as error:
+            # Only step down when the template rejected the argument itself. A TypeError raised
+            # inside the template for any other reason is not a reason to render the row without
+            # tool definitions -- that would train calls to tools the row never defined.
+            if "unexpected keyword argument" not in str(error):
+                return None
             continue
         except Exception:  # noqa: BLE001 - a refused prefix is a fact, not an error
             return None
