@@ -24,7 +24,7 @@ CAD_SYSTEM_PROMPT = (
     "Each program is a single complete fenced python code block (import cadquery as cq) assigning "
     "one valid, watertight, connected solid to `result`, in millimetres at true scale, no file "
     "I/O, no network, no show_object.\n"
-    "Finish by replying with that block and nothing else."
+    "Finish with a two-line summary of the part, not the code."
 )
 
 CAD_SYSTEM_PROMPT_SHA256 = hashlib.sha256(CAD_SYSTEM_PROMPT.encode("utf-8")).hexdigest()

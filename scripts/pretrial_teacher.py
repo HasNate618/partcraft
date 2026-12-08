@@ -919,10 +919,16 @@ def trained_turns(
             else:
                 first_for_program[key] = turn
     if gated and conversation and conversation[-1].get("role") == "assistant":
-        closing = strip_fence(str(conversation[-1].get("content") or ""))
+        text = str(conversation[-1].get("content") or "")
+        closing = strip_fence(text)
         if closing and any(
             closing == strip_fence(attempt.program or "") for attempt in gated.values()
         ):
+            keep.add(len(conversation) - 1)
+        elif "```" not in text and len(text.split()) >= 6:
+            # The prompt asks for one or two lines naming the part and its dimensions. A summary is
+            # trained because that is the ending the student should produce; a retype is trained
+            # only when it matches, since a retyped program was never executed by anything.
             keep.add(len(conversation) - 1)
     return sorted(keep)
 
