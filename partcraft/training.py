@@ -157,6 +157,28 @@ def _prefix_offsets(
     return offsets
 
 
+def rendered_roles(messages: Sequence[dict]) -> list[str]:
+    """The turn names a template actually emits, which is not one per message.
+
+    Qwen3.5 renders a `tool` message as a `user` turn wrapped in `<tool_response>`, and merges a run
+    of tool messages into one such turn. Comparing rendered turn names to message roles therefore
+    fails on every tool row, which is why this maps first: one `user` per run of tool messages (or
+    per user message), and everything else one to one.
+    """
+    roles: list[str] = []
+    previous_was_tool = False
+    for message in messages:
+        role = str(message.get("role"))
+        if role == "tool":
+            if not previous_was_tool:
+                roles.append("user")
+            previous_was_tool = True
+            continue
+        roles.append(role)
+        previous_was_tool = False
+    return roles
+
+
 def _marker_offsets(full_text: str, messages: Sequence[dict]) -> list[tuple[int, int]] | None:
     """Character span of every message, found from the turn markers in the rendered text.
 
@@ -168,8 +190,7 @@ def _marker_offsets(full_text: str, messages: Sequence[dict]) -> list[tuple[int,
     """
     pattern = re.compile(r"<\|im_start\|>([A-Za-z_]+)\n")
     hits = [(match.start(), match.group(1)) for match in pattern.finditer(full_text)]
-    roles = [str(message.get("role")) for message in messages]
-    if [role for _, role in hits] != roles:
+    if [role for _, role in hits] != rendered_roles(messages):
         return None
     starts = [start for start, _ in hits]
     ends = starts[1:] + [len(full_text)]

@@ -312,8 +312,15 @@ def render_turn(png_path: str) -> dict:
             {
                 "type": "text",
                 "text": (
-                    "4-view render of the part you just built: front, right, top and isometric. "
-                    "The measurements are in the tool result above."
+                    # Wrapped as a tool response on purpose. Qwen3.5 renders assistant reasoning
+                    # only for turns after the last *real* user query, and it decides that by
+                    # testing whether the user content starts with "<tool_response>". A bare user
+                    # turn here silently drops the thinking from every earlier build -- the trace
+                    # this project exists to capture -- so the render announces itself as a tool
+                    # response and leaves `last_query_index` alone.
+                    "<tool_response>\n4-view render of the part you just built: front, right, "
+                    "top and isometric. The measurements are in the tool result above.\n"
+                    "</tool_response>"
                 ),
             },
             {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}"}},
