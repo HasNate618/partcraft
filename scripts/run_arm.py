@@ -29,6 +29,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--results-root", type=Path, default=Path("results/arms"))
     parser.add_argument("--max-tokens", type=int, default=65536)
     parser.add_argument("--reasoning-effort", default=None)
+    # These four are read below and were missing from the parser, so the command raised
+    # AttributeError before sending a single request. Defaults mirror partcraft.arms.Arm, which
+    # is what an arm that never passes them would have used anyway.
+    parser.add_argument("--temperature", type=float, default=0.0)
+    parser.add_argument("--top-p", type=float, default=1.0)
+    parser.add_argument("--repetition-penalty", type=float, default=None)
+    parser.add_argument(
+        "--max-attempts",
+        type=int,
+        default=1,
+        help="1 is one answer per case; 3 makes this a repair arm",
+    )
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--resume", action="store_true")
