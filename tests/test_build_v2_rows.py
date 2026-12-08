@@ -111,6 +111,90 @@ def test_a_gate_passing_trace_and_program_become_a_row(tmp_path):
     assert row["prompt"] == "a 20 mm cube"
     assert row["teacher_model"] == "model"
     assert row["gate"]["passes"] is True
+    # The digest comes from the attempt's own measurement, not from the manifest summary.
+    assert row["measurement_sha256"]
     assert row["trace_words"] == 300
     assert row["measurement_sha256"]
     assert row["bbox_mm"]["x"] == pytest.approx(20.0, abs=0.01)
+
+
+def _run_with_conversation(tmp_path, *, passes_gate=True, train_on=(2,), reasoning="word " * 300):
+    run = tmp_path / "run"
+    case = run / "01-hanger"
+    case.mkdir(parents=True)
+    (case / "case.json").write_text(json.dumps({"case": {"attempts": [
+        {"index": 1, "measurement": {"bbox_mm": {"x": 80.0}, "solid_count": 1}},
+    ]}}))
+    (run / "manifest.jsonl").write_text(json.dumps({
+        "case_id": "01-hanger", "prompt": "a hanger", "teacher_model": "fake/model",
+        "passes_gate": passes_gate,
+        "gate": {"checks": {"one_solid": True}, "passes": passes_gate, "warnings": []},
+        "best": {"bbox_mm": {"x": 80.0}}, "sent_prompt_sha256": "abc", "best_index": 1,
+    }) + "\n")
+    messages = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "a hanger"},
+        {"role": "assistant", "content": "```python\nA\n```", "reasoning_content": reasoning},
+    ]
+    (case / "conversation.json").write_text(json.dumps({
+        "case_id": "01-hanger", "prompt": "a hanger", "messages": messages,
+        "train_on": list(train_on), "row_shape": "transcript",
+        "conversation_tokens_estimate": 4200, "conversation": None,
+        "system_prompt_sha256": "def",
+    }))
+    return run
+
+
+def test_a_transcript_row_is_the_conversation_that_passed_the_gate(tmp_path):
+    from scripts.build_v2_rows import rows_from_transcripts
+
+    run = _run_with_conversation(tmp_path)
+
+    rows, skipped = rows_from_transcripts(run, min_trace_words=100)
+
+    assert skipped == {}
+    row = rows[0]
+    assert row["row_shape"] == "transcript"
+    assert row["train_on"] == [2]
+    assert row["assistant_turns"] == 1
+    assert row["messages"][2]["reasoning_content"].startswith("word")
+    # Provenance: which prompt was really sent, and which system prompt it was sent with.
+    assert row["sent_prompt_sha256"] == "abc"
+    assert row["system_prompt_sha256"] == "def"
+    assert row["gate"]["passes"] is True
+    # The digest comes from the attempt's own measurement, not from the manifest summary.
+    assert row["measurement_sha256"]
+
+
+def test_a_transcript_whose_part_failed_the_gate_is_not_a_row(tmp_path):
+    from scripts.build_v2_rows import rows_from_transcripts
+
+    run = _run_with_conversation(tmp_path, passes_gate=False)
+
+    rows, skipped = rows_from_transcripts(run, min_trace_words=100)
+
+    assert rows == []
+    assert skipped["gate_failed"] == 1
+
+
+def test_a_transcript_with_nothing_trained_is_not_a_row(tmp_path):
+    """A conversation that never produced a program teaches nothing worth reading."""
+    from scripts.build_v2_rows import rows_from_transcripts
+
+    run = _run_with_conversation(tmp_path, train_on=())
+
+    rows, skipped = rows_from_transcripts(run, min_trace_words=100)
+
+    assert rows == []
+    assert skipped["no_trained_turn"] == 1
+
+
+def test_a_transcript_whose_only_thinking_is_a_plan_is_refused(tmp_path):
+    from scripts.build_v2_rows import rows_from_transcripts
+
+    run = _run_with_conversation(tmp_path, reasoning="short plan " * 5)
+
+    rows, skipped = rows_from_transcripts(run, min_trace_words=200)
+
+    assert rows == []
+    assert skipped["trace_too_short"] == 1

@@ -31,6 +31,7 @@ from partcraft.prompts import CAD_SYSTEM_PROMPT_SHA256
 from scripts.pretrial_teacher import Attempt, _gate, shape_from_step
 
 TRACE_FILENAMES = ("analysed.md", "visible.md", "plan.md")
+TRANSCRIPT = "conversation.json"
 
 
 def measurement_digest(measurement: dict | None) -> str | None:
@@ -136,10 +137,85 @@ def rows_from_traces(traces_dir: Path, prompts: dict[str, dict], *, min_trace_wo
     return rows, skipped
 
 
+def rows_from_transcripts(
+    run_dir: Path, min_trace_words: int = 0
+) -> tuple[list[dict], Counter]:
+    """One row per case whose conversation ended in a part that cleared the gate.
+
+    This is the carried-context shape: the row is the conversation itself, with ``train_on`` naming
+    the assistant turns that produced a program. It costs one full transcript per row, so the gate
+    is read from the same run that wrote the conversation -- nothing is re-derived.
+    """
+    rows: list[dict] = []
+    skipped: Counter = Counter()
+    manifest = run_dir / "manifest.jsonl"
+    if not manifest.is_file():
+        return rows, Counter({"no_manifest": 1})
+
+    accepted = {
+        row["case_id"]: row
+        for row in (json.loads(line) for line in manifest.read_text().splitlines() if line.strip())
+        if row.get("passes_gate")
+    }
+    for path in sorted(run_dir.glob(f"*/{TRANSCRIPT}")):
+        record = json.loads(path.read_text())
+        case_id = str(record.get("case_id") or path.parent.name)
+        if case_id not in accepted:
+            skipped["gate_failed"] += 1
+            continue
+        conversation = record.get("messages") or []
+        train_on = list(record.get("train_on") or [])
+        if not train_on:
+            skipped["no_trained_turn"] += 1
+            continue
+        reasoning = " ".join(
+            str(conversation[index].get("reasoning_content") or "") for index in train_on
+        )
+        if len(reasoning.split()) < min_trace_words:
+            skipped["trace_too_short"] += 1
+            continue
+        summary = accepted[case_id]
+        # The manifest keeps a summary; the digest has to come from the measurement itself, which
+        # is why the case record is read here rather than derived from the bbox.
+        measurement = None
+        case_record = path.parent / "case.json"
+        if case_record.is_file():
+            attempts = (json.loads(case_record.read_text()).get("case") or {}).get("attempts") or []
+            best_index = int(summary.get("best_index") or 0)
+            if 0 < best_index <= len(attempts):
+                measurement = attempts[best_index - 1].get("measurement")
+        if measurement is None:
+            skipped["no_measurement"] += 1
+            continue
+        rows.append(
+            {
+                "case_id": case_id,
+                "teacher_model": summary.get("teacher_model"),
+                "prompt": record.get("prompt") or summary.get("prompt"),
+                "row_shape": "transcript",
+                "messages": conversation,
+                "train_on": train_on,
+                "assistant_turns": len(train_on),
+                "conversation_tokens_estimate": record.get("conversation_tokens_estimate"),
+                "context_capped": record.get("context_capped"),
+                "gate": summary.get("gate"),
+                "bbox_mm": (summary.get("best") or {}).get("bbox_mm"),
+                "measurement_sha256": measurement_digest(measurement),
+                "system_prompt_sha256": record.get("system_prompt_sha256")
+                or summary.get("system_prompt_sha256"),
+                "sent_prompt_sha256": summary.get("sent_prompt_sha256"),
+                "source_dir": str(path.parent),
+            }
+        )
+    return rows, skipped
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--traces", type=Path, action="append", required=True,
+    parser.add_argument("--traces", type=Path, action="append", default=None,
                         help="a CoT probe output directory (repeatable)")
+    parser.add_argument("--transcripts", type=Path, action="append", default=None,
+                        help="a run directory whose conversation.json files become rows")
     parser.add_argument("--prompts", type=Path, default=Path("data/cases/v2_smoke15.jsonl"))
     parser.add_argument("--out", type=Path, default=Path("data/sft/v2-rows.jsonl"))
     parser.add_argument("--min-trace-words", type=int, default=200,
@@ -147,6 +223,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--held-out", type=Path, action="append", default=None,
                         help="a case file whose prompts must never appear in training rows")
     args = parser.parse_args(argv)
+    if not args.traces and not args.transcripts:
+        parser.error("give --traces, --transcripts, or both")
 
     prompts = load_prompts(args.prompts)
     held = set()
@@ -155,7 +233,17 @@ def main(argv: list[str] | None = None) -> int:
 
     all_rows: list[dict] = []
     totals: Counter = Counter()
-    for traces_dir in args.traces:
+    for run_dir in args.transcripts or []:
+        rows, skipped = rows_from_transcripts(run_dir, min_trace_words=args.min_trace_words)
+        leaked = [row for row in rows if row["prompt"].strip().lower() in held]
+        if leaked:
+            skipped["held_out_prompt"] += len(leaked)
+            rows = [row for row in rows if row["prompt"].strip().lower() not in held]
+        all_rows.extend(rows)
+        totals.update(skipped)
+        print(f"{run_dir}: {len(rows)} transcript rows  skipped {dict(skipped)}", file=sys.stderr)
+
+    for traces_dir in args.traces or []:
         rows, skipped = rows_from_traces(traces_dir, prompts, min_trace_words=args.min_trace_words)
         leaked = [row for row in rows if row["prompt"].strip().lower() in held]
         if leaked:
@@ -181,12 +269,15 @@ def main(argv: list[str] | None = None) -> int:
             handle.write(json.dumps(row) + "\n")
 
     by_model = Counter(row["teacher_model"] for row in unique)
-    trace_words = sorted(row["trace_words"] for row in unique)
+    trace_words = sorted(row["trace_words"] for row in unique if row.get("trace_words"))
+    turns = sorted(row.get("assistant_turns") or 0 for row in unique)
     print(f"\n{len(unique)} rows -> {args.out}")
     print(f"  by teacher: {dict(by_model)}")
     if trace_words:
         print(f"  trace words: min {trace_words[0]}  median {trace_words[len(trace_words) // 2]}"
               f"  max {trace_words[-1]}")
+    if any(turns):
+        print(f"  assistant turns/row: median {turns[len(turns) // 2]}  max {turns[-1]}")
     print(f"  skipped: {dict(totals)}")
     return 0
 

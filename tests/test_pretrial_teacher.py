@@ -8,6 +8,7 @@ Neither needs a model to test — the attempt record carries everything the deci
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from scripts.pretrial_teacher import Attempt, Case, next_action
@@ -294,3 +295,113 @@ def test_the_prompt_digest_reports_what_was_actually_sent(monkeypatch):
     monkeypatch.setattr(harness, "_BED_MM", (250, 210, 210))
     assert "250 x 210 x 210 mm" in harness.base_system_prompt()
     assert harness.system_prompt_digest() != harness.CAD_SYSTEM_PROMPT_SHA256
+
+
+# --- the carried conversation ---
+
+
+class _Teacher:
+    """Just enough of a teacher for the loop's bookkeeping: no network, no model."""
+
+    model = "fake"
+
+
+def _teacher():
+    return _Teacher()
+
+
+
+def test_a_transcript_trains_on_every_turn_that_produced_a_program():
+    """A repair transcript's first answer is a legitimate target; an empty turn is not."""
+    from scripts.pretrial_teacher import transcript_turns
+
+    conversation = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "make a hanger"},
+        {"role": "assistant", "content": "```python\nA\n```", "reasoning_content": "think"},
+        {"role": "user", "content": "that failed: NameError"},
+        {"role": "assistant", "content": "", "reasoning_content": ""},
+        {"role": "user", "content": "you wrote nothing"},
+        {"role": "assistant", "content": "```python\nB\n```", "reasoning_content": "think"},
+    ]
+
+    assert transcript_turns(conversation) == [2, 6]
+
+
+def test_an_observation_carries_no_request_and_no_repeated_program():
+    """In a conversation the request and the code are already above the new turn."""
+    from scripts.pretrial_teacher import repair_bodies
+
+    failing = _attempt(1, program="```python\nresult = nope\n```", executable=False,
+                       execution_error={"code": "NameError", "stage": "execute",
+                                        "message": "name 'nope' is not defined"})
+    carried = repair_bodies(failing, "make a hanger", carried=True)
+    stateless = repair_bodies(failing, "make a hanger", carried=False)
+
+    assert "nope" in carried["kernel_repair"]  # the kernel's own message still travels
+    assert "make a hanger" not in carried["kernel_repair"]
+    assert "make a hanger" in stateless["truncated_recovery"]
+
+
+def test_a_carried_loop_appends_its_own_reply_and_the_observation(tmp_path, monkeypatch):
+    """The loop, without a network or a kernel: two attempts that fail then pass."""
+    import argparse
+
+    import scripts.pretrial_teacher as harness
+
+    replies = [
+        dict(executable=False, execution_error={"code": "kernel_exception", "stage": "execute",
+                                                "message": "boom"}),
+        dict(executable=True, gate=_gate(passes=True)),
+    ]
+    calls: list[list[dict]] = []
+
+    def fake_run_attempt(teacher, case, messages, case_dir, *, index, prompt_kind, **kwargs):
+        calls.append(list(messages))
+        attempt = _attempt(index, prompt_kind=prompt_kind,
+                           reply_content=f"```python\n# {index}\n```", reply_reasoning="plan",
+                           **replies[index - 1])
+        return attempt
+
+    monkeypatch.setattr(harness, "run_attempt", fake_run_attempt)
+    args = _args(carry_context=True, max_context_tokens=24576, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None)
+    case = Case(case_id="c", prompt="make a hanger")
+
+    harness.one_case(teacher=_teacher(), case=case, out_dir=tmp_path, args=args)
+
+    record = json.loads((tmp_path / "c" / "conversation.json").read_text())
+    roles = [message["role"] for message in record["messages"]]
+    assert roles == ["system", "user", "assistant", "user", "assistant"]
+    assert record["messages"][2]["reasoning_content"] == "plan"
+    assert "boom" in record["messages"][3]["content"]
+    assert record["train_on"] == [2, 4]
+    assert record["row_shape"] == "transcript"
+    # The second call saw the first reply: that is the whole point of carrying context.
+    assert calls[1][2]["role"] == "assistant"
+    assert case.row_shape == "transcript"
+
+
+def test_the_loop_stops_before_it_overruns_the_window(tmp_path, monkeypatch):
+    import scripts.pretrial_teacher as harness
+
+    def fake_run_attempt(teacher, case, messages, case_dir, *, index, prompt_kind, **kwargs):
+        return _attempt(index, prompt_kind=prompt_kind,
+                        reply_content="```python\n" + "x = 1\n" * 2000 + "```",
+                        reply_reasoning="p" * 20000,
+                        executable=False,
+                        execution_error={"code": "kernel_exception", "stage": "execute",
+                                         "message": "boom"})
+
+    monkeypatch.setattr(harness, "run_attempt", fake_run_attempt)
+    args = _args(carry_context=True, max_context_tokens=1000, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None)
+
+    harness.one_case(teacher=_teacher(), case=Case(case_id="c", prompt="p"), out_dir=tmp_path,
+                     args=args)
+
+    record = json.loads((tmp_path / "c" / "conversation.json").read_text())
+    assert record["context_capped"] is True
+    assert len(record["messages"]) == 3  # system, request, one reply and no new observation

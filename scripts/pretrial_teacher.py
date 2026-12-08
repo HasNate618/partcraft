@@ -128,6 +128,10 @@ class Attempt:
     gate: dict | None = None
     judge: dict | None = None
     judge_error: str | None = None
+    # The reply verbatim: a carried conversation is replayed from these, so counting characters
+    # was never enough.
+    reply_content: str = ""
+    reply_reasoning: str = ""
 
     @property
     def bbox_mm(self) -> dict | None:
@@ -159,6 +163,8 @@ class Case:
     case_id: str
     prompt: str
     attempts: list[Attempt] = field(default_factory=list)
+    # "transcript" once a run carries one conversation; "single_turn" for the stateless path.
+    row_shape: str = "single_turn"
 
     @property
     def best(self) -> Attempt:
@@ -252,6 +258,7 @@ def record_reasoning(attempt: Attempt, message: dict, usage: dict) -> None:
     encrypted = [item for item in details if str(item.get("type", "")).endswith("encrypted")]
     readable = message.get("reasoning_content") or message.get("reasoning") or ""
     attempt.reasoning_chars = len(readable.strip())
+    attempt.reply_reasoning = readable.strip()
     attempt.encrypted_reasoning_blobs = len(encrypted)
     attempt.prompt_tokens = usage.get("prompt_tokens")
     attempt.completion_tokens = usage.get("completion_tokens")
@@ -260,16 +267,21 @@ def record_reasoning(attempt: Attempt, message: dict, usage: dict) -> None:
     )
 
 
-def shape_from_program(program: str):
-    namespace: dict[str, Any] = {}
+def shape_from_step(step_path: Path):
+    """The shape the worker exported, so rendering and the predicates read what was measured.
+
+    Re-executing the program here was a second chance to disagree with the kernel: one attempt in
+    fifteen ran in the worker and failed in this process, and the row was discarded for a difference
+    between two ways of building the same part.
+    """
+    import cadquery as cq
+
+    if not step_path.exists() or step_path.stat().st_size == 0:
+        return None
     try:
-        exec(compile(program, "<teacher>", "exec"), namespace)  # noqa: S102
+        return cq.importers.importStep(str(step_path)).val()
     except Exception:
         return None
-    result = namespace.get("result")
-    if result is None:
-        return None
-    return result.val() if hasattr(result, "val") else result
 
 
 def run_attempt(
@@ -283,6 +295,7 @@ def run_attempt(
     effort: str | None,
     judge: Teacher | None,
     slice_part: bool = True,
+    judge_effort: str | None = None,
 ) -> Attempt:
     from partcraft.executor import execute
     from partcraft.render import render_views_png
@@ -301,6 +314,7 @@ def run_attempt(
     record_reasoning(attempt, message, reply.get("usage") or {})
 
     content = message.get("content") or ""
+    attempt.reply_content = content
     attempt.content_chars = len(content)
     if not content.strip():
         attempt.contract_error = (
@@ -318,7 +332,10 @@ def run_attempt(
     (case_dir / f"attempt-{index}.py").write_text(program)
 
     stl_path = case_dir / f"attempt-{index}.stl"
-    outcome = execute(program, timeout_s=120, export_stl=True, stl_path=stl_path)
+    step_path = case_dir / f"attempt-{index}.step"
+    outcome = execute(
+        program, timeout_s=120, export_stl=True, stl_path=stl_path, step_path=step_path
+    )
     attempt.executable = outcome.ok
     if not outcome.ok:
         attempt.execution_error = outcome.error
@@ -330,10 +347,9 @@ def run_attempt(
         attempt.execution_error = {"stage": "measure", "message": "not one solid to render"}
         return attempt
 
-    # Rendering needs the shape itself: re-running a program the sandbox has already accepted is
-    # cheaper than a second export format. A failure here is a rendering problem, not a geometry
-    # verdict, so it is recorded as such.
-    shape = shape_from_program(program)
+    # Rendering and the predicates read the worker's own export rather than a local re-run, so
+    # there is exactly one kernel answer per attempt.
+    shape = shape_from_step(step_path)
     if shape is None:
         attempt.execution_error = {"stage": "render", "message": "could not rebuild shape"}
         attempt.executable = False
@@ -365,7 +381,9 @@ def run_attempt(
     try:
         verdict_reply, _ = judge.chat(
             build_judge_messages(case.prompt, montage, attempt.measurement, attempt.features),
-            effort="none",
+            # Not hardcoded: `none` is valid for some models and a 400 for others (savant accepts
+            # only low/high/max), and a fixed value silently loses every verdict.
+            effort=judge_effort,
         )
         verdict_text = ((verdict_reply.get("choices") or [{}])[0].get("message") or {}).get(
             "content"
@@ -520,6 +538,90 @@ def visual_repair_messages(prompt: str, attempt: Attempt) -> list[dict]:
     ]
 
 
+def repair_bodies(attempt: Attempt, case_prompt: str, *, carried: bool) -> dict[str, str]:
+    """The text of every repair turn, keyed by the action that asks for it.
+
+    In a carried conversation the request and the failing program are already above the new turn,
+    so repeating them spends context on what the model can read. The stateless path passes
+    ``carried=False`` and gets today's fully self-contained text back.
+    """
+    error = attempt.execution_error or {}
+    line = _failure_line(error) if error.get("traceback") else None
+    detail = (error.get("traceback") or error.get("message") or "").strip().splitlines()
+    gate = attempt.gate or {}
+    complaints = [str(item) for item in gate.get("warnings") or []]
+    for name, value in (gate.get("checks") or {}).items():
+        if value is False:
+            complaints.append(name.replace("_", " "))
+    verdict = attempt.judge or {}
+    critique = str(verdict.get("brief_critique") or "").strip()
+    defects = verdict.get("fatal_defects") or []
+    if defects:
+        critique += "\nDefects:\n" + "\n".join(f"- {item}" for item in defects)
+
+    return {
+        "format_repair": FORMAT_REPAIR.format(
+            reason=attempt.contract_error or "no fenced python block"
+        ),
+        "truncated_recovery": TRUNCATED_RECOVERY.format(prompt=case_prompt),
+        "kernel_repair": KERNEL_REPAIR.format(
+            code=error.get("code", "unknown"),
+            stage=error.get("stage", "execute"),
+            message=(error.get("message") or "no message").strip()[:600],
+            line_block=f"At line {line} of your program.\n" if line else "",
+            detail="\n".join(detail[-15:]),
+        ),
+        "gate_repair": "This part fails the printability gate:\n"
+        + "\n".join(f"- {item}" for item in complaints or ["unspecified gate failure"])
+        + "\n\nFix exactly these faults and reply with the complete corrected program. "
+        "Keep every feature the request asked for.",
+        "visual_repair": VISUAL_REPAIR.format(
+            critique=critique,
+            program="the program above" if carried else f"```python\n{attempt.program or ''}```",
+        ),
+    }
+
+
+def append_turn(conversation: list[dict], attempt: Attempt, body: str | None) -> None:
+    """Append the reply, then the observation answering it, into one growing conversation."""
+    conversation.append(
+        {
+            "role": "assistant",
+            "content": attempt.reply_content,
+            "reasoning_content": attempt.reply_reasoning,
+            "prompt_kind": attempt.prompt_kind,
+        }
+    )
+    if body is not None:
+        conversation.append({"role": "user", "content": body, "prompt_kind": "observation"})
+
+
+def transcript_turns(conversation: list[dict]) -> list[int]:
+    """Which turns carry loss: the assistant turns that produced a program.
+
+    A turn that emitted nothing, or prose with no program, is kept because it happened, but
+    training on it teaches the shape of a failure rather than an answer.
+    """
+    return [
+        index
+        for index, message in enumerate(conversation)
+        if message.get("role") == "assistant" and str(message.get("content") or "").strip()
+    ]
+
+
+def conversation_tokens(conversation: list[dict]) -> int:
+    """A cheap upper bound on the conversation, so a loop stops before overrunning a window.
+
+    Deliberately rough: the trainer measures the real count with the tokenizer, and all this has to
+    decide is whether another turn fits.
+    """
+    chars = sum(
+        len(str(message.get("content") or "")) + len(str(message.get("reasoning_content") or ""))
+        for message in conversation
+    )
+    return int(chars / 3.0)
+
+
 _THINKING_BUDGET_WORDS = 0
 _BED_MM: tuple[int, int, int] | None = None
 
@@ -579,87 +681,104 @@ def next_action(case: Case, args: argparse.Namespace, counts: dict[str, int]) ->
 
 
 def one_case(teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespace) -> Case:
+    """One case, either as independent attempts or as a single conversation that grows.
+
+    The stateless path rebuilds a self-contained prompt for every repair, so the model never sees
+    the program it wrote or the error it caused -- it is told about them. The carried path appends
+    its own reply and then the observation that answers it, which is the loop the app runs and the
+    only way a repair transcript can later be trained on.
+
+    The harness still decides when the loop ends. Acceptance is the deterministic gate, not the
+    model's opinion of its own work, so a case stops when the gate passes and the judge has nothing
+    worth saying, or when the bounded budget runs out.
+    """
     case_dir = out_dir / case.case_id
     case_dir.mkdir(parents=True, exist_ok=True)
     judge = teacher if args.judge_model in (None, teacher.model) else teacher.child(
         args.judge_model, max_tokens=args.judge_max_tokens
     )
+    carried = bool(getattr(args, "carry_context", True))
+    budget = int(getattr(args, "max_context_tokens", 0) or 0)
+
+    conversation: list[dict] = [
+        {"role": "system", "content": base_system_prompt()},
+        {"role": "user", "content": case.prompt},
+    ]
     counts = {"recovery": 0, "format": 0, "kernel": 0, "gate": 0, "visual": 0}
-    index = 1
-    case.attempts.append(
-        run_attempt(
+    capped = False
+    action: str | None = "generate"
+
+    while action is not None:
+        if carried:
+            messages = list(conversation)
+        else:
+            body = repair_bodies(
+                case.best if action == "visual_repair" else case.attempts[-1],
+                case.prompt,
+                carried=False,
+            )[action] if case.attempts else None
+            joiner = "" if action == "truncated_recovery" else "\n\n"
+            user = case.prompt if body is None else f"{case.prompt}{joiner}{body}"
+            messages = [
+                {"role": "system", "content": base_system_prompt()},
+                {"role": "user", "content": user},
+            ]
+
+        attempt = run_attempt(
             teacher,
             case,
-            [
-                {"role": "system", "content": base_system_prompt()},
-                {"role": "user", "content": case.prompt},
-            ],
+            messages,
             case_dir,
-            index=index,
-            prompt_kind="generate",
-            effort=args.effort,
+            index=len(case.attempts) + 1,
+            prompt_kind=action,
+            effort=args.effort if not case.attempts else args.effort_repair,
             judge=judge,
             slice_part=not args.no_slice,
+            judge_effort=args.judge_effort,
         )
-    )
+        case.attempts.append(attempt)
+        if carried:
+            append_turn(conversation, attempt, None)
 
-    while True:
         action = next_action(case, args, counts)
         if action is None:
             break
-        last = case.attempts[-1]
-        if action == "truncated_recovery":
-            counts["recovery"] += 1
-            messages, source, effort = (
-                recovery_messages(case.prompt),
-                last,
-                args.effort_repair,
+        counts[_COUNTS_KEY[action]] += 1
+        if carried:
+            if budget and conversation_tokens(conversation) >= budget:
+                # Another turn would overrun the window. Stop here rather than truncate later: a
+                # row that does not fit is dropped by the trainer, so it is worth no more calls.
+                capped = True
+                break
+            source = case.best if action == "visual_repair" else case.attempts[-1]
+            body = repair_bodies(source, case.prompt, carried=True)[action]
+            conversation.append(
+                {"role": "user", "content": body, "prompt_kind": "observation"}
             )
-        elif action == "format_repair":
-            counts["format"] += 1
-            messages, source, effort = (
-                format_repair_messages(case.prompt, last),
-                last,
-                args.effort_repair,
-            )
-        elif action == "kernel_repair":
-            counts["kernel"] += 1
-            messages, source, effort = (
-                kernel_repair_messages(case.prompt, last),
-                last,
-                args.effort_repair,
-            )
-        elif action == "gate_repair":
-            counts["gate"] += 1
-            messages, source, effort = (
-                gate_repair_messages(case.prompt, last),
-                last,
-                args.effort_repair,
-            )
-        else:
-            counts["visual"] += 1
-            best = case.best
-            messages, source, effort = (
-                visual_repair_messages(case.prompt, best),
-                best,
-                args.effort_repair,
-            )
-        index += 1
-        case.attempts.append(
-            run_attempt(
-                teacher,
-                case,
-                messages,
-                case_dir,
-                index=index,
-                prompt_kind=action,
-                effort=effort,
-                judge=judge,
-                slice_part=not args.no_slice,
-            )
-        )
-        del source
+
+    if carried:
+        case.row_shape = "transcript"
+        record = {
+            "case_id": case.case_id,
+            "prompt": case.prompt,
+            "messages": conversation,
+            "train_on": transcript_turns(conversation),
+            "context_capped": capped,
+            "conversation_tokens_estimate": conversation_tokens(conversation),
+            "row_shape": "transcript",
+            "system_prompt_sha256": system_prompt_digest(),
+        }
+        (case_dir / "conversation.json").write_text(json.dumps(record, indent=2) + "\n")
     return case
+
+
+_COUNTS_KEY = {
+    "truncated_recovery": "recovery",
+    "format_repair": "format",
+    "kernel_repair": "kernel",
+    "gate_repair": "gate",
+    "visual_repair": "visual",
+}
 
 
 def load_prompts(path: Path) -> list[Case]:
@@ -713,6 +832,7 @@ def summarise(case: Case, model: str) -> dict:
             "finish_reason": first.finish_reason,
             "contract_error": first.contract_error,
         },
+        "row_shape": case.row_shape,
         "wall_s": round(sum(attempt.latency_s for attempt in case.attempts), 1),
         "system_prompt_sha256": CAD_SYSTEM_PROMPT_SHA256,
         "sent_prompt_sha256": system_prompt_digest(),
@@ -729,6 +849,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--max-tokens", type=int, default=24000)
     parser.add_argument("--judge-max-tokens", type=int, default=8000)
+    parser.add_argument(
+        "--judge-effort", default=None, help="omitted by default: not every model accepts 'none'"
+    )
     parser.add_argument("--temperature", type=float, default=None)
     parser.add_argument("--top-p", type=float, default=None)
     parser.add_argument("--effort", default=None, help="generation effort, e.g. low")
@@ -751,6 +874,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout-s", type=int, default=1200)
     parser.add_argument("--concurrency", type=int, default=1)
     parser.add_argument("--no-repair", action="store_true")
+    parser.add_argument(
+        "--stateless",
+        dest="carry_context",
+        action="store_false",
+        help="rebuild a self-contained prompt per repair instead of carrying one conversation",
+    )
+    parser.add_argument(
+        "--max-context-tokens",
+        type=int,
+        default=24576,
+        help="stop repairing before a carried conversation overruns this; 0 disables the guard",
+    )
     parser.add_argument("--api-key", default=None)
     args = parser.parse_args(argv)
 
