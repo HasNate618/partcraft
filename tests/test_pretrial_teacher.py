@@ -345,7 +345,6 @@ def test_an_observation_carries_no_request_and_no_repeated_program():
 
 def test_a_carried_loop_appends_its_own_reply_and_the_observation(tmp_path, monkeypatch):
     """The loop, without a network or a kernel: two attempts that fail then pass."""
-    import argparse
 
     import scripts.pretrial_teacher as harness
 
@@ -405,3 +404,134 @@ def test_the_loop_stops_before_it_overruns_the_window(tmp_path, monkeypatch):
     record = json.loads((tmp_path / "c" / "conversation.json").read_text())
     assert record["context_capped"] is True
     assert len(record["messages"]) == 3  # system, request, one reply and no new observation
+
+
+# --- the tool loop ------------------------------------------------------------------------------
+
+
+class _ToolTeacher:
+    """Scripted replies: a build, then an edit, then a final answer with no tool call."""
+
+    model = "fake"
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls: list[dict] = []
+
+    def child(self, model, *, max_tokens):
+        return self
+
+    def chat(self, messages, *, effort=None, tools=None):
+        self.calls.append({"messages": list(messages), "tools": tools})
+        return self.replies.pop(0), 1.0
+
+
+def _reply(*, content="", reasoning="", calls=None):
+    message = {"content": content, "reasoning_content": reasoning}
+    if calls:
+        message["tool_calls"] = [
+            {"id": f"c{index}", "type": "function",
+             "function": {"name": name, "arguments": json.dumps(args)}}
+            for index, (name, args) in enumerate(calls)
+        ]
+    return {"choices": [{"message": message, "finish_reason": "tool_calls" if calls else "stop"}]}
+
+
+def test_the_agent_loop_builds_edits_and_finishes(tmp_path, monkeypatch):
+    """The whole protocol once: build, edit the passage, answer. No kernel, no network."""
+    import scripts.pretrial_teacher as harness
+
+    def fake_evaluate(attempt, program, case, case_dir, *, index, slice_part, judge, judge_effort):
+        attempt.executable = True
+        attempt.measurement = {"solid_count": 1, "valid": True, "watertight": True,
+                               "volume_mm3": 1.0, "bbox_mm": {"x": 1.0, "y": 1.0, "z": 1.0}}
+        attempt.gate = _gate(passes=True)
+        attempt.features = {}
+        attempt.montage_png = str(case_dir / f"attempt-{index}.png")
+        return attempt
+
+    monkeypatch.setattr(harness, "evaluate_program", fake_evaluate)
+    teacher = _ToolTeacher([
+        _reply(reasoning="start with a box", calls=[("build", {"program": "A = 1\nresult = A"})]),
+        _reply(reasoning="A should be 2", calls=[("edit", {"old": "A = 1", "new": "A = 2"})]),
+        _reply(content="```python\nA = 2\nresult = A\n```", reasoning="done"),
+    ])
+    args = _args(agent=True, max_tool_calls=4, max_context_tokens=0, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None, carry_context=True)
+    case = Case(case_id="c", prompt="make a box")
+
+    harness.one_case(teacher=teacher, case=case, out_dir=tmp_path, args=args)
+
+    record = json.loads((tmp_path / "c" / "conversation.json").read_text())
+    roles = [message["role"] for message in record["messages"]]
+    assert roles == ["system", "user", "assistant", "tool", "user", "assistant", "tool", "user",
+                     "assistant"]
+    assert record["tool_calls"] == 2
+    assert record["final_program"] == "A = 2\nresult = A"
+    # Tools are offered on every call in the loop; the model ends it by answering without a call,
+    # so no extra closing turn is needed.
+    assert all(call["tools"] for call in teacher.calls)
+    assert len(teacher.calls) == 3
+    # Every assistant turn is a target, including the one that only called a tool.
+    assert record["train_on"] == [2, 5, 8]
+    assert case.row_shape == "tool_transcript"
+
+
+def test_a_refused_edit_is_reported_and_the_loop_continues(tmp_path, monkeypatch):
+    import scripts.pretrial_teacher as harness
+
+    monkeypatch.setattr(
+        harness, "evaluate_program",
+        lambda attempt, program, case, case_dir, **kw: (
+            setattr(attempt, "executable", True),
+            setattr(attempt, "measurement", {"solid_count": 1}),
+            setattr(attempt, "gate", _gate(passes=True)), setattr(attempt, "features", {}),
+            setattr(attempt, "montage_png", None), attempt)[-1],
+    )
+    teacher = _ToolTeacher([
+        _reply(calls=[("build", {"program": "A = 1"})]),
+        _reply(calls=[("edit", {"old": "A = 9", "new": "A = 2"})]),
+        _reply(content="```python\nA = 1\n```"),
+    ])
+    args = _args(agent=True, max_tool_calls=4, max_context_tokens=0, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None, carry_context=True)
+
+    harness.one_case(teacher=teacher, case=Case(case_id="c", prompt="p"),
+                     out_dir=tmp_path, args=args)
+
+    record = json.loads((tmp_path / "c" / "conversation.json").read_text())
+    refusals = [m for m in record["messages"]
+                if m.get("role") == "tool" and "refused" in str(m.get("content"))]
+    assert refusals and "not in the current program" in refusals[0]["content"]
+    # A refusal changes nothing, so the program is still the one that was built.
+    assert record["final_program"] == "A = 1"
+
+
+def test_the_tool_loop_is_capped_and_still_records_a_conversation(tmp_path, monkeypatch):
+    import scripts.pretrial_teacher as harness
+
+    monkeypatch.setattr(
+        harness, "evaluate_program",
+        lambda attempt, program, case, case_dir, **kw: (
+            setattr(attempt, "executable", False),
+            setattr(attempt, "execution_error", {"stage": "execute", "code": "kernel_exception",
+                                                 "message": "boom"}),
+            attempt)[-1],
+    )
+    teacher = _ToolTeacher([
+        _reply(calls=[("build", {"program": f"A = {i}"})]) for i in range(10)
+    ] + [_reply(content="```python\nA = 0\n```")])
+    args = _args(agent=True, max_tool_calls=2, max_context_tokens=0, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None, carry_context=True)
+
+    harness.one_case(teacher=teacher, case=Case(case_id="c", prompt="p"),
+                     out_dir=tmp_path, args=args)
+
+    record = json.loads((tmp_path / "c" / "conversation.json").read_text())
+    assert record["tool_calls"] == 2
+    # Two calls, then the closing answer the harness asks for so the row ends on an artefact.
+    assert len(record["train_on"]) == 3
+    assert record["messages"][-1]["role"] == "assistant"

@@ -189,6 +189,24 @@ def test_a_transcript_with_nothing_trained_is_not_a_row(tmp_path):
     assert skipped["no_trained_turn"] == 1
 
 
+def test_a_tool_transcript_keeps_its_calls_and_its_final_program(tmp_path):
+    """The row is the loop: the calls are the behaviour being taught, not decoration."""
+    from scripts.build_v2_rows import rows_from_transcripts
+
+    run = _run_with_conversation(tmp_path)
+    path = run / "01-hanger" / "conversation.json"
+    record = json.loads(path.read_text())
+    record.update(row_shape="tool_transcript", tool_calls=2,
+                  final_program="import cadquery as cq\nresult = None\n")
+    path.write_text(json.dumps(record))
+
+    rows, _ = rows_from_transcripts(run, min_trace_words=100)
+
+    assert rows[0]["row_shape"] == "tool_transcript"
+    assert rows[0]["tool_calls"] == 2
+    assert rows[0]["final_program"].startswith("import cadquery")
+
+
 def test_a_transcript_whose_only_thinking_is_a_plan_is_refused(tmp_path):
     from scripts.build_v2_rows import rows_from_transcripts
 

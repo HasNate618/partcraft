@@ -86,12 +86,18 @@ a failed build has not made a row, and the run records its best-scoring build wi
 verdict beside it. Tools must exist at inference too: anything the app cannot offer is a training
 scaffold, not a capability, so no docs search, no judge score and no web access.
 
-*Status (2026-12-08).* The carried conversation is implemented: `scripts/pretrial_teacher.py` keeps
-one conversation per case (`--stateless` restores the old behaviour, `--max-context-tokens` bounds
-it), writes `conversation.json` with `train_on`, and `scripts/build_v2_rows.py --transcripts` turns
-those into rows. The tool protocol above is **specified but not built**: today the harness executes
-the reply and appends a text observation, so the model reads its own code and the real traceback but
-never calls a tool and never sees the render.
+*Status (2026-12-08).* Built: `partcraft/agent_loop.py` holds the protocol (tool schemas, the
+harness-held program, `apply_edit` with its refusals, the fixed-order census, transcript assembly);
+`scripts/pretrial_teacher.py --agent` runs the loop (`build` / `edit`, render returned as a user
+turn, `--max-tool-calls` cap, a closing tool-free turn so the transcript ends on an artefact);
+`conversation.json` carries `row_shape: "tool_transcript"`, `train_on` over every assistant turn
+including tool-call turns, and `final_program`; `build_v2_rows.py --transcripts` emits them.
+The carried non-tool conversation remains available (`--stateless` restores the pre-A5 behaviour).
+
+**Still outstanding:** the tool row has only been mask-tested against a stub template
+(`tests/test_training.py::test_a_tool_row_trains_the_calls_and_not_the_observations`). Masking a
+real tool row requires `Qwen3.5-4B`'s tokenizer and its tool-call formatting, which is not on this
+machine — that test must be written and passed before any GPU is rented (I2 as amended).
 
 **A6 — Context is sized from the conversation, not from one attempt.**
 Measured prompt sizes were tiny (max 1 266 tokens) because nothing carried; a carried transcript is

@@ -38,6 +38,20 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from partcraft.agent_loop import (
+    TOOL_SPECS,
+    ProgramState,
+    ToolRefused,
+    assistant_turn,
+    census_text,
+    failure_text,
+    finished,
+    render_turn,
+    resolve,
+    tool_calls,
+    tool_turn,
+    train_on,
+)
 from partcraft.contract import OutputContractError, extract_program
 from partcraft.dfam import minimum_wall
 from partcraft.features import analyse as analyse_features
@@ -232,12 +246,21 @@ class Teacher:
             api_key=self.api_key,
         )
 
-    def chat(self, messages: list[dict], *, effort: str | None = None) -> tuple[dict, float]:
+    def chat(
+        self,
+        messages: list[dict],
+        *,
+        effort: str | None = None,
+        tools: list[dict] | None = None,
+    ) -> tuple[dict, float]:
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "max_tokens": self.max_tokens,
         }
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto"
         for key, value in (
             ("temperature", self.temperature),
             ("top_p", self.top_p),
@@ -297,9 +320,6 @@ def run_attempt(
     slice_part: bool = True,
     judge_effort: str | None = None,
 ) -> Attempt:
-    from partcraft.executor import execute
-    from partcraft.render import render_views_png
-
     attempt = Attempt(index=index, prompt_kind=prompt_kind, latency_s=0.0)
     try:
         reply, elapsed = teacher.chat(messages, effort=effort)
@@ -330,6 +350,36 @@ def run_attempt(
         return attempt
     attempt.program = program
     (case_dir / f"attempt-{index}.py").write_text(program)
+    return evaluate_program(
+        attempt,
+        program,
+        case,
+        case_dir,
+        index=index,
+        slice_part=slice_part,
+        judge=judge,
+        judge_effort=judge_effort,
+    )
+
+
+def evaluate_program(
+    attempt: Attempt,
+    program: str,
+    case: Case,
+    case_dir: Path,
+    *,
+    index: int,
+    slice_part: bool,
+    judge: Teacher | None,
+    judge_effort: str | None,
+) -> Attempt:
+    """Execute one program, gate it, render it, and optionally ask the judge.
+
+    Shared by the scripted loop and the agent loop on purpose: both must produce the same evidence
+    for the same program, or two rows that look alike in the manifest were accepted differently.
+    """
+    from partcraft.executor import execute
+    from partcraft.render import render_views_png
 
     stl_path = case_dir / f"attempt-{index}.stl"
     step_path = case_dir / f"attempt-{index}.step"
@@ -680,6 +730,136 @@ def next_action(case: Case, args: argparse.Namespace, counts: dict[str, int]) ->
     return None
 
 
+def run_agent_case(
+    teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespace
+) -> Case:
+    """The tool loop: the model calls build/edit, the harness executes and answers.
+
+    The model decides what to try and when it is finished. It never decides acceptance: a build that
+    fails the gate is reported as failing, and the case keeps its best-scoring build whatever the
+    model concludes about its own work. The program is held here, so an edit lands on the same text
+    the kernel last saw and nothing has to be retyped.
+    """
+    case_dir = out_dir / case.case_id
+    case_dir.mkdir(parents=True, exist_ok=True)
+    judge = teacher if args.judge_model in (None, teacher.model) else teacher.child(
+        args.judge_model, max_tokens=args.judge_max_tokens
+    )
+    budget = int(getattr(args, "max_context_tokens", 0) or 0)
+    max_calls = int(getattr(args, "max_tool_calls", 4) or 4)
+
+    state = ProgramState()
+    conversation: list[dict] = [
+        {"role": "system", "content": base_system_prompt()},
+        {"role": "user", "content": case.prompt},
+    ]
+    capped = False
+    calls_made = 0
+
+    while calls_made < max_calls:
+        try:
+            reply, elapsed = teacher.chat(conversation, effort=args.effort, tools=TOOL_SPECS)
+        except Exception as error:
+            case.attempts.append(
+                Attempt(
+                    index=len(case.attempts) + 1,
+                    prompt_kind="transport",
+                    latency_s=0.0,
+                    contract_error=f"request failed: {error}",
+                )
+            )
+            break
+        message = (reply.get("choices") or [{}])[0].get("message") or {}
+        conversation.append(assistant_turn(message))
+        if finished(message):
+            break
+
+        for call in tool_calls(message):
+            calls_made += 1
+            name = (call.get("function") or {}).get("name") or ""
+            arguments = (call.get("function") or {}).get("arguments")
+            call_id = str(call.get("id") or f"call-{calls_made}")
+            try:
+                program, note = resolve(state, name, arguments)
+            except ToolRefused as refusal:
+                conversation.append(tool_turn(call_id, f"refused: {refusal}"))
+                continue
+
+            attempt = Attempt(
+                index=len(case.attempts) + 1,
+                prompt_kind=name,
+                latency_s=elapsed,
+                reply_content=str(message.get("content") or ""),
+                reply_reasoning=str(
+                    message.get("reasoning_content") or message.get("reasoning") or ""
+                ).strip(),
+            )
+            attempt.program = program
+            (case_dir / f"attempt-{attempt.index}.py").write_text(program)
+            evaluate_program(
+                attempt,
+                program,
+                case,
+                case_dir,
+                index=attempt.index,
+                slice_part=not args.no_slice,
+                judge=judge,
+                judge_effort=args.judge_effort,
+            )
+            case.attempts.append(attempt)
+
+            if not attempt.executable:
+                conversation.append(
+                    tool_turn(call_id, failure_text(attempt.execution_error))
+                )
+            else:
+                conversation.append(
+                    tool_turn(
+                        call_id,
+                        note
+                        + "\n"
+                        + census_text(attempt.measurement, attempt.gate, attempt.features),
+                    )
+                )
+                if attempt.montage_png:
+                    conversation.append(render_turn(attempt.montage_png))
+
+            if budget and conversation_tokens(conversation) >= budget:
+                capped = True
+                break
+        if capped or calls_made >= max_calls:
+            break
+
+    # The transcript has to end with the artefact the app would execute, so a run that stopped
+    # mid-call gets one last answer with no tools offered. Without this the row ends on a tool
+    # result and the student never sees how to finish.
+    if conversation and conversation[-1].get("role") in ("tool", "user") \
+            and not (conversation[-1].get("role") == "user"
+                     and conversation[-1].get("prompt_kind") is None and len(conversation) == 2):
+        try:
+            reply, _ = teacher.chat(conversation, effort=args.effort, tools=None)
+            message = (reply.get("choices") or [{}])[0].get("message") or {}
+            conversation.append(assistant_turn(message))
+        except Exception:  # noqa: BLE001 - a missing closing turn is recorded, not fatal
+            pass
+
+    case.row_shape = "tool_transcript"
+    record = {
+        "case_id": case.case_id,
+        "prompt": case.prompt,
+        "messages": conversation,
+        "train_on": train_on(conversation),
+        "tool_calls": calls_made,
+        "context_capped": capped,
+        "conversation_tokens_estimate": conversation_tokens(conversation),
+        "row_shape": "tool_transcript",
+        "system_prompt_sha256": system_prompt_digest(),
+        "final_program": state.program,
+    }
+    (case_dir / "conversation.json").write_text(json.dumps(record, indent=2) + "\n")
+    return case
+
+
 def one_case(teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespace) -> Case:
     """One case, either as independent attempts or as a single conversation that grows.
 
@@ -692,6 +872,9 @@ def one_case(teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespa
     model's opinion of its own work, so a case stops when the gate passes and the judge has nothing
     worth saying, or when the bounded budget runs out.
     """
+    if getattr(args, "agent", False):
+        return run_agent_case(teacher, case, out_dir, args)
+
     case_dir = out_dir / case.case_id
     case_dir.mkdir(parents=True, exist_ok=True)
     judge = teacher if args.judge_model in (None, teacher.model) else teacher.child(
@@ -879,6 +1062,14 @@ def main(argv: list[str] | None = None) -> int:
         dest="carry_context",
         action="store_false",
         help="rebuild a self-contained prompt per repair instead of carrying one conversation",
+    )
+    parser.add_argument(
+        "--agent",
+        action="store_true",
+        help="offer build/edit tools and let the model drive the loop (A5)",
+    )
+    parser.add_argument(
+        "--max-tool-calls", type=int, default=4, help="build/edit calls per case in --agent mode"
     )
     parser.add_argument(
         "--max-context-tokens",

@@ -1,0 +1,310 @@
+"""The agent loop's protocol: two tools, a program the harness holds, and a gate nobody argues with.
+
+The model decides what to try next and when it is finished. It does not decide whether a part is
+acceptable: it cannot see that the slice failed, that a wall reading is thin, or that the part no
+longer fits the bed, so acceptance stays with the deterministic gate. That split is the whole design
+and it is why this module has no model in it -- it is the bookkeeping around one.
+
+The program lives here, not in the model. ``build`` replaces it, ``edit`` changes one passage of it,
+and the model reads its own program back through the conversation instead of retyping a hundred
+lines to move one hole. A retyped program re-opens every untouched line to a transcription defect,
+and the gate can only report that something broke, not that it was a slip of the copy.
+
+    state = ProgramState()
+    program, note = resolve(state, "build", {"program": "result = ..."})
+    program, note = resolve(state, "edit", {"old": "9.2", "new": "9.6"})
+
+``resolve`` refuses rather than guesses. Those refusals are the reason this is a module and not a
+dozen lines inside a loop.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+BUILD = "build"
+EDIT = "edit"
+
+TOOL_SPECS: list[dict] = [
+    {
+        "type": "function",
+        "function": {
+            "name": BUILD,
+            "description": (
+                "Build a CadQuery 2.8.0 program. Returns the kernel verdict, the measured "
+                "bounding box, the printability checks and a 4-view render. Use it for a first "
+                "attempt or a redesign."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "program": {
+                        "type": "string",
+                        "description": (
+                            "Complete CadQuery source, assigning one watertight solid to `result`."
+                        ),
+                    }
+                },
+                "required": ["program"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": EDIT,
+            "description": (
+                "Replace one exact passage of the current program and build again. Use it to "
+                "change a dimension or a feature without resending the whole file. The passage "
+                "must appear exactly once."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "old": {"type": "string", "description": "Exact text to replace, once."},
+                    "new": {"type": "string", "description": "Replacement text."},
+                },
+                "required": ["old", "new"],
+            },
+        },
+    },
+]
+
+
+class ToolRefused(Exception):
+    """The call could not be carried out. Reported to the model, never silently repaired."""
+
+
+@dataclass
+class ProgramState:
+    """The one canonical program for a case, plus what happened to it."""
+
+    program: str | None = None
+    builds: int = 0
+    edits: int = 0
+
+    @property
+    def empty(self) -> bool:
+        return not (self.program or "").strip()
+
+
+def strip_fence(text: str) -> str:
+    """Accept a program whether the model fenced it or not.
+
+    The tool schema asks for source, and a model that has spent the whole prompt being told to
+    answer with a fenced block will sometimes fence the argument too. Rejecting that teaches nothing
+    and costs a turn, so the fence comes off and everything else is left alone.
+    """
+    body = (text or "").strip()
+    if not body.startswith("```"):
+        return body
+    lines = body.splitlines()
+    if lines and lines[0].startswith("```"):
+        lines = lines[1:]
+    if lines and lines[-1].strip() == "```":
+        lines = lines[:-1]
+    return "\n".join(lines).strip()
+
+
+def apply_edit(program: str, old: str, new: str) -> str:
+    """One exact replacement, or a refusal.
+
+    Zero matches means the model is editing a program it is not looking at; several matches means
+    the passage does not identify one place, and choosing one of them is how a part quietly changes
+    somewhere the model did not mean. Both are reported back instead of guessed.
+    """
+    if not old:
+        raise ToolRefused("`old` was empty; give the exact text to replace")
+    found = program.count(old)
+    if found == 0:
+        raise ToolRefused(
+            "that passage is not in the current program. Read it above and copy the exact text, "
+            "or call build with a complete program."
+        )
+    if found > 1:
+        raise ToolRefused(
+            f"that passage appears {found} times, so the edit is ambiguous. Include enough "
+            "surrounding text to identify one place."
+        )
+    return program.replace(old, new, 1)
+
+
+def parse_arguments(raw: object) -> dict:
+    """Tool arguments arrive as a JSON string, and a model can also send them as an object."""
+    if isinstance(raw, dict):
+        return raw
+    text = (raw or "").strip()
+    if not text:
+        raise ToolRefused("the tool call had no arguments")
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ToolRefused(f"the tool arguments were not valid JSON: {error}") from error
+    if not isinstance(parsed, dict):
+        raise ToolRefused("the tool arguments must be a JSON object")
+    return parsed
+
+
+def resolve(state: ProgramState, name: str, arguments: object) -> tuple[str, str]:
+    """Carry out one tool call against the harness's program. Returns (program, note)."""
+    arguments = parse_arguments(arguments)
+
+    if name == BUILD:
+        program = strip_fence(str(arguments.get("program") or ""))
+        if not program:
+            raise ToolRefused("`program` was empty; send the complete CadQuery source")
+        state.program = program
+        state.builds += 1
+        return program, f"build #{state.builds}"
+
+    if name == EDIT:
+        if state.empty:
+            raise ToolRefused("there is no program to edit yet; call build first")
+        state.program = apply_edit(
+            state.program or "", str(arguments.get("old") or ""), str(arguments.get("new") or "")
+        )
+        state.edits += 1
+        state.builds += 1
+        return state.program, f"edit #{state.edits}, build #{state.builds}"
+
+    raise ToolRefused(f"unknown tool {name!r}; available: {BUILD}, {EDIT}")
+
+
+def _flag(value: object) -> str:
+    if value is None:
+        return "?"
+    return "PASS" if value else "FAIL"
+
+
+def census_text(measurement: dict | None, gate: dict | None, features: dict | None = None) -> str:
+    """The observation, in a fixed order a small model can read.
+
+    Compact key=value lines rather than nested JSON: a 4B reads this reliably and a transcript full
+    of float arrays teaches nothing. Units are always millimetres and the field order never moves,
+    because the model learns to read it and a reordering would be a silent distribution change.
+    """
+    measurement = measurement or {}
+    gate = gate or {}
+    features = features or {}
+    bbox = measurement.get("bbox_mm") or {}
+    if {"x", "y", "z"} <= set(bbox):
+        box = f"{bbox['x']:.1f}x{bbox['y']:.1f}x{bbox['z']:.1f}mm"
+    else:
+        box = "unknown"
+
+    lines = [
+        f"ok=True solid={measurement.get('solid_count', '?')} "
+        f"valid={measurement.get('valid')} watertight={measurement.get('watertight')} "
+        f"bbox={box} volume={float(measurement.get('volume_mm3') or 0.0):.1f}mm3",
+    ]
+
+    readings = gate.get("wall_readings_mm") or []
+    checks = []
+    for name, value in (gate.get("checks") or {}).items():
+        if name == "wall_printable" and readings:
+            checks.append(f"wall_printable={_flag(value)}({min(readings):.2f}mm)")
+        else:
+            checks.append(f"{name}={_flag(value)}")
+    if checks:
+        lines.append("gate: " + " ".join(checks))
+    if gate.get("passes"):
+        lines.append("verdict: printable")
+    elif gate.get("checks"):
+        failed = [n for n, v in (gate.get("checks") or {}).items() if v is False]
+        lines.append("verdict: NOT printable: " + ", ".join(failed or ["unspecified"]))
+
+    if features.get("closed_end"):
+        lines.append(f"features: closed_end=+{features['closed_end']}")
+    if features.get("blind_bore"):
+        depth = features.get("bore_depth_mm")
+        lines.append(
+            f"features: blind_bore depth={depth:.2f}mm" if depth else "features: blind_bore"
+        )
+    if features.get("thread_like"):
+        lines.append(f"features: thread_evidence={features.get('thread_evidence') or 'none'}")
+    if (features.get("hole_count") or 0) > 0:
+        diameters = features.get("hole_diameters_mm") or []
+        shown = ",".join(f"{d:.1f}" for d in diameters[:6])
+        lines.append(f"features: holes={features['hole_count']} diameters={shown}mm")
+
+    for warning in gate.get("warnings") or []:
+        lines.append(f"warning: {warning}")
+    return "\n".join(lines)
+
+
+def failure_text(error: dict | None) -> str:
+    """A kernel failure, which is the observation the model most needs to be exact about."""
+    error = error or {}
+    parts = [
+        f"ok=False stage={error.get('stage', 'execute')} code={error.get('code', 'unknown')}",
+        f"message: {(error.get('message') or 'no message').strip()[:600]}",
+    ]
+    traceback_text = (error.get("traceback") or "").strip()
+    if traceback_text:
+        parts.append("traceback:\n" + "\n".join(traceback_text.splitlines()[-15:]))
+    return "\n".join(parts)
+
+
+def assistant_turn(message: dict) -> dict:
+    """The assistant message, keeping the tool calls and the reasoning it came with.
+
+    The reasoning is kept because it is the trace this project exists to train on; a transcript
+    that drops it produces rows with nothing to learn from.
+    """
+    turn: dict = {"role": "assistant", "content": message.get("content") or ""}
+    reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
+    if reasoning:
+        turn["reasoning_content"] = reasoning
+    calls = message.get("tool_calls") or []
+    if calls:
+        turn["tool_calls"] = [
+            {
+                "id": call.get("id"),
+                "type": "function",
+                "function": {
+                    "name": (call.get("function") or {}).get("name"),
+                    "arguments": (call.get("function") or {}).get("arguments"),
+                },
+            }
+            for call in calls
+        ]
+    return turn
+
+
+def tool_turn(call_id: str, content: str) -> dict:
+    return {"role": "tool", "tool_call_id": call_id, "content": content}
+
+
+def render_turn(png_path: str) -> dict:
+    """The render comes back as a user turn: tool messages are text-only in the OpenAI shape."""
+    return {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "4-view render of the part you just built, measured bbox."},
+            {"type": "image_path", "path": png_path},
+        ],
+    }
+
+
+def train_on(conversation: list[dict]) -> list[int]:
+    """Every assistant turn is a target: the tool calls are the behaviour being taught.
+
+    A turn that produced neither text nor a call is kept in the transcript because it happened, but
+    training on silence teaches silence.
+    """
+    return [
+        index
+        for index, message in enumerate(conversation)
+        if message.get("role") == "assistant"
+        and (str(message.get("content") or "").strip() or message.get("tool_calls"))
+    ]
+
+
+def finished(message: dict) -> bool:
+    """The model ends the loop by answering without calling a tool."""
+    return not (message.get("tool_calls") or [])
+
+
+def tool_calls(message: dict) -> list[dict]:
+    return list(message.get("tool_calls") or [])

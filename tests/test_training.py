@@ -192,3 +192,63 @@ def test_a_template_without_a_thinking_flag_still_works():
     example = build_example(StubTokenizer(), conversation(), [4])
 
     assert "FIXED" in decode([t for t in example.labels if t != IGNORE_INDEX])
+
+
+class ToolTokenizer:
+    """A template that renders tool turns the way Qwen's does, one character per token."""
+
+    def __init__(self):
+        self.refused = False
+
+    def apply_chat_template(self, messages, *, tokenize=False, add_generation_prompt=False,
+                            **kwargs):
+        parts = []
+        for message in messages:
+            role = message["role"]
+            if role == "tool":
+                parts.append(f"<|tool|>{message['content']}<|end|>")
+                continue
+            if role == "assistant" and message.get("tool_calls"):
+                calls = "".join(
+                    f"<|call|>{call['function']['name']}{call['function']['arguments']}<|/call|>"
+                    for call in message["tool_calls"]
+                )
+                think = f"<|think|>{message.get('reasoning_content', '')}<|/think|>"
+                parts.append(f"<|assistant|>{think}{calls}<|end|>")
+                continue
+            parts.append(f"<|{role}|>{message['content']}<|end|>")
+        return "".join(parts)
+
+    def encode(self, text, *, add_special_tokens=True):
+        return [ord(character) for character in text]
+
+
+def tool_conversation():
+    return [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "make a knob"},
+        {"role": "assistant", "content": "", "reasoning_content": "start with a box",
+         "tool_calls": [{"id": "c1", "type": "function",
+                         "function": {"name": "build", "arguments": '{"program": "A = 1"}'}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "ok=True solid=1"},
+        {"role": "assistant", "content": "```python\nA = 2\n```", "reasoning_content": "fixed"},
+    ]
+
+
+def test_a_tool_row_trains_the_calls_and_not_the_observations():
+    """I2, amended for tool rows: the calls are the behaviour, the tool results are context."""
+    example = build_example(ToolTokenizer(), tool_conversation(), [2, 4])
+
+    trained = decode([token for token in example.labels if token != IGNORE_INDEX])
+
+    assert "start with a box" in trained        # the reasoning that produced the call
+    assert "build" in trained and '{"program": "A = 1"}' in trained
+    assert "A = 2" in trained                   # the closing answer
+    assert "ok=True solid=1" not in trained     # never trained on the kernel's own words
+    assert "make a knob" not in trained
+
+
+def test_a_tool_row_that_lost_its_answer_is_dropped_not_trained_on_a_prefix():
+    example = build_example(ToolTokenizer(), tool_conversation(), [2, 4], max_length=50)
+
+    assert example is None
