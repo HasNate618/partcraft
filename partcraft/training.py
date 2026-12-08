@@ -84,6 +84,42 @@ def load_rows(path: Path) -> list[dict]:
     return rows
 
 
+def _template_messages(messages: Sequence[dict]) -> list[dict]:
+    """The conversation as the chat template wants it, which is not how it is stored.
+
+    Transcripts carry OpenAI wire format, where `tool_calls[].function.arguments` is a JSON string.
+    Qwen3.5's template indexes it as a mapping and raises `Can only get item pairs from a mapping`,
+    so every tool row would have failed to render and been dropped as "the template refused this
+    conversation" -- a silent zero-example row rather than an error.
+    """
+    normalised: list[dict] = []
+    for message in messages:
+        copy = dict(message)
+        calls = copy.get("tool_calls")
+        if calls:
+            fixed = []
+            for call in calls:
+                call = dict(call)
+                function = dict(call.get("function") or {})
+                arguments = function.get("arguments")
+                if isinstance(arguments, str):
+                    try:
+                        function["arguments"] = json.loads(arguments) if arguments else {}
+                    except json.JSONDecodeError:
+                        function["arguments"] = {}
+                call["function"] = function
+                fixed.append(call)
+            copy["tool_calls"] = fixed
+        normalised.append(copy)
+    return normalised
+
+
+def _apply(tokenizer: Tokenizer, messages: Sequence[dict], extra: dict) -> str:
+    return tokenizer.apply_chat_template(
+        messages, tokenize=False, add_generation_prompt=False, **extra
+    )
+
+
 def _render_text(
     tokenizer: Tokenizer,
     messages: Sequence[dict],
@@ -107,14 +143,21 @@ def _render_text(
         {"enable_thinking": enable_thinking},
         {},
     ]
+    # The stored shape first, so a template that takes the wire format sees exactly what the row
+    # holds; Qwen3.5 is the other case and needs the arguments parsed.
+    for extra in attempts:
+        for candidate in (messages, _template_messages(messages)):
+            try:
+                return _apply(tokenizer, candidate, extra)
+            except TypeError as error:
+                if "mapping" not in str(error):
+                    break
+                continue
+            except Exception:  # noqa: BLE001 - a refused prefix is a fact, not an error
+                return None
     for extra in attempts:
         try:
-            return tokenizer.apply_chat_template(
-                messages,
-                tokenize=False,
-                add_generation_prompt=False,
-                **extra,
-            )
+            return _apply(tokenizer, messages, extra)
         except TypeError as error:
             # Only step down when the template rejected the argument itself. A TypeError raised
             # inside the template for any other reason is not a reason to render the row without
@@ -165,9 +208,22 @@ def _prefix_offsets(
             return None
         ends.append(len(text))
     offsets: list[tuple[int | None, int | None]] = []
-    for index in range(len(messages)):
+    for index, message in enumerate(messages):
         start = 0 if index == 0 else ends[index - 1]
-        offsets.append((start, ends[index]))
+        end = ends[index]
+        # Both routes have to agree about the role header: the template emits it, so training it
+        # teaches the model to write a token it never has to produce. The marker route skips it;
+        # this one starts the turn at the previous turn's end, which is the header itself.
+        if (
+            message.get("role") == "assistant"
+            and start is not None
+            and end is not None
+            and full_text.startswith("<", start)
+        ):
+            newline = full_text.find("\n", start)
+            if newline != -1 and newline < end:
+                start = newline + 1
+        offsets.append((start, end))
     return offsets
 
 

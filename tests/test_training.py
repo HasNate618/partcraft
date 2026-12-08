@@ -320,9 +320,11 @@ def test_the_mask_lines_up_with_the_real_qwen_template():
             }],
         },
         {"role": "tool", "tool_call_id": "call_2", "content": "PASS: printable"},
+        # A conversation has to end on an assistant turn or the template refuses to render it.
+        {"role": "assistant", "content": "Bracket built: 90 mm wide, 4 mm walls."},
     ]
     # Turn 2 failed the gate and must not be trained; turn 4 produced the accepted part.
-    example = build_example(tokenizer, messages, [4], max_length=8192)
+    example = build_example(tokenizer, messages, [4, 6], max_length=8192)
     assert example is not None, "the row should fit 8192 tokens"
 
     spans = [
