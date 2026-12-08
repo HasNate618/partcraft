@@ -590,3 +590,38 @@ def test_a_retyped_closing_answer_is_not_trained_unless_it_matches_a_gated_build
 
     assert trained_turns(built, [(passed, 2)]) == [2, 4]
     assert trained_turns(retyped, [(passed, 2)]) == [2]  # 31 of 40 pilot cases looked like this
+
+
+def test_two_tool_calls_in_one_message_keep_their_results_together(tmp_path, monkeypatch):
+    """A user turn between two tool replies splits the run Qwen3.5 folds into one tool_response."""
+    import scripts.pretrial_teacher as harness
+
+    monkeypatch.setattr(
+        harness, "evaluate_program",
+        lambda attempt, program, case, case_dir, **kw: (
+            setattr(attempt, "executable", True),
+            setattr(attempt, "measurement", {"solid_count": 1}),
+            setattr(attempt, "gate", _gate(passes=True)),
+            setattr(attempt, "features", {}),
+            setattr(attempt, "montage_png", f"{case_dir}/attempt-{attempt.index}.png"),
+            attempt)[-1],
+    )
+    (tmp_path / "c").mkdir(parents=True)
+    for index in (1, 2):
+        (tmp_path / "c" / f"attempt-{index}.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    teacher = _ToolTeacher([
+        _reply(calls=[("build", {"program": "A = 1"}), ("build", {"program": "A = 2"})]),
+        _reply(content="```python\nA = 2\n```"),
+    ])
+    args = _args(agent=True, max_tool_calls=4, max_context_tokens=0, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None, carry_context=True)
+
+    harness.one_case(teacher=teacher, case=Case(case_id="c", prompt="p"),
+                     out_dir=tmp_path, args=args)
+
+    roles = [m["role"] for m in json.loads(
+        (tmp_path / "c" / "conversation.json").read_text())["messages"]]
+    assert roles == [
+        "system", "user", "assistant", "tool", "tool", "user", "user", "assistant"
+    ], roles

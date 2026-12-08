@@ -779,6 +779,10 @@ def run_agent_case(
         if finished(message):
             break
 
+        # Renders are held until every tool result for this message is in. A user turn between two
+        # tool replies breaks the run Qwen3.5 folds into one <tool_response> turn, and the mask then
+        # attributes spans to the wrong messages: v2-0070 produced exactly that shape.
+        pending_renders: list[str] = []
         for call in tool_calls(message):
             calls_made += 1
             name = (call.get("function") or {}).get("name") or ""
@@ -828,11 +832,13 @@ def run_agent_case(
                     )
                 )
                 if attempt.montage_png:
-                    conversation.append(render_turn(attempt.montage_png))
+                    pending_renders.append(attempt.montage_png)
 
             if budget and conversation_tokens(conversation) >= budget:
                 capped = True
                 break
+        for png in pending_renders:
+            conversation.append(render_turn(png))
         if capped or calls_made >= max_calls:
             break
 
