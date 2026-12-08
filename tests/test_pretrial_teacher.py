@@ -382,7 +382,9 @@ def test_a_carried_loop_appends_its_own_reply_and_the_observation(tmp_path, monk
     assert roles == ["system", "user", "assistant", "user", "assistant"]
     assert record["messages"][2]["reasoning_content"] == "plan"
     assert "boom" in record["messages"][3]["content"]
-    assert record["train_on"] == [2, 4]
+    # Attempt 1 raised a kernel exception, so only the turn that repaired it is trained. The
+    # carried path used to train every assistant turn, failing ones included.
+    assert record["train_on"] == [4]
     assert record["row_shape"] == "transcript"
     # The second call saw the first reply: that is the whole point of carrying context.
     assert calls[1][2]["role"] == "assistant"

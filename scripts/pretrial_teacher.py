@@ -870,6 +870,22 @@ def run_agent_case(
     return case
 
 
+def carried_turns(
+    conversation: list[dict], attempts: list[Attempt]
+) -> list[int]:
+    """The carried path appends one assistant turn per attempt, in order, then an observation.
+
+    Pairing them lets the same rule apply as in the agent loop: a turn is trained when the build it
+    produced passed. Without the pairing this path trained every assistant turn, including the ones
+    whose programs the gate refused.
+    """
+    pairs: list[tuple[Attempt, int]] = []
+    for index, message in enumerate(conversation):
+        if message.get("role") == "assistant" and len(pairs) < len(attempts):
+            pairs.append((attempts[len(pairs)], index))
+    return trained_turns(conversation, pairs)
+
+
 def trained_turns(
     conversation: list[dict], attempt_turns: list[tuple[Attempt, int]]
 ) -> list[int]:
@@ -892,6 +908,16 @@ def trained_turns(
     for attempt, turn in attempt_turns:
         by_turn.setdefault(turn, []).append(attempt)
     keep = {turn for turn, group in by_turn.items() if all(a.passes_gate for a in group)}
+    # Re-sending an accepted program is the behaviour the prompt tells the model to avoid; training
+    # it back in is the one thing that would make it stick. Keep the first turn per program.
+    first_for_program: dict[str, int] = {}
+    for attempt, turn in sorted(attempt_turns, key=lambda pair: pair[1]):
+        if attempt.passes_gate and turn in keep:
+            key = strip_fence(attempt.program or "")
+            if key in first_for_program:
+                keep.discard(turn)
+            else:
+                first_for_program[key] = turn
     if gated and conversation and conversation[-1].get("role") == "assistant":
         closing = strip_fence(str(conversation[-1].get("content") or ""))
         if closing and any(
@@ -986,7 +1012,7 @@ def one_case(teacher: Teacher, case: Case, out_dir: Path, args: argparse.Namespa
             "case_id": case.case_id,
             "prompt": case.prompt,
             "messages": conversation,
-            "train_on": transcript_turns(conversation),
+            "train_on": carried_turns(conversation, case.attempts),
             "context_capped": capped,
             "conversation_tokens_estimate": conversation_tokens(conversation),
             "row_shape": "transcript",

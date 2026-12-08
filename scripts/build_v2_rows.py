@@ -202,7 +202,12 @@ def rows_from_transcripts(
                 # Absent means the row predates verdict-first census wording; keep it legible
                 # rather than defaulting it to the current version.
                 "census_version": record.get("census_version"),
-                "final_program": record.get("final_program"),
+                # The gate scored the best attempt, so the row carries that attempt's program.
+                # final_program is what the loop happened to end with, which after a repair that
+                # made the part worse is not the program anything accepted.
+                "final_program": record.get("best_program") or record.get("final_program"),
+                "last_program": record.get("final_program"),
+                "best_attempt_index": record.get("best_attempt_index"),
                 "gate": summary.get("gate"),
                 "bbox_mm": (summary.get("best") or {}).get("bbox_mm"),
                 "measurement_sha256": measurement_digest(measurement),
