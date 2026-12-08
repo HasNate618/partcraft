@@ -732,3 +732,73 @@ def test_a_repair_tells_the_teacher_it_may_decline():
     rendered = format_feedback(packet)
 
     assert "cannot be satisfied as stated" in rendered
+
+
+def _sse_response(lines: list[str]) -> io.BytesIO:
+    """A urlopen stand-in whose body iterates line by line, as a chunked SSE stream does."""
+    body = "".join(f"{line}\n\n" for line in lines).encode("utf-8")
+    stream = io.BytesIO(body)
+    stream.headers = http.client.HTTPMessage()  # type: ignore[attr-defined]
+    stream.headers["Content-Type"] = "text/event-stream"
+    stream.__enter__ = lambda: stream  # type: ignore[attr-defined]
+    stream.__exit__ = lambda *args: False  # type: ignore[attr-defined]
+    return stream
+
+
+def _chunk(delta: dict, finish_reason: str | None = None) -> str:
+    return "data: " + json.dumps(
+        {"choices": [{"delta": delta, "finish_reason": finish_reason}]}
+    )
+
+
+@pytest.mark.parametrize("thinking_field", ["reasoning_content", "reasoning"])
+def test_streaming_keeps_thinking_out_of_the_content(monkeypatch, thinking_field):
+    """Vultr streams thinking as ``delta.reasoning``; vLLM-style gateways use ``reasoning_content``.
+
+    Either way a thinking model emits its chain of thought before any code, and only ``content``
+    is the program.
+    """
+    lines = [
+        _chunk({"role": "assistant"}),
+        _chunk({thinking_field: "The user wants a bracket. "}),
+        _chunk({thinking_field: "Pick 40 mm."}),
+        _chunk({"content": "```python\n"}),
+        _chunk({"content": "result = None\n```"}),
+        _chunk({}, finish_reason="stop"),
+        'data: {"usage": {"prompt_tokens": 9, "completion_tokens": 5}, "choices": []}',
+        "data: [DONE]",
+    ]
+    captured: dict = {}
+
+    def fake_urlopen(request, timeout=None):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return _sse_response(lines)
+
+    monkeypatch.setattr(teacher.urllib.request, "urlopen", fake_urlopen)
+
+    response = make_client(stream=True).complete("make a bracket", feedback=None)
+
+    assert captured["payload"]["stream"] is True
+    assert response.content == "```python\nresult = None\n```"
+    assert "bracket" not in response.content
+    assert response.finish_reason == "stop"
+    assert response.usage == {"prompt_tokens": 9, "completion_tokens": 5}
+
+
+def test_streaming_falls_back_to_one_json_document_when_the_gateway_ignores_stream(monkeypatch):
+    """Some gateways answer a streamed request with a plain JSON body; do not lose that reply."""
+    body = io.BytesIO(json.dumps(fake_response("```python\nresult = 1\n```")).encode("utf-8"))
+    body.headers = http.client.HTTPMessage()  # type: ignore[attr-defined]
+    body.headers["Content-Type"] = "application/json"
+    body.__enter__ = lambda: body  # type: ignore[attr-defined]
+    body.__exit__ = lambda *args: False  # type: ignore[attr-defined]
+    monkeypatch.setattr(teacher.urllib.request, "urlopen", lambda request, timeout=None: body)
+
+    response = make_client(stream=True).complete("make a part", feedback=None)
+
+    assert response.content == "```python\nresult = 1\n```"
+
+
+def test_streaming_is_off_by_default_so_existing_arms_keep_their_transport():
+    assert make_client().config.stream is False
+    assert "stream" not in make_client()._payload([{"role": "user", "content": "x"}])

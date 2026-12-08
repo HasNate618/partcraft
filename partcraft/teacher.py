@@ -179,6 +179,11 @@ class TeacherConfig:
     # The base arm and the fine-tune must be generated under the same thinking mode, or the
     # measured gain includes a formatting change the training did not cause.
     extra_body: dict | None = None
+    # Streaming is not a preference here. A gateway that accepts a long non-streaming request and
+    # then parks it in a router queue returns zero bytes for minutes, which is indistinguishable
+    # from a slow generation until ``timeout_s`` elapses; the same request streamed delivers its
+    # first token immediately, so a stall surfaces as a read timeout on the chunk itself.
+    stream: bool = False
 
     def __post_init__(self) -> None:
         # Bifrost drops an over-long session id and silently leaves the request ungrouped, which
@@ -409,6 +414,8 @@ class TeacherClient:
             payload.update(self.config.extra_body)
         if self.config.reasoning_effort is not None:
             payload["reasoning_effort"] = self.config.reasoning_effort
+        if self.config.stream:
+            payload["stream"] = True
         return payload
 
     def _post_with_retries(self, payload: dict) -> tuple[dict, float]:
@@ -464,6 +471,8 @@ class TeacherClient:
 
     def _post(self, payload: dict) -> dict:
         """POST one payload; tests replace this single HTTP seam."""
+        if payload.get("stream"):
+            return self._post_streaming(payload)
         body = json.dumps(payload).encode("utf-8")
         headers = self._headers()
         request = urllib.request.Request(
@@ -494,3 +503,80 @@ class TeacherClient:
             return json.loads(raw)
         except json.JSONDecodeError as exc:
             raise TeacherTransportError(f"invalid JSON response: {exc}") from None
+
+    def _post_streaming(self, payload: dict) -> dict:
+        """POST one payload as server-sent events and reassemble a non-streaming reply.
+
+        The reply is rebuilt in the shape ``_response`` already parses, so nothing downstream
+        needs to know which transport produced it. Thinking is accumulated separately under either
+        of the names providers use (``reasoning`` on Vultr, ``reasoning_content`` on the vLLM-style
+        gateways): a thinking model emits its whole chain of thought before any ``content``, and
+        folding the two together would put analysis inside the code block.
+        """
+        body = json.dumps(payload).encode("utf-8")
+        request = urllib.request.Request(
+            self._url,
+            data=body,
+            headers={**self._headers(), "Accept": "text/event-stream"},
+            method="POST",
+        )
+        content: list[str] = []
+        reasoning: list[str] = []
+        usage: dict = {}
+        finish_reason: str | None = None
+        try:
+            with urllib.request.urlopen(request, timeout=self.config.timeout_s) as response:
+                if "text/event-stream" not in (response.headers.get("Content-Type") or ""):
+                    # A gateway may ignore ``stream`` and answer in one JSON document.
+                    return json.loads(response.read())
+                for raw_line in response:
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line or not line.startswith("data:"):
+                        continue
+                    data = line[len("data:") :].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data)
+                    except json.JSONDecodeError as exc:
+                        raise TeacherTransportError(
+                            f"invalid streaming chunk: {exc}"
+                        ) from None
+                    if isinstance(chunk.get("usage"), dict) and chunk["usage"]:
+                        usage = chunk["usage"]
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    choice = choices[0] or {}
+                    finish_reason = choice.get("finish_reason") or finish_reason
+                    delta = choice.get("delta") or {}
+                    piece = delta.get("content")
+                    if isinstance(piece, str) and piece:
+                        content.append(piece)
+                    for name in ("reasoning_content", "reasoning"):
+                        thought = delta.get(name)
+                        if isinstance(thought, str) and thought:
+                            reasoning.append(thought)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read() if exc.fp is not None else b""
+            body_text = detail.decode("utf-8", errors="replace")
+            header = exc.headers.get("Retry-After") if exc.headers is not None else None
+            raise TeacherHTTPError(
+                exc.code, body_text, retry_after=_parse_retry_after(header)
+            ) from None
+        except urllib.error.URLError as exc:
+            raise TeacherTransportError(f"transport failure: {exc.reason}") from None
+        except (TimeoutError, ConnectionError, http.client.HTTPException, OSError) as exc:
+            raise TeacherTransportError(f"transport failure: {exc}") from None
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": "".join(content),
+                        "reasoning_content": "".join(reasoning),
+                    },
+                    "finish_reason": finish_reason,
+                }
+            ],
+            "usage": usage,
+        }

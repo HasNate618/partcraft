@@ -1260,6 +1260,44 @@ def curate_cases(
     )
 
 
+# The teacher is the offline model that writes training transcripts. It is not the model the
+# dashboard serves: that one is the runtime product, with its own budget and its own failure mode,
+# and pointing curation at a cloud teacher must not silently repoint the app. Teacher settings
+# therefore have their own names, and fall back to the runtime ones so one checkout describes both.
+# COHERE_API_KEY stays last because earlier runs used it and its transcripts are still on disk.
+_TEACHER_ENV: dict[str, tuple[str, ...]] = {
+    "endpoint": ("PARTCRAFT_TEACHER_BASE_URL", "PARTCRAFT_MODEL_BASE_URL"),
+    "model": ("PARTCRAFT_TEACHER_MODEL", "PARTCRAFT_MODEL"),
+    "api_key": (
+        "PARTCRAFT_TEACHER_API_KEY",
+        "PARTCRAFT_MODEL_API_KEY",
+        "COHERE_API_KEY",
+    ),
+}
+
+
+def _teacher_from_env(name: str) -> str | None:
+    """The first non-empty teacher setting the environment provides, or None."""
+    for variable in _TEACHER_ENV[name]:
+        value = os.environ.get(variable)
+        if value:
+            return value
+    return None
+
+
+def _timeout_from_env() -> int:
+    """Read the documented per-request budget, ignoring an unparseable value."""
+    for variable in ("PARTCRAFT_TEACHER_TIMEOUT_SECONDS", "PARTCRAFT_MODEL_TIMEOUT_SECONDS"):
+        raw = os.environ.get(variable)
+        if not raw:
+            continue
+        try:
+            return int(raw)
+        except ValueError:
+            continue
+    return 1200
+
+
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="curate_dataset",
@@ -1288,6 +1326,24 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-tokens", type=int, default=65536)
     parser.add_argument("--reasoning-effort", default=None)
     parser.add_argument(
+        "--timeout",
+        type=int,
+        default=None,
+        help=(
+            "Per-request seconds. With --stream this is the read timeout on the next chunk, so a "
+            "stalled gateway fails fast instead of holding a worker for the whole budget. "
+            "Defaults to PARTCRAFT_TEACHER_TIMEOUT_SECONDS, then 1200."
+        ),
+    )
+    parser.add_argument(
+        "--stream",
+        action="store_true",
+        help=(
+            "Request server-sent events and reassemble the reply. Use for gateways that park long "
+            "non-streaming requests in a queue and return nothing until they finish."
+        ),
+    )
+    parser.add_argument(
         "--print-constraints",
         action="store_true",
         help="Opt in to printer guidance in the teacher prompt.",
@@ -1310,6 +1366,11 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--summary-out", type=Path, default=None)
     parser.add_argument("--doc-out", type=Path, default=None)
     args = parser.parse_args(argv)
+    # A flag wins; otherwise the environment. Without this, a configured checkout still needed the
+    # endpoint, the model and an export repeated from memory on every run.
+    for attr in ("endpoint", "model"):
+        if getattr(args, attr) is None:
+            setattr(args, attr, _teacher_from_env(attr))
     if args.pilot_report:
         for name, attr in (("--cases", "cases"), ("--results-dir", "results_dir")):
             if getattr(args, attr) is None:
@@ -1357,7 +1418,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_tokens=args.max_tokens,
             reasoning_effort=args.reasoning_effort,
             print_constraints=args.print_constraints,
-            api_key=os.environ.get("COHERE_API_KEY") or None,
+            api_key=_teacher_from_env("api_key"),
+            timeout_s=args.timeout if args.timeout is not None else _timeout_from_env(),
+            stream=args.stream,
         )
     )
     sweep = curate_cases(

@@ -213,3 +213,79 @@ def test_module_entry_point_prints_help():
     )
     assert completed.returncode == 0, completed.stderr
     assert "--cases" in completed.stdout
+
+
+def test_teacher_settings_come_from_the_environment_when_flags_are_absent(tmp_path, monkeypatch):
+    """One configured checkout should run curation without repeating four flags every time."""
+    for name in (
+        "PARTCRAFT_TEACHER_BASE_URL",
+        "PARTCRAFT_TEACHER_MODEL",
+        "PARTCRAFT_TEACHER_API_KEY",
+        "PARTCRAFT_MODEL_BASE_URL",
+        "PARTCRAFT_MODEL",
+        "PARTCRAFT_MODEL_API_KEY",
+        "COHERE_API_KEY",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PARTCRAFT_TEACHER_BASE_URL", "https://teacher.invalid/v1")
+    monkeypatch.setenv("PARTCRAFT_TEACHER_MODEL", "teacher-model")
+    monkeypatch.setenv("PARTCRAFT_TEACHER_API_KEY", "teacher-key")
+    cases = write_cases(tmp_path)
+
+    args = curation._parse_args(["--cases", str(cases), "--results-dir", str(tmp_path / "r")])
+
+    assert args.endpoint == "https://teacher.invalid/v1"
+    assert args.model == "teacher-model"
+    assert curation._teacher_from_env("api_key") == "teacher-key"
+
+
+def test_a_flag_beats_the_environment(tmp_path, monkeypatch):
+    cases = write_cases(tmp_path)
+    monkeypatch.setenv("PARTCRAFT_TEACHER_BASE_URL", "https://env.invalid/v1")
+    monkeypatch.setenv("PARTCRAFT_TEACHER_MODEL", "env-model")
+
+    args = curation._parse_args(
+        [
+            "--cases",
+            str(cases),
+            "--results-dir",
+            str(tmp_path / "r"),
+            "--endpoint",
+            "https://flag.invalid/v1",
+            "--model",
+            "flag-model",
+        ]
+    )
+
+    assert args.endpoint == "https://flag.invalid/v1"
+    assert args.model == "flag-model"
+
+
+def test_the_teacher_falls_back_to_the_runtime_model_names(tmp_path, monkeypatch):
+    """A checkout configured only for the dashboard still gets a usable teacher."""
+    cases = write_cases(tmp_path)
+    for name in ("PARTCRAFT_TEACHER_BASE_URL", "PARTCRAFT_TEACHER_MODEL", "COHERE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PARTCRAFT_MODEL_BASE_URL", "http://127.0.0.1:11434/v1")
+    monkeypatch.setenv("PARTCRAFT_MODEL", "qwen3.5-4b-cad")
+
+    args = curation._parse_args(["--cases", str(cases), "--results-dir", str(tmp_path / "r")])
+
+    assert args.endpoint == "http://127.0.0.1:11434/v1"
+    assert args.model == "qwen3.5-4b-cad"
+
+
+def test_missing_teacher_settings_still_fail_loudly(tmp_path, monkeypatch):
+    cases = write_cases(tmp_path)
+    for name in (
+        "PARTCRAFT_TEACHER_BASE_URL",
+        "PARTCRAFT_TEACHER_MODEL",
+        "PARTCRAFT_MODEL_BASE_URL",
+        "PARTCRAFT_MODEL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    with pytest.raises(SystemExit) as caught:
+        curation._parse_args(["--cases", str(cases), "--results-dir", str(tmp_path / "r")])
+
+    assert caught.value.code == 2
