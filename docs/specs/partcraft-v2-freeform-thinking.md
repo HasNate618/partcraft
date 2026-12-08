@@ -131,14 +131,21 @@ a three-call transcript grows by 3–4.5K and the window in A6 moves from 40K to
 render and attach one before the student is trained to use it. Existing cases can be re-rendered from
 their `.step` files — no regeneration needed.
 
-**A9 — The census is written for the reader, and `edit` is on probation.**
+**A9 — The census is written for the reader, and the trained turns are filtered.** *(corrected)*
+
 The tool result led with a full census, so the model scanned six `PASS` lines to find the one `FAIL`.
 It now leads with the verdict and the single offending measurement against its threshold, then bbox,
-holes, and the remaining checks — plus, where measurable, what the request asked for and the part
-does not provide. Separately: in the 127-case pilot the model called `build` again instead of using
-`edit` in almost every case (1 refusal in 127 conversations, and the observed repairs were
-`build, build`). `edit` therefore stays in the schema only if a measured run shows it being used;
-otherwise it is removed rather than carried as dead weight that the student learns to ignore.
+holes, and the remaining checks.
+
+This amendment originally claimed `edit` was barely used, on the evidence of a single refused call.
+That was wrong: counted across the 127-case pilot, the split is **253 `build` / 86 `edit`** — a
+quarter of all calls. `edit` stays.
+
+The review in `docs/reviews/v2-dataset-and-plan-review.md` found the larger fault this amendment was
+reaching for: `train_on` put loss on **every** assistant turn, including turns that followed a failed
+build — measured at **181 of 339 trained turns** across the pilot. A turn that emits a broken program
+after a clean prompt is indistinguishable, in its input, from a first-try pass; training it teaches
+the student to write that program. Only turns that fix or pass may carry loss.
 
 ---
 ---
