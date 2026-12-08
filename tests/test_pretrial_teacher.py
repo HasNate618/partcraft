@@ -474,8 +474,7 @@ def test_the_agent_loop_builds_edits_and_finishes(tmp_path, monkeypatch):
 
     record = json.loads((tmp_path / "c" / "conversation.json").read_text())
     roles = [message["role"] for message in record["messages"]]
-    assert roles == ["system", "user", "assistant", "tool", "user", "assistant", "tool", "user",
-                     "assistant"]
+    assert roles == ["system", "user", "assistant", "tool", "assistant", "tool", "assistant"]
     assert record["tool_calls"] == 2
     assert record["final_program"] == "A = 2\nresult = A"
     # Tools are offered on every call in the loop; the model ends it by answering without a call,
@@ -483,11 +482,10 @@ def test_the_agent_loop_builds_edits_and_finishes(tmp_path, monkeypatch):
     assert all(call["tools"] for call in teacher.calls)
     assert len(teacher.calls) == 3
     # Every assistant turn is a target, including the one that only called a tool.
-    assert record["train_on"] == [2, 5, 8]
+    assert record["train_on"] == [2, 4, 6]
     assert case.row_shape == "tool_transcript"
-    # The render rides in the row as encoded bytes, so the path it was read from cannot reappear
-    # anywhere in the transcript a student is trained on.
-    assert record["messages"][4]["content"][1]["type"] == "image_url"
+    # The montage is for the audit, not for the model: no image turn reaches the transcript.
+    assert "image_url" not in json.dumps(record)
     assert "attempt-1.png" not in json.dumps(record)
 
 
@@ -622,6 +620,8 @@ def test_two_tool_calls_in_one_message_keep_their_results_together(tmp_path, mon
 
     roles = [m["role"] for m in json.loads(
         (tmp_path / "c" / "conversation.json").read_text())["messages"]]
+    # No render turn: the montage is written to disk for the audit and the UI, never sent to the
+    # model, because a user turn strips <think> from every assistant turn before it.
     assert roles == [
-        "system", "user", "assistant", "tool", "tool", "user", "user", "assistant"
+        "system", "user", "assistant", "tool", "tool", "assistant"
     ], roles
