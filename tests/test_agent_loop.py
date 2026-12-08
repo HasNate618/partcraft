@@ -241,3 +241,10 @@ def test_the_render_turn_is_a_function_of_the_bytes_it_was_given(tmp_path):
     png = write_png(tmp_path)
 
     assert render_turn(str(png)) == render_turn(str(png))
+
+
+def test_the_census_wording_is_versioned_so_old_rows_stay_identifiable():
+    """A transcript records what the model read; changing the wording cannot relabel it."""
+    from partcraft.agent_loop import CENSUS_VERSION
+
+    assert isinstance(CENSUS_VERSION, int) and CENSUS_VERSION >= 2

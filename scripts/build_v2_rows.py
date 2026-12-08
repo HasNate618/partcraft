@@ -199,6 +199,9 @@ def rows_from_transcripts(
                 "conversation_tokens_estimate": record.get("conversation_tokens_estimate"),
                 "context_capped": record.get("context_capped"),
                 "tool_calls": record.get("tool_calls"),
+                # Absent means the row predates verdict-first census wording; keep it legible
+                # rather than defaulting it to the current version.
+                "census_version": record.get("census_version"),
                 "final_program": record.get("final_program"),
                 "gate": summary.get("gate"),
                 "bbox_mm": (summary.get("best") or {}).get("bbox_mm"),

@@ -28,6 +28,11 @@ from pathlib import Path
 BUILD = "build"
 EDIT = "edit"
 
+# The wording of the tool result. Bumped when the census changed from a flat list to verdict-first:
+# a transcript records what the model actually read, so rows written before the change cannot be
+# relabelled -- they can only be identified, so nobody pools two teaching signals by accident.
+CENSUS_VERSION = 2
+
 TOOL_SPECS: list[dict] = [
     {
         "type": "function",

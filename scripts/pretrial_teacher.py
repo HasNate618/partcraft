@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from partcraft.agent_loop import (
+    CENSUS_VERSION,
     TOOL_SPECS,
     ProgramState,
     ToolRefused,
@@ -854,6 +855,7 @@ def run_agent_case(
         "conversation_tokens_estimate": conversation_tokens(conversation),
         "row_shape": "tool_transcript",
         "system_prompt_sha256": system_prompt_digest(),
+        "census_version": CENSUS_VERSION,
         "final_program": state.program,
     }
     (case_dir / "conversation.json").write_text(json.dumps(record, indent=2) + "\n")
