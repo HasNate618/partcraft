@@ -256,7 +256,7 @@ def test_a_tool_row_that_lost_its_answer_is_dropped_not_trained_on_a_prefix():
 
 
 def test_a_trainable_turn_starts_after_its_role_header():
-    """The template writes `<|im_start|>assistant`; training it teaches the model to write it too."""
+    """The template writes `<|im_start|>assistant`; training it teaches it to write the header."""
     messages = [
         {"role": "system", "content": "S"},
         {"role": "user", "content": "a bracket"},
@@ -273,3 +273,74 @@ def test_a_trainable_turn_starts_after_its_role_header():
     start, _ = offsets[2]
     assert text[start:].startswith("HELLO"), text[start:]
     assert "<|im_start|>" not in text[start:]
+
+
+def test_the_mask_lines_up_with_the_real_qwen_template():
+    """Invariant I2. A mask that is wrong is not visibly wrong; it only makes the loss curve lie.
+
+    Skipped rather than approximated when the training extra or the tokenizer is unavailable: a stub
+    tokenizer would pass this trivially, which is the one outcome worth preventing. Install the
+    extra and re-run to get real coverage:
+
+        uv pip install -e '.[train]'
+        nix develop -c uv run pytest -q tests/test_training.py -k real_qwen
+    """
+    transformers = pytest.importorskip(
+        "transformers",
+        reason="needs the [train] extra: uv pip install -e '.[train]' (I2 unverified without it)",
+    )
+    try:
+        tokenizer = transformers.AutoTokenizer.from_pretrained("Qwen/Qwen3.5-4B")
+    except Exception as error:  # noqa: BLE001 - the reason matters more than the type
+        pytest.skip(f"cannot fetch the Qwen3.5-4B tokenizer (I2 is unverified): {error}")
+
+    messages = [
+        {"role": "system", "content": "You are an expert CAD engineer."},
+        {"role": "user", "content": "a 90 mm bracket"},
+        {
+            "role": "assistant",
+            "reasoning_content": "The bracket needs 4 mm walls.",
+            "content": "",
+            "tool_calls": [{
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "build", "arguments": '{"program": "result = 1"}'},
+            }],
+        },
+        {"role": "tool", "tool_call_id": "call_1",
+         "content": "FAIL wall_printable: 0.05mm at (14.2, 0.0, 0.7)mm"},
+        {
+            "role": "assistant",
+            "reasoning_content": "Move the ear out by 2 mm.",
+            "content": "",
+            "tool_calls": [{
+                "id": "call_2",
+                "type": "function",
+                "function": {"name": "edit", "arguments": '{"old": "a", "new": "b"}'},
+            }],
+        },
+        {"role": "tool", "tool_call_id": "call_2", "content": "PASS: printable"},
+    ]
+    # Turn 2 failed the gate and must not be trained; turn 4 produced the accepted part.
+    example = build_example(tokenizer, messages, [4], max_length=8192)
+    assert example is not None, "the row should fit 8192 tokens"
+
+    spans = [
+        tokenizer.decode(
+            [
+                token
+                for token, label in zip(example.input_ids, example.labels, strict=True)
+                if label != -100
+            ]
+        )
+    ]
+    trained = "".join(spans)
+    assert "<think" in trained, trained
+    assert "Move the ear out by 2 mm." in trained, trained
+    assert "</think" in trained, trained
+    assert "<tool_call>" in trained or "<|tool_call|>" in trained, trained
+    # Nothing that failed, nothing that answered, nothing that instructed.
+    assert "0.05mm at (14.2" not in trained
+    assert "The bracket needs 4 mm walls." not in trained
+    assert "You are an expert CAD engineer." not in trained
+    assert not trained.lstrip().startswith("<|im_start|>assistant")
