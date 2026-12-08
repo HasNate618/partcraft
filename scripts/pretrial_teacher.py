@@ -859,7 +859,12 @@ def run_agent_case(
         "row_shape": "tool_transcript",
         "system_prompt_sha256": system_prompt_digest(),
         "census_version": CENSUS_VERSION,
+        # The gate score comes from the best attempt, so the program a row carries has to come from
+        # the same attempt. `final_program` is whatever the loop ended holding, which after a repair
+        # round that made the part worse is not the program anyone accepted.
         "final_program": state.program,
+        "best_attempt_index": case.best.index if case.attempts else None,
+        "best_program": case.best.program if case.attempts else None,
     }
     (case_dir / "conversation.json").write_text(json.dumps(record, indent=2) + "\n")
     return case

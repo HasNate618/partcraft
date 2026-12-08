@@ -625,3 +625,37 @@ def test_two_tool_calls_in_one_message_keep_their_results_together(tmp_path, mon
     assert roles == [
         "system", "user", "assistant", "tool", "tool", "assistant"
     ], roles
+
+
+def test_a_regressed_repair_still_records_the_program_the_gate_accepted(tmp_path, monkeypatch):
+    """A later attempt that made the part worse must not become the program the row carries."""
+    import scripts.pretrial_teacher as harness
+
+    scores = iter([("good", 5, True), ("worse", 1, False)])
+
+    def evaluate(attempt, program, case, case_dir, **kw):
+        _name, score, ok = next(scores)
+        attempt.executable = True
+        attempt.measurement = {"solid_count": 1}
+        attempt.gate = _gate(passes=ok)
+        attempt.features = {"score": score}
+        attempt.montage_png = None
+        return attempt
+
+    monkeypatch.setattr(harness, "evaluate_program", evaluate)
+    teacher = _ToolTeacher([
+        _reply(calls=[("build", {"program": "A = 1"})]),
+        _reply(calls=[("edit", {"old": "A = 1", "new": "A = 2"})]),
+        _reply(content="done"),
+    ])
+    args = _args(agent=True, max_tool_calls=4, max_context_tokens=0, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None, carry_context=True)
+
+    harness.one_case(teacher=teacher, case=Case(case_id="c", prompt="p"),
+                     out_dir=tmp_path, args=args)
+
+    written = json.loads((tmp_path / "c" / "conversation.json").read_text())
+    assert written["final_program"] == "A = 2", written["final_program"]
+    assert written["best_program"] == "A = 1", written["best_program"]
+    assert written["best_attempt_index"] == 1
