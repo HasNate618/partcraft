@@ -496,6 +496,13 @@ def _gate(
             slicer = slice_stl(stl_path, gcode_path)
             gcode_exists = gcode_path.is_file() and gcode_path.stat().st_size > 0
             checks["sliced"] = slicer["returncode"] == 0 and gcode_exists
+            # The slice is the check; the G-code is not evidence anyone reads. Keeping it costs
+            # 5-40 MB per attempt, which at 2592 cases is tens of gigabytes -- and a full disk turns
+            # into an OSError inside execute, i.e. a dead case.
+            try:
+                gcode_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         except Exception as error:
             # A slicer that cannot run is unmeasured, not failed: recording it as a failure would
             # reject every row on a machine without PrusaSlicer.
@@ -1105,20 +1112,23 @@ def load_prompts(path: Path) -> list[Case]:
 
 
 def summarise(case: Case, model: str) -> dict:
-    best = case.best
-    first = case.attempts[0]
-    verdict = best.judge or {}
+    # A case can end with no attempts: every reply truncated, or no tool ever called. Indexing
+    # attempts[0] raised IndexError there and took the whole manifest with it, after every case had
+    # been paid for, because the manifest used to be written at the end.
+    best = case.best if case.attempts else None
+    first = case.attempts[0] if case.attempts else None
+    verdict = (best.judge or {}) if best else {}
     return {
         "case_id": case.case_id,
         "prompt": case.prompt,
         "teacher_model": model,
         "attempts": [attempt.prompt_kind for attempt in case.attempts],
         "attempt_count": len(case.attempts),
-        "best_index": best.index,
+        "best_index": best.index if best else None,
         "passes_gate": case.passes_gate,
-        "gate": best.gate,
+        "gate": best.gate if best else None,
         "judge_advisory": {
-            "satisfied": judge_satisfied(verdict) if best.judge else None,
+            "satisfied": judge_satisfied(verdict) if best and best.judge else None,
             "overall_score": verdict.get("overall_score"),
             "matches_object_intent": verdict.get("matches_object_intent"),
             "note": "advisory only: never read when deciding whether a row is accepted",
@@ -1131,16 +1141,16 @@ def summarise(case: Case, model: str) -> dict:
             "solid_count": (best.measurement or {}).get("solid_count"),
             "montage_png": best.montage_png,
             "judge_error": best.judge_error,
-            "execution_error": best.execution_error,
-            "features": best.features,
+            "execution_error": best.execution_error if best else None,
+            "features": best.features if best else None,
         },
         "first": {
-            "executable": first.executable,
-            "reasoning_chars": first.reasoning_chars,
-            "encrypted_reasoning_blobs": first.encrypted_reasoning_blobs,
-            "reasoning_tokens": first.reasoning_tokens,
-            "latency_s": round(first.latency_s, 1),
-            "finish_reason": first.finish_reason,
+            "executable": first.executable if first else None,
+            "reasoning_chars": first.reasoning_chars if first else None,
+            "encrypted_reasoning_blobs": first.encrypted_reasoning_blobs if first else None,
+            "reasoning_tokens": first.reasoning_tokens if first else None,
+            "latency_s": round(first.latency_s, 1) if first else None,
+            "finish_reason": first.finish_reason if first else None,
             "contract_error": first.contract_error,
         },
         "row_shape": case.row_shape,
@@ -1251,20 +1261,35 @@ def main(argv: list[str] | None = None) -> int:
         file=sys.stderr,
     )
     started = time.monotonic()
-    with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
-        finished = list(pool.map(lambda case: one_case(teacher, case, args.out, args), cases))
+    def guarded(case: Case) -> Case:
+        try:
+            return one_case(teacher, case, args.out, args)
+        except Exception as error:  # noqa: BLE001 - one bad case must not lose the other 2591
+            case.attempts.append(
+                Attempt(
+                    index=len(case.attempts) + 1,
+                    prompt_kind="harness",
+                    latency_s=0.0,
+                    contract_error=f"case failed: {type(error).__name__}: {error}",
+                )
+            )
+            return case
 
     manifest_path = args.out / "manifest.jsonl"
+    finished: list[Case] = []
+    # Written as each case lands, not at the end: a crash at case 2591 must not cost 2590 paid rows.
     with manifest_path.open("w") as handle:
-        for case in finished:
-            row = summarise(case, args.model)
-            handle.write(json.dumps(row) + "\n")
-            (args.out / case.case_id / "case.json").write_text(
-                json.dumps(
-                    {"case": asdict(case), "teacher_model": args.model}, indent=2, default=str
+        with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
+            for case in pool.map(guarded, cases):
+                finished.append(case)
+                handle.write(json.dumps(summarise(case, args.model)) + "\n")
+                handle.flush()
+                (args.out / case.case_id / "case.json").write_text(
+                    json.dumps(
+                        {"case": asdict(case), "teacher_model": args.model}, indent=2, default=str
+                    )
+                    + "\n"
                 )
-                + "\n"
-            )
 
     print(
         f"\n{'case':<24} {'tries':<6} {'best':<6} {'exec':<5} {'gate':<5} {'judge':<6} note"
