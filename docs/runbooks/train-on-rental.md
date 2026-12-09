@@ -1,0 +1,286 @@
+# Training on a rented 2×A16
+
+The whole run on a box that costs $0.942/h. Every command is in the order it has to run, and each
+one either proves something or is a prerequisite for the next. Nothing here is a suggestion: the
+two failure modes this document exists to prevent are (a) discovering an unusable environment after
+paying for an hour of it, and (b) training for twelve hours against a kernel that quietly produces
+orthogonal gradients.
+
+Read `docs/research/finetune-run-1.md` for what the last rental actually cost, and
+`docs/reviews/v2-dataset-and-plan-review.md` ("Hardware Sizing Addendum") for why 2×16 GB is the
+ceiling.
+
+## 0. What the second card buys
+
+| | 1×A16 | 2×A16 |
+|---|---|---|
+| Throughput | ~117 tok/s measured (run 1, 2048 ctx) | ~2× that, via DDP |
+| Context | 16384 safe, 24576 to probe | **identical** |
+| Weights per card | 4-bit 4B, ~2.5 GiB | **identical** |
+
+DDP gives each rank a full replica and a different batch. It splits neither the model nor the
+sequence, so `max_length` 16384 is the number whether one card is plugged in or two. A 64k run does
+not exist on this hardware: the checkpointed per-layer inputs alone are `65536 × 2560 × 2 × 32 =
+10.7 GiB`, before a single weight. Measured retention says nothing needs it anyway — the current
+corpus tops out at 5,364 tokens.
+
+## 1. Provision
+
+Vultr plan **`vcg-a16-12c-120g-32vram`**, $0.942/h, Ubuntu 24.04 — two A16 16 GB dies, 12 vCPU,
+120 GB RAM. From `docs/research/finetune-run-1.md`: L40S is not deployable under the account cap and
+A40/A100 are over it, so this is the shape the credits reach.
+
+```bash
+nvidia-smi -L            # expect two "NVIDIA A16", 16 GB each
+nvidia-smi --query-gpu=power.limit --format=csv
+```
+
+The rented die is capped at **62.5 W** (measured 59.9 W draw under full load in run 1). That cap,
+not the model, is why tok/s is what it is. Budget wall clock from the preflight measurement, not
+from a spec sheet.
+
+## 2. Install — pinned, and `fla` is the pin that matters
+
+```bash
+sudo apt-get update && sudo apt-get install -y git python3.12-venv build-essential
+git clone <your-fork> PartCraft && cd PartCraft
+
+python3.12 -m venv .venv-train
+. .venv-train/bin/activate
+pip install -U pip wheel
+
+# sm_86 is Ampere; any cu12x wheel covers it. Record what you actually got.
+pip install torch --index-url https://download.pytorch.org/whl/cu126
+pip install -e '.[train]'
+
+# fla 0.6.0 pins fla-core==0.6.0 and needs transformers>=5.6.2,<6. Install it last so the
+# resolver cannot hand you an older transformers that 0.6.0 refuses.
+pip install "transformers>=5.6.2,<6"
+pip install "flash-linear-attention==0.6.0"
+
+pip freeze > requirements-train.lock.txt   # the record of this box; commit the one that worked
+```
+
+**Never 0.5.2.** It is the release where `chunk_gated_delta_rule` returns bf16 gradients with a
+layer-0 cosine of about **−0.07** against the PyTorch reference on Ampere — non-deterministic
+between identical runs, and it raises nothing
+([fla-org/flash-linear-attention#1598](https://github.com/fla-org/flash-linear-attention/issues/1598)).
+The reporter confirmed 0.6.0 is fine on H200 and explicitly did **not** test anything after 0.5.2 on
+Ampere, which is why the gate below measures it rather than trusting the version number.
+
+```bash
+python -c "import importlib.metadata as m; print(m.version('flash-linear-attention'))"   # 0.6.0
+```
+
+## 3. Weights
+
+```bash
+huggingface-cli download Qwen/Qwen3.5-4B --local-dir models/Qwen3.5-4B
+```
+
+~8 GB. Point every later command at `models/Qwen3.5-4B` so nothing re-downloads mid-run, and so the
+tokenizer and chat template under test are the exact files that were measured.
+
+## 4. Preflight — the gate
+
+Cheap half first: card, sm_86, fla version, and both Gated Delta Net parity checks. About three
+minutes and no training.
+
+```bash
+python scripts/preflight_gpu.py \
+  --base models/Qwen3.5-4B \
+  --rows data/sft/corpus-vault.jsonl \
+  --skip-smoke \
+  --json results/preflight-parity.json
+```
+
+Then the full gate, 20 QLoRA steps at every candidate length, with the real optimizer:
+
+```bash
+python scripts/preflight_gpu.py \
+  --base models/Qwen3.5-4B \
+  --rows data/sft/corpus-vault.jsonl \
+  --json results/preflight.json
+```
+
+Under two ranks, the same gate measures what training will actually do to each card — two
+processes, two 4-bit models, two sets of activations, one NCCL pair:
+
+```bash
+torchrun --nproc_per_node=2 scripts/preflight_gpu.py \
+  --base models/Qwen3.5-4B \
+  --rows data/sft/corpus-vault.jsonl \
+  --lengths 16384,24576 \
+  --json results/preflight-ddp.json
+```
+
+**Exit codes.**
+
+| code | meaning | what to do |
+|---|---|---|
+| 0 | usable | continue |
+| 1 | unusable | stop; the JSON names the check that failed |
+| 2 | degraded — correct but slower | you asked for `--fla-fallback reference`; expect ~2.9× |
+
+If `fla grad parity` fails, the fallback is transformers' own `torch_chunk_gated_delta_rule`: the
+reference path, no code change, and about **2.9× slower** (0.74 s against 0.26 s per forward and
+backward in #1598). Take it deliberately:
+
+```bash
+pip uninstall -y flash-linear-attention        # transformers falls through automatically
+python scripts/preflight_gpu.py ... --fla-fallback reference   # exits 2, not 0
+```
+
+Re-check the projected hours it prints before starting: 2.9× on a metered box turns a $11 run into
+~$32.
+
+**What to read in `results/preflight.json`:**
+
+- `runs[].peak_gib` — the largest that fits is the `max_length` you own;
+- `runs[].tokens_per_second` — the only rate worth planning from;
+- `projections[]` — 2,500 rows × 2 epochs at that rate, for 1 and 2 cards.
+
+## 5. Dry run — free, and decides `max_length`
+
+CPU only. No device, no rental needed; run it again whenever the corpus changes.
+
+```bash
+python scripts/train_lora.py \
+  --rows data/sft/corpus-vault.jsonl \
+  --base models/Qwen3.5-4B \
+  --out /tmp/dry \
+  --dry-run --max-length 16384
+```
+
+Prints `rows`, `dropped`, `tokens`, `longest` and `retained_fraction` for each budget from 8192 to
+24576. A row longer than the budget is **dropped whole**, never truncated — truncation is what
+amputated the system prompt in run 1. Pick the smallest budget with `dropped` at or near zero.
+
+The corpus as it stands: 647 rows, median 1,856, p99 3,408, max 5,364 — 100% retained at 8192. The
+16384/24576 question is entirely about future DeepSeek-traced rows, so re-run this the moment the
+corpus is rebuilt.
+
+## 6. Train
+
+One card:
+
+```bash
+python scripts/train_lora.py \
+  --rows data/sft/corpus-vault.jsonl \
+  --base models/Qwen3.5-4B \
+  --out adapters/r32 \
+  --load-4bit --loss-chunk 256 \
+  --max-length 16384 \
+  --rank 32 --alpha 64 \
+  --epochs 2 --grad-accum 8
+```
+
+Two cards, same command under `torchrun`. Each rank takes its own card from `LOCAL_RANK`:
+
+```bash
+torchrun --nproc_per_node=2 scripts/train_lora.py \
+  --rows data/sft/corpus-vault.jsonl \
+  --base models/Qwen3.5-4B \
+  --out adapters/r32 \
+  --load-4bit --loss-chunk 256 \
+  --max-length 16384 \
+  --rank 32 --alpha 64 \
+  --epochs 2 --grad-accum 8
+```
+
+`--load-4bit` and `--loss-chunk` are not optional on 16 GB: the vocabulary is 248,320 tokens, so a
+full-length fp32 logits tensor at 4096 positions is ~12 GB on its own. Do **not** pass `--merged`
+to a `torchrun` invocation — both ranks would merge into the same directory.
+
+Watch the line `peak vram after step 1` in the first minute. If it is within ~1 GiB of the card,
+lower `--max-length` now rather than at hour four.
+
+## 7. Merge, on one card
+
+```bash
+python scripts/train_lora.py \
+  --rows data/sft/corpus-vault.jsonl \
+  --base models/Qwen3.5-4B \
+  --out adapters/r32 \
+  --merge-only \
+  --merged merged/qwen35-partcraft-bf16
+```
+
+It merges into `Qwen3_5ForConditionalGeneration`, not `AutoModelForCausalLM`, and refuses to write a
+checkpoint with no `visual.*` tensors — the failure mode being a merge that looks successful and
+produces text-only weights the stock mmproj cannot attach to. Expect a line ending
+`(N visual tensors kept)`.
+
+Merging into the bf16 base is required: merging into the NF4 weights folds dequantisation error into
+every adapted weight.
+
+## 8. Export Q8_0 GGUF
+
+```bash
+git clone https://github.com/ggml-org/llama.cpp && cd llama.cpp
+cmake -B build -DGGML_CUDA=ON && cmake --build build -j --target llama-quantize llama-server
+
+python convert_hf_to_gguf.py ../merged/qwen35-partcraft-bf16 \
+  --outfile ../out/partcraft-bf16.gguf --outtype f16
+./build/bin/llama-quantize ../out/partcraft-bf16.gguf ../out/partcraft-q8_0.gguf Q8_0
+```
+
+Then the stock projector, unchanged from base — the tuned model is not trained on images, so it must
+not get a tuned projector:
+
+```bash
+huggingface-cli download lmstudio-community/Qwen3.5-4B-GGUF \
+  --include "*mmproj*" --local-dir ../models/mmproj
+```
+
+## 9. Serve and check it loads
+
+```bash
+./build/bin/llama-server \
+  -m ../out/partcraft-q8_0.gguf \
+  --mmproj ../models/mmproj/*mmproj*.gguf \
+  -c 16384 -ngl 99 --jinja \
+  --host 0.0.0.0 --port 8080
+```
+
+`-c 16384` matches the `max_length` trained at. `--jinja` is what makes llama-server use the
+checkpoint's own chat template, which is the same one the mask was verified against. If the mmproj
+fails to load, the merge dropped `visual.*` — go back to step 7 rather than exporting again.
+
+## 10. Eval
+
+The eval drives the CadQuery loop, so it also needs the CAD toolchain, which `-e '.[train]'` already
+installed as base dependencies. Run the arm against the running server:
+
+```bash
+python scripts/run_arm.py \
+  --cases data/cases/eval.jsonl data/cases/v2_strat60.jsonl \
+  --name partcraft-q8_0-16384 \
+  --endpoint http://127.0.0.1:8080 \
+  --model partcraft \
+  --workers 2
+```
+
+`data/cases/v2_strat60.jsonl` holds 56 cases drawn stratified across the 14 bank categories (the
+rows carry `case_id` and `prompt` only); `data/cases/eval.jsonl` is the 48-case frozen bank. Run the
+base model as a separate arm over the same cases — the pair is the only comparison that means
+anything, and `scripts/compare_arms.py` is what prices it.
+
+## 11. Shut it down
+
+```bash
+# copy adapters, merged weights, GGUF, preflight JSON and results/ off the box first
+python -m partcraft.dump            # if you want the evidence bundle rebuilt
+```
+
+The A16 is $0.942/h whether or not a step is running.
+
+## Appendix: what to re-run when something changes
+
+| Change | Re-run |
+|---|---|
+| new corpus | step 5 (dry run) before anything paid |
+| `transformers` or `fla` upgrade | step 4, parity half only |
+| different card or provider | step 4 in full, with `--expect-sm` |
+| `max_length` increase | step 4 with a smoke run at that length |
+| merge or export change | steps 7–9, then one eval case to confirm the projector attaches |
