@@ -717,3 +717,34 @@ def test_a_truncated_reply_is_nudged_instead_of_ending_the_case(tmp_path, monkey
     assert nudges[0]["content"].startswith("<tool_response>")
     assert written["truncations"] == 1
     assert written["best_program"] == "result = 1"
+
+
+def test_a_refused_call_does_not_spend_a_build_slot(tmp_path, monkeypatch):
+    """Bad arguments never reach the kernel, so they must not eat the budget for real builds."""
+    import scripts.pretrial_teacher as harness
+
+    monkeypatch.setattr(
+        harness, "evaluate_program",
+        lambda attempt, program, case, case_dir, **kw: (
+            setattr(attempt, "executable", True),
+            setattr(attempt, "measurement", {"solid_count": 1}),
+            setattr(attempt, "gate", _gate(passes=True)),
+            setattr(attempt, "features", {}),
+            setattr(attempt, "montage_png", None),
+            attempt)[-1],
+    )
+    teacher = _ToolTeacher([
+        _reply(calls=[("edit", {"old": "", "new": ""})]),
+        _reply(calls=[("build", {"program": "result = 1"})]),
+        _reply(content="Bracket, 90 mm."),
+    ])
+    args = _args(agent=True, max_tool_calls=1, max_context_tokens=0, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None, carry_context=True)
+
+    harness.one_case(teacher=teacher, case=Case(case_id="c", prompt="p"),
+                     out_dir=tmp_path, args=args)
+
+    written = json.loads((tmp_path / "c" / "conversation.json").read_text())
+    assert written["best_program"] == "result = 1", written["messages"]
+    assert any(str(m.get("content")).startswith("refused") for m in written["messages"])

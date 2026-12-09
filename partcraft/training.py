@@ -106,7 +106,10 @@ def _template_messages(messages: Sequence[dict]) -> list[dict]:
                     try:
                         function["arguments"] = json.loads(arguments) if arguments else {}
                     except json.JSONDecodeError:
-                        function["arguments"] = {}
+                        # Never invent an empty mapping: that renders as a call that passed no
+                        # program at all, which is a different (and untrainable) action from the one
+                        # the model made. The raw text is preserved so the row stays honest.
+                        function["arguments"] = {"_unparsed": arguments}
                 call["function"] = function
                 fixed.append(call)
             copy["tool_calls"] = fixed
@@ -319,7 +322,7 @@ def build_example(
     messages: Sequence[dict],
     train_on: Sequence[int],
     *,
-    max_length: int = 4096,
+    max_length: int = 16384,
     case_id: str = "",
     enable_thinking: bool = False,
 ) -> Example | None:
@@ -355,7 +358,7 @@ def build_examples(
     tokenizer: Tokenizer,
     rows: Sequence[dict],
     *,
-    max_length: int = 4096,
+    max_length: int = 16384,
     enable_thinking: bool = False,
 ) -> tuple[list[Example], dict[str, int]]:
     """Every example the rows can give, plus what was dropped and why."""

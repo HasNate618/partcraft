@@ -780,6 +780,7 @@ def run_agent_case(
     # reached the tool call -- 20 of 50 in one run, each ending mid-word. Ending the case there
     # throws away the design work and records a failure the model never had the chance to make.
     truncations = 0
+    refusals = 0
 
     while calls_made < max_calls:
         try:
@@ -814,15 +815,22 @@ def run_agent_case(
             break
 
         for call in tool_calls(message):
-            calls_made += 1
             name = (call.get("function") or {}).get("name") or ""
             arguments = (call.get("function") or {}).get("arguments")
             call_id = str(call.get("id") or f"call-{calls_made}")
             try:
                 program, note = resolve(state, name, arguments)
             except ToolRefused as refusal:
+                # A refused call never reached the kernel, so it does not spend a build slot: three
+                # fumbled arguments would otherwise end a case with nothing attempted -- the
+                # zero-attempt failure through another door. It is bounded separately so a model
+                # that only refuses cannot loop.
+                refusals += 1
                 conversation.append(tool_turn(call_id, f"refused: {refusal}"))
+                if refusals > max_calls:
+                    break
                 continue
+            calls_made += 1
 
             attempt = Attempt(
                 index=len(case.attempts) + 1,
@@ -1168,7 +1176,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--judge-model", default=None, help="defaults to --model")
     parser.add_argument("--prompts", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--max-tokens", type=int, default=24000)
+    parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=12000,
+        help="per reply; the case budget below is several times this on purpose",
+    )
     parser.add_argument("--judge-max-tokens", type=int, default=8000)
     parser.add_argument(
         "--judge-effort", default=None, help="omitted by default: not every model accepts 'none'"
@@ -1218,7 +1231,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--max-context-tokens",
         type=int,
-        default=24576,
+        default=64000,
         help="stop repairing before a carried conversation overruns this; 0 disables the guard",
     )
     parser.add_argument("--api-key", default=None)
