@@ -23,7 +23,58 @@ import json
 import types
 from pathlib import Path
 
-from partcraft.training import build_examples, load_rows, packing_summary
+from partcraft.training import (
+    build_examples,
+    load_rows,
+    packing_summary,
+    retention_table,
+)
+
+# What --dry-run reports unless told otherwise: the two budgets the box can actually reach, and the
+# ones on either side of them, so retention is measured rather than assumed.
+DRY_RUN_LENGTHS = "8192,12288,16384,20480,24576"
+
+
+def load_tokenizer(base: str):
+    """The tokenizer for ``base``. A seam, so the dry run can be tested without the weights."""
+    from transformers import AutoTokenizer  # noqa: PLC0415 - only needed off the pure paths
+
+    return AutoTokenizer.from_pretrained(base, trust_remote_code=True)
+
+
+def merge_class(base: str):
+    """The base's own architecture class, so ``visual.*`` survives the merge.
+
+    ``AutoModelForCausalLM`` resolves to the text-only class for this checkpoint. Merging into it
+    drops every ``visual.*`` tensor: the language weights look right, the vision encoder silently
+    vanishes, and the loss only shows up later when llama-server refuses the stock mmproj against a
+    checkpoint that no longer has anything to attach to.
+    """
+    import importlib  # noqa: PLC0415 - only the merge path needs it
+
+    import transformers  # noqa: PLC0415
+    from transformers import AutoConfig  # noqa: PLC0415
+
+    config = AutoConfig.from_pretrained(base, trust_remote_code=True)
+    wanted = list(getattr(config, "architectures", None) or [])
+    if not wanted:
+        raise SystemExit(f"{base} declares no architectures; cannot choose a merge class")
+    for name in wanted:
+        found = getattr(transformers, name, None)
+        if found is not None:
+            return found
+    try:
+        module = importlib.import_module(f"transformers.models.{config.model_type}")
+    except ImportError:
+        module = None
+    for name in wanted:
+        found = getattr(module, name, None) if module is not None else None
+        if found is not None:
+            return found
+    raise SystemExit(
+        f"transformers exposes no class for {wanted}; merging through AutoModelForCausalLM would "
+        "strip visual.*, so the stock mmproj would have nothing to attach to"
+    )
 
 
 def _backbone_and_head(model):
@@ -58,6 +109,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--grad-accum", type=int, default=8)
     parser.add_argument("--max-length", type=int, default=4096)
+    parser.add_argument(
+        "--dry-run-lengths",
+        default=DRY_RUN_LENGTHS,
+        help="budgets --dry-run reports retention at, so a length is chosen from data",
+    )
     parser.add_argument("--warmup-ratio", type=float, default=0.03)
     parser.add_argument("--seed", type=int, default=20261205)
     parser.add_argument("--log-every", type=int, default=10)
@@ -110,7 +166,9 @@ def main(argv: list[str] | None = None) -> int:
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    examples, dropped = build_examples(tokenizer, rows, max_length=arguments.max_length)
+    examples, dropped = build_examples(
+        tokenizer, rows, max_length=arguments.max_length, enable_thinking=True
+    )
     summary = packing_summary(examples, batch_size=arguments.batch_size)
     print("examples:", summary, "dropped:", dropped)
 
@@ -257,31 +315,55 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.merged is not None:
         from peft import PeftModel
 
+        base_class = merge_class(arguments.base)
         merged = PeftModel.from_pretrained(
-            AutoModelForCausalLM.from_pretrained(
-                arguments.base, torch_dtype=torch.bfloat16, device_map=placement
+            base_class.from_pretrained(
+                arguments.base,
+                dtype=torch.bfloat16,
+                device_map=placement,
+                trust_remote_code=True,
             ),
             str(arguments.out),
         ).merge_and_unload()
+        # The point of merging into the multimodal class is this count. A zero here means the merge
+        # quietly produced a text-only checkpoint, which is the failure this line exists to catch.
+        visual = [name for name, _ in merged.named_parameters() if "visual." in name]
+        if not visual:
+            raise SystemExit(
+                f"the merged checkpoint carries no visual.* tensors ({base_class.__name__}); the "
+                "stock mmproj would not attach"
+            )
         arguments.merged.mkdir(parents=True, exist_ok=True)
         merged.save_pretrained(arguments.merged, safe_serialization=True)
         tokenizer.save_pretrained(arguments.merged)
-        print(f"merged bf16 weights written to {arguments.merged}")
+        print(
+            f"merged bf16 weights written to {arguments.merged} "
+            f"({len(visual)} visual tensors kept)"
+        )
     return 0
 
 
 def dry_run(arguments, rows: list[dict]) -> int:
-    """Report the cost of the run without a device: token counts, targets, and what it drops."""
-    from transformers import AutoTokenizer  # noqa: PLC0415 - only needed for a dry run
+    """Report what each candidate ``max_length`` costs, from a machine with no device.
 
-    tokenizer = AutoTokenizer.from_pretrained(arguments.base, trust_remote_code=True)
-    examples, dropped = build_examples(tokenizer, rows, max_length=arguments.max_length)
+    The length is the one decision a CPU can still make well. A row longer than the budget is
+    dropped whole rather than truncated, so the cost of a budget is how many rows it loses -- and
+    that is measured against this corpus, not inferred from a percentile of another one.
+    """
+    tokenizer = load_tokenizer(arguments.base)
+    budgets = [int(part) for part in arguments.dry_run_lengths.split(",") if part.strip()]
+    examples, dropped = build_examples(
+        tokenizer, rows, max_length=arguments.max_length, enable_thinking=True
+    )
     summary = packing_summary(examples, batch_size=arguments.batch_size)
     steps = summary["optimizer_steps_per_epoch"] * arguments.epochs / arguments.grad_accum
     print(
         json.dumps(
             {
                 "rows": len(rows),
+                "max_length": arguments.max_length,
+                "enable_thinking": True,
+                "retention": retention_table(tokenizer, rows, budgets, enable_thinking=True),
                 "dropped": dropped,
                 **summary,
                 "optimizer_steps": int(round(steps)),
