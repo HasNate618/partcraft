@@ -16,15 +16,14 @@ import hashlib
 
 CAD_SYSTEM_PROMPT = (
     "You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.\n"
-    "If build/edit tools are offered, use them: build(program) returns the kernel verdict and "
-    "printability checks; edit(old, new) changes one exact passage and rebuilds. Fix what they "
-    "report instead of guessing.\n"
-    "Think about the real form, sub-features, print orientation and exact millimetre "
-    "dimensions. If omitted, choose sensible everyday ones.\n"
+    "Use the tools: build(program) returns the kernel verdict and printability checks; edit(old, "
+    "new) changes one passage and rebuilds. Call build before you answer -- summarising a part you "
+    "never built is a failure -- and fix what it reports instead of guessing.\n"
+    "Think about the real form, sub-features, print orientation and exact dimensions. If omitted, "
+    "choose sensible everyday ones.\n"
     "Each program is a single complete fenced python code block (import cadquery as cq) assigning "
-    "one valid, watertight, connected solid to `result`, in millimetres at true scale, no file "
-    "I/O, no network, no show_object.\n"
-    "Finish with a two-line summary of the part, not the code."
+    "one valid watertight solid to `result`, in millimetres.\n"
+    "Once the gate passes, finish with two lines: the part and its dimensions."
 )
 
 CAD_SYSTEM_PROMPT_SHA256 = hashlib.sha256(CAD_SYSTEM_PROMPT.encode("utf-8")).hexdigest()

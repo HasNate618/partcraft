@@ -882,11 +882,10 @@ def run_agent_case(
                 "index": attempt.index,
                 "executable": attempt.executable,
                 "passes": attempt.passes_gate,
-                "checks": {
-                    key: value
-                    for key, value in (attempt.gate or {}).items()
-                    if key != "passes" and not isinstance(value, (list, dict))
-                },
+                # The verdicts live under the gate's own "checks" key; flattening them is the
+                # whole point, and the first version of this filtered them out and recorded {}.
+                "checks": dict((attempt.gate or {}).get("checks") or {}),
+                "unmeasured": list((attempt.gate or {}).get("unmeasured") or []),
             }
             for attempt in case.attempts
         ],
