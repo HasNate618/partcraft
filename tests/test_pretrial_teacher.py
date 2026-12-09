@@ -665,6 +665,40 @@ def test_a_regressed_repair_still_records_the_program_the_gate_accepted(tmp_path
     assert written["best_attempt_index"] == 1
 
 
+def test_a_case_where_every_attempt_failed_carries_no_program(tmp_path, monkeypatch):
+    """The best of four failures is still a failure, so the row must not claim a program.
+
+    Recording it made every case look gated: a corpus triaged on `best_program` read any produced
+    program as a pass, which inflated the yield and hid a class of cases with nothing to train on.
+    """
+    import scripts.pretrial_teacher as harness
+
+    def evaluate(attempt, program, case, case_dir, **kw):
+        attempt.executable = True
+        attempt.measurement = {"solid_count": 1}
+        attempt.gate = _gate(passes=False)
+        attempt.features = {"score": 1}
+        attempt.montage_png = None
+        return attempt
+
+    monkeypatch.setattr(harness, "evaluate_program", evaluate)
+    teacher = _ToolTeacher([
+        _reply(calls=[("build", {"program": "A = 1"})]),
+        _reply(content="done"),
+    ])
+    args = _args(agent=True, max_tool_calls=2, max_context_tokens=0, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None, carry_context=True)
+
+    harness.one_case(teacher=teacher, case=Case(case_id="c", prompt="p"),
+                     out_dir=tmp_path, args=args)
+
+    written = json.loads((tmp_path / "c" / "conversation.json").read_text())
+    assert written["best_program"] is None, written["best_program"]
+    assert written["train_on"] == [], written["train_on"]
+    assert written["gate_summary"][0]["passes"] is False
+
+
 def test_a_message_with_one_failed_call_is_not_trained_at_all():
     """A turn is the smallest mask there is: a passing call cannot rescue a failing sibling."""
     from scripts.pretrial_teacher import trained_turns

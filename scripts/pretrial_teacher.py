@@ -946,7 +946,13 @@ def run_agent_case(
         # round that made the part worse is not the program anyone accepted.
         "final_program": state.program,
         "best_attempt_index": case.best.index if case.attempts else None,
-        "best_program": case.best.program if case.attempts else None,
+        # `case.best` is the highest-scoring attempt, and on a case where every attempt failed that
+        # is still a failure. Recording it as a program made every case look gated, which inflated
+        # pass rates by reading any program as a pass. The program is carried only when the attempt
+        # actually cleared the gate; `gate_summary` still records what each attempt did.
+        "best_program": (
+            case.best.program if case.attempts and case.best.passes_gate else None
+        ),
         # Why each attempt failed, so a corpus can be triaged without re-running it. Without this
         # a 22% failure rate is a number; with it, it is a list of things to fix.
         "truncations": truncations,
