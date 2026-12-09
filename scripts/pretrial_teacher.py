@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -194,12 +195,36 @@ class Case:
         return len(self.attempts) > 1 and self.best is not self.attempts[-1]
 
 
-def post_json(base_url: str, payload: dict, *, timeout_s: int, api_key: str | None) -> dict:
+_RATE_LOCK = threading.Lock()
+_RATE_NEXT = [0.0]
+
+
+def _wait_for_rate_slot(rpm: float) -> None:
+    """Keep the whole process under a requests-per-minute ceiling.
+
+    A free tier is cheap in money and expensive in time, and its limits are per minute and per
+    concurrency, not per token. Sleeping here is the difference between a 4-hour free run and an
+    account throttled into failures that look like model defects.
+    """
+    if rpm <= 0:
+        return
+    interval = 60.0 / rpm
+    with _RATE_LOCK:
+        now = time.monotonic()
+        wait = _RATE_NEXT[0] - now
+        _RATE_NEXT[0] = max(now, _RATE_NEXT[0]) + interval
+    if wait > 0:
+        time.sleep(wait)
+
+
+def post_json(base_url: str, payload: dict, *, timeout_s: int, api_key: str | None,
+              rpm: float = 0) -> dict:
     import httpx
 
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
+    _wait_for_rate_slot(rpm)
     url = f"{base_url.rstrip('/')}/chat/completions"
     response = httpx.post(url, json=payload, headers=headers, timeout=timeout_s)
     response.raise_for_status()
@@ -224,6 +249,7 @@ class Teacher:
         reasoning_effort: str | None,
         timeout_s: int,
         api_key: str | None,
+        rpm: float = 0,
     ) -> None:
         self.base_url = base_url
         self.model = model
@@ -233,6 +259,7 @@ class Teacher:
         self.reasoning_effort = reasoning_effort
         self.timeout_s = timeout_s
         self.api_key = api_key
+        self.rpm = float(rpm or 0)
 
     def child(self, model: str, *, max_tokens: int) -> Teacher:
         return Teacher(
@@ -270,7 +297,11 @@ class Teacher:
                 payload[key] = value
         started = time.monotonic()
         reply = post_json(
-            self.base_url, payload, timeout_s=self.timeout_s, api_key=self.api_key
+            self.base_url,
+            payload,
+            timeout_s=self.timeout_s,
+            api_key=self.api_key,
+            rpm=self.rpm,
         )
         return reply, time.monotonic() - started
 
@@ -1232,6 +1263,12 @@ def main(argv: list[str] | None = None) -> int:
         default=2,
         help="how many times a reply cut off at max_tokens is nudged rather than ending the case",
     )
+    parser.add_argument(
+        "--rpm",
+        type=float,
+        default=0,
+        help="requests per minute across the whole process; free tiers limit this, not tokens",
+    )
     parser.add_argument("--concurrency", type=int, default=1)
     parser.add_argument("--no-repair", action="store_true")
     parser.add_argument(
@@ -1273,6 +1310,7 @@ def main(argv: list[str] | None = None) -> int:
     teacher = Teacher(
         args.base_url,
         args.model,
+        rpm=args.rpm,
         max_tokens=args.max_tokens,
         temperature=args.temperature,
         top_p=args.top_p,
