@@ -757,6 +757,7 @@ def run_agent_case(
     )
     budget = int(getattr(args, "max_context_tokens", 0) or 0)
     max_calls = int(getattr(args, "max_tool_calls", 4) or 4)
+    max_truncations = int(getattr(args, "max_truncations", 2) or 0)
 
     state = ProgramState()
     # Which conversation turn carried which attempt, so loss can be decided by what the build did
@@ -768,6 +769,10 @@ def run_agent_case(
     ]
     capped = False
     calls_made = 0
+    # A truncated reply is not a finished one. The model spent its whole budget reasoning and never
+    # reached the tool call -- 20 of 50 in one run, each ending mid-word. Ending the case there
+    # throws away the design work and records a failure the model never had the chance to make.
+    truncations = 0
 
     while calls_made < max_calls:
         try:
@@ -782,9 +787,18 @@ def run_agent_case(
                 )
             )
             break
-        message = (reply.get("choices") or [{}])[0].get("message") or {}
+        choice = (reply.get("choices") or [{}])[0] or {}
+        message = choice.get("message") or {}
         conversation.append(assistant_turn(message))
         reply_turn = len(conversation) - 1
+        truncated = choice.get("finish_reason") == "length"
+        if truncated and truncations < max_truncations:
+            truncations += 1
+            conversation.append(nudge_turn(
+                "You ran out of output space before calling a tool. Do not restart: call build now "
+                "with the program you have already designed."
+            ))
+            continue
         if finished(message):
             break
 
@@ -877,6 +891,7 @@ def run_agent_case(
         "best_program": case.best.program if case.attempts else None,
         # Why each attempt failed, so a corpus can be triaged without re-running it. Without this
         # a 22% failure rate is a number; with it, it is a list of things to fix.
+        "truncations": truncations,
         "gate_summary": [
             {
                 "index": attempt.index,
@@ -892,6 +907,18 @@ def run_agent_case(
     }
     (case_dir / "conversation.json").write_text(json.dumps(record, indent=2) + "\n")
     return case
+
+
+def nudge_turn(text: str) -> dict:
+    """A harness prompt that does not read as a new user request.
+
+    Wrapped in <tool_response> for the same reason the render turn was: Qwen3.5 decides whether to
+    keep prior reasoning by whether the last user turn starts with <tool_response>. A bare user turn
+    here would silently drop every  thinking block before it -- the trace this corpus exists to
+    keep.
+    """
+    return {"role": "user", "content": f"<tool_response>\n{text}\n</tool_response>",
+            "prompt_kind": "nudge"}
 
 
 def carried_turns(
@@ -1152,6 +1179,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--max-visual-repairs", type=int, default=1)
     parser.add_argument("--timeout-s", type=int, default=1200)
+    parser.add_argument(
+        "--max-truncations",
+        type=int,
+        default=2,
+        help="how many times a reply cut off at max_tokens is nudged rather than ending the case",
+    )
     parser.add_argument("--concurrency", type=int, default=1)
     parser.add_argument("--no-repair", action="store_true")
     parser.add_argument(

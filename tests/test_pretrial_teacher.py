@@ -680,3 +680,40 @@ def test_a_message_with_one_failed_call_is_not_trained_at_all():
     ]
 
     assert trained_turns(conversation, [(failed, 2), (passed, 2)]) == []
+
+
+def test_a_truncated_reply_is_nudged_instead_of_ending_the_case(tmp_path, monkeypatch):
+    """A reply cut off at max_tokens is not finished; the design work should not be thrown away."""
+    import scripts.pretrial_teacher as harness
+
+    monkeypatch.setattr(
+        harness, "evaluate_program",
+        lambda attempt, program, case, case_dir, **kw: (
+            setattr(attempt, "executable", True),
+            setattr(attempt, "measurement", {"solid_count": 1}),
+            setattr(attempt, "gate", _gate(passes=True)),
+            setattr(attempt, "features", {}),
+            setattr(attempt, "montage_png", None),
+            attempt)[-1],
+    )
+    truncated = _reply(calls=[])
+    truncated["choices"][0]["finish_reason"] = "length"
+    truncated["choices"][0]["message"]["content"] = ""
+    teacher = _ToolTeacher([
+        truncated,
+        _reply(calls=[("build", {"program": "result = 1"})]),
+        _reply(content="Bracket, 90 mm wide."),
+    ])
+    args = _args(agent=True, max_tool_calls=4, max_context_tokens=0, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None, carry_context=True, max_truncations=2)
+
+    harness.one_case(teacher=teacher, case=Case(case_id="c", prompt="p"),
+                     out_dir=tmp_path, args=args)
+
+    written = json.loads((tmp_path / "c" / "conversation.json").read_text())
+    nudges = [m for m in written["messages"] if m.get("prompt_kind") == "nudge"]
+    assert len(nudges) == 1, written["messages"]
+    assert nudges[0]["content"].startswith("<tool_response>")
+    assert written["truncations"] == 1
+    assert written["best_program"] == "result = 1"
