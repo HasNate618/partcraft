@@ -865,6 +865,21 @@ def run_agent_case(
         "final_program": state.program,
         "best_attempt_index": case.best.index if case.attempts else None,
         "best_program": case.best.program if case.attempts else None,
+        # Why each attempt failed, so a corpus can be triaged without re-running it. Without this
+        # a 22% failure rate is a number; with it, it is a list of things to fix.
+        "gate_summary": [
+            {
+                "index": attempt.index,
+                "executable": attempt.executable,
+                "passes": attempt.passes_gate,
+                "checks": {
+                    key: value
+                    for key, value in (attempt.gate or {}).items()
+                    if key != "passes" and not isinstance(value, (list, dict))
+                },
+            }
+            for attempt in case.attempts
+        ],
     }
     (case_dir / "conversation.json").write_text(json.dumps(record, indent=2) + "\n")
     return case
