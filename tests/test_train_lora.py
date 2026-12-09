@@ -1,0 +1,170 @@
+"""The two things that were silently wrong in the training script, and the merge class.
+
+None of this needs a device. The thinking flag is a round trip through a template, the dry run is
+token counting, and the merge class is a name resolved from a config -- so all three can be proven
+on a laptop before anyone rents a card.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from types import SimpleNamespace
+
+import pytest
+import transformers
+
+import scripts.train_lora as train_lora
+
+
+class RecordingTokenizer:
+    """Renders like the real template, and remembers whether thinking was asked for."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    def apply_chat_template(
+        self, messages, *, tokenize=False, add_generation_prompt=False, **kwargs
+    ) -> str:
+        self.calls.append(dict(kwargs))
+        return "".join(f"<|{message['role']}|>{message['content']}" for message in messages)
+
+    def encode(self, text, *, add_special_tokens=True):
+        return [ord(character) for character in text]
+
+    def save_pretrained(self, path) -> None:
+        return None
+
+
+def rows() -> list[dict]:
+    return [
+        {
+            "case_id": "a",
+            "messages": [
+                {"role": "system", "content": "s"},
+                {"role": "user", "content": "u"},
+                {"role": "assistant", "content": "answer " * 40},
+            ],
+            "train_on": [2],
+        },
+        {
+            "case_id": "b",
+            "messages": [
+                {"role": "system", "content": "s"},
+                {"role": "user", "content": "u"},
+                {"role": "assistant", "content": "answer " * 4000},
+            ],
+            "train_on": [2],
+        },
+    ]
+
+
+def dry_run(monkeypatch, capsys, *, max_length: int, budgets: str):
+    tokenizer = RecordingTokenizer()
+    monkeypatch.setattr(train_lora, "load_tokenizer", lambda base: tokenizer)
+    arguments = argparse.Namespace(
+        rows="unused",
+        base="unused",
+        out="unused",
+        merged=None,
+        max_length=max_length,
+        dry_run_lengths=budgets,
+        batch_size=1,
+        epochs=2.0,
+        grad_accum=8,
+    )
+    assert train_lora.dry_run(arguments, rows()) == 0
+    return json.loads(capsys.readouterr().out), tokenizer
+
+
+def test_the_dry_run_reports_retention_at_every_budget_it_was_given(monkeypatch, capsys):
+    report, _ = dry_run(monkeypatch, capsys, max_length=8192, budgets="1024,4096,8192")
+
+    assert [entry["max_length"] for entry in report["retention"]] == [1024, 4096, 8192]
+    for entry in report["retention"]:
+        assert {"rows", "dropped", "tokens", "longest", "retained_fraction"} <= set(entry)
+
+
+def test_the_default_budgets_span_the_range_the_box_has_to_choose_between():
+    budgets = [int(part) for part in train_lora.DRY_RUN_LENGTHS.split(",")]
+    assert min(budgets) == 8192
+    assert max(budgets) == 24576
+    assert budgets == sorted(budgets)
+
+
+def test_the_dry_run_drops_a_row_too_long_for_the_budget_and_says_so(monkeypatch, capsys):
+    report, _ = dry_run(monkeypatch, capsys, max_length=40000, budgets="1024,40000")
+
+    tight, loose = report["retention"]
+    assert tight["dropped"] == 1
+    assert tight["retained_fraction"] == 0.5
+    assert loose["dropped"] == 0
+    assert loose["retained_fraction"] == 1.0
+
+
+def test_the_dry_run_asks_the_template_for_thinking(monkeypatch, capsys):
+    """Rendering with thinking off is invisible in the loss; it only shows as a worse model."""
+    _report, tokenizer = dry_run(monkeypatch, capsys, max_length=8192, budgets="8192")
+
+    assert tokenizer.calls, "the template was never rendered"
+    assert all(call.get("enable_thinking") is True for call in tokenizer.calls)
+    assert all("tools" in call for call in tokenizer.calls)
+
+
+def test_the_dry_run_prints_what_the_rental_has_to_be_sized_from(monkeypatch, capsys):
+    report, _ = dry_run(monkeypatch, capsys, max_length=40000, budgets="8192")
+
+    assert report["enable_thinking"] is True
+    assert report["rows"] == 2
+    assert report["examples"] == 2
+    assert report["longest"] > 0
+    # Two short rows over two epochs do not fill one accumulation window; zero is the honest answer.
+    assert report["optimizer_steps"] == 0
+
+
+# --- the merge class ---------------------------------------------------------------
+
+
+def test_the_merge_uses_the_class_the_checkpoint_declares(monkeypatch):
+    """Merging into AutoModelForCausalLM drops visual.*; the declared class keeps it."""
+    config = SimpleNamespace(architectures=["LlamaForCausalLM"], model_type="llama")
+    monkeypatch.setattr(
+        transformers, "AutoConfig", SimpleNamespace(from_pretrained=lambda *a, **k: config)
+    )
+
+    assert train_lora.merge_class("any/thing") is transformers.LlamaForCausalLM
+
+
+def test_an_unknown_architecture_stops_instead_of_falling_back_to_a_text_only_class(monkeypatch):
+    config = SimpleNamespace(
+        architectures=["NothingForConditionalGeneration"], model_type="no_such_model"
+    )
+    monkeypatch.setattr(
+        transformers, "AutoConfig", SimpleNamespace(from_pretrained=lambda *a, **k: config)
+    )
+
+    with pytest.raises(SystemExit, match="visual"):
+        train_lora.merge_class("any/thing")
+
+
+def test_a_checkpoint_that_declares_no_architecture_is_refused(monkeypatch):
+    config = SimpleNamespace(architectures=None, model_type="qwen3_5")
+    monkeypatch.setattr(
+        transformers, "AutoConfig", SimpleNamespace(from_pretrained=lambda *a, **k: config)
+    )
+
+    with pytest.raises(SystemExit, match="architectures"):
+        train_lora.merge_class("any/thing")
+
+
+def test_the_shipped_base_resolves_to_the_multimodal_class(monkeypatch):
+    """The one name check that would fail loudly if transformers renamed it."""
+    config = SimpleNamespace(
+        architectures=["Qwen3_5ForConditionalGeneration"], model_type="qwen3_5"
+    )
+    monkeypatch.setattr(
+        transformers, "AutoConfig", SimpleNamespace(from_pretrained=lambda *a, **k: config)
+    )
+
+    found = train_lora.merge_class("Qwen/Qwen3.5-4B")
+    assert found.__name__ == "Qwen3_5ForConditionalGeneration"
