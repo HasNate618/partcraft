@@ -748,3 +748,31 @@ def test_a_refused_call_does_not_spend_a_build_slot(tmp_path, monkeypatch):
     written = json.loads((tmp_path / "c" / "conversation.json").read_text())
     assert written["best_program"] == "result = 1", written["messages"]
     assert any(str(m.get("content")).startswith("refused") for m in written["messages"])
+
+
+def test_a_cut_off_tool_call_is_dropped_rather_than_half_executed(tmp_path, monkeypatch):
+    """Half a program is not a program, and a dangling tool_call is not a renderable transcript."""
+    import scripts.pretrial_teacher as harness
+
+    called: list[str] = []
+    monkeypatch.setattr(
+        harness, "evaluate_program",
+        lambda attempt, program, case, case_dir, **kw: called.append(program) or attempt,
+    )
+    cut = _reply(calls=[("build", {"program": "import cadquery as cq\nresult = cq.Workplane"})])
+    cut["choices"][0]["finish_reason"] = "length"
+    cut["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] = '{"program": "resu'
+    teacher = _ToolTeacher([cut, _reply(content="Could not build, out of space.")])
+    args = _args(agent=True, max_tool_calls=2, max_context_tokens=0, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None, carry_context=True)
+
+    harness.one_case(teacher=teacher, case=Case(case_id="c", prompt="p"),
+                     out_dir=tmp_path, args=args)
+
+    written = json.loads((tmp_path / "c" / "conversation.json").read_text())
+    assert called == [], "a truncated program must not be executed"
+    assert not any(m.get("tool_calls") for m in written["messages"]), written["messages"]
+    assert written["truncations"] == 1
+    # The truncated turn never became a trained target: it produced no gated build.
+    assert written["train_on"] == []

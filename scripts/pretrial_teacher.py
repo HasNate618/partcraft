@@ -804,6 +804,14 @@ def run_agent_case(
         truncated = choice.get("finish_reason") == "length" or (
             not message.get("tool_calls") and not str(message.get("content") or "").strip()
         )
+        if truncated and tool_calls(message) and not all_calls_parse(message):
+            # A cut-off call can carry half a program. Keeping it leaves an assistant turn whose
+            # tool_calls no tool message answers -- a transcript the chat template refuses -- and
+            # executing the half it carries grades a program the model never finished.
+            # The call is dropped and the turn kept as prose, so the nudge has somewhere to go.
+            message = dict(message)
+            message["tool_calls"] = []
+            conversation[reply_turn] = assistant_turn(message)
         if truncated and truncations < max_truncations:
             truncations += 1
             conversation.append(nudge_turn(
@@ -926,6 +934,18 @@ def run_agent_case(
     }
     (case_dir / "conversation.json").write_text(json.dumps(record, indent=2) + "\n")
     return case
+
+
+def all_calls_parse(message: dict) -> bool:
+    """True when every tool call in the reply carries complete JSON arguments."""
+    for call in tool_calls(message):
+        arguments = (call.get("function") or {}).get("arguments")
+        if isinstance(arguments, str) and arguments.strip():
+            try:
+                json.loads(arguments)
+            except json.JSONDecodeError:
+                return False
+    return True
 
 
 def nudge_turn(text: str) -> dict:
