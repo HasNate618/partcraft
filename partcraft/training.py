@@ -23,6 +23,10 @@ from partcraft.agent_loop import TOOL_SPECS
 
 IGNORE_INDEX = -100
 
+# ``retention_table`` tokenises without a budget so a row's length is measured, not clamped. A cap
+# this large is not a context: it is the absence of one.
+NO_CAP = 1_000_000_000
+
 
 class Tokenizer(Protocol):
     """The slice of a Hugging Face tokenizer this module needs."""
@@ -378,6 +382,53 @@ def build_examples(
             continue
         examples.append(example)
     return examples, dropped
+
+
+def retention_table(
+    tokenizer: Tokenizer,
+    rows: Sequence[dict],
+    lengths: Sequence[int],
+    *,
+    enable_thinking: bool = True,
+) -> list[dict]:
+    """How many rows survive each candidate ``max_length``, from one tokenisation pass.
+
+    A row longer than the budget is dropped whole, never truncated -- truncation is what amputated
+    the system prompt in run 1. So the only question a length budget raises is what it costs, and
+    that is measured against the corpus in hand rather than guessed from a percentile of a
+    different corpus. Rows are tokenised without a cap and then bucketed, so adding lengths does
+    not add passes.
+    """
+    budgets = sorted({*lengths})
+    kept: list[int] = []
+    for row in rows:
+        example = build_example(
+            tokenizer,
+            row["messages"],
+            row["train_on"],
+            max_length=NO_CAP,
+            case_id=str(row.get("case_id", "")),
+            enable_thinking=enable_thinking,
+        )
+        if example is not None:
+            kept.append(example.tokens)
+    kept.sort()
+    total = len(rows)
+    table = []
+    for budget in budgets:
+        survived = [tokens for tokens in kept if tokens <= budget]
+        table.append(
+            {
+                "max_length": budget,
+                "rows": total,
+                "kept": len(survived),
+                "dropped": total - len(survived),
+                "tokens": sum(survived),
+                "longest": max(survived, default=0),
+                "retained_fraction": round(len(survived) / total, 4) if total else 0.0,
+            }
+        )
+    return table
 
 
 def packing_summary(examples: Sequence[Example], *, batch_size: int) -> dict:
