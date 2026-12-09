@@ -339,3 +339,51 @@ def test_twenty_qlora_steps_fit_at_the_safe_length():
 def test_the_mask_used_by_the_smoke_run_is_the_trained_one():
     """Padding must never carry loss, or the smoke run measures a loss training never pays."""
     assert IGNORE_INDEX == -100
+
+
+# --- the retry that turns a failed length into a measured ceiling --------------------
+
+
+def test_the_plain_run_is_the_control_and_is_never_retried_away():
+    """Offload is slower; it only earns its place when the sequence did not fit at all."""
+    assert preflight.needs_offload_retry({"status": "ok"}, offload=False, retry=True) is False
+
+
+def test_an_out_of_memory_length_is_retried_with_offload():
+    assert preflight.needs_offload_retry({"status": "oom"}, offload=False, retry=True) is True
+
+
+def test_a_run_that_already_used_offload_is_not_retried_again():
+    assert preflight.needs_offload_retry({"status": "oom"}, offload=True, retry=True) is False
+
+
+def test_the_retry_can_be_switched_off_for_a_clean_control_sweep():
+    assert preflight.needs_offload_retry({"status": "oom"}, offload=False, retry=False) is False
+
+
+def test_an_offloaded_run_reports_what_it_moved():
+    """A smoke row that claims offload but reports zero moved means the hooks never fired."""
+    run = {"max_length": 65536, "status": "ok", "offload": True, "offloaded_gib": 10.7,
+           "tokens_per_second": 40.0, "peak_gib": 8.3}
+    text = preflight.render_table([check("sm", "ok")], [run], {})
+    assert "offload" in text
+    assert "65536" in text
+
+
+@pytest.mark.gpu
+@requires_gpu
+def test_sixty_four_k_fits_once_the_activations_live_on_the_host():
+    """The claim the offload exists for, measured on the card instead of argued on paper."""
+    result = preflight.smoke_run(
+        base="Qwen/Qwen3.5-4B",
+        rows_path=Path("data/sft/corpus-vault.jsonl"),
+        max_length=65536,
+        steps=2,
+        loss_chunk=256,
+        rank=0,
+        device_index=0,
+        offload=True,
+    )
+    assert result["status"] == "ok", result.get("note")
+    assert result["offloaded_gib"] > 1.0, "the hooks moved nothing, so this number proves nothing"
+    assert result["peak_gib"] < 16.0

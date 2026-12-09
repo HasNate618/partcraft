@@ -128,6 +128,17 @@ def parse_sm(text: str) -> tuple[int, int] | None:
     return (int(major), int(minor or 0))
 
 
+def needs_offload_retry(
+    run: dict[str, Any], *, offload: bool, retry: bool
+) -> bool:
+    """Whether a length that just failed is worth trying again with the activations on the host.
+
+    The first run is the control: if the sequence fits without offload, offload off is faster and
+    the run stays as it is. Only an out-of-memory run has a reason to pay PCIe.
+    """
+    return retry and not offload and run.get("status") == "oom"
+
+
 def projected_hours(tokens: int, tokens_per_second: float) -> float | None:
     """Rented hours to push ``tokens`` at a measured rate, or ``None`` without a rate."""
     if tokens <= 0 or tokens_per_second <= 0:
@@ -213,9 +224,10 @@ def render_table(checks: list[dict[str, str]], runs: list[dict[str, Any]], repor
         for run in runs:
             peak = f"{run['peak_gib']:.2f}" if run.get("peak_gib") is not None else "-"
             rate = f"{run['tokens_per_second']:.1f}" if run.get("tokens_per_second") else "-"
+            mark = "offload" if run.get("offload") else ""
+            note = " ".join(part for part in (mark, run.get("note") or "") if part)
             lines.append(
-                f"{run['max_length']:>8}  {run['status'].upper():6}  {peak:>9}  {rate:>8}  "
-                f"{run.get('note') or ''}"
+                f"{run['max_length']:>8}  {run['status'].upper():6}  {peak:>9}  {rate:>8}  {note}"
             )
 
     projections = report.get("projections") or []
@@ -579,6 +591,8 @@ def smoke_run(
     loss_chunk: int,
     rank: int,
     device_index: int,
+    offload: bool = False,
+    offload_min_mb: int = 8,
 ) -> dict[str, Any]:
     """A real 20-step QLoRA update at ``max_length``, shaped like training.
 
@@ -594,6 +608,7 @@ def smoke_run(
     )
 
     from partcraft.loss import chunked_lm_loss  # noqa: PLC0415
+    from partcraft.offload import offload_activations  # noqa: PLC0415
     from partcraft.training import build_examples  # noqa: PLC0415
 
     device = f"cuda:{device_index}"
@@ -657,7 +672,12 @@ def smoke_run(
     try:
         for _step in range(steps):
             step_started = time.perf_counter()
-            hidden = backbone(input_ids=batch["input_ids"], use_cache=False).last_hidden_state
+            with offload_activations(
+                enabled=offload, min_bytes=offload_min_mb * 1024**2
+            ) as moved:
+                hidden = backbone(
+                    input_ids=batch["input_ids"], use_cache=False
+                ).last_hidden_state
             loss = chunked_lm_loss(hidden, head, batch["labels"], chunk=loss_chunk)
             loss.backward()
             optimizer.step()
@@ -672,8 +692,10 @@ def smoke_run(
         return {
             "max_length": max_length,
             "status": "oom",
+            "offload": offload,
             "peak_gib": round(peak, 2),
-            "note": "out of memory; this budget does not fit",
+            "note": "out of memory; this budget does not fit"
+            + (" even with offload" if offload else ""),
         }
     elapsed = time.perf_counter() - started
     peak = torch.cuda.max_memory_allocated(device_index) / 1024**3
@@ -685,6 +707,8 @@ def smoke_run(
         "max_length": max_length,
         "status": "ok",
         "rank": rank,
+        "offload": offload,
+        "offloaded_gib": moved.gib if offload else 0.0,
         "steps": steps,
         "peak_gib": round(peak, 2),
         "reserved_gib": round(reserved, 2),
@@ -709,6 +733,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-model-parity",
         action="store_true",
         help="skip the layer-0 model check (loads the 4B twice); the op check still runs",
+    )
+    parser.add_argument(
+        "--offload",
+        action="store_true",
+        help="run every smoke step with activations on the host, to see how far that reaches",
+    )
+    parser.add_argument(
+        "--no-offload-retry",
+        action="store_true",
+        help="do not retry an out-of-memory length with offload; the control runs are kept",
     )
     parser.add_argument("--cpu", action="store_true", help="retention table only, no device")
     parser.add_argument(
@@ -775,6 +809,7 @@ def main(argv: list[str] | None = None) -> int:
                     loss_chunk=arguments.loss_chunk,
                     rank=rank,
                     device_index=device_index,
+                    offload=arguments.offload,
                 )
             except Exception as error:  # noqa: BLE001 - one length failing is data
                 run = {
@@ -784,6 +819,42 @@ def main(argv: list[str] | None = None) -> int:
                 }
                 traceback.print_exc(file=sys.stderr)
             report["runs"].append(run)
+            if needs_offload_retry(
+                run, offload=arguments.offload, retry=not arguments.no_offload_retry
+            ):
+                print(
+                    f"smoke: {length} ran out of memory; retrying with offload ...",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                if torch_available():
+                    _torch().cuda.empty_cache()
+                try:
+                    retry = smoke_run(
+                        base=arguments.base,
+                        rows_path=arguments.rows,
+                        max_length=length,
+                        steps=arguments.steps,
+                        loss_chunk=arguments.loss_chunk,
+                        rank=rank,
+                        device_index=device_index,
+                        offload=True,
+                    )
+                    retry["note"] = (
+                        f"offload after the plain run OOMed at {run['peak_gib']:.2f} GiB"
+                    )
+                    report["runs"].append(retry)
+                    run = retry
+                except Exception as error:  # noqa: BLE001 - the retry is a bonus, not the gate
+                    traceback.print_exc(file=sys.stderr)
+                    report["runs"].append(
+                        {
+                            "max_length": length,
+                            "status": "error",
+                            "offload": True,
+                            "note": f"offload retry failed: {type(error).__name__}: {error}",
+                        }
+                    )
             # After an OOM the allocator keeps the block; a flush keeps the next length honest.
             if run["status"] != "ok" and torch_available():
                 _torch().cuda.empty_cache()
