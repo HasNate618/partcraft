@@ -136,7 +136,8 @@ def test_the_census_is_fixed_order_text_with_units_a_small_model_can_read():
     assert "volume=27000.0mm3" in text
     # The verdict leads, so the model reads one line instead of scanning six PASSes.
     assert text.splitlines()[0].startswith("PASS")
-    assert "wall_printable=PASS" in text
+    # Advisory checks are reported on their own line, never mixed into "other checks" as a verdict.
+    assert "wall_printable" not in text, text
 
 
 def test_a_failed_gate_names_the_failed_checks_rather_than_a_score():
@@ -203,3 +204,16 @@ def test_an_empty_tool_free_reply_is_not_a_finish():
     assert finished({"content": "Bracket done, 90 mm wide."}) is True
     assert finished({"content": "", "tool_calls": []}) is False
     assert finished({"content": "   ", "reasoning_content": "still thinking"}) is False
+
+
+def test_a_thin_wall_is_a_warning_under_a_passing_verdict():
+    """The gate no longer rejects on wall size, so the census must not report it as a failure."""
+    text = census_text(
+        {"bbox_mm": {"x": 1, "y": 2, "z": 3}, "volume_mm3": 6.0, "solid_count": 1,
+         "valid": True, "watertight": True},
+        {"passes": True, "checks": {"one_solid": True, "wall_printable": False},
+         "wall_readings_mm": [0.42]},
+    )
+    assert text.startswith("PASS"), text
+    assert "FAIL" not in text
+    assert "advisory" in text and "0.42mm" in text, text

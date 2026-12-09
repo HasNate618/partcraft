@@ -205,7 +205,14 @@ def census_text(measurement: dict | None, gate: dict | None, features: dict | No
         else "unknown"
     )
 
-    failed = [name for name, value in checks.items() if value is False]
+    # Wall and hole size are measured but advisory: they do not decide the gate. Reporting them as
+    # failures under a PASS verdict told the model its part had failed, and it spent repair attempts
+    # on a number that rejected nothing. They are warnings, and they say what they are.
+    advisory = {"wall_printable", "holes_printable"}
+    failed = [
+        name for name, value in checks.items() if value is False and name not in advisory
+    ]
+    warned = [name for name, value in checks.items() if value is False and name in advisory]
     lines: list[str] = []
     if gate.get("passes"):
         lines.append("PASS: printable, all gate checks clear")
@@ -220,6 +227,16 @@ def census_text(measurement: dict | None, gate: dict | None, features: dict | No
     else:
         lines.append("PARTIAL: not gated (no checks reported)")
 
+    if warned and gate.get("passes"):
+        notes = []
+        if "wall_printable" in warned and readings:
+            notes.append(f"thinnest wall {min(readings):.2f}mm")
+        if "holes_printable" in warned:
+            notes.append(f"smallest hole {float(gate.get('min_hole_diameter_mm') or 0):.2f}mm")
+        if notes:
+            lines.append(
+                f"note (advisory, does not fail the part): {', '.join(notes)}"
+            )
     lines.append(
         f"bbox={box} volume={float(measurement.get('volume_mm3') or 0.0):.1f}mm3 "
         f"solid={measurement.get('solid_count', '?')} "
@@ -237,7 +254,11 @@ def census_text(measurement: dict | None, gate: dict | None, features: dict | No
     if features.get("thread_like"):
         lines.append(f"thread_evidence={features.get('thread_evidence') or 'none'}")
 
-    rest = [f"{name}={_flag(value)}" for name, value in checks.items() if name not in failed]
+    rest = [
+        f"{name}={_flag(value)}"
+        for name, value in checks.items()
+        if name not in failed and name not in advisory
+    ]
     if rest:
         lines.append("other checks: " + " ".join(rest))
     for warning in gate.get("warnings") or []:
