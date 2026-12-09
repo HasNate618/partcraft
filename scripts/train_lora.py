@@ -24,6 +24,7 @@ import os
 import types
 from pathlib import Path
 
+from partcraft.offload import offload_activations
 from partcraft.training import (
     build_examples,
     load_rows,
@@ -108,7 +109,8 @@ def _backbone_and_head(model):
     return backbone, head
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The command line, separately from running it, so the defaults can be tested."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rows", type=Path, required=True, help="SFT JSONL from build_sft.py")
     parser.add_argument("--base", default="Qwen/Qwen3.5-4B", help="base model id or local path")
@@ -158,12 +160,34 @@ def main(argv: list[str] | None = None) -> int:
         help="trained positions per vocabulary projection; bounds the fp32 logits allocation",
     )
     parser.add_argument(
+        "--offload-activations",
+        action="store_true",
+        help="keep checkpointed layer inputs in host memory; how 64k fits on a 16 GiB card",
+    )
+    parser.add_argument(
+        "--offload-min-mb",
+        type=int,
+        default=8,
+        help="only offload saved tensors at least this large, in MiB",
+    )
+    parser.add_argument(
         "--dry-run", action="store_true", help="tokenise, mask and count, without a device"
     )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
     arguments = parser.parse_args(argv)
 
     if arguments.merge_only:
         return merge_adapter(arguments)
+
+    if arguments.offload_activations and arguments.stock_loss:
+        raise SystemExit(
+            "--offload-activations is wired into the chunked loss only; --stock-loss projects the "
+            "whole sequence through the vocabulary, which is the allocation offload exists to avoid"
+        )
 
     rows = load_rows(arguments.rows)
     if arguments.dry_run:
@@ -207,15 +231,23 @@ def main(argv: list[str] | None = None) -> int:
         1.05 loss. A wrong loss that is uniformly wrong looks converged.
         """
 
-        def __init__(self, *args, chunk: int = 256, **kwargs):
+        def __init__(
+            self, *args, chunk: int = 256, offload: bool = False, min_bytes: int = 0, **kwargs
+        ):
             super().__init__(*args, **kwargs)
             self.chunk = chunk
+            self.offload = offload
+            self.min_bytes = min_bytes
             self._logged_peak = False
+            self._logged_offload = False
 
         def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None, **kw):
             labels = inputs.pop("labels")
             backbone, head = _backbone_and_head(model)
-            hidden = backbone(**inputs, use_cache=False).last_hidden_state
+            # The context wraps the forward only: the hooks put tensors back as the backward pass
+            # asks for them, and closing before backward() is what lets the pool be reclaimed.
+            with offload_activations(enabled=self.offload, min_bytes=self.min_bytes) as stats:
+                hidden = backbone(**inputs, use_cache=False).last_hidden_state
             loss = chunked_lm_loss(
                 hidden,
                 head,
@@ -227,6 +259,9 @@ def main(argv: list[str] | None = None) -> int:
                 self._logged_peak = True
                 peak = torch.cuda.max_memory_allocated(_device_index()) / 1024**3
                 print(f"peak vram after step 1: {peak:.2f} GiB", flush=True)
+            if not self._logged_offload and self.offload:
+                self._logged_offload = True
+                print(str(stats), flush=True)
             if return_outputs:
                 return loss, types.SimpleNamespace(loss=loss)
             return loss
@@ -330,7 +365,12 @@ def main(argv: list[str] | None = None) -> int:
     trainer = (
         Trainer(**shared)
         if arguments.stock_loss
-        else ChunkedLossTrainer(**shared, chunk=arguments.loss_chunk)
+        else ChunkedLossTrainer(
+            **shared,
+            chunk=arguments.loss_chunk,
+            offload=arguments.offload_activations,
+            min_bytes=arguments.offload_min_mb * 1024**2,
+        )
     )
     trainer.train()
     arguments.out.mkdir(parents=True, exist_ok=True)

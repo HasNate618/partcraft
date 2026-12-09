@@ -197,3 +197,25 @@ def test_merge_only_without_a_target_refuses(monkeypatch):
     monkeypatch.delenv("LOCAL_RANK", raising=False)
     with pytest.raises(SystemExit, match="--merged"):
         train_lora.main(["--rows", "x", "--out", "y", "--merge-only"])
+
+
+# --- offloading, the lever that buys 64k -------------------------------------------
+
+
+def test_offload_defaults_leave_training_exactly_as_it_was():
+    parser = train_lora.build_parser()
+
+
+    arguments = parser.parse_args(
+        ["--rows", "x", "--out", "y", "--dry-run"]
+    )
+    assert arguments.offload_activations is False
+    assert arguments.offload_min_mb == 8
+
+
+def test_offload_with_the_stock_loss_is_refused(monkeypatch):
+    """Stock loss projects the whole sequence; offload cannot rescue the allocation it makes."""
+    with pytest.raises(SystemExit, match="chunked loss only"):
+        train_lora.main(
+            ["--rows", "x", "--out", "y", "--offload-activations", "--stock-loss"]
+        )
