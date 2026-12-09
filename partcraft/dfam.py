@@ -38,12 +38,21 @@ def _ray_thickness(
     return None
 
 
-def minimum_wall(shape: cq.Shape, *, samples_per_face: int = 5) -> float | None:
+def minimum_wall(
+    shape: cq.Shape, *, samples_per_face: int = 9, percentile: float = 0.05
+) -> float | None:
     """Estimate local wall thickness by inward face-normal ray intersections.
 
-    This is a sampled measurement, not a proof for every freeform surface. It is
-    deterministic for the prismatic families and reports None rather than an
-    invented value when no interior sample can be measured.
+    The smallest ray is not the wall thickness. A ray that grazes a chamfer, a fillet tangency or
+    the crest of a thread leaves the solid almost immediately, and it does so *systematically*, so
+    denser sampling makes the estimate worse rather than better -- which is why the two-density
+    agreement test could not catch it. A flat 5 mm VESA plate whose real thinnest section is
+    0.75 mm was reported as 0.04 mm, and the model then thickened the plate to satisfy the
+    wrong number.
+
+    The reported value is a low percentile of the measurements, not their minimum: a real thin wall
+    puts many rays at the same low value, while a graze is an isolated outlier. It is still a
+    sample, not a proof, and reports None when nothing can be measured.
     """
     intersector = IntCurvesFace_ShapeIntersector()
     intersector.Load(shape.wrapped, 1e-7)
@@ -66,7 +75,11 @@ def minimum_wall(shape: cq.Shape, *, samples_per_face: int = 5) -> float | None:
                 thickness = _ray_thickness(intersector, position, normal * -1, maximum)
                 if thickness is not None and thickness > 1e-5:
                     measurements.append(thickness)
-    return min(measurements) if measurements else None
+    if not measurements:
+        return None
+    measurements.sort()
+    index = min(len(measurements) - 1, int(len(measurements) * percentile))
+    return measurements[index]
 
 
 # The six ways a box can be set down on a bed: which of its axes ends up on each of x, y, z.
