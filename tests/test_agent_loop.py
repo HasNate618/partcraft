@@ -196,3 +196,10 @@ def test_the_census_wording_is_versioned_so_old_rows_stay_identifiable():
     from partcraft.agent_loop import CENSUS_VERSION
 
     assert isinstance(CENSUS_VERSION, int) and CENSUS_VERSION >= 2
+
+
+def test_an_empty_tool_free_reply_is_not_a_finish():
+    """A reply with no tool call and no words is one that ran out of room, not one that decided."""
+    assert finished({"content": "Bracket done, 90 mm wide."}) is True
+    assert finished({"content": "", "tool_calls": []}) is False
+    assert finished({"content": "   ", "reasoning_content": "still thinking"}) is False

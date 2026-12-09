@@ -791,7 +791,11 @@ def run_agent_case(
         message = choice.get("message") or {}
         conversation.append(assistant_turn(message))
         reply_turn = len(conversation) - 1
-        truncated = choice.get("finish_reason") == "length"
+        # Either the provider says the reply hit the cap, or it did not and the reply is empty --
+        # both are the same failure and both deserve the nudge rather than the end of the case.
+        truncated = choice.get("finish_reason") == "length" or (
+            not message.get("tool_calls") and not str(message.get("content") or "").strip()
+        )
         if truncated and truncations < max_truncations:
             truncations += 1
             conversation.append(nudge_turn(

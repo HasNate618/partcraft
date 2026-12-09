@@ -289,8 +289,15 @@ def tool_turn(call_id: str, content: str) -> dict:
 
 
 def finished(message: dict) -> bool:
-    """The model ends the loop by answering without calling a tool."""
-    return not (message.get("tool_calls") or [])
+    """The model ends the loop by answering without calling a tool.
+
+    Answering means saying something. A tool-free reply with no content is a reply that was cut off
+    at the token limit, not a decision to stop: treating the two the same ended 20 of 50 pilot cases
+    with no build attempted, discarding designs that were already complete in the reasoning trace.
+    """
+    if message.get("tool_calls"):
+        return False
+    return bool(str(message.get("content") or "").strip())
 
 
 def tool_calls(message: dict) -> list[dict]:
