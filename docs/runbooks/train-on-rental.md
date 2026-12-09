@@ -19,10 +19,46 @@ ceiling.
 | Weights per card | 4-bit 4B, ~2.5 GiB | **identical** |
 
 DDP gives each rank a full replica and a different batch. It splits neither the model nor the
-sequence, so `max_length` 16384 is the number whether one card is plugged in or two. A 64k run does
-not exist on this hardware: the checkpointed per-layer inputs alone are `65536 × 2560 × 2 × 32 =
-10.7 GiB`, before a single weight. Measured retention says nothing needs it anyway — the current
-corpus tops out at 5,364 tokens.
+sequence, so a plain run's `max_length` is the same number whether one card is plugged in or two.
+
+### The 4k-to-64k ceiling, and the one switch that moves it
+
+The memory that limits `max_length` is the checkpointed layer inputs — one `[seq, 2560]` bf16
+tensor per layer, `seq × 2560 × 2 × 32` bytes:
+
+| max_length | checkpointed inputs | one layer's recompute | weights + ctx | total |
+|---|---|---|---|---|
+| 8192 | 1.3 GiB | ~0.5 | 3.3 | ~5.1 GiB |
+| 16384 | 2.7 GiB | ~0.9 | 3.3 | ~6.9 GiB |
+| 24576 | 4.0 GiB | ~1.4 | 3.3 | ~8.7 GiB |
+| 32768 | 5.4 GiB | ~1.8 | 3.3 | ~10.5 GiB |
+| 65536 | **10.7 GiB** | ~5 | 3.3 | **~19 GiB — does not fit** |
+
+`--offload-activations` moves those inputs to host memory until the backward pass needs each one.
+That removes almost the whole first column, so 64k lands at roughly **8.3 GiB and fits on one
+card** — which also means the second card stays a throughput card instead of being spent on
+context. The trade is a pass over PCIe: about 0.9 s per step at 64k against a step measured in
+minutes. Verify it rather than trust it:
+
+```bash
+python scripts/preflight_gpu.py --base models/Qwen3.5-4B --lengths 16384,32768,65536 --offload
+```
+
+Anything that still does not fit is retried with offload and both rows are kept, so the table shows
+the plain OOM point and the offloaded ceiling side by side.
+
+**The other route is context parallelism**, and it is not a flag. fla implements GDN context
+parallelism (`fla/ops/cp/`, alias KCP) that partitions the sequence across ranks and all-gathers
+`(S_ext, M)` affine state summaries to reconstruct each rank's true initial state. It requires
+Ampere or newer and uses TF32x3 there, so an A16 (sm_86) qualifies, and at 64k it would land near
+11.2 GiB per rank. What it lacks is wiring: `transformers`' Qwen3.5 class threads no `cp_context`
+into its 24 Gated Delta Net layers or its causal conv, so using it means patching the modeling code
+and building a custom loop, plus a CP-versus-single-card gradient check to prove the boundary-state
+exchange. Offload reaches the same 64k with none of that and keeps DDP. Prefer offload; reach for
+KCP only if the second card must buy context rather than throughput.
+
+Neither matters for the corpus in hand: it tops out at 5,364 tokens, so 64k would be ~92% padding.
+Use it if a future corpus has rows that long — the dry run in step 5 is what tells you.
 
 ## 1. Provision
 
@@ -187,6 +223,9 @@ torchrun --nproc_per_node=2 scripts/train_lora.py \
   --rank 32 --alpha 64 \
   --epochs 2 --grad-accum 8
 ```
+
+Above 32768, add `--offload-activations`. It prints what it moved after the first step; a line that
+says it moved nothing means the hooks never fired and the memory is not being saved.
 
 `--load-4bit` and `--loss-chunk` are not optional on 16 GB: the vocabulary is 248,320 tokens, so a
 full-length fp32 logits tensor at 4096 positions is ~12 GB on its own. Do **not** pass `--merged`
