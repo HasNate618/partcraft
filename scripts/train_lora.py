@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import types
 from pathlib import Path
 
@@ -222,7 +223,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # One card by default. Sharding looks like it helps, but the loss and the hidden states still
     # land on one device, so the peak is unchanged while every layer boundary costs a host copy.
-    placement = {"": 0} if arguments.device_map == "single" else "auto"
+    #
+    # Under `torchrun --nproc_per_node=2` each rank feeds a different batch through its own replica,
+    # so the index has to come from LOCAL_RANK. Hardcoding 0 puts both 4-bit models on cuda:0, and
+    # Trainer cannot move a quantised model afterwards -- the second rank just runs out of memory.
+    local_rank = int(os.environ.get("LOCAL_RANK", "0"))
+    placement = {"": local_rank} if arguments.device_map == "single" else "auto"
     if arguments.load_4bit:
         from transformers import BitsAndBytesConfig
 
