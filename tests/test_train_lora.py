@@ -168,3 +168,32 @@ def test_the_shipped_base_resolves_to_the_multimodal_class(monkeypatch):
 
     found = train_lora.merge_class("Qwen/Qwen3.5-4B")
     assert found.__name__ == "Qwen3_5ForConditionalGeneration"
+
+
+# --- two cards, one process each --------------------------------------------------
+
+
+def test_each_rank_gets_its_own_card(monkeypatch):
+    """Both ranks on cuda:0 is the bug that made 2xA16 look useless."""
+    arguments = argparse.Namespace(device_map="single")
+    monkeypatch.setenv("LOCAL_RANK", "1")
+    assert train_lora._placement(arguments) == {"": 1}
+    monkeypatch.setenv("LOCAL_RANK", "0")
+    assert train_lora._placement(arguments) == {"": 0}
+
+
+def test_without_torchrun_the_rank_is_zero(monkeypatch):
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    assert train_lora._device_index() == 0
+
+
+def test_sharding_is_still_available_but_not_the_default(monkeypatch):
+    monkeypatch.setenv("LOCAL_RANK", "1")
+    assert train_lora._placement(argparse.Namespace(device_map="auto")) == "auto"
+
+
+def test_merge_only_without_a_target_refuses(monkeypatch):
+    """The merge has to name where it writes; a 2-rank run must not merge at all."""
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    with pytest.raises(SystemExit, match="--merged"):
+        train_lora.main(["--rows", "x", "--out", "y", "--merge-only"])

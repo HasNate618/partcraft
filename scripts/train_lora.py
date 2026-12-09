@@ -43,6 +43,18 @@ def load_tokenizer(base: str):
     return AutoTokenizer.from_pretrained(base, trust_remote_code=True)
 
 
+def _device_index() -> int:
+    """This process's card. Under ``torchrun`` that is ``LOCAL_RANK``, and not always zero."""
+    return int(os.environ.get("LOCAL_RANK", "0"))
+
+
+def _placement(arguments) -> dict | str:
+    """Where the weights go: this process's own card, unless sharding was asked for."""
+    if arguments.device_map != "single":
+        return "auto"
+    return {"": _device_index()}
+
+
 def merge_class(base: str):
     """The base's own architecture class, so ``visual.*`` survives the merge.
 
@@ -102,6 +114,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="Qwen/Qwen3.5-4B", help="base model id or local path")
     parser.add_argument("--out", type=Path, required=True, help="adapter output directory")
     parser.add_argument("--merged", type=Path, default=None, help="also write merged bf16 weights")
+    parser.add_argument(
+        "--merge-only",
+        action="store_true",
+        help="merge the adapter in --out into --merged and stop; run this on one card, once",
+    )
     parser.add_argument("--rank", type=int, default=32)
     parser.add_argument("--alpha", type=int, default=64)
     parser.add_argument("--dropout", type=float, default=0.05)
@@ -144,6 +161,9 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run", action="store_true", help="tokenise, mask and count, without a device"
     )
     arguments = parser.parse_args(argv)
+
+    if arguments.merge_only:
+        return merge_adapter(arguments)
 
     rows = load_rows(arguments.rows)
     if arguments.dry_run:
@@ -205,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             if not self._logged_peak and torch.cuda.is_available():
                 self._logged_peak = True
-                peak = torch.cuda.max_memory_allocated() / 1024**3
+                peak = torch.cuda.max_memory_allocated(_device_index()) / 1024**3
                 print(f"peak vram after step 1: {peak:.2f} GiB", flush=True)
             if return_outputs:
                 return loss, types.SimpleNamespace(loss=loss)
@@ -227,8 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     # Under `torchrun --nproc_per_node=2` each rank feeds a different batch through its own replica,
     # so the index has to come from LOCAL_RANK. Hardcoding 0 puts both 4-bit models on cuda:0, and
     # Trainer cannot move a quantised model afterwards -- the second rank just runs out of memory.
-    local_rank = int(os.environ.get("LOCAL_RANK", "0"))
-    placement = {"": local_rank} if arguments.device_map == "single" else "auto"
+    placement = _placement(arguments)
     if arguments.load_4bit:
         from transformers import BitsAndBytesConfig
 
@@ -273,8 +292,9 @@ def main(argv: list[str] | None = None) -> int:
     model.config.use_cache = False  # a batch of KV cache buys nothing during training
     model.enable_input_require_grads()
     model.print_trainable_parameters()
-    used = torch.cuda.memory_allocated() / 2**30
-    total = torch.cuda.get_device_properties(0).total_memory / 2**30
+    index = _device_index()
+    used = torch.cuda.memory_allocated(index) / 2**30
+    total = torch.cuda.get_device_properties(index).total_memory / 2**30
     print(f"gpu allocated after load: {used:.1f} GiB of {total:.1f} GiB")
 
     # transformers 5 removed `warmup_ratio`; a step count means the same thing on every version.
@@ -319,33 +339,51 @@ def main(argv: list[str] | None = None) -> int:
     print(f"adapter written to {arguments.out}")
 
     if arguments.merged is not None:
-        from peft import PeftModel
+        merge_adapter(arguments)
+    return 0
 
-        base_class = merge_class(arguments.base)
-        merged = PeftModel.from_pretrained(
-            base_class.from_pretrained(
-                arguments.base,
-                dtype=torch.bfloat16,
-                device_map=placement,
-                trust_remote_code=True,
-            ),
-            str(arguments.out),
-        ).merge_and_unload()
-        # The point of merging into the multimodal class is this count. A zero here means the merge
-        # quietly produced a text-only checkpoint, which is the failure this line exists to catch.
-        visual = [name for name, _ in merged.named_parameters() if "visual." in name]
-        if not visual:
-            raise SystemExit(
-                f"the merged checkpoint carries no visual.* tensors ({base_class.__name__}); the "
-                "stock mmproj would not attach"
-            )
-        arguments.merged.mkdir(parents=True, exist_ok=True)
-        merged.save_pretrained(arguments.merged, safe_serialization=True)
-        tokenizer.save_pretrained(arguments.merged)
-        print(
-            f"merged bf16 weights written to {arguments.merged} "
-            f"({len(visual)} visual tensors kept)"
+
+def merge_adapter(arguments) -> int:
+    """Fold the adapter in ``--out`` into a bf16 base and write it to ``--merged``.
+
+    Its own command, because under ``torchrun --nproc_per_node=2`` both ranks would otherwise merge
+    the same adapter into the same directory at once, and each would need the whole ~8 GiB bf16 base
+    on its card to do it. On one card it costs a few minutes and cannot race itself.
+    """
+    if arguments.merged is None:
+        raise SystemExit("--merge-only needs --merged, or there is nowhere to write the result")
+
+    import torch  # noqa: PLC0415 - only the merge path needs a device
+    from peft import PeftModel  # noqa: PLC0415
+    from transformers import AutoTokenizer  # noqa: PLC0415
+
+    placement = _placement(arguments)
+    base_class = merge_class(arguments.base)
+    merged = PeftModel.from_pretrained(
+        base_class.from_pretrained(
+            arguments.base,
+            dtype=torch.bfloat16,
+            device_map=placement,
+            trust_remote_code=True,
+        ),
+        str(arguments.out),
+    ).merge_and_unload()
+    # The point of merging into the multimodal class is this count. A zero here means the merge
+    # quietly produced a text-only checkpoint, which is the failure this line exists to catch.
+    visual = [name for name, _ in merged.named_parameters() if "visual." in name]
+    if not visual:
+        raise SystemExit(
+            f"the merged checkpoint carries no visual.* tensors ({base_class.__name__}); the "
+            "stock mmproj would not attach"
         )
+    arguments.merged.mkdir(parents=True, exist_ok=True)
+    merged.save_pretrained(arguments.merged, safe_serialization=True)
+    AutoTokenizer.from_pretrained(arguments.base, trust_remote_code=True).save_pretrained(
+        arguments.merged
+    )
+    print(
+        f"merged bf16 weights written to {arguments.merged} ({len(visual)} visual tensors kept)"
+    )
     return 0
 
 
