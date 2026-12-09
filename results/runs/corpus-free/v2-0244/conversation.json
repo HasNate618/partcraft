@@ -1,0 +1,164 @@
+{
+  "case_id": "v2-0244",
+  "prompt": "A planter box for a row of small herbs on the sill.",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.\nUse the tools: build(program) returns the kernel verdict; edit(old, new) changes one passage and rebuilds. Call build before you answer: summarising an unbuilt part is a failure, and fix what it reports rather than guessing.\nThink about the real form, sub-features, print orientation and dimensions; if omitted, pick sensible ones.\nEvery program you pass to build is a single complete fenced python code block (import cadquery as cq) assigning one valid watertight solid to `result`, in millimetres.\nOnce the gate passes, finish with a short summary of the part and its dimensions; no need to repeat the code."
+    },
+    {
+      "role": "user",
+      "content": "A planter box for a row of small herbs on the sill."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "Let me design a planter box for a row of small herbs on a windowsill. Sensible dimensions: length 300 mm, width 100 mm, height 90 mm. Wall thickness 3 mm. Add drainage holes at the bottom, and maybe a subtle rim / lip. Include internal dividers? \"a row of small herbs\" \u2014 could add dividers but herbs in a row might just be spaced along the length. Simple trough with 4 drainage holes and a rim flange.\n\nLet's make it printable without supports: rectangular trough with walls slightly tapered? Open box, no overhangs needed if walls vertical. Add a rim at the top slightly thicker (a flange extending outward) \u2014 that creates a small overhang but fine.\n\nMaybe add feet/risers so water drains. Let's design:\n\n- Outer: 320 x 110 x 90 mm, with rounded vertical corners (fillet radius 8) and slight bottom edge chamfer.\n- Wall thickness 3.5 mm, bottom thickness 4 mm.\n- Rim: 6 mm tall band at top with 4 mm outward... Actually a rim that's thicker inward would reduce planting area. A lip extending outward 5 mm around the perimeter at top for stiffness, 5 mm tall.\n\nHmm, an outward lip overhang is printable but at 5mm thick overhang. Alternatively fillet.\n\nLet's keep simple and robust in CadQuery:\n\nApproach: create outer solid as box with filleted vertical edges, shell it open top with thickness 3.5. Then add a rim by unioning a slightly larger filleted box ring at top. Then cut drainage holes in bottom.\n\nCareful: shell thickness uniform 3.5 gives bottom 3.5. Fine.\n\nSteps:\n1. outer = cq.Workplane(\"XY\").box(L, W, H, centered=(True,True,False)).edges(\"|Z\").fillet(8)\n2. inner = outer.shell(-3.5) \u2014 shell with negative removes faces? In CadQuery, `.faces(\">Z\").shell(-3.5)` creates hollow with top open.\n\nActually shell(-thickness) on a selected face opens that face. Let's do: body = cq.Workplane(\"XY\").box(...).edges(\"|Z\").fillet(8).faces(\">Z\").shell(-3.5). Need the top face selection after fillet \u2014 should still exist as a planar top face.\n\n3. Rim: create a ring: outer box L+8 x W+8 with fillet 10, height from H-6 to H (i.e., 6 mm)... but a lip that extends 4 mm outward on all sides at the top: overhang 4mm, printable at 45\u00b0 if we chamfer the underside. Let's chamfer the bottom edge of the lip. Or simply make the lip with sloped underside: use a loft or just small chamfer.\n\nAlternative simpler robust design: skip the outward lip; instead just a top rim thickness of 6 mm going inward (internal ledge). That reduces planting width slightly but is fully supported and looks like a planter. Actually many planter boxes have a thicker top edge. Inward thickening means the inner cavity has a step, which is fine\u2014but the inner cavity walls go up thinner and step at top... Need to cut inner cavity as separate operation instead of shell for that.\n\nLet me do a different approach: construct with cuts, more control.\n\nouter solid: box L x W x H, fillet vertical edges 10, chamfer bottom edges 2.\ncavity: box (L-2t) x (W-2t) x (H - bottomt + something) positioned above bottomt, fillet vertical edges 10-t (well, radius smaller). Cut cavity from top to bottom leaving bottomt.\n\nThen a \"rim\" cut: to make the top edge 6mm thick, cut a second smaller cavity from top down 8mm: (L-2*6) x (W-2*6), depth 8. This creates an inner ledge step at the top. Combined with the cavity giving 3.5 wall thickness.\n\nThat's clean: \n- cavity1: (L-2*3.5) x (W-2*3.5), from z=4 to z=H+1 (through top).\n- cavity2: (L-2*6.5) x (W-2*6.5), from z=H-9 to top. So top wall thickness becomes 6.5 for the top 9 mm. Hmm 6.5 each side => L-13 inner. Fine.\n\nAlso add drainage holes: 4 holes of \u00d86 spaced along length at z bottom, cut through bottom. Maybe also add small feet? A planter on a sill, water drainage \u2014 add 4 feet 3mm tall so water can escape. Feet as small cylinders fused to bottom, and drainage holes. But feet create their own print (fine, they'd be printed... orientation: open side up, so feet at bottom on bed \u2014 fine).\n\nActually with feet, printing: bottom face on bed, feet are part of the bottom already\u2014wait feet protrude below the bottom face, so the part rests on feet. That's fine, no supports needed.\n\nHmm, but does the cavity leave 4mm bottom? Feet 3mm radius cylinders. Drainage holes inside cavities near the ends.\n\nLet's also consider adding a slight taper to outer walls for design (1-2\u00b0) \u2014 it adds complexity; skip. But a tapered trough looks nicer and helps demolding. Keep vertical.\n\nAlso: to be a \"row of small herbs\", maybe add 3 shallow dividers? No\u2014herbs in a row just planted along the length. Actually adding 2 thin dividers could separate herbs but reduces root space. I'll add a subtle recessed groove? Skip. But dividing lines on the rim could look nice: notches on the top rim at 1/3 and 2/3 to visually mark sections. Could add small V-notches in the rim top. Might be nice detail. Let's add two shallow notches (2 mm wide, 3 mm deep) in the front and back rim tops at 1/3 and 2/3 to mark divisions. Eh, could be fiddly. Maybe simpler: skip.\n\nLet me include a name/\"planter\" no.\n\nLet's write the code.\n\n```python\nimport cadquery as cq\n\nL, W, H = 320.0, 110.0, 90.0\nwall = 3.5\nbottom = 4.0\nrim_wall = 6.5\nrim_h = 10.0\nr_out = 12.0\nfoot_r = 7.0\nfoot_h = 4.0\n\n# outer body\nbody = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=foot_h)\n    .box(L, W, H, centered=(True, True, False))\n    .edges(\"|Z\").fillet(r_out)\n)\n\n# feet\nfeet_pts = [(-L/2+18, -W/2+18), (L/2-18, -W/2+18), (-L/2+18, W/2-18), (L/2-18, W/2-18)]\nfeet = (\n    cq.Workplane(\"XY\")\n    .pushPoints(feet_pts)\n    .circle(foot_r)\n    .extrude(foot_h)\n)\n```\nHmm feet as cylinders sitting at z=0 to 4, then body from 4 up. Wait if body starts at foot_h, the feet cylinders from 0 to foot_h will union. But with r_out=12 fillet at corners, feet at 18 inset should be inside the material. Good. But feet are full cylinders touching the corner fillet region \u2014 fine.\n\nBetter: make feet part of the base \u2014 maybe use a slight taper. Fine.\n\nThen chamfer body bottom? maybe skip.\n\nCavity:\n```python\ncav = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=foot_h + bottom)\n    .box(L - 2*wall, W - 2*wall, H, centered=(True,True,False))\n    .edges(\"|Z\").fillet(r_out - wall)\n)\n```\nExtrude down/up: box height H from offset foot_h+bottom going up H, ensures through top. Then fillet inner vertical edges r_out - wall = 8.5.\n\nRim cut:\n```python\nrim_cav = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=foot_h + H - rim_h)\n    .box(L - 2*rim_wall, W - 2*rim_wall, rim_h + 1, centered=(True,True,False))\n    .edges(\"|Z\").fillet(r_out - rim_wall)\n)\n```\nr_out - rim_wall = 5.5.\n\nThen result = body.union(feet).cut(cav).cut(rim_cav).\n\nWait careful: cavity bottom at foot_h+bottom, so bottom thickness = bottom = 4. Good.\n\nDrainage holes: 5 holes \u00d87 along center line, through bottom: cut from z=foot_h-1 to foot_h+bottom+1. But holes must be within the cavity footprint and not in foot circles... feet are at bottom outside? Feet are under the bottom, and drainage holes through the bottom will drip between feet. Holes positions along centerline x = -120,-60,0,60,120, y=0. But feet at corners only, so no conflict.\n\nAlso holes could be small slots. Use circles \u00d87.\n\nHmm but wait: water draining through bottom holes would go onto windowsill. Feet raise it so a tray can be placed. Fine.\n\nAlso, should I chamfer the top rim edges? Chamfer outer top edge 1 mm for safety. Do after cut: result.edges(\">Z\").chamfer(1)? That would chamfer all top edges including the inner rim ledge\u2014actually the top face edges: outer top edge and inner top edge of rim. Chamfering both by 1mm is nice. But careful chamfer may fail on filleted corners. Let's try chamfer(0.8) on edges(\">Z\").\n\nHmm, edges(\">Z\") selects edges in the topmost Z position \u2014 that includes both outer loop and the inner rim loop. Chamfer should work.\n\nActually safer: use fillet on outer top edge only? Let's just try chamfer on >Z. If it fails, adjust.\n\nAlso maybe add a sloped transition inside the rim ledge (the step at top of inner wall) \u2014 the step from 3.5 wall to 6.5 wall creates a horizontal ledge on the inside, which is printable (it's a downward-facing... no, it's an upward-facing ledge\u2014supported). Fine. Actually the cavity is wider (3.5 wall) and the rim cavity narrower (6.5), so the ledge is a step where the wall thickens going up \u2014 an upward-facing shelf, printable fine.\n\nWait, that means the ledge is on the inside pointing... The inner wall at 3.5 recedes; the top 10mm is 6.5 thick, so there's a horizontal surface at the inside facing up, forming a ledge. That's fine, no overhang. Good \u2014 soil can go up to that ledge.\n\nLet me also add rim outer flare? skip.\n\nOne more detail: the outer vertical corner fillet radius 12 with wall 3.5 gives inner radius 8.5. Fine.\n\nLet's write final code and build.\n\nAlso add: name/text? no.\n\nLet's compute bounding box: 320 x 110 x 94 (H 90 + 4 feet). Good sill size.\n\nLet me write it.\n\nAlso consider printability: overhang check \u2014 filleted vertical edges fine.\n\nLet's do it.",
+      "tool_calls": [
+        {
+          "id": "call_4917e3046046efab49e33745",
+          "type": "function",
+          "function": {
+            "name": "build",
+            "arguments": "{\"program\": \"import cadquery as cq\\n\\n# ---- parameters (mm) ----\\nL, W, H = 320.0, 110.0, 90.0     # outer trough, open top\\nWALL      = 3.5                  # side wall thickness\\nBOTTOM    = 4.0                  # floor thickness\\nRIM_WALL  = 6.5                  # thicker top band\\nRIM_H     = 10.0                 # height of the thick top band\\nR_OUT     = 12.0                 # outer vertical corner radius\\nFOOT_R    = 7.0\\nFOOT_H    = 4.0                  # drain clearance under the box\\n\\n# ---- main body (sits on feet, feet printed on the bed) ----\\nbody = (\\n    cq.Workplane(\\\"XY\\\")\\n    .workplane(offset=FOOT_H)\\n    .box(L, W, H, centered=(True, True, False))\\n    .edges(\\\"|Z\\\").fillet(R_OUT)\\n)\\n\\n# ---- feet under the corners so runoff has somewhere to go ----\\nfx = L / 2 - 20.0\\nfy = W / 2 - 20.0\\nfeet = (\\n    cq.Workplane(\\\"XY\\\")\\n    .pushPoints([(-fx, -fy), (fx, -fy), (-fx, fy), (fx, fy)])\\n    .circle(FOOT_R)\\n    .extrude(FOOT_H)\\n)\\n\\n# ---- main planting cavity ----\\ncavity = (\\n    cq.Workplane(\\\"XY\\\")\\n    .workplane(offset=FOOT_H + BOTTOM)\\n    .box(L - 2 * WALL, W - 2 * WALL, H, centered=(True, True, False))\\n    .edges(\\\"|Z\\\").fillet(R_OUT - WALL)\\n)\\n\\n# ---- extra cut that leaves a thick rim band around the top ----\\nrim_cavity = (\\n    cq.Workplane(\\\"XY\\\")\\n    .workplane(offset=FOOT_H + H - RIM_H)\\n    .box(L - 2 * RIM_WALL, W - 2 * RIM_WALL, RIM_H + 1.0, centered=(True, True, False))\\n    .edges(\\\"|Z\\\").fillet(R_OUT - RIM_WALL)\\n)\\n\\n# ---- drainage holes through the floor ----\\ndx = [-2.4, -1.2, 0.0, 1.2, 2.4]\\ndrain = (\\n    cq.Workplane(\\\"XY\\\")\\n    .workplane(offset=FOOT_H - 1.0)\\n    .pushPoints([(x * 50.0, 0.0) for x in dx])\\n    .circle(3.5)\\n    .extrude(BOTTOM + 2.0)\\n)\\n\\nresult = (\\n    body.union(feet)\\n        .cut(cavity)\\n        .cut(rim_cavity)\\n        .cut(drain)\\n)\\n\\n# ---- soften the top edges ----\\nresult = result.edges(\\\">Z\\\").chamfer(0.8)\\n\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_4917e3046046efab49e33745",
+      "content": "build #1\nFAIL fits_bed, sliced\nbbox=320.0x110.0x94.0mm volume=390817.9mm3 solid=1 valid=True watertight=True\nholes=5 diameters=7.00,7.00,7.00,7.00,7.00mm\nclosed_end=+-Z\nblind_bore depth=84.60mm\nother checks: one_solid=PASS valid=PASS watertight=PASS volume_positive=PASS\nwarning: part does not fit the 250 x 210 x 210 mm bed"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "The part is 320 long, doesn't fit a 250 mm bed. I need to shorten to fit \u2264 250 mm. Let's make L = 240, W = 110, H = 80. Still a nice sill planter row.\n\nAlso \"sliced\" fail \u2014 that's odd, maybe due to chamber chamfer issue? Let's rebuild with L=240 and see. The \"sliced\" check maybe because it doesn't fit bed, can't slice. Let's just resize.\n\n240 x 110 x 84 fits 250x210x210.",
+      "tool_calls": [
+        {
+          "id": "call_d6b25fc0eca0e154e68b2754",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": "{\"old\": \"L, W, H = 320.0, 110.0, 90.0     # outer trough, open top\", \"new\": \"L, W, H = 235.0, 105.0, 80.0     # outer trough, open top\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_d6b25fc0eca0e154e68b2754",
+      "content": "edit #1, build #2\nPASS: printable, all gate checks clear\nbbox=235.0x105.0x84.0mm volume=272233.2mm3 solid=1 valid=True watertight=True\nholes=3 diameters=7.00,7.00,7.00mm\nclosed_end=+-Z\nblind_bore depth=75.60mm\nother checks: one_solid=PASS valid=PASS watertight=PASS volume_positive=PASS fits_bed=PASS sliced=PASS"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "Wait, holes = 3 now? The drain hole spacing: dx \u00b12.4*50 = \u00b1120, but now the box is 235 long, half = 117.5, so holes at \u00b1120 fall outside the cavity... They cut into the wall/beyond, so only 3 registered? Actually cut at x=\u00b1120 is outside the part (117.5 max) \u2014 so those cuts did nothing. So effective holes are 3 (at -60, 0, 60). Let me fix spacing to fit: use 5 holes at x = -80, -40, 0, 40, 80. Or use computed spacing.\n\nLet me change the drain to fixed positions.",
+      "tool_calls": [
+        {
+          "id": "call_a42d3e47aa1eb94bd461374d",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": "{\"new\": \"drain = (\\n    cq.Workplane(\\\"XY\\\")\\n    .workplane(offset=FOOT_H - 1.0)\\n    .pushPoints([(x, y) for x in (-78.0, -26.0, 26.0, 78.0) for y in (-30.0, 30.0)])\\n    .circle(3.25)\\n    .extrude(BOTTOM + 2.0)\\n)\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_a42d3e47aa1eb94bd461374d",
+      "content": "refused: `old` was empty; give the exact text to replace"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "My old string was not matching? It said old was empty \u2014 hmm, I passed old as the full text but... maybe the JSON got messed. Let me retry with exact text.\n\nThe current program text:\n\n```\ndx = [-2.4, -1.2, 0.0, 1.2, 2.4]\ndrain = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=FOOT_H - 1.0)\n    .pushPoints([(x * 50.0, 0.0) for x in dx])\n    .circle(3.5)\n    .extrude(BOTTOM + 2.0)\n)\n```\n\nReplace with the 8-hole version.",
+      "tool_calls": [
+        {
+          "id": "call_3159672ffae240e07927a97f",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": "{\"old\": \"dx = [-2.4, -1.2, 0.0, 1.2, 2.4]\\ndrain = (\\n    cq.Workplane(\\\"XY\\\")\\n    .workplane(offset=FOOT_H - 1.0)\\n    .pushPoints([(x * 50.0, 0.0) for x in dx])\\n    .circle(3.5)\\n    .extrude(BOTTOM + 2.0)\\n)\", \"new\": \"drain = (\\n    cq.Workplane(\\\"XY\\\")\\n    .workplane(offset=FOOT_H - 1.0)\\n    .pushPoints([(x, y) for x in (-78.0, -26.0, 26.0, 78.0) for y in (-28.0, 28.0)])\\n    .circle(3.25)\\n    .extrude(BOTTOM + 2.0)\\n)\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_3159672ffae240e07927a97f",
+      "content": "edit #2, build #3\nPASS: printable, all gate checks clear\nbbox=235.0x105.0x84.0mm volume=271666.8mm3 solid=1 valid=True watertight=True\nholes=8 diameters=6.50,6.50,6.50,6.50,6.50,6.50mm\nclosed_end=+-Z\nblind_bore depth=75.60mm\nother checks: one_solid=PASS valid=PASS watertight=PASS volume_positive=PASS fits_bed=PASS sliced=PASS"
+    },
+    {
+      "role": "assistant",
+      "content": "The planter box is built and passes all printability checks.\n\n**Design summary**\n- **Overall:** 235 \u00d7 105 \u00d7 84 mm open trough \u2014 a compact sill-sized row planter (fits a 250 \u00d7 210 bed with margin), sized for 3\u20134 small herb pots' worth of soil along its length.\n- **Walls:** 3.5 mm sides, 4 mm floor, vertical outer corners filleted R12 so nothing digs into the sill or your hands.\n- **Rim:** the top 10 mm thickens to 6.5 mm, giving a ribbed band that stiffens the long open box against bowing when filled with damp soil, and provides a clean handhold/overflow lip.\n- **Drainage:** 8 \u00d7 \u00d86.5 mm holes through the floor (two staggered rows of four), chamfered edges 0.8 mm at the top for comfort.\n- **Feet:** four \u00d814 \u00d7 4 mm pads under the corners lift the box so runoff can escape and air can reach the holes.\n- **Print orientation:** open side up, floor/feet on the bed \u2014 no supports anywhere; the rim's inner ledge is an upward-facing shelf, and every wall is vertical or self-supporting.",
+      "reasoning_content": "All good. 8 drainage holes \u00d86.5, all within cavity (y=\u00b128 with inner wall at \u00b1(52.5-3.5)=\u00b149 \u2014 fine; x=\u00b178 within \u00b1(117.5-3.5)=\u00b1114 fine; feet at x=\u00b197.5, y=\u00b132.5, radius 7 \u2014 hole at (78,28) vs foot center (97.5,32.5): distance ~20 > 7 \u2014 no clash. Good.\n\nVolume: solid ~272 cm\u00b3 \u2014 that's heavy-ish material for a plastic planter (large). Wall material volume: hmm 272 cm\u00b3 seems big. Let's sanity check: floor 235*105*4 = 98.7 cm\u00b3; walls: perimeter ~2*(235+105)=680 * 3.5 * ~70 height \u2248 166 cm\u00b3; rim band extra 3*680*10 = 20 cm\u00b3; minus corners. So ~270 total. Fine \u2014 it's a hefty planter box but okay (it's what the geometry implies).\n\nDone. Summarize.\n\nLet me also double check the top rim step: RIM_WALL 6.5 leaves a 3 mm inward ledge 10 mm below top. Good.\n\nSummary."
+    }
+  ],
+  "train_on": [
+    4,
+    8,
+    10
+  ],
+  "tool_calls": 3,
+  "context_capped": false,
+  "conversation_tokens_estimate": 4572,
+  "row_shape": "tool_transcript",
+  "system_prompt_sha256": "0b06b51c004d20d0766bdaba9134ff65eb8867cd8bf948b213aa03d7556190a0",
+  "census_version": 2,
+  "final_program": "import cadquery as cq\n\n# ---- parameters (mm) ----\nL, W, H = 235.0, 105.0, 80.0     # outer trough, open top\nWALL      = 3.5                  # side wall thickness\nBOTTOM    = 4.0                  # floor thickness\nRIM_WALL  = 6.5                  # thicker top band\nRIM_H     = 10.0                 # height of the thick top band\nR_OUT     = 12.0                 # outer vertical corner radius\nFOOT_R    = 7.0\nFOOT_H    = 4.0                  # drain clearance under the box\n\n# ---- main body (sits on feet, feet printed on the bed) ----\nbody = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=FOOT_H)\n    .box(L, W, H, centered=(True, True, False))\n    .edges(\"|Z\").fillet(R_OUT)\n)\n\n# ---- feet under the corners so runoff has somewhere to go ----\nfx = L / 2 - 20.0\nfy = W / 2 - 20.0\nfeet = (\n    cq.Workplane(\"XY\")\n    .pushPoints([(-fx, -fy), (fx, -fy), (-fx, fy), (fx, fy)])\n    .circle(FOOT_R)\n    .extrude(FOOT_H)\n)\n\n# ---- main planting cavity ----\ncavity = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=FOOT_H + BOTTOM)\n    .box(L - 2 * WALL, W - 2 * WALL, H, centered=(True, True, False))\n    .edges(\"|Z\").fillet(R_OUT - WALL)\n)\n\n# ---- extra cut that leaves a thick rim band around the top ----\nrim_cavity = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=FOOT_H + H - RIM_H)\n    .box(L - 2 * RIM_WALL, W - 2 * RIM_WALL, RIM_H + 1.0, centered=(True, True, False))\n    .edges(\"|Z\").fillet(R_OUT - RIM_WALL)\n)\n\n# ---- drainage holes through the floor ----\ndrain = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=FOOT_H - 1.0)\n    .pushPoints([(x, y) for x in (-78.0, -26.0, 26.0, 78.0) for y in (-28.0, 28.0)])\n    .circle(3.25)\n    .extrude(BOTTOM + 2.0)\n)\n\nresult = (\n    body.union(feet)\n        .cut(cavity)\n        .cut(rim_cavity)\n        .cut(drain)\n)\n\n# ---- soften the top edges ----\nresult = result.edges(\">Z\").chamfer(0.8)",
+  "best_attempt_index": 2,
+  "best_program": "import cadquery as cq\n\n# ---- parameters (mm) ----\nL, W, H = 235.0, 105.0, 80.0     # outer trough, open top\nWALL      = 3.5                  # side wall thickness\nBOTTOM    = 4.0                  # floor thickness\nRIM_WALL  = 6.5                  # thicker top band\nRIM_H     = 10.0                 # height of the thick top band\nR_OUT     = 12.0                 # outer vertical corner radius\nFOOT_R    = 7.0\nFOOT_H    = 4.0                  # drain clearance under the box\n\n# ---- main body (sits on feet, feet printed on the bed) ----\nbody = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=FOOT_H)\n    .box(L, W, H, centered=(True, True, False))\n    .edges(\"|Z\").fillet(R_OUT)\n)\n\n# ---- feet under the corners so runoff has somewhere to go ----\nfx = L / 2 - 20.0\nfy = W / 2 - 20.0\nfeet = (\n    cq.Workplane(\"XY\")\n    .pushPoints([(-fx, -fy), (fx, -fy), (-fx, fy), (fx, fy)])\n    .circle(FOOT_R)\n    .extrude(FOOT_H)\n)\n\n# ---- main planting cavity ----\ncavity = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=FOOT_H + BOTTOM)\n    .box(L - 2 * WALL, W - 2 * WALL, H, centered=(True, True, False))\n    .edges(\"|Z\").fillet(R_OUT - WALL)\n)\n\n# ---- extra cut that leaves a thick rim band around the top ----\nrim_cavity = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=FOOT_H + H - RIM_H)\n    .box(L - 2 * RIM_WALL, W - 2 * RIM_WALL, RIM_H + 1.0, centered=(True, True, False))\n    .edges(\"|Z\").fillet(R_OUT - RIM_WALL)\n)\n\n# ---- drainage holes through the floor ----\ndx = [-2.4, -1.2, 0.0, 1.2, 2.4]\ndrain = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=FOOT_H - 1.0)\n    .pushPoints([(x * 50.0, 0.0) for x in dx])\n    .circle(3.5)\n    .extrude(BOTTOM + 2.0)\n)\n\nresult = (\n    body.union(feet)\n        .cut(cavity)\n        .cut(rim_cavity)\n        .cut(drain)\n)\n\n# ---- soften the top edges ----\nresult = result.edges(\">Z\").chamfer(0.8)",
+  "truncations": 0,
+  "gate_summary": [
+    {
+      "index": 1,
+      "executable": true,
+      "passes": false,
+      "checks": {
+        "one_solid": true,
+        "valid": true,
+        "watertight": true,
+        "volume_positive": true,
+        "fits_bed": false,
+        "holes_printable": true,
+        "wall_printable": true,
+        "sliced": false
+      },
+      "unmeasured": []
+    },
+    {
+      "index": 2,
+      "executable": true,
+      "passes": true,
+      "checks": {
+        "one_solid": true,
+        "valid": true,
+        "watertight": true,
+        "volume_positive": true,
+        "fits_bed": true,
+        "holes_printable": true,
+        "wall_printable": true,
+        "sliced": true
+      },
+      "unmeasured": []
+    },
+    {
+      "index": 3,
+      "executable": true,
+      "passes": true,
+      "checks": {
+        "one_solid": true,
+        "valid": true,
+        "watertight": true,
+        "volume_positive": true,
+        "fits_bed": true,
+        "holes_printable": true,
+        "wall_printable": true,
+        "sliced": true
+      },
+      "unmeasured": []
+    }
+  ]
+}

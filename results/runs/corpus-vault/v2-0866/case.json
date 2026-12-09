@@ -1,0 +1,504 @@
+{
+  "case": {
+    "case_id": "v2-0866",
+    "prompt": "I want a clamp that grips a pipe and bolts to the wall.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 16.608721267002693,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nPIPE_OD  = 25.0        # pipe this clamp fits (3/4\" steel pipe / 25 mm conduit)\nFIT      = 0.5         # diametral clearance in the bore\nBORE_R   = (PIPE_OD + FIT) / 2.0    # 12.75\nCLIP_OR  = 18.0        # clip outside radius -> 5.25 mm wall\nMOUTH_W  = 22.8        # snap mouth width -> 2.2 mm grip interference\nAXIS_Y   = 21.0        # clip axis offset from wall face\nCLIP_L   = 36.0        # clip length along the pipe axis\n\nPLATE_W  = 56.0\nPLATE_H  = 44.0\nPLATE_T  = 8.0\nHOLE_X   = 20.0\nHOLE_D   = 4.5         # M4 clearance\nCSK_D    = 8.0         # M4 countersunk head\nCSK_A    = 90.0\n\nT2 = CLIP_L / 2.0 + 2.0\n\n# ---------------- wall plate ----------------\nplate = (\n    cq.Workplane(\"XZ\")\n    .rect(PLATE_W, PLATE_H)\n    .vertices()\n    .fillet(5.0)\n    .extrude(-PLATE_T)                      # wall face y=0, front face y=8\n)\nplate = (\n    plate.faces(\">Y\")\n    .workplane()\n    .pushPoints([(-HOLE_X, 0.0), (HOLE_X, 0.0)])\n    .cskHole(HOLE_D, CSK_D, CSK_A, depth=PLATE_T + 0.5)\n)\n\n# ---------------- snap clip (C ring) ----------------\nring = cq.Workplane(\"XY\").moveTo(0, AXIS_Y).circle(CLIP_OR).extrude(T2, both=True)\nring = ring.cut(\n    cq.Workplane(\"XY\").moveTo(0, AXIS_Y).circle(BORE_R).extrude(T2, both=True)\n)\n# snap mouth\nring = ring.cut(\n    cq.Workplane(\"XY\")\n    .moveTo(0, AXIS_Y + CLIP_OR + 2.0)\n    .rect(MOUTH_W, 2 * CLIP_OR + 4.0)\n    .extrude(T2, both=True)\n)\n# 45 deg lead-in ramps on both lips\nyc = AXIS_Y + (BORE_R ** 2 - (MOUTH_W / 2.0) ** 2) ** 0.5\ntop = AXIS_Y + CLIP_OR + 4.0\nring = ring.cut(\n    cq.Workplane(\"XY\")\n    .moveTo(MOUTH_W / 2.0, yc)\n    .lineTo(MOUTH_W / 2.0 + 2.0, yc + 2.0)\n    .lineTo(MOUTH_W / 2.0 + 2.0, top)\n    .lineTo(-(MOUTH_W / 2.0 + 2.0), top)\n    .lineTo(-(MOUTH_W / 2.0 + 2.0), yc + 2.0)\n    .lineTo(-MOUTH_W / 2.0, yc)\n    .close()\n    .extrude(T2, both=True)\n)\n\nbody = plate.union(ring)\n\n# blend where the clip meets the plate\njoint = (\n    body.edges(cq.selectors.BoxSelector((-13, 7.6, -19.5), (13, 8.4, 19.5)))\n    .filterBy(lambda e: e.Length() > 30.0)\n)\nbody = body.fillet(1.2, joint)\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "ValueError: Cannot find a solid on the stack or in the parent chain",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-r2kuycmp/program.py\", line 27, in <module>\n    .fillet(5.0)\n     ^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1238, in fillet\n    solid = self.findSolid()\n            ^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 747, in findSolid\n    raise ValueError(\nValueError: Cannot find a solid on the stack or in the parent chain\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to call build now with the program. Let me write it carefully with the lip cutter as a rectangle-based approach to avoid the confusion.\n\nSimpler lip approach: cut the ramp using two rotated boxes. For the right lip, I want to remove the triangle A(11.4, y_c), B(11.4, y_c+2), C(13.4, y_c+2) \u2014 the region left of the ramp line (x < ramp) bounded by the wall plane x=11.4 and y \u2264 y_c+2. Hmm, wait. Let me reconsider once more which triangle to remove.\n\nMaterial of the right tip near the corner: at height y (just above y_c), the material spans x from 11.4 (the mouth wall) to the outer circle. I want the new inner boundary to be the ramp going from (11.4, y_c) up-right to (13.4, y_c+2), with material to the right of the ramp. So the removed region = {11.4 \u2264 x \u2264 ramp(y), y_c \u2264 y \u2264 y_c+2} = the triangle A(11.4,y_c), B(11.4,y_c+2), C(13.4,y_c+2). Wait: at y=y_c+2 the ramp is at x=13.4, so the removed region at y_c+2 is x \u2208 [11.4, 13.4] \u2192 that's the segment from B(11.4,y_c+2) to C(13.4,y_c+2). And at y=y_c, the removed region is x \u2208 [11.4, 11.4] = the point A. So the triangle A, B, C where the right angle is at B(11.4, y_c+2). Yes.\n\nSo the cutter polygon for the right lip: (11.4, y_c) \u2192 (11.4, y_c+2) \u2192 (13.4, y_c+2) \u2192 close. That's a triangle with the hypotenuse from (13.4, y_c+2) back to (11.4, y_c) \u2014 the ramp \u2713, and the material remains to the right of the ramp.\n\nBut hold on: this only removes material up to y_c+2. Above y_c+2, the material from x=11.4 to 13.4 remains! That leaves a \"hook\" overhanging the ramp \u2014 the tip's wall at x=11.4 continues above y_c+2 up to where the mouth plane exits the outer circle (y = 21 + sqrt(324-129.96) = 21+13.93 = 34.93). So the tip would look like: wall at x=11.4 from y_c+2 to 34.9, and below that a ramp. That's a re-entrant shape \u2014 bad.\n\nSo I need to remove the material above y_c+2 for x \u2208 [11.4, 13.4] as well. So the cutter should be: {11.4 \u2264 x \u2264 13.4, y_c+2 \u2264 y} \u222a {triangle A,B,C}. Which as a polygon: (11.4, y_c) \u2192 (11.4, top) \u2192 (13.4, top) \u2192 (13.4, y_c+2) \u2192 close back to (11.4,y_c). That's the polygon I had in mind (with the closing hypotenuse = the ramp). Let me check this polygon's interior: vertices P1(11.4,y_c), P2(11.4,top), P3(13.4,top), P4(13.4,y_c+2). Traversal: up, right, down, then the diagonal back to P1 (down-left). Is it CCW? Shoelace: sum of (x_i * y_{i+1} - x_{i+1} * y_i):\nP1(11.4, y_c), P2(11.4, 60), P3(13.4, 60), P4(13.4, y_c+2). Let y_c=26.71, so y_c+2 = 28.71.\nTerm1: x1*y2 - x2*y1 = 11.4*60 - 11.4*26.71 = 11.4*(33.29) = 379.5\nTerm2: x2*y3 - x3*y2 = 11.4*60 - 13.4*60 = 60*(11.4-13.4) = -120\nTerm3: x3*y4 - x4*y3 = 13.4*28.71 - 13.4*60 = 13.4*(28.71-60) = -419.3\nTerm4: x4*y1 - x1*y4 = 13.4*26.71 - 11.4*28.71 = 357.9 - 327.3 = 30.6\nSum = 379.5 - 120 - 419.3 + 30.6 = -129.2 \u2192 negative \u2192 clockwise. So the interior is to the right of the directed edges. For edge P4\u2192P1 (the ramp, direction down-left (-2,-2)), the right side is up-left \u2192 the interior is above the ramp line \u2713 (the region x \u2208 [11.4,13.4] for y > y_c+2 and the triangle A,B,C... hmm, let me verify the triangle: is the point (12, y_c+1) inside? Cast a ray to the right: crosses the edge P3-P4 (x=13.4, y from 28.71 to 60)? The point's y = y_c+1 = 27.71 < 28.71 \u2192 no. Crosses the ramp edge P4\u2192P1 (the line y = x + (y_c - 11.4), i.e., at x=12 \u2192 y=27.31; the ray at y=27.71 crosses the ramp line at x = 27.71 - 26.71 + 11.4 = 12.4 \u2192 yes, 1 crossing) \u2192 inside \u2713. \n\nSo this triangle cutter removes exactly the triangle A,B,C plus everything above y_c+2 in the x-range [11.4,13.4] \u2713. \n\nSo for both lips combined: the union of the two mirrored triangles plus the strip. As one polygon: start (11.4, y_c) \u2192 (11.4, top) \u2192 (-11.4, top) \u2192 (-11.4, y_c) \u2192 (-13.4, y_c+2) \u2192 (-13.4, ...) hmm, that doesn't work because the left cutter needs {x \u2208 [-13.4,-11.4], y \u2265 y_c+2} \u222a triangle(-11.4,y_c),(-11.4,y_c+2),(-13.4,y_c+2).\n\nHmm, the union of the right cutter (R) and left cutter (L) \u2014 is it a simple polygon? R = {11.4\u2264x\u226413.4, y\u2265y_c+2} \u222a triangle{(11.4,y_c),(11.4,y_c+2),(13.4,y_c+2)}. L = mirror. These two regions are disjoint (separated by the gap |x|<11.4) \u2014 so their union is a disconnected (multi-wire) region. But the mouth region between them (|x| < 11.4, y > y_c) is already empty (from the mouth cut), so I could include it in the cutter region to make it connected \u2014 that doesn't remove any additional material (it's already void). \n\nSo the combined cutter = R \u222a L \u222a {|x| \u2264 11.4, y \u2265 y_c}. As a polygon: \n(11.4, y_c) \u2192 (13.4, y_c+2) \u2192 (13.4, top) \u2192 (-13.4, top) \u2192 (-13.4, y_c+2) \u2192 (-11.4, y_c) \u2192 close.\nHmm, that's the polygon I had at first. Let me re-check its interior with the shoelace/orientation method. The closing edge goes from (-11.4, y_c) to (11.4, y_c) \u2014 the horizontal segment at y=y_c. Now, is the point (12, y_c+1) (which should be inside R, i.e., in the triangle) inside this polygon? Ray to the right from (12, y_c+1): crosses the edge from (13.4,y_c+2) to (13.4, top)? No (y_c+1 < y_c+2). Crosses the edge (11.4,y_c)\u2192(13.4,y_c+2)? The line y = x + (y_c - 11.4); at y = y_c+1 \u2192 x = 12.4 > 12 \u2192 yes, crossing at (12.4, y_c+1). 1 crossing \u2192 inside \u2713. \n\nAnd the point (12, y_c+3) (above the ramp, should be inside R): ray to the right crosses the edge x=13.4 (from y_c+2 to top) at y_c+3 \u2713 \u2192 1 crossing \u2192 inside \u2713.\n\nAnd the point (0, y_c+1) (in the middle, already void): ray to the right from (0, y_c+1): crosses the edge (11.4,y_c)\u2192(13.4,y_c+2) at x=12.4 \u2713 (1 crossing), then x=13.4? no. \u2192 inside \u2713. Fine, it's void anyway.\n\nAnd the point (12, y_c-1) (below y_c, should be material \u2014 inside the bore region? at y=y_c-1=25.71, the bore circle is at x = sqrt(162.56 - 22.18) = 11.84; so x=12 is material (between the bore at 11.84 and the outer at 16.5) \u2014 should NOT be removed): ray to the right from (12, 25.71): crosses the edge x=13.4 from y_c+2 to top? No (25.71 < 28.71). Crosses the edge (11.4,y_c)\u2192(13.4,y_c+2)? At y=25.71, the line is at x = 11.4 + (25.71-26.71) = 10.4 \u2014 that's not on the segment (the segment spans x from 11.4 to 13.4). Ray from x=12 to the right \u2192 no crossing with the ramp segment. \u2192 0 crossings \u2192 outside \u2713 (material preserved). \n\nSo this polygon is correct! The shoelace sign doesn't matter as long as the wire is simple \u2014 OCC will handle the face orientation. The polygon: (11.4,y_c), (13.4,y_c+2), (13.4,top), (-13.4,top), (-13.4,y_c+2), (-11.4,y_c), close. \u2713 It's exactly what I originally wrote. \n\nNow let me finalize the code and call build. I'll include the fillet attempt with a safe fallback (if the fillet fails, I'll edit it out).\n\nLet me write the program."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 7.30031449499802,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nPIPE_OD  = 25.0        # pipe this clamp fits (3/4\" steel pipe / 25 mm conduit)\nFIT      = 0.5         # diametral clearance in the bore\nBORE_R   = (PIPE_OD + FIT) / 2.0    # 12.75\nCLIP_OR  = 18.0        # clip outside radius -> 5.25 mm wall\nMOUTH_W  = 22.8        # snap mouth width -> 2.2 mm grip interference\nAXIS_Y   = 21.0        # clip axis offset from wall face\nCLIP_L   = 36.0        # clip length along the pipe axis\n\nPLATE_W  = 56.0\nPLATE_H  = 44.0\nPLATE_T  = 8.0\nHOLE_X   = 20.0\nHOLE_D   = 4.5         # M4 clearance\nCSK_D    = 8.0         # M4 countersunk head\nCSK_A    = 90.0\n\nT2 = CLIP_L / 2.0 + 2.0\n\n# ---------------- wall plate ----------------\nplate = (\n    cq.Workplane(\"XZ\")\n    .rect(PLATE_W, PLATE_H)\n    .extrude(-PLATE_T)                      # wall face y=0, front face y=8\n    .edges(\"|Y\")\n    .fillet(5.0)                            # rounded plate corners\n)\nplate = (\n    plate.faces(\">Y\")\n    .workplane()\n    .pushPoints([(-HOLE_X, 0.0), (HOLE_X, 0.0)])\n    .cskHole(HOLE_D, CSK_D, CSK_A, depth=PLATE_T + 0.5)\n)\n\n# ---------------- snap clip (C ring) ----------------\nring = cq.Workplane(\"XY\").moveTo(0, AXIS_Y).circle(CLIP_OR).extrude(T2, both=True)\nring = ring.cut(\n    cq.Workplane(\"XY\").moveTo(0, AXIS_Y).circle(BORE_R).extrude(T2, both=True)\n)\n# snap mouth\nring = ring.cut(\n    cq.Workplane(\"XY\")\n    .moveTo(0, AXIS_Y + CLIP_OR + 2.0)\n    .rect(MOUTH_W, 2 * CLIP_OR + 4.0)\n    .extrude(T2, both=True)\n)\n# 45 deg lead-in ramps on both lips\nyc = AXIS_Y + (BORE_R ** 2 - (MOUTH_W / 2.0) ** 2) ** 0.5\ntop = AXIS_Y + CLIP_OR + 4.0\nring = ring.cut(\n    cq.Workplane(\"XY\")\n    .moveTo(MOUTH_W / 2.0, yc)\n    .lineTo(MOUTH_W / 2.0 + 2.0, yc + 2.0)\n    .lineTo(MOUTH_W / 2.0 + 2.0, top)\n    .lineTo(-(MOUTH_W / 2.0 + 2.0), top)\n    .lineTo(-(MOUTH_W / 2.0 + 2.0), yc + 2.0)\n    .lineTo(-MOUTH_W / 2.0, yc)\n    .close()\n    .extrude(T2, both=True)\n)\n\nbody = plate.union(ring)\n\n# blend where the clip meets the plate\njoint = (\n    body.edges(cq.selectors.BoxSelector((-13, 7.6, -19.5), (13, 8.4, 19.5)))\n    .filterBy(lambda e: e.Length() > 30.0)\n)\nbody = body.fillet(1.2, joint)\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Workplane' object has no attribute 'filterBy'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-9934qdua/program.py\", line 69, in <module>\n    .filterBy(lambda e: e.Length() > 30.0)\n     ^^^^^^^^\nAttributeError: 'Workplane' object has no attribute 'filterBy'. Did you mean: 'filter'?\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The 2D fillet on a Workplane without a solid requires... In CadQuery, `Workplane.fillet` calls `findSolid()` when the pending wires are 2D? Actually, for a 2D fillet you need `.fillet()` on a workplane with pending wires \u2014 apparently CadQuery's `fillet` tries `findSolid()` first. Hmm, in CadQuery, 2D fillets on a workplane are supported: e.g. `cq.Workplane(\"XY\").rect(10,10).vertices().fillet(1)` \u2014 I believe this works in some versions. But apparently in 2.8.0, `fillet` calls findSolid() which raises if there's no solid.\n\nLet me check: In cadquery 2.8, Workplane.fillet:\n```python\ndef fillet(self, radius):\n    if self._prev_returns_workplane... \n```\nHmm. The traceback shows `solid = self.findSolid()` at line 1238 \u2014 so it's trying the 3D fillet path. Probably because there's no 2D wire handling in this version, or because it requires `self.ctx` edges... Actually in CadQuery, the 2D fillet path is:\n```python\ndef fillet(self, radius):\n    \"\"\"\n    Fillets the specified edges of this solid.\n    \"\"\"\n    if self.__class__.fillet.__doc__ ...\n```\nHmm. Let me recall the actual source of 2.8:\n\n```python\n    def fillet(self, radius: float):\n        \"\"\"\n        Fillets the specified edges of this solid.\n        ...\n        \"\"\"\n        if (radius <= 0):\n            raise ValueError(\"Radius must be positive\")\n\n        # TODO: the 2D case should not be a special case\n        if self.plane.zDir ... \n```\nActually the real code is:\n\n```python\n    def fillet(self, radius):\n        if self._getFilletEdges? ...\n```\n\nHmm. The traceback says line 1238 is `solid = self.findSolid()` and it raised. So the code is:\n```python\n        solid = self.findSolid()\n        if not solid:\n            ...\n```\nSo the 2D fillet is only attempted... hmm, maybe the code checks `self.wires` first? Apparently not, or maybe the 2D path requires a `Sketch`? \n\nWait, maybe in this version the code is:\n```python\n    def fillet(self, radius):\n        if radius <= 0:\n            raise ValueError(...)\n        # 2D fillet\n        if self.wires and not self.solids:  # something\n```\nThe error came from findSolid, so probably it goes: \n```python\n        solid = self.findSolid()\n        if self.wires:  # 2D\n            ...\n```\nHmm, that would raise before checking wires. Actually looking at the cadquery source for 2.8:\n\n```python\n    def fillet(self, radius: float):\n        \"\"\"\n        Fillets the specified edges of this solid.\n        ...\n        \"\"\"\n        if radius <= 0:\n            raise ValueError(\"Fillet radius must be positive\")\n\n        # Get the edges to fillet\n        ...\n        solid = self.findSolid()\n```\nI think that's it. So 2D fillets on a Workplane are not supported this way in 2.8? Hmm, but I recall `Workplane.fillet` supporting 2D... Actually I think in CadQuery, the 2D fillet is done via `Sketch.fillet` or by using `.vertices().fillet()` on a wire in older versions (CQ 0.x had `Workplane.fillet` handle 2D via `self.wires`). Apparently not now.\n\nSimplest fix: do the plate's corner rounding in 3D (fillet the 4 vertical edges of the plate after extrusion), or just skip the corner rounding entirely.\n\nOptions:\n1. Build the plate as a solid and fillet the 4 corner edges (vertical edges along Y at the corners). After extruding, the plate has 4 edges parallel to Y at the corners. I can select them with a BoxSelector or by using `.edges(\"|Y\")`? The plate's edges parallel to Y: the 4 corner edges (each 8 long). Also the holes... not yet. So: `plate = plate.edges(\"|Y\").fillet(5.0)`. Wait, `edges(\"|Y\")` selects edges parallel to the Y axis. The extruded rectangle has 4 such edges \u2713 (plus none other). Then fillet 5 \u2192 rounds the corners. \n\n2. Or skip rounding.\n\nI'll use option 1: extrude first, then `.edges(\"|Y\").fillet(5.0)`.\n\nHmm, but careful: after the fillet, `faces(\">Y\")` still gives the front face \u2713.\n\nLet me apply that edit.\n\nAlso I should double check the rest works \u2014 the union, the joint fillet selection, etc. Let's edit and rebuild."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 2.766405932001362,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nPIPE_OD  = 25.0        # pipe this clamp fits (3/4\" steel pipe / 25 mm conduit)\nFIT      = 0.5         # diametral clearance in the bore\nBORE_R   = (PIPE_OD + FIT) / 2.0    # 12.75\nCLIP_OR  = 18.0        # clip outside radius -> 5.25 mm wall\nMOUTH_W  = 22.8        # snap mouth width -> 2.2 mm grip interference\nAXIS_Y   = 21.0        # clip axis offset from wall face\nCLIP_L   = 36.0        # clip length along the pipe axis\n\nPLATE_W  = 56.0\nPLATE_H  = 44.0\nPLATE_T  = 8.0\nHOLE_X   = 20.0\nHOLE_D   = 4.5         # M4 clearance\nCSK_D    = 8.0         # M4 countersunk head\nCSK_A    = 90.0\n\nT2 = CLIP_L / 2.0 + 2.0\n\n# ---------------- wall plate ----------------\nplate = (\n    cq.Workplane(\"XZ\")\n    .rect(PLATE_W, PLATE_H)\n    .extrude(-PLATE_T)                      # wall face y=0, front face y=8\n    .edges(\"|Y\")\n    .fillet(5.0)                            # rounded plate corners\n)\nplate = (\n    plate.faces(\">Y\")\n    .workplane()\n    .pushPoints([(-HOLE_X, 0.0), (HOLE_X, 0.0)])\n    .cskHole(HOLE_D, CSK_D, CSK_A, depth=PLATE_T + 0.5)\n)\n\n# ---------------- snap clip (C ring) ----------------\nring = cq.Workplane(\"XY\").moveTo(0, AXIS_Y).circle(CLIP_OR).extrude(T2, both=True)\nring = ring.cut(\n    cq.Workplane(\"XY\").moveTo(0, AXIS_Y).circle(BORE_R).extrude(T2, both=True)\n)\n# snap mouth\nring = ring.cut(\n    cq.Workplane(\"XY\")\n    .moveTo(0, AXIS_Y + CLIP_OR + 2.0)\n    .rect(MOUTH_W, 2 * CLIP_OR + 4.0)\n    .extrude(T2, both=True)\n)\n# 45 deg lead-in ramps on both lips\nyc = AXIS_Y + (BORE_R ** 2 - (MOUTH_W / 2.0) ** 2) ** 0.5\ntop = AXIS_Y + CLIP_OR + 4.0\nring = ring.cut(\n    cq.Workplane(\"XY\")\n    .moveTo(MOUTH_W / 2.0, yc)\n    .lineTo(MOUTH_W / 2.0 + 2.0, yc + 2.0)\n    .lineTo(MOUTH_W / 2.0 + 2.0, top)\n    .lineTo(-(MOUTH_W / 2.0 + 2.0), top)\n    .lineTo(-(MOUTH_W / 2.0 + 2.0), yc + 2.0)\n    .lineTo(-MOUTH_W / 2.0, yc)\n    .close()\n    .extrude(T2, both=True)\n)\n\nbody = plate.union(ring)\n\n# blend where the clip meets the plate\njoint = (\n    body.edges(cq.selectors.BoxSelector((-13, 7.6, -19.5), (13, 8.4, 19.5)))\n    .filter(lambda e: e.Length() > 30.0)\n)\nbody = body.fillet(1.2, joint)\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "TypeError: Workplane.fillet() takes 2 positional arguments but 3 were given",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-e3tv6bmr/program.py\", line 71, in <module>\n    body = body.fillet(1.2, joint)\n           ^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: Workplane.fillet() takes 2 positional arguments but 3 were given\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "`filterBy` doesn't exist; it's `filter`. Let me use `.filter(lambda e: e.Length() > 30.0)`. Hmm, in CadQuery the Workplane method is `filter(fn)`? The error message suggests 'filter'. Let me use that. Hmm, but actually, maybe simpler: select the joint edges directly using a selector for edges at y\u22488 and length 36. Alternatively, avoid the fancy selection: use `cq.selectors.BoxSelector` with a tighter box... The issue is that the edges at z=\u00b118 (horizontal, length ~24.9) are also in the box.\n\nAlternative approach: use a BoxSelector with z range that excludes \u00b118 but then the joint edges (spanning z -18..18) are excluded too. Unless... the joint edges at x=\u00b112.45 span z from -18 to 18 (the full ring length). Hmm.\n\nUse `.filter(lambda e: e.Length() > 30)`. Let's try that.\n\nActually, maybe simpler and more robust: skip the joint fillet entirely, or do the fillet differently. Let me try `.filter` first \u2014 it's a documented CadQuery method (`Workplane.filter(fn)` filters items by a predicate). Yes, `filter` exists on Workplane in CadQuery 2.x.\n\nLet me edit."
+      },
+      {
+        "index": 4,
+        "prompt_kind": "edit",
+        "latency_s": 3.0219874829999753,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nPIPE_OD  = 25.0        # pipe this clamp fits (3/4\" steel pipe / 25 mm conduit)\nFIT      = 0.5         # diametral clearance in the bore\nBORE_R   = (PIPE_OD + FIT) / 2.0    # 12.75\nCLIP_OR  = 18.0        # clip outside radius -> 5.25 mm wall\nMOUTH_W  = 22.8        # snap mouth width -> 2.2 mm grip interference\nAXIS_Y   = 21.0        # clip axis offset from wall face\nCLIP_L   = 36.0        # clip length along the pipe axis\n\nPLATE_W  = 56.0\nPLATE_H  = 44.0\nPLATE_T  = 8.0\nHOLE_X   = 20.0\nHOLE_D   = 4.5         # M4 clearance\nCSK_D    = 8.0         # M4 countersunk head\nCSK_A    = 90.0\n\nT2 = CLIP_L / 2.0 + 2.0\n\n# ---------------- wall plate ----------------\nplate = (\n    cq.Workplane(\"XZ\")\n    .rect(PLATE_W, PLATE_H)\n    .extrude(-PLATE_T)                      # wall face y=0, front face y=8\n    .edges(\"|Y\")\n    .fillet(5.0)                            # rounded plate corners\n)\nplate = (\n    plate.faces(\">Y\")\n    .workplane()\n    .pushPoints([(-HOLE_X, 0.0), (HOLE_X, 0.0)])\n    .cskHole(HOLE_D, CSK_D, CSK_A, depth=PLATE_T + 0.5)\n)\n\n# ---------------- snap clip (C ring) ----------------\nring = cq.Workplane(\"XY\").moveTo(0, AXIS_Y).circle(CLIP_OR).extrude(T2, both=True)\nring = ring.cut(\n    cq.Workplane(\"XY\").moveTo(0, AXIS_Y).circle(BORE_R).extrude(T2, both=True)\n)\n# snap mouth\nring = ring.cut(\n    cq.Workplane(\"XY\")\n    .moveTo(0, AXIS_Y + CLIP_OR + 2.0)\n    .rect(MOUTH_W, 2 * CLIP_OR + 4.0)\n    .extrude(T2, both=True)\n)\n# 45 deg lead-in ramps on both lips\nyc = AXIS_Y + (BORE_R ** 2 - (MOUTH_W / 2.0) ** 2) ** 0.5\ntop = AXIS_Y + CLIP_OR + 4.0\nring = ring.cut(\n    cq.Workplane(\"XY\")\n    .moveTo(MOUTH_W / 2.0, yc)\n    .lineTo(MOUTH_W / 2.0 + 2.0, yc + 2.0)\n    .lineTo(MOUTH_W / 2.0 + 2.0, top)\n    .lineTo(-(MOUTH_W / 2.0 + 2.0), top)\n    .lineTo(-(MOUTH_W / 2.0 + 2.0), yc + 2.0)\n    .lineTo(-MOUTH_W / 2.0, yc)\n    .close()\n    .extrude(T2, both=True)\n)\n\nbody = plate.union(ring)\n\n# blend where the clip meets the plate\njoint = (\n    body.edges(cq.selectors.BoxSelector((-13, 7.6, -19.5), (13, 8.4, 19.5)))\n    .filter(lambda e: e.Length() > 30.0)\n)\nbody = joint.fillet(1.2)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 56.0,
+            "y": 33.01831935005889,
+            "z": 44.0,
+            "min": [
+              -28.0,
+              0.0,
+              -22.0
+            ],
+            "max": [
+              28.0,
+              33.01831935005889,
+              22.0
+            ]
+          },
+          "volume_mm3": 29760.27014457829,
+          "area_mm2": 10739.714941610375,
+          "face_count": 25,
+          "surface_types": {
+            "cone": 2,
+            "cylinder": 11,
+            "plane": 12
+          },
+          "cylinder_count": 11,
+          "cylinders": [
+            {
+              "center": [
+                20.0,
+                3.125,
+                0.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.25,
+              "depth": 6.25,
+              "area": 88.35729338221292,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -20.0,
+                3.125,
+                0.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.25,
+              "depth": 6.25,
+              "area": 88.35729338221292,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -23.0,
+                4.0,
+                -17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.0,
+              "depth": 8.0,
+              "area": 62.83185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -23.0,
+                4.0,
+                17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.0,
+              "depth": 8.0,
+              "area": 62.83185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                23.0,
+                4.0,
+                17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.0,
+              "depth": 8.0,
+              "area": 62.83185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                23.0,
+                4.0,
+                -17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.0,
+              "depth": 8.0,
+              "area": 62.83185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 18.0,
+              "depth": 40.0,
+              "area": 1002.9251514136226,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 12.75,
+              "depth": 40.0,
+              "area": 2075.8383310943113,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 18.0,
+              "depth": 40.0,
+              "area": 1002.9251514136223,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                15.145956556124146,
+                9.2,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 1.2,
+              "depth": 40.0,
+              "area": 107.16739155706915,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -15.145956556124146,
+                9.2,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 1.2,
+              "depth": 40.0,
+              "area": 107.1673915570694,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                -20.0,
+                3.125,
+                0.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.25,
+              "depth": 6.25,
+              "drilled_depth": 6.25,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                20.0,
+                3.125,
+                0.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.25,
+              "depth": 6.25,
+              "drilled_depth": 6.25,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.3658,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 8.255,
+              "outer_area_mm2": 1152.656,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 16.509,
+              "outer_area_mm2": 220.108,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 24.764,
+              "outer_area_mm2": 216.76,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 2,
+            "interior_area_ratio": 1.0371,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 713.417,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 687.897
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            4.5,
+            4.5
+          ],
+          "surface_census": {
+            "cone": 2,
+            "cylinder": 11,
+            "plane": 12
+          },
+          "cross_section_mm2": [
+            [
+              -19.8,
+              699.695
+            ],
+            [
+              -15.4,
+              713.417
+            ],
+            [
+              -11.0,
+              713.417
+            ],
+            [
+              -6.6,
+              713.417
+            ],
+            [
+              -2.2,
+              687.897
+            ],
+            [
+              2.2,
+              687.897
+            ],
+            [
+              6.6,
+              713.417
+            ],
+            [
+              11.0,
+              713.417
+            ],
+            [
+              15.4,
+              713.417
+            ],
+            [
+              19.8,
+              699.695
+            ]
+          ],
+          "notes": [
+            "end slice areas 699.7 and 699.7 mm2 at z=-19.8 and z=19.8 give a ratio of 1.00"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0866/attempt-4.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.6565512630362862,
+            1.6565512630363546
+          ],
+          "min_hole_diameter_mm": 4.5,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "The part is a wall-mount pipe clip: a rounded plate with two bolt holes and a C-shaped snap grip for a pipe. Features and proportions are appropriate for a 36 mm pipe. No missing requested elements; no fatal defects."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "In CadQuery 2.8, `Workplane.fillet(radius)` takes only the radius, using the selected edges on the stack. So the pattern is:\n\n```python\nbody = body.edges(...).fillet(1.2)\n```\n\nSince I've already computed `joint` as a Workplane (the result of `.edges(...).filter(...)` is a Workplane with those edges selected), I can do `body = joint.fillet(1.2)`? Hmm \u2014 `joint` is a Workplane whose parent chain includes body and whose stack contains the selected edges. `joint.fillet(1.2)` would fillet the edges in the stack \u2713. That's the standard fluent style.\n\nBut the plate fillet: `.edges(\"|Y\").fillet(5.0)` worked apparently (no error reported for that line). \u2713\n\nSo: `body = joint.fillet(1.2)`.\n\nHmm, careful \u2014 does `fillet` on the Workplane with selected edges apply to the parent solid? Yes, that's the standard usage: `result = result.edges(...).fillet(1.0)`.\n\nLet me edit that line."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

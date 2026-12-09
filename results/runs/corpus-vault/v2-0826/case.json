@@ -1,0 +1,436 @@
+{
+  "case": {
+    "case_id": "v2-0826",
+    "prompt": "A T bracket joining a horizontal 20 mm tube to a vertical 20 mm tube: 70 mm horizontal arm, 70 mm vertical arm, 26 mm bore sockets 25 mm deep on each, 4 mm walls, with a 5 mm fillet at the junction.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 6.092030866006098,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- parameters -------------------------------------------------------\nR      = 17.0     # arm outer radius  (26 bore + 2 x 4 wall = 34 mm OD)\nBORE_R = 13.0     # 26 mm socket bore radius\nARM    = 70.0     # arm length measured from the corner axis\nSOCKET = 25.0     # socket depth\nFIL    = 5.0      # fillet radius at the junction\n\n# ---- two perpendicular arms, axes intersecting at the origin ----------\nhoriz = cq.Workplane(\"YZ\").circle(R).extrude(ARM)     # axis +X, x = 0..70\nvert  = cq.Workplane(\"XY\").circle(R).extrude(ARM)     # axis +Z, z = 0..70\nbody  = horiz.union(vert)\n\n# ---- 26 mm bores, 25 mm deep, opening at each free end ----------------\nbore_h = cq.Workplane(\"YZ\").workplane(offset=ARM).circle(BORE_R).extrude(-SOCKET)\nbore_v = cq.Workplane(\"XY\").workplane(offset=ARM).circle(BORE_R).extrude(-SOCKET)\nbody   = body.cut(bore_h).cut(bore_v)\n\n# ---- 5 mm fillet on the re-entrant junction edge (line along Y at x=0,z=0)\ndef at_inner_corner(e):\n    c = e.Center()\n    return abs(c.x) < 0.05 and abs(c.z) < 0.05 and abs(c.y) <= R + 0.5\n\ninner = [e for e in body.edges().vals() if at_inner_corner(e)]\nprint(\"inner junction edges found:\", len(inner))\nif inner:\n    body = body.newObject(inner).fillet(FIL)\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: BRep_API: command not done",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-3x7hjhpq/program.py\", line 28, in <module>\n    body = body.newObject(inner).fillet(FIL)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1244, in fillet\n    s = solid.fillet(radius, edgeList)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 3987, in fillet\n    return self.__class__(fillet_builder.Shape())\n                          ^^^^^^^^^^^^^^^^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: BRep_API: command not done\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me build the program I designed. I need to write the complete program. Let me be careful with the edge selection for the fillet.\n\nPlan:\n- Two cylinders radius 17, arms 70.\n- Union.\n- Cut sockets 26 dia, 25 deep.\n- Fillet the concave inner corner edge (the Y-axis line at x=0,z=0) with R5.\n\nAlso I want to verify the render. Let me include a fallback: if no edges found, maybe fillet the seam? Let's just try the inner edge first. Actually, let me be a bit more robust: select edges near the corner region where both |x|<0.05 and |z|<0.05 (the inner corner line). That should find the line edge (possibly split into pieces).\n\nLet me write it.\n\nAlso consider adding the outer seam fillet? Risky. Let's first see the render.\n\nActually, I could also make the outer seam smooth by adding a revolved/lofted blend... let's see the render first.\n\nLet me write the code carefully:\n\n```python\nimport cadquery as cq\n\nR = 17.0          # arm outer radius: 26 mm bore + 2 x 4 mm wall = 34 mm OD\nBORE_R = 13.0     # 26 mm socket bore\nARM = 70.0        # arm length from the corner axis\nSOCKET = 25.0     # socket depth\nFIL = 5.0         # junction fillet radius\n\n# horizontal arm: axis along +X through the origin\nhoriz = cq.Workplane(\"YZ\").circle(R).extrude(ARM)\n# vertical arm: axis along +Z through the origin\nvert = cq.Workplane(\"XY\").circle(R).extrude(ARM)\nbody = horiz.union(vert)\n\n# socket bores 25 mm deep, opening at the free ends\nbore_h = cq.Workplane(\"YZ\").workplane(offset=ARM).circle(BORE_R).extrude(-SOCKET)\nbore_v = cq.Workplane(\"XY\").workplane(offset=ARM).circle(BORE_R).extrude(-SOCKET)\nbody = body.cut(bore_h).cut(bore_v)\n\n# 5 mm fillet on the re-entrant junction edge (the Y axis line at the inner corner)\ndef at_inner_corner(e):\n    c = e.Center()\n    return abs(c.x) < 0.05 and abs(c.z) < 0.05 and abs(c.y) <= R + 0.5\n\ninner = [e for e in body.edges().vals() if at_inner_corner(e)]\nprint(\"inner edges:\", len(inner))\nif inner:\n    body = body.newObject(inner).fillet(FIL)\n\nresult = body\n```\n\nHmm, careful: the inner corner edge lies along Y at x=0,z=0 spanning |y| \u2264 R. Its center is (0,0,0). Good.\n\nBut careful: are there other edges with center near (0,0,0)? The bottom of the ball... no edges there. Should be fine.\n\nAlso print may not show. Fine.\n\nOne risk: the fillet at the ends of the inner edge: at (0,\u00b1R,0) the fillet meets the tangent point of the two cylinders' surfaces \u2014 the fillet will need to run out there, where the two cap faces (x=0 and z=0 planes) meet the cylinder surfaces tangentially. OCC might fail or produce a valid blend. Let's try.\n\nLet me call build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 50.91195708200394,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\nR      = 17.0     # arm outer radius  (26 mm bore + 2 x 4 mm wall -> 34 mm OD)\nBORE_R = 13.0     # 26 mm socket bore\nARM    = 70.0     # arm length measured from the corner\nDEPTH  = 25.0     # socket depth\nFIL    = 5.0      # junction fillet radius\n\n# ---------- two perpendicular arms, axes crossing at the origin ----------\nbody = (cq.Workplane(\"YZ\").circle(R).extrude(ARM)\n        .union(cq.Workplane(\"XY\").circle(R).extrude(ARM)))\n\n# ---------- 26 mm sockets, 25 mm deep, opening at the free ends ----------\nbody = (body\n        .cut(cq.Workplane(\"YZ\").workplane(offset=ARM).circle(BORE_R).extrude(-DEPTH))\n        .cut(cq.Workplane(\"XY\").workplane(offset=ARM).circle(BORE_R).extrude(-DEPTH)))\n\n# ---------- 5 mm fillet at the junction ----------\n# quarter-round prism running along Y, tangent to both arm end faces at the\n# inner corner; clipped back by the two arm cylinders so the blend runs out\n# smoothly instead of poking through the tube walls.\nm = -FIL + FIL / 2.0 ** 0.5\nprof = (cq.Workplane(\"XZ\")\n        .moveTo(0.0, -FIL)\n        .threePointArc((m, m), (-FIL, 0.0))\n        .lineTo(-FIL, 1.0)\n        .lineTo(1.0, 1.0)\n        .lineTo(1.0, -FIL)\n        .close()\n        .extrude(20.0, both=True))\n\nL = 500.0\ninfA = cq.Solid.makeCylinder(R, L, cq.Vector(-L / 2, 0, 0), cq.Vector(1, 0, 0))\ninfB = cq.Solid.makeCylinder(R, L, cq.Vector(0, 0, -L / 2), cq.Vector(0, 0, 1))\nblend = prof.intersect(cq.Workplane(obj=infA.fuse(infB)))\n\nbody = body.union(blend)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 87.0,
+            "y": 34.0000002,
+            "z": 87.0,
+            "min": [
+              -17.0,
+              -17.0000001,
+              -17.0
+            ],
+            "max": [
+              70.0,
+              17.0000001,
+              70.0
+            ]
+          },
+          "volume_mm3": 94198.81643168579,
+          "area_mm2": 20555.482977355958,
+          "face_count": 23,
+          "surface_types": {
+            "cylinder": 9,
+            "plane": 14
+          },
+          "cylinder_count": 9,
+          "cylinders": [
+            {
+              "center": [
+                35.0,
+                0.0,
+                0.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 17.0,
+              "depth": 70.0,
+              "area": 6889.840709354638,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                -2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 17.0,
+              "depth": 5.0,
+              "area": 7.18645579289805,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -2.5,
+                0.0,
+                0.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 17.0,
+              "depth": 5.0,
+              "area": 7.186455802280097,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -5.000000000000002,
+                -2.842170943040401e-14,
+                -5.000000000000002
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.000000000000002,
+              "depth": 34.0000027787465,
+              "area": 266.83099122543024,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -2.5,
+                0.0,
+                0.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 17.0,
+              "depth": 5.0,
+              "area": 7.186455788025156,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                -2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 17.0,
+              "depth": 5.0,
+              "area": 7.186455858170003,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                57.5,
+                0.0,
+                0.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 13.0,
+              "depth": 25.0,
+              "area": 2042.0352248333654,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                35.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 17.0,
+              "depth": 70.0,
+              "area": 6889.840709353306,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                57.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 13.0,
+              "depth": 25.0,
+              "area": 2042.0352248333654,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                57.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 13.0,
+              "depth": 25.0,
+              "drilled_depth": 25.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                57.5,
+                0.0,
+                0.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 13.0,
+              "depth": 25.0,
+              "drilled_depth": 25.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 2,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                35.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 17.0,
+              "diameter": 34.0,
+              "depth": 70.0
+            },
+            {
+              "center": [
+                35.0,
+                0.0,
+                0.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 17.0,
+              "diameter": 34.0,
+              "depth": 70.0
+            }
+          ],
+          "fill_ratio": 0.366,
+          "section_axis": "x",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 3.989,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": 4.75,
+              "outer_area_mm2": 2136.302,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 26.5,
+              "outer_area_mm2": 906.9,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 48.25,
+              "outer_area_mm2": 906.802,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 530.05,
+              "min_wall_mm": 3.989
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": true,
+          "bore_depth_mm": 52.2,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.3992,
+            "interior_slice_count": 5,
+            "interior_peak_slice": 4,
+            "interior_peak_mm2": 908.988,
+            "interior_trough_slice": 7,
+            "interior_trough_mm2": 378.876
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            26.0,
+            26.0
+          ],
+          "surface_census": {
+            "cylinder": 9,
+            "plane": 14
+          },
+          "cross_section_mm2": [
+            [
+              -12.65,
+              1444.877
+            ],
+            [
+              -3.95,
+              1702.949
+            ],
+            [
+              4.75,
+              2141.27
+            ],
+            [
+              13.45,
+              2036.379
+            ],
+            [
+              22.15,
+              908.988
+            ],
+            [
+              30.85,
+              908.988
+            ],
+            [
+              39.55,
+              908.988
+            ],
+            [
+              48.25,
+              378.876
+            ],
+            [
+              56.95,
+              378.876
+            ],
+            [
+              65.65,
+              378.876
+            ]
+          ],
+          "notes": [
+            "end slice areas 1444.9 and 378.9 mm2 at z=-12.65 and z=65.65 give a ratio of 3.81",
+            "closed wall lies between 30.45 and 39.15 mm from the -Z end; 34.80 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 34.80 mm wall",
+            "the kernel measured a minimum wall of 3.99 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0826/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.1250197847821546,
+            1.117353516135806
+          ],
+          "min_hole_diameter_mm": 26.0,
+          "unmeasured": []
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "",
+        "reply_reasoning": "I need to call build now. Let me settle on a design that works.\n\nDecision: Use the two-cylinder L (Design A) with a manually constructed 5mm fillet solid at the inner corner, clipped by the infinite cylinders. Actually, clipping by the infinite cylinders introduces potential boolean complexity. Let me instead do a simpler, more robust manual fillet: add the quarter-round prism, clipped to |y| \u2264 some value where it stays within the cylinders... \n\nHmm, simpler and robust: intersect the prism with the infinite cylinders. That's one boolean with two cylinder solids. Should be fine.\n\nActually, let me reconsider a cleaner alternative that avoids all this: use a small corner block whose size is chosen so the 5mm fillet works: \n\nDesign F: \n- Arms: horizontal cylinder r=17 from x = 0 to 70; vertical cylinder r=17 from z = 0 to 70.\n- Corner: instead of the flat cap faces at x=0 and z=0 (half-discs), the corner region is filled by the union with the box {x \u2264 0, z \u2264 0, |y| \u2264 17}?? That box would fill the entire inner quadrant \u2014 no.\n\nOK, Design A + manual fillet it is. Let me now write it carefully:\n\n```python\nimport cadquery as cq\n\nR = 17.0\nBORE = 13.0\nARM = 70.0\nDEPTH = 25.0\nFIL = 5.0\n\n# arms\nbody = (cq.Workplane(\"YZ\").circle(R).extrude(ARM)\n        .union(cq.Workplane(\"XY\").circle(R).extrude(ARM)))\n\n# sockets\nbody = (body.cut(cq.Workplane(\"YZ\").workplane(offset=ARM).circle(BORE).extrude(-DEPTH))\n            .cut(cq.Workplane(\"XY\").workplane(offset=ARM).circle(BORE).extrude(-DEPTH)))\n\n# ---- 5 mm fillet at the inner corner (re-entrant corner at x=0, z=0) ----\n# quarter-round prism along Y, then clipped to the two arm cylinders\nprof = (cq.Workplane(\"XZ\")   # hmm, need a profile in the XZ plane extruded along Y\n        ...)\n```\n\nHow to build the quarter-round prism profile in the XZ plane and extrude along Y? Use a workplane with normal along Y: \"XZ\" workplane in CadQuery: cq.Workplane(\"XZ\") has normal along -Y I think (the plane's normal is -Y since XZ plane: x-axis = global X, y-axis = global Z, normal = X cross Z = -Y). Then extrude with a negative or positive amount; either way we can extrude enough and center it. Simplest: create the profile as a 2D shape in the XZ plane and extrude both directions, or just extrude a large amount and intersect with a big box |y| \u2264 18. Simpler: extrude from y=-20 to +20 by using `extrude(40)` then translate? Let's just make the prism from y = -25 to +25 and then intersect with the arms' infinite cylinders, which will trim it in Y? No! The infinite cylinders are infinite in Y, so they don't trim Y. Hmm, right: I need to trim the prism in Y to the extent of the solid: |y| \u2264 17 (the arms' radius). Hmm, but the prism \u2229 (infA \u222a infB) \u2014 what's the Y extent of that? infA \u222a infB is infinite in Y (both are infinite cylinders along X and Z respectively). So the prism would extend infinitely in Y. Need to clip Y too: intersect with the finite arms (A \u222a B) \u2014 no wait, the prism's material is outside A \u222a B in the corner region, so intersecting with A\u222aB would remove everything.\n\nSo: F = prism \u2229 (infA \u222a infB) \u2229 {|y| \u2264 17}. Hmm, but the {|y| \u2264 17} slab: the prism's ends at |y| = 17 would be flat faces. At y=17 exactly, the prism's cross-section: {x \u2208 [-5,1], z \u2208 [-5,1], outside arc} \u2229 (infA \u222a infB): at y=17, infA requires y\u00b2+z\u00b2 \u2264 289 \u2192 289 + z\u00b2 \u2264 289 \u2192 z=0; infB requires x=0. So at y=17, the intersection is just the two lines x=0 (z=0) and z=0 (x=0) \u2192 degenerate, zero area. So the prism \u2229 (infA \u222a infB) naturally tapers to nothing at |y| = 17! So the Y-clip is unnecessary \u2014 the intersection with the infinite cylinders automatically terminates the fillet at |y| \u2264 17 with a tangentially-tapering run-out. \n\nSo F = prism \u2229 (infA \u222a infB) is a self-terminating fillet solid \u2713. And no degenerate contact with the main solid? The contact: F's faces at x=0 (where z \u2208 [-5,0]) and z=0. But wait, if I extend the prism to x \u2208 [-5, 1] and z \u2208 [-5, 1], the extra strips (x \u2208 [0,1] or z \u2208 [0,1]) are inside the material \u2713 giving overlap. Hmm, but careful: the strip x \u2208 [0,1], z \u2208 [-5, 1] \u2229 infA: infA = {y\u00b2+z\u00b2 \u2264 289}; for the strip at z \u2208 [-5,1] and |y| \u2264 17: at |y| = 16, z = -4: 256+16 = 272 \u2264 289 \u2713 kept. So F includes material inside A near x \u2208 [0,1] \u2192 overlap with A \u2192 robust boolean \u2713.\n\nHmm, but does the extra strip cause a problem? The prism cross-section {x\u2208[-5,1], z\u2208[-5,1], outside the arc}: this region includes the rectangle [0,1]\u00d7[-5,1] and [-5,1]\u00d7[0,1]. Those are inside the material (A or B). Fine.\n\nBut wait: at x \u2208 [0,1] and z \u2208 [0,1], the point is inside both A and B (well inside). Also, the arc condition: (x+5)\u00b2+(z+5)\u00b2 \u2265 25 \u2014 at (0.5, 0.5): (5.5)\u00b2*2 = 60.5 \u2265 25 \u2713 included. Fine.\n\nSo the profile polygon (in the XZ plane) = the region bounded by: from (0,-5) along the arc to (-5,0), then to (-5,1), then (1,1), then (1,-5), then back to (0,-5)? Let's define the polyline: start at (0,-5) \u2192 arc (center (-5,-5), radius 5) to (-5,0) \u2192 line to (-5,1) \u2192 line to (1,1) \u2192 line to (1,-5) \u2192 line back to (0,-5). Yes, that's a closed profile. Hmm, but actually I realize the extension into x>0 and z>0 could be simplified: just extend to (0,1) etc. Let's keep 1mm overlap.\n\nHmm, actually simpler: I could skip the overlap and rely on exact face contact (OCC usually handles it, but tangencies at the arc endpoints (0,-5) and (-5,0): the arc is tangent to the planes x=0 and z=0 at those points \u2014 that's a tangency in the profile, which is fine (a smooth profile).\n\nHmm, wait. There's an issue with the profile: at the point (0,-5), the arc is tangent to the line x=0 (the arc's tangent at (0,-5) is vertical \u2192 parallel to the x=0 line? Let's see: arc center (-5,-5), point (0,-5): the radius is horizontal, so the tangent is vertical = parallel to the z-axis = the line x=0 direction \u2713 tangent). So the profile is smooth at (0,-5) \u2713 (good, no sharp corner). But then my profile goes from (0,-5) straight to (1,-5) \u2014 that's a horizontal line, creating a sharp corner at (0,-5) between the arc (vertical tangent) and the horizontal line. That's fine (it's a 90\u00b0 corner inside the material... wait, is (0,-5) inside the material? The point (0, y, -5): x=0 \u2192 on A's cap plane; is it inside B? B requires z \u2265 0 \u2192 z=-5 \u2192 no. So (0,y,-5) is on the boundary of the solid (on A's cap face, for |y| \u2264 16.2). So the corner at (0,-5) is ON the surface. Hmm. So the fillet's arc terminates exactly at the material's surface point (0,-5) \u2014 which is exactly the correct fillet run-out point! (The fillet surface ends where it meets... hmm, no: the fillet's arc ends at (0,-5), which is on the plane x=0 = A's cap plane. The fillet is tangent to that plane there \u2713. That's the correct fillet geometry: the fillet surface is tangent to the cap face at (0,-5) and tangent to the other cap face at (-5,0) \u2713\u2713.\n\nSo the fillet: quarter-cylinder radius 5, axis along Y at (x=-5, z=-5), tangent to both cap faces \u2713, and trimmed at the ends by the cylinder surfaces \u2713. That's exactly a proper 5mm fillet with run-out.\n\nAnd the \"extension\" into x>0/z>0 \u2014 hmm, if the fillet profile includes the extension into the material (x from 0 to 1, z from -5 to 1), then the fillet's arc ends at (0,-5) but the profile continues to (1,-5) and up to (1,1) \u2014 the added material inside the solid. That's just for robust booleans. Since it's inside the material, it doesn't change the outer shape... except: the region x \u2208 [0,1], z \u2208 [-5,0] \u2014 is it inside the solid? A's material at x \u2208 [0,1]: needs y\u00b2+z\u00b2 \u2264 289, i.e., |y| \u2264 sqrt(289-z\u00b2) \u2264 17 \u2713; at z=-5, |y| \u2264 16.2. So yes inside A \u2713 (for |y| \u2264 16.2). But at |y| > 16.2 and z=-5 \u2192 outside A. Hmm, and outside B too (z<0). So the extension strip at |y| > 16.2 is outside the solid \u2192 the added material there would stick out. But I intersect with infA \u222a infB which trims it \u2713. Good.\n\nSo the plan works. Let me now also decide: should I round the outer crease too? Let's first build with the inner fillet and look at the render.\n\nImplementation details for the profile in CadQuery:\n\n```python\ns = cq.Workplane(\"XZ\")  # normal is -Y (plane x-axis = global X, y-axis = global Z)\npts = ...\nprof = s.moveTo(0, -5).threePointArc(...)...\n```\n\nHmm, \"XZ\" workplane: local coordinates map to global (X, Z) with normal -Y? In CadQuery, `Workplane(\"XZ\")` = Plane named \"XZ\": origin (0,0,0), xDir = (1,0,0), normal = (0,-1,0)? Let me recall CadQuery's named planes:\n- \"XY\": xDir (1,0,0), normal (0,0,1)\n- \"YZ\": xDir (0,1,0), normal (1,0,0)\n- \"XZ\": xDir (1,0,0), normal (0,-1,0)? \n\nIn CadQuery's Plane.named: \"XZ\" \u2192 (xDir=(1,0,0), normal=(0,-1,0)). Yes, I believe \"XZ\" has normal (0,-1,0) (so that \"front\" view). And local y-axis = normal \u00d7 xDir = (0,-1,0)\u00d7(1,0,0) = ... cross((0,-1,0),(1,0,0)) = (-1*0-0*0, 0*1-0*0, 0*0-(-1)*1) = (0,0,1) \u2713 global Z. Good: local (u,v) \u2192 global (u, 0, v).\n\nExtruding along the normal (-Y) by a negative amount = +Y direction. To be safe, extrude by a large amount in the -Y direction and then also extrude... Simplest: build the prism as a solid spanning y from -20 to +20: `prof = s.extrude(-40)` would go +Y by 40? With normal -Y, extrude(d) moves along the normal by d \u2192 -Y by 40 for d=40. So extrude(40) spans y \u2208 [-40, 0]; then translate +Y by 20 \u2192 y \u2208 [-20, 20]. Fine.\n\nActually, I could instead just use `cq.Workplane(\"XZ\").polyline(...).close().extrude(40, both=True)` \u2014 CadQuery's extrude has a `both` parameter? Yes: `extrude(distance, both=False)` \u2014 extrudes in both directions. So `extrude(20, both=True)` spans y \u2208 [-20, 20] \u2713.\n\nProfile construction with the arc: I'll use `moveTo` / `threePointArc` / `lineTo`:\n\nPoints: A=(0,-5) start, arc to B=(-5,0) passing through C=(-5+5/\u221a2, -5+5/\u221a2) = (-1.4645, -1.4645). Then line to D=(-5,1), line to E=(1,1), line to F=(1,-5), line back to A=(0,-5). \n\nNote: in local plane coordinates (u,v) = (x, z). So A = (0,-5) \u2713 etc.\n\nThen:\n```python\nprof = (cq.Workplane(\"XZ\")\n        .moveTo(0, -5)\n        .threePointArc((-1.4645, -1.4645), (-5, 0))\n        .lineTo(-5, 1)\n        .lineTo(1, 1)\n        .lineTo(1, -5)\n        .close()\n        .extrude(20, both=True))\n```\n\nThen the infinite cylinders for clipping:\n```python\ninfA = cq.Solid.makeCylinder(R, 400, cq.Vector(-200,0,0), cq.Vector(1,0,0))\ninfB = cq.Solid.makeCylinder(R, 400, cq.Vector(0,0,-200), cq.Vector(0,0,1))\nclip = cq.Workplane(obj=infA).union(cq.Workplane(obj=infB))  # or use cq.Workplane().newObject\nfillet_solid = prof.intersect(clip)\n```\n\nHmm, careful: `makeCylinder(radius, height, center, direction)` \u2014 the center is the center of the base? In CadQuery, `Solid.makeCylinder(radius, height, pnt=Vector(0,0,0), dir=Vector(0,0,1))` creates a cylinder whose base is at pnt and extends along dir. Yes.\n\nThen `body = body.union(fillet_solid)`.\n\nAlternatively, simpler: do the fillet solid = prism \u2229 (A_cyl \u222a B_cyl) where A_cyl and B_cyl are the arm cylinders (finite). Since the prism is outside the arms except the 1mm extension strips, intersecting with the finite arms would... hmm, the prism \u2229 arms = the overlap strips only (tiny). Not what I want.\n\nSo use the infinite cylinders \u2713.\n\nHmm, but there's a subtlety: is the intersection with the infinite cylinders going to produce a fillet whose run-out looks right? Let's check the shape: F = {p : p in prism, and p in infA or infB}. Near the ends, the fillet gets trimmed by the cylinder surfaces. The resulting fillet's edge where it meets cylinder A's surface: it's a curve. Since the fillet is a quarter-round along Y and the cylinder is radius 17 about X... the intersection of the fillet's arc surface (radius 5 about the line x=-5,z=-5) with the cylinder (radius 17 about the X axis) \u2014 for a given y, the cylinder A's boundary in the XZ cross-section is the circle... hmm, the cylinder A's cross-section at a given y is |z| \u2264 sqrt(289-y\u00b2), so in the XZ plane it's the strip |z| \u2264 z0(y) for x \u2208 \u211d. The fillet's cross-section (the quarter-round region) intersected with the strip |z| \u2264 z0: so at each y, F's cross-section = quarter-round \u2229 {|z| \u2264 z0(y)} \u222a (also \u2229 infB: |x| \u2264 x0(y)). So the fillet is trimmed by the horizontal line z = -z0(y) and the vertical line x = -x0(y) \u2014 wait, that's wrong: infA = {y\u00b2 + z\u00b2 \u2264 289} = {|z| \u2264 sqrt(289 - y\u00b2)} for any x \u2713. So at each y, F's cross-section = {quarter-round region} \u2229 ({|z| \u2264 z0(y)} \u222a {|x| \u2264 x0(y)}) where z0(y) = x0(y) = sqrt(289-y\u00b2).\n\nSince the quarter-round region lies in x \u2208 [-5, 1], z \u2208 [-5, 1], and z0(y) shrinks as |y| \u2192 17: at |y| = 16, z0 = sqrt(289-256) = 5.74 > 5 \u2192 no trimming yet. At |y| = 16.5: z0 = sqrt(289-272.25) = sqrt(16.75) = 4.09 \u2192 so the fillet is trimmed for z < -4.09 \u2192 the fillet region near the corner point (x=0..1, z=-5) is removed. Hmm, so at |y| = 16.5, the fillet's cross-section = quarter-round \u2229 {z \u2265 -4.09 or x \u2264 ...} \u222a ... Let me just say the fillet tapers out near |y| \u2192 17. The run-out will look like the fillet surface ending on the cylinder's surface \u2713. This should look natural: like a fillet that runs out into the tube's surface.\n\nHmm, but one concern: at |y| = 16.5, the region z \u2208 [-4.09, 0] with x \u2208 [-5, 1] minus the arc \u2192 and also x \u2264 4.09 constraint. So the fillet cross-section is a smaller quarter-round shape \u2014 the fillet gets \"cut off\" at the bottom. So visually, near the ends of the junction, the fillet's surface will curve away and meet the cylinder's surface at a sharp edge. It'll look fine \u2014 like a fillet with a run-out.\n\nAlright, but hmm, will the union produce a valid solid? The prism F and the body overlap (the 1mm strips inside A and B). Should be OK.\n\nHmm, hold on. Wait. Actually, let me reconsider whether the extension strips are inside A. The strip: x \u2208 [0,1], z \u2208 [-5,1], |y| \u2264 whatever. For the point (0.5, y, -4) with |y| = 15: y\u00b2+z\u00b2 = 225+16 = 241 \u2264 289 \u2713 inside A. With |y| = 16.9: 285.6+16 = 301.6 > 289 \u2717 outside A. And outside B (z<0) \u2717. So F's extension strip near |y| = 16.9 is trimmed by the infA/infB intersection anyway (since F = prism \u2229 (infA \u222a infB)). \u2713 consistent.\n\nOK. Now, one more consideration: the outer crease. Let me think about whether to also smooth it. I could apply the same trick: a \"fillet\" solid added... no, the outer crease is CONVEX, so a fillet there would REMOVE material. Removing material at the outer crease requires a cut with a rounded shape \u2014 a concave cut. The cut solid would be the \"complement\" of a fillet: for a convex edge, the fillet removes the material outside the rolling ball. Hmm: the rolling ball of radius 5 rolling along the convex seam (dihedral 0\u219290\u00b0): at the tangent ends, the ball can't be tangent... same degeneracy.\n\nAlternatively, for the outer region, I could just accept the crease. Looking at the render will tell me if it looks acceptable. I think it will look like a nicely formed elbow with a visible seam line \u2014 actually quite typical of a \"tube corner bracket\".\n\nHmm, hmm. But the user explicitly says \"with a 5 mm fillet at the junction\". If the render shows a crease at the outer junction and a nice fillet at the inner junction, that satisfies \"5mm fillet at the junction\" reasonably.\n\nLet me now also think: is there any chance the fillet prism approach yields a non-manifold or invalid solid? Let's just build and see.\n\nAlso note: the socket bores (25 deep) \u2014 do they interfere with the fillet? The sockets are at the far ends (x from 45 to 70, z from 45 to 70) \u2713 no interference.\n\nLet me write the full program:\n\n```python\nimport cadquery as cq\n\nR      = 17.0\nBORE_R = 13.0\nARM    = 70.0\nDEPTH  = 25.0\nFIL    = 5.0\n\n# --- two perpendicular arms, axes intersecting at the origin ---\nbody = (cq.Workplane(\"YZ\").circle(R).extrude(ARM)\n        .union(cq.Workplane(\"XY\").circle(R).extrude(ARM)))\n\n# --- 26 mm bores, 25 mm deep ---\nbody = (body\n        .cut(cq.Workplane(\"YZ\").workplane(offset=ARM).circle(BORE_R).extrude(-DEPTH))\n        .cut(cq.Workplane(\"XY\").workplane(offset=ARM).circle(BORE_R).extrude(-DEPTH)))\n\n# --- 5 mm fillet at the re-entrant junction ---\n# quarter-round prism along Y, tangent to both arm end faces at the corner\narc_mid = (-FIL + FIL / 2**0.5, -FIL + FIL / 2**0.5)\nprof = (cq.Workplane(\"XZ\")\n        .moveTo(0.0, -FIL)\n        .threePointArc(arc_mid, (-FIL, 0.0))\n        .lineTo(-FIL, 1.0)\n        .lineTo(1.0, 1.0)\n        .lineTo(1.0, -FIL)\n        .close()\n        .extrude(20.0, both=True))\n```\n\nHmm, careful: `threePointArc(p1, p2)` from the current point through p1 to p2 \u2713.\n\nThen the clip:\n\n```python\nbig = 400.0\ninfA = cq.Solid.makeCylinder(R, big, cq.Vector(-big/2, 0, 0), cq.Vector(1, 0, 0))\ninfB = cq.Solid.makeCylinder(R, big, cq.Vector(0, 0, -big/2), cq.Vector(0, 0, 1))\nclip = cq.Workplane(obj=infA).union(cq.Workplane(obj=infB))\nfillet_solid = prof.intersect(clip)\nbody = body.union(fillet_solid)\nresult = body\n```\n\nWait: `cq.Workplane(obj=...)` \u2014 the constructor signature is `Workplane(inPlane=None, origin=None, obj=None)`. So `cq.Workplane(obj=infA)` works \u2713. Or use `cq.Workplane().newObject([infA, infB])`. Let's use: `clip = cq.Workplane(obj=infA).union(cq.Workplane(obj=infB))`. Hmm, `.union` on a workplane with another workplane: it returns a Workplane with the fused solid. OK.\n\nActually simpler: `clip = cq.Workplane(\"XY\").newObject([infA, infB]).combine()`? Hmm. Let me use a cleaner approach:\n\n```python\nclip = cq.Workplane(obj=infA.union(infB))  # Solid.union exists? \n```\n`Solid` in cadquery (Shape) has `.fuse()` or `.union()`? cq.Shape has `fuse(*toFuse)`. Yes: `Shape.fuse(*others)` returns a fused shape. So:\n\n```python\nclip = cq.Workplane(obj=infA.fuse(infB))\nfillet_solid = prof.intersect(clip)\n```\nHmm, `fuse` on two overlapping solids \u2192 returns a compound or solid. Fine. Alternatively use `.union()` which is a Shape method too? In cq, `Shape.union` exists (alias for fuse?). Actually cadquery's `Shape` has `fuse` and `cut`; `Solid` has `union`? Let me just use `fuse`.\n\nHmm, but `Workplane.intersect` with a Workplane whose object is a compound... should work. Alternatively:\n\n```python\nfillet_solid = cq.Workplane(obj=prof.val().intersect(clip_solid))\n```\n\nLet me write:\n```python\nclip_solid = infA.fuse(infB)\nfs = prof.val().intersect(clip_solid)\nbody = body.union(cq.Workplane(obj=fs))\n```\nHmm, `Shape.intersect(other)` returns a Shape \u2713.\n\nWait, actually there might be an issue: `prof` from `.extrude(20, both=True)` gives a Workplane; `.val()` gives the Solid \u2713.\n\nLet me also double check the prism's extrusion direction with the XZ plane: `Workplane(\"XZ\")` \u2192 normal (0,-1,0)?? Hmm, let me double check CadQuery's named plane \"XZ\". From cadquery/occ_impl/geom.py:\n\n```python\n@classmethod\ndef named(cls, stdName, origin=(0,0,0)):\n    ...\n    if stdName == \"XY\": xDir = (1,0,0); normal = (0,0,1)\n    elif stdName == \"YZ\": xDir = (0,1,0); normal = (1,0,0)\n    elif stdName == \"XZ\": xDir = (1,0,0); normal = (0,-1,0)\n    elif stdName == \"front\": xDir=(1,0,0); normal=(0,-1,0)\n    ...\n```\nYes, \"XZ\" \u2192 normal (0,-1,0) (same as \"front\"). And yDir = normal.cross(xDir) = (0,-1,0)\u00d7(1,0,0) = ((-1)(0)-(0)(0), (0)(1)-(0)(0), (0)(0)-(-1)(1)) = (0, 0, 1) \u2713. So local (u,v) \u2192 global (u, 0, v) \u2713. \n\nExtrude(20, both=True) \u2192 spans y \u2208 [-20, 20] \u2713 (both directions along the normal).\n\nHmm, but with `both=True`, the profile is in the middle. Fine.\n\nNow: is `extrude(20, both=True)` valid in CadQuery 2.8? `Workplane.extrude(self, until, combine=True, clean=True, both=False, taper=None)` \u2713 yes.\n\nOne concern: the profile includes points with u=1.0 and v=1.0 (the overlap strips). The intersection with the cylinders keeps parts of those. Fine.\n\nAnother concern: the profile's arc: from (0,-5) through (-1.4645,-1.4645) to (-5,0) \u2014 a quarter circle of radius 5 centered at (-5,-5) \u2713 (check: distance from (-5,-5) to (0,-5) = 5 \u2713; to (-1.4645,-1.4645): sqrt((3.5355)\u00b2+(3.5355)\u00b2) = 3.5355*1.414 = 5 \u2713; to (-5,0) = 5 \u2713).\n\nThe region enclosed by the polyline: (0,-5) \u2192 arc \u2192 (-5,0) \u2192 (-5,1) \u2192 (1,1) \u2192 (1,-5) \u2192 close to (0,-5). Is this a simple (non-self-intersecting) closed curve? Let's see: the arc bulges toward (-1.46,-1.46) which is inside the square [-5,1]\u00d7[-5,1]... The polygon part: from (-5,0) to (-5,1) to (1,1) to (1,-5) to (0,-5). Hmm, the last segment from (1,-5) to (0,-5) is a horizontal line at v=-5, and the arc starts at (0,-5). So the closed curve: does the segment (1,-5)\u2192(0,-5) cross the arc? No, the arc is above it. Does the curve self-intersect? The curve is: arc from (0,-5) to (-5,0), then up to (-5,1), right to (1,1), down to (1,-5), left to (0,-5). This is a simple closed curve \u2713 (it's like a square with a bite taken out of the lower-left corner... wait, actually the arc cuts across the lower-left corner of the square [-5,1]\u00d7[-5,1], removing the region near the corner (-5,-5)). Hmm, so the enclosed region is the square minus the disc of radius 5 centered at (-5,-5)? Let's verify: the region enclosed should be {points inside the curve}. Take (0,0): is it enclosed? The curve near (0,0): the arc passes below-left, and the boundary at v=1 is above, u=1 to the right, u=-5 to the left. So yes, (0,0) is inside \u2713. Take (-4,-4): is it inside the curve or inside the arc's cut-out? The point (-4,-4) is at distance sqrt(1+1)=1.414 from (-5,-5) \u2192 inside the disc of radius 5 \u2192 it's in the \"bite\" region. Is it enclosed by the curve? The curve's arc is at distance 5 from (-5,-5); the point (-4,-4) is inside the arc's circle \u2192 on the other side of the arc from (0,0) \u2192 so it's OUTSIDE the enclosed region \u2713 (i.e., the enclosed region = square minus the quarter-disc). \u2713 Exactly what I want: the fillet cross-section = square [-5,1]\u00b2 minus the quarter disc of radius 5 at the corner (-5,-5)... \n\nHmm wait, careful! The fillet region should be the material ADDED = the region between the corner point (0,0) and the arc = {x \u2208 [-5,0], z \u2208 [-5,0], (x+5)\u00b2+(z+5)\u00b2 \u2265 25}. My profile = square [-5,1]\u00d7[-5,1] minus the quarter disc \u2713 which includes the extra strips x\u2208[0,1] and z\u2208[0,1] \u2713 as intended. \n\nSo the profile is correct.\n\nNow let's think about whether the union will be clean. Potential issue: the fillet solid F's boundary includes the plane faces x=0 (partially) \u2014 wait, no! Hold on. The profile's boundary includes the segment from (0,-5) to (1,-5)? Hmm, let me re-examine: the profile's boundary consists of: the arc from (0,-5) to (-5,0), the line from (-5,0) to (-5,1), the line from (-5,1) to (1,1), the line from (1,1) to (1,-5), and the line from (1,-5) to (0,-5). So the faces of the prism: the arc surface (fillet), the plane u=-5 (x=-5) face, the plane v=1 (z=1) face, the plane u=1 (x=1) face, and the plane v=-5 (z=-5) face. Note: NO face at x=0 or z=0 \u2713 (the extension strips are inside the material). Good \u2014 the prism overlaps the arm material \u2713.\n\nBut hmm, wait: the extension strips: x \u2208 [0,1] with z \u2208 [-5,1]: at z=-5 and x=0.5: is this inside A? y\u00b2+z\u00b2 \u2264 289 \u2192 y\u00b2 \u2264 264 \u2192 |y| \u2264 16.25 \u2713 inside A for |y| \u2264 16.25. And the strip's extent in y is limited by the clip (infA \u222a infB) \u2014 inside infA for |y| \u2264 16.25 \u2713. So yes, the strip is inside A and the union is robust \u2713.\n\nBut hold on: is the strip also intersecting B? The strip x\u2208[0,1], z\u2208[-5,1] with |y| small: e.g., (0.5, 0, -3): z=-3 <0 \u2192 not in B. And (0.5,0,0.5): in A \u2713 (0.25+... y=0,z=0.5: 0+0.25 \u2264 289 \u2713) and in B \u2713 (0.25+0 \u2264 289 \u2713, z\u22650 \u2713). Fine.\n\nAlso the region z \u2208 [0,1], x \u2208 [-5,1] is inside B \u2713.\n\nGood. Now, the union: body \u222a F. Since F overlaps the arms' material by 1mm strips, the boolean should be robust.\n\nOne more check: does F's region z \u2208 [-5,1], x \u2208 [-5,1] minus the quarter disc, clipped by (infA \u222a infB), produce a shape whose lower-left boundary is the arc? At the middle (|y| small), F's cross-section = the full quarter-round profile (square minus disc) since infA and infB contain the whole square region for small |y| (|z| \u2264 5 < 17 \u2713, |x| \u2264 5 < 17 \u2713). \u2713 So the fillet is a proper 5mm fillet in the middle \u2713.\n\nGreat. And the prism extends from y=-20 to +20 but gets clipped to |y| \u2264 17 naturally \u2713.\n\nNow, will `intersect` work? `prof.intersect(clip)`: In CadQuery, `Workplane.intersect(toIntersect, clean=True, tol=None)` where toIntersect can be a Workplane or a Shape/Solid \u2713.\n\nLet me write:\n```python\nclip = cq.Workplane(obj=infA.fuse(infB))\nfs = prof.intersect(clip)\nbody = body.union(fs)\n```\n\nHmm, `Shape.fuse(*toFuse)` \u2014 for two solids, `infA.fuse(infB)` returns a fused Shape \u2713.\n\nAlright, but one thing to double check: `cq.Solid.makeCylinder(radius, height, pnt, dir)` \u2014 signature: `makeCylinder(cls, radius, height, pnt=Vector(0,0,0), dir=Vector(0,0,1), angleDegrees=360)` \u2713.\n\nLet's set big = 500, and the cylinder from (-250,0,0) along +X with height 500 \u2713.\n\nAlso: should the arms be 70mm measured along the axis from the corner? Yes, the axis goes from x=0 (corner axis) to x=70. Hmm, but wait: is the \"arm length\" supposed to be 70 from the corner? The bounding box will be 70\u00d734\u00d770 \u2713 nice. That seems right: \"70 mm horizontal arm, 70 mm vertical arm\" with a bounding box of 70\u00d734\u00d770.\n\nNow the printability: the part has a 26mm bore 25mm deep, open at the ends \u2014 fine. It's a big part (70\u00d734\u00d770) but fine.\n\nShould I add anything else? Maybe a small chamfer on the socket mouths (1mm) for a lead-in \u2014 helps inserting the tubes and printing. The user didn't ask. I'll skip it to reduce risk. Actually, a 1mm chamfer on the socket rim would be nice and low-risk (circular edges on flat faces). Hmm, but if it fails, I'd have to iterate. Let me first build without and check the render.\n\nLet me write the final program now.\n\nOne more consideration on the fillet: should I also add a fillet on the OUTER crease? Let's see the render first.\n\nLet me write it.\n\n```python\nimport cadquery as cq\n\nR      = 17.0     # arm outer radius  (26 mm bore + 2 x 4 mm wall -> 34 mm OD)\nBORE_R = 13.0     # 26 mm socket bore\nARM    = 70.0     # arm length from the corner\nDEPTH  = 25.0     # socket depth\nFIL    = 5.0      # junction fillet radius\n\n# ---------- two perpendicular arms, axes crossing at the origin ----------\nbody = (cq.Workplane(\"YZ\").circle(R).extrude(ARM)\n        .union(cq.Workplane(\"XY\").circle(R).extrude(ARM)))\n\n# ---------- 26 mm sockets, 25 mm deep, opening at the free ends ----------\nbody = (body\n        .cut(cq.Workplane(\"YZ\").workplane(offset=ARM).circle(BORE_R).extrude(-DEPTH))\n        .cut(cq.Workplane(\"XY\").workplane(offset=ARM).circle(BORE_R).extrude(-DEPTH)))\n\n# ---------- 5 mm fillet at the junction ----------\n# quarter-round prism running along Y, tangent to both arm end faces at the\n# inner corner; then clipped back by the two arm cylinders so the blend runs\n# out smoothly instead of poking through the tubes.\nm = -FIL + FIL / 2.0 ** 0.5\nprof = (cq.Workplane(\"XZ\")\n        .moveTo(0.0, -FIL)\n        .threePointArc((m, m), (-FIL, 0.0))\n        .lineTo(-FIL, 1.0)\n        .lineTo(1.0, 1.0)\n        .lineTo(1.0, -FIL)\n        .close()\n        .extrude(20.0, both=True))\n\nL = 500.0\ninfA = cq.Solid.makeCylinder(R, L, cq.Vector(-L / 2, 0, 0), cq.Vector(1, 0, 0))\ninfB = cq.Solid.makeCylinder(R, L, cq.Vector(0, 0, -L / 2), cq.Vector(0, 0, 1))\nblend = prof.intersect(cq.Workplane(obj=infA.fuse(infB)))\n\nbody = body.union(blend)\n\nresult = body\n```\n\nI think that's good. Let's build it.\n\nWait, one issue: `.extrude(20.0, both=True)` on a Workplane(\"XZ\") \u2014 the profile is drawn on the XZ plane; extrude both directions \u2713.\n\nAlso `.close()` after lineTo(1.0, -FIL) closes back to the start (0,-5) \u2713.\n\nLet's build."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

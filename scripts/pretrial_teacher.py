@@ -929,6 +929,13 @@ def run_agent_case(
         except Exception:  # noqa: BLE001 - a missing closing turn is recorded, not fatal
             pass
 
+    if not any(message.get("role") == "assistant" for message in conversation[2:]):
+        # The endpoint never answered. Writing a transcript here would record the case as finished,
+        # and a queue that skips finished cases would never retry it -- one dead request would
+        # silently delete a prompt from the corpus.
+        case.row_shape = "dead_endpoint"
+        return case
+
     case.row_shape = "tool_transcript"
     record = {
         "case_id": case.case_id,
@@ -1226,6 +1233,10 @@ def summarise(case: Case, model: str) -> dict:
     }
 
 
+class AbortRun(RuntimeError):
+    """The teacher stopped answering, so the run stops instead of burning the queue."""
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://bifrost.home.lab/v1")
@@ -1263,6 +1274,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--max-visual-repairs", type=int, default=1)
     parser.add_argument("--timeout-s", type=int, default=1200)
+    parser.add_argument(
+        "--abort-after-dead",
+        type=int,
+        default=3,
+        help=(
+            "stop the run after this many consecutive cases got no reply at all; a paused or "
+            "mistyped endpoint otherwise fails through the whole queue in minutes"
+        ),
+    )
     parser.add_argument(
         "--max-truncations",
         type=int,
@@ -1338,9 +1358,13 @@ def main(argv: list[str] | None = None) -> int:
         file=sys.stderr,
     )
     started = time.monotonic()
+    dead_streak = {"count": 0, "stop": False}
+
     def guarded(case: Case) -> Case:
+        if dead_streak["stop"]:
+            return case
         try:
-            return one_case(teacher, case, args.out, args)
+            result = one_case(teacher, case, args.out, args)
         except Exception as error:  # noqa: BLE001 - one bad case must not lose the other 2591
             case.attempts.append(
                 Attempt(
@@ -1351,22 +1375,42 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             return case
+        if getattr(result, "row_shape", "") == "dead_endpoint":
+            dead_streak["count"] += 1
+            if dead_streak["count"] >= args.abort_after_dead:
+                dead_streak["stop"] = True
+                raise AbortRun(
+                    f"{dead_streak['count']} cases in a row got no reply from {args.base_url}.\n"
+                    "Stopping rather than recording the rest of the queue as finished; the cases "
+                    "that produced nothing are left unmarked and will be picked up next run."
+                )
+        else:
+            dead_streak["count"] = 0
+        return result
 
     manifest_path = args.out / "manifest.jsonl"
     finished: list[Case] = []
     # Written as each case lands, not at the end: a crash at case 2591 must not cost 2590 paid rows.
-    with manifest_path.open("w") as handle:
-        with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
-            for case in pool.map(guarded, cases):
-                finished.append(case)
-                handle.write(json.dumps(summarise(case, args.model)) + "\n")
-                handle.flush()
-                (args.out / case.case_id / "case.json").write_text(
-                    json.dumps(
-                        {"case": asdict(case), "teacher_model": args.model}, indent=2, default=str
+    try:
+        with manifest_path.open("w") as handle:
+            with ThreadPoolExecutor(max_workers=max(1, args.concurrency)) as pool:
+                for case in pool.map(guarded, cases):
+                    if getattr(case, "row_shape", "") == "dead_endpoint":
+                        continue
+                    finished.append(case)
+                    handle.write(json.dumps(summarise(case, args.model)) + "\n")
+                    handle.flush()
+                    (args.out / case.case_id / "case.json").write_text(
+                        json.dumps(
+                            {"case": asdict(case), "teacher_model": args.model},
+                            indent=2,
+                            default=str,
+                        )
+                        + "\n"
                     )
-                    + "\n"
-                )
+    except AbortRun as error:
+        print(f"\n{error}", file=sys.stderr)
+        return 2
 
     print(
         f"\n{'case':<24} {'tries':<6} {'best':<6} {'exec':<5} {'gate':<5} {'judge':<6} note"

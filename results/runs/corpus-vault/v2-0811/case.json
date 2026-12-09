@@ -1,0 +1,614 @@
+{
+  "case": {
+    "case_id": "v2-0811",
+    "prompt": "Something to mount a small motor to a flat plate at an angle.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 28.70882288899884,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import sqrt\n\nR = sqrt(2.0) / 2.0          # cos45 = sin45\n\n# ---------------- parameters (mm) ----------------\nBASE_L, BASE_W, BASE_T = 70.0, 64.0, 6.0     # flat mounting flange\nPLATE_W, PLATE_T, PLATE_L = 50.0, 6.0, 56.5  # inclined motor plate\nFOOT_X, FOOT_Z = -16.0, 0.0                  # ramp back-face lower edge (inside base)\nBORE_D = 22.5                                # NEMA-17 pilot boss clearance\nHOLE_PITCH = 31.0                            # NEMA-17 screw pattern\nM3_CLR, M4_CLR = 3.4, 4.5\nSCREW_X, SCREW_Y = 26.0, 25.0\n\nu = (R, 0.0, R)      # up-slope direction of the motor face\nn = (-R, 0.0, R)     # motor-face outward normal (up + back)\n\n# ---------------- flat base flange ----------------\nbase = cq.Workplane(\"XY\").box(BASE_L, BASE_W, BASE_T, centered=(True, True, False))\n\n# ---------------- 45 deg inclined motor plate ----------------\n# back face of the plate lies in the plane z = x + 16\ncx = FOOT_X + (PLATE_L / 2.0) * u[0] + (PLATE_T / 2.0) * n[0]\ncz = FOOT_Z + (PLATE_L / 2.0) * u[2] + (PLATE_T / 2.0) * n[2]\nplate = (\n    cq.Workplane(\"XY\")\n    .box(PLATE_L, PLATE_W, PLATE_T)\n    .rotate((0, 0, 0), (0, 1, 0), -45.0)\n    .translate((cx, 0.0, cz))\n)\n\nbracket = base.union(plate)\n\n# fillet the concave joint where the ramp meets the flange\nbracket = bracket.edges(cq.NearestToPointSelector((-10.0, 0.0, BASE_T))).fillet(4.0)\n\n# round the four vertical corners of the flange\nbracket = (\n    bracket.edges(\"|Z\")\n    .filter(lambda e: abs(e.center().x) > 0.5 * BASE_L - 6.0 and abs(e.center().y) > 0.5 * BASE_W - 6.0)\n    .fillet(4.0)\n)\n\n# ---------------- motor bolt pattern on the inclined face ----------------\nface_o = (\n    FOOT_X + (PLATE_L / 2.0) * u[0] + PLATE_T * n[0],\n    0.0,\n    FOOT_Z + (PLATE_L / 2.0) * u[2] + PLATE_T * n[2],\n)\nmotor_cut = (\n    cq.Workplane(cq.Plane(origin=face_o, xDir=u, normal=n))\n    .circle(BORE_D / 2.0)\n    .pushPoints([\n        (HOLE_PITCH / 2.0, HOLE_PITCH / 2.0),\n        (-HOLE_PITCH / 2.0, HOLE_PITCH / 2.0),\n        (HOLE_PITCH / 2.0, -HOLE_PITCH / 2.0),\n        (-HOLE_PITCH / 2.0, -HOLE_PITCH / 2.0),\n    ])\n    .circle(M3_CLR / 2.0)\n    .extrude(-14.0)\n)\nbracket = bracket.cut(motor_cut.val())\n\n# ---------------- flange fixing holes ----------------\nbase_cut = (\n    cq.Workplane(\"XY\", origin=(0.0, 0.0, -1.0))\n    .pushPoints([\n        (SCREW_X, SCREW_Y), (-SCREW_X, SCREW_Y),\n        (SCREW_X, -SCREW_Y), (-SCREW_X, -SCREW_Y),\n    ])\n    .circle(M4_CLR / 2.0)\n    .extrude(BASE_T + 6.0)\n)\nbracket = bracket.cut(base_cut.val())\n\nresult = bracket",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Edge' object has no attribute 'center'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-oeylb7m3/program.py\", line 40, in <module>\n    .filter(lambda e: abs(e.center().x) > 0.5 * BASE_L - 6.0 and abs(e.center().y) > 0.5 * BASE_W - 6.0)\n     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 4468, in filter\n    return self.newObject(filter(f, self.objects))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1328, in newObject\n    ns.objects = list(objlist)\n                 ^^^^^^^^^^^^^\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-oeylb7m3/program.py\", line 40, in <lambda>\n    .filter(lambda e: abs(e.center().x) > 0.5 * BASE_L - 6.0 and abs(e.center().y) > 0.5 * BASE_W - 6.0)\n                          ^^^^^^^^\nAttributeError: 'Edge' object has no attribute 'center'. Did you mean: 'Center'?\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I've designed the bracket in my head; let me build it and see what the kernel says.\n\n",
+        "reply_reasoning": "Let me write the program now.\n\nDesign summary:\n- Base plate: 70 (X) \u00d7 64 (Y) \u00d7 6 (Z), bottom at Z=0, centered in X and Y.\n- Inclined plate at 45\u00b0, thickness 6, width 50 (Y), slope length 56.5, back face plane Z = X + 16.\n- Plate center C = (1.86, 0, 22.10), rotated -45\u00b0 about Y.\n- Motor: NEMA 17, 4\u00d7 M3 holes on 31 mm square grid (r=1.7 clearance), central bore r=11.25.\n- Base holes: 4\u00d7 M4 (r=2.25) at (\u00b126, \u00b125).\n- Fillet r=4 on the concave junction edge.\n\nLet me write it carefully.\n\n```python\nimport cadquery as cq\n\n# ---- parameters ----\nANG = 45.0\nBASE_L, BASE_W, BASE_T = 70.0, 64.0, 6.0\nPLATE_W, PLATE_T, PLATE_L = 50.0, 6.0, 56.5\nFOOT_X, FOOT_Z = -16.0, 0.0     # plate back-face lower edge sits at base bottom\n# back face plane: Z = X + 16\n\n# base\nbase = cq.Workplane(\"XY\").box(BASE_L, BASE_W, BASE_T, centered=(True, True, False))\n\n# inclined plate: local x = slope dir u=(.707,0,.707), local z = face normal n=(-.707,0,.707)\nu = (2**0.5/2, 0, 2**0.5/2)\nn = (-2**0.5/2, 0, 2**0.5/2)\ncx = FOOT_X + (PLATE_L/2)*u[0] + (PLATE_T/2)*n[0]\ncz = FOOT_Z + (PLATE_L/2)*u[2] + (PLATE_T/2)*n[2]\n\nplate = (cq.Workplane(\"XY\").box(PLATE_L, PLATE_W, PLATE_T)\n         .rotate((0,0,0), (0,1,0), -45)\n         .translate((cx, 0, cz)))\n\nbracket = base.union(plate)\n\n# fillet concave junction between plate back face and base top\nbracket = bracket.edges(cq.NearestToPointSelector((-10, 0, 6))).fillet(4)\n\n# motor face\nface_origin = (FOOT_X + (PLATE_L/2)*u[0] + PLATE_T*n[0], 0, FOOT_Z + (PLATE_L/2)*u[2] + PLATE_T*n[2])\nmotor_plane = cq.Plane(origin=face_origin, xDir=u, normal=n)\nmwp = cq.Workplane(motor_plane)\nmwp = mwp.circle(11.25).pushPoints([(15.5,15.5),(-15.5,15.5),(15.5,-15.5),(-15.5,-15.5)]).circle(1.7)\nbracket = bracket.cut(mwp.extrude(-14))   # hmm direction\n```\n\nCareful: cut with a solid created by extruding in -n direction. `mwp.circle(11.25).pushPoints(...).circle(1.7)` \u2014 the order matters: after `.circle(11.25)` we have a wire; then `.pushPoints(...).circle(1.7)` adds 4 more wires to the same pending wires. Then `.extrude(-14)` extrudes all pending wires in the -normal direction by 14 mm. That gives a solid, then `.cut(...)` \u2014 but I need to apply the cut to bracket: `bracket.cut(tool)`.\n\nActually chaining: `mwp.circle(11.25).pushPoints(...).circle(1.7).extrude(-14)` returns a Workplane with the solid; then `bracket.cut(that.val())` or `bracket.cut(that)`. `Workplane.cut(toCut)` accepts a Workplane or solid. Let me use `.val()` to be safe? `cut` accepts Workplane too (it handles Workplane by taking .val()? In CadQuery, `cut(self, toCut)` \u2014 \"toCut: Solid, ... or Workplane\". I believe it handles Workplane. I'll pass `.val()`? Hmm, for a compound from extrude, `.val()` returns the solid. Let's pass the Workplane to be safe \u2014 CadQuery's cut does handle Workplane objects (it calls `toCut.val()` internally? Let me recall the source:\n\n```python\ndef cut(self, toCut, clean=True, tol=None):\n    ...\n    if isinstance(toCut, Workplane):\n        toCut = toCut.val()\n```\nHmm, I'm fairly confident modern CadQuery handles Workplane in cut. Actually I recall `cut` uses `self._combine(toCut, \"cut\")` and `_combine` does: \n```python\nif isinstance(other, Workplane):\n    other = other.val()\n```\nHmm. In CadQuery 2.x, `_combine` does:\n```python\nif isinstance(other, Workplane):\n    other = other.vals()\n```\nSomething like that. To be safest, I'll do `.val()`.\n\nAlternatively, avoid the tool-solid approach and use `cutBlind(-14)` directly on the workplane chained from the face. But then I need the face selection. Creating a tool solid is cleaner and predictable.\n\nBase holes: \n```python\nbase_holes = (cq.Workplane(\"XY\", origin=(0,0,-1))\n              .pushPoints([(-26,25),(26,25),(26,-25),(-26,-25)])\n              .circle(2.25).extrude(30))\nbracket = bracket.cut(base_holes.val())\n```\n\nHmm \u2014 `cq.Workplane(\"XY\", origin=(0,0,-1))`: the signature is `Workplane(inPlane=\"XY\", origin=(0,0,0), obj=None)`. \u2713\n\nThen `result = bracket`.\n\nAlso add chamfer/fillet on the plate's outer edges? Let's add a small fillet on the plate's side edges maybe. Risky. Let's first build and see.\n\nOne concern: the fillet selection `cq.NearestToPointSelector((-10, 0, 6))` \u2014 nearest edge to that point. The edge at X=-10, Z=6 along Y is exactly there. But after the union, is that edge a single edge? The union might split it. Also there might be edges from the base's top face at Z=6 \u2014 the nearest edge to (-10,0,6) should be the junction line. Let's try. If the fillet fails, I'll remove it.\n\nWait, one more issue: is the edge at (-10, 0, 6) actually present in the union? The plate's back face meets the base's top face along the line X=-10, Z=6 (since the back plane Z=X+16 crosses Z=6 at X=-10), and the plate's material is above the back face... The plate's back face at Z slightly above 6: X = Z-16, so for Z=6+\u03b5, X=-10+\u03b5. The base's top face is Z=6 for X \u2208 [-35,35]. So the base's top face extends to the right of the junction (X > -10) and the plate's back face rises above it. Concave junction \u2713. The edge is at X=-10, Z=6, Y from -25 to 25 \u2713.\n\nAlso note the plate's Y-extent (\u00b125) is less than the base's (\u00b132), so the concave edge is a single straight edge of length 50. \u2713\n\nLet's also think about whether the union produces the concave edge or OCC merges. It should.\n\nAnother detail: the motor bore radius 11.25 (22.5 dia) \u2014 for a NEMA 17 with a 22 mm boss, that's 0.25 mm clearance. Good.\n\nAlso I should double check the bore doesn't cut into anything unintended \u2014 going 14 mm along -n from the front face: the plate is 6 thick; the tool goes 14 deep from the front face plane, ending at 8 mm past the back face. At the bore center, the back face point is at (-0.26,0,24.22) - 6n = (3.98, 0, 19.98); going 8 more along -n: (3.98+5.66, 0, 19.98-5.66) = (9.64, 0, 14.32) \u2014 above the base's top (6) \u2713 no interference with the base.\n\nLet's also double check the base mounting holes don't intersect the plate: at (\u00b126, \u00b125): the plate's Y range is [-25,25], so Y=\u00b125 is exactly at the plate's side face \u2014 tangentially touching. The hole radius is 2.25, so the hole spans Y from 22.75 to 27.25 at X=26. Does the plate exist at X=26? The plate's back face plane at X=26 \u2192 Z = 42; the plate's top end is at X=23.95, so no plate material at X=26. \u2713 No interference.\n\nBut the hole at X=26, Y=25 (edge of hole at Y=22.75, near the plate's side face Y=25): the plate's side face at Y=25 exists only where the plate is (X < 23.95 roughly). At X=26 there's no plate. \u2713\n\nNow, one more: the plate's top end at X=23.95, Z=39.95..44.19, and the base hole at (26, \u00b125) \u2014 the plate's side face at Y=25 vs the hole edge at Y=22.75, X=26\u00b12.25 \u2192 X \u2208 [23.75, 28.25]. At X=23.75..23.95, the plate exists at Y \u2208 [-25,25], but only at high Z (\u226539.9). The hole is at Z \u2208 [0,6]. No conflict \u2713.\n\nAlso, are the base's screw holes accessible? At (\u00b126, \u00b125): the motor body's projection \u2014 the motor body occupies Y \u2208 [-21.15, 21.15] and XZ parallelogram between the face segment and its offset. The corner at Y=\u00b121.15. A screw at Y=\u00b125 with the head diameter ~7 mm (M4 socket head is 7 mm dia) \u2192 spans Y from 21.5 to 28.5 at Y=25. Slightly overlapping Y=21.15? 25-3.5 = 21.5 > 21.15 \u2713 just clear. And in X: at X=26 vs the motor body X max = 17.68 + ... let me recompute for the new plate position: the face segment in XZ goes from (-15.22, 9.26) to (18.98, 43.46)? Let's compute: face corner at s=49.4: (-16,0,0)+49.4u = (18.93, 34.93), plus 6n \u2192 (14.69, 39.17). So the face segment spans X \u2208 [-15.22, 14.69], and the body extends back along n by 40 \u2192 X shifts by -28.28. So the body's X range: [-43.5, 14.69]. At X=26, no motor \u2713. Good \u2014 screws at X=26 are clear of the motor entirely.\n\nAlso, for the left screws at X=-26, Y=\u00b125: motor Y range \u00b121.15 \u2192 clear in Y \u2713.\n\nNow let me also double check the overall bounding box: X from -35 to 35 (base), Y \u00b132, Z from 0 to 44.19 (plate top). Nice compact bracket.\n\nOne more consideration: should the base plate's corners be rounded? Nice-to-have. I could add a fillet to the 4 vertical edges of the base... but the base's top face is partly merged with the plate. Selecting the base's 4 vertical edges: they are the edges at (X=\u00b135, Y=\u00b132) vertical. Use `bracket.edges(\"|Z\")` and filter by position, or use a BoxSelector. Let me use:\n\n```python\ncorners = bracket.edges(\"|Z\").filter(lambda e: abs(e.center().x) > 30 and abs(e.center().y) > 28)\nbracket = corners.fillet(6)\n```\nThat should select the 4 vertical corner edges (their centers at (\u00b135, \u00b132, 3)). Fillet r=6 on a 6 mm thick plate \u2014 max radius limited by the thickness? A vertical edge fillet on a 6 mm thick plate with r=6 would consume the whole thickness... A fillet on a vertical edge is a vertical cylinder of radius 6; it doesn't depend on the thickness in the same way, but the fillet surface's extent is 6 mm along each adjacent face, which equals the full thickness \u2192 it would create a tangent point exactly at the top and bottom edges. Risky. Use r=5 or 4. Let's use r=5... still nearly full. Use r=4: the fillet spans 4 mm along each face, leaving 2 mm. Fine. Hmm, but at the top face the fillet meets the top face edge and the top face's boundary curve \u2014 OCC handles it. Let's do r=4 and see.\n\nActually, let me keep it simpler and more robust: only fillet the concave junction and maybe the plate's top edges. I'll include the base corner fillets in a try/except? No \u2014 try/except in the build is fine but if it fails silently it might be fine. Actually a try/except would hide errors. Let me just include the corner fillets at r=4 and see what the build says. If it fails, I'll drop them.\n\nAlso the plate's top end: the top face (45\u00b0) with two corners at Y=\u00b125. Could fillet those two edges (r=5). Let's skip initially.\n\nLet me write the final program.\n\nAlso print orientation: base down \u2014 the wedge is self-supporting at 45\u00b0. \u2713\n\nLet me also add a lightening/relief? No.\n\nWrite it:\n\n```python\nimport cadquery as cq\nfrom math import sqrt\n\nR = sqrt(2) / 2  # cos45 = sin45\n\n# ---- parameters (mm) ----\nANGLE = 45.0\nBASE_L, BASE_W, BASE_T = 70.0, 64.0, 6.0\nPLATE_W, PLATE_T, PLATE_L = 50.0, 6.0, 56.5\nFOOT_X, FOOT_Z = -16.0, 0.0\nBORE_D = 22.5          # NEMA 17 pilot boss clearance\nHOLE_PITCH = 31.0      # NEMA 17 mounting pattern\nM3_CLR = 3.4\nM4_CLR = 4.5\nSCREW_X, SCREW_Y = 26.0, 25.0\n\nu = (R, 0.0, R)          # up-slope direction of the motor face\nn = (-R, 0.0, R)         # motor-face outward normal\n\n# base flange\nbase = cq.Workplane(\"XY\").box(BASE_L, BASE_W, BASE_T, centered=(True, True, False))\n\n# inclined motor plate: back face lies in plane z = x + 16\ncx = FOOT_X + (PLATE_L / 2) * u[0] + (PLATE_T / 2) * n[0]\ncz = FOOT_Z + (PLATE_L / 2) * u[2] + (PLATE_T / 2) * n[2]\nplate = (\n    cq.Workplane(\"XY\")\n    .box(PLATE_L, PLATE_W, PLATE_T)\n    .rotate((0, 0, 0), (0, 1, 0), -45.0)\n    .translate((cx, 0.0, cz))\n)\n\nbracket = base.union(plate)\n\n# fillet the concave joint where the ramp meets the base\nbracket = bracket.edges(cq.NearestToPointSelector((-10.0, 0.0, BASE_T))).fillet(4.0)\n\n# round the four vertical corners of the base flange\nbracket = (\n    bracket.edges(\"|Z\")\n    .filter(lambda e: abs(e.center().x) > 0.5 * BASE_L - 6 and abs(e.center().y) > 0.5 * BASE_W - 6)\n    .fillet(4.0)\n)\n\n# motor mounting pattern on the inclined face\nface_o = (\n    FOOT_X + (PLATE_L / 2) * u[0] + PLATE_T * n[0],\n    0.0,\n    FOOT_Z + (PLATE_L / 2) * u[2] + PLATE_T * n[2],\n)\nmotor_cut = (\n    cq.Workplane(cq.Plane(origin=face_o, xDir=u, normal=n))\n    .circle(BORE_D / 2)\n    .pushPoints([(HOLE_PITCH/2, HOLE_PITCH/2), (-HOLE_PITCH/2, HOLE_PITCH/2),\n                 (HOLE_PITCH/2, -HOLE_PITCH/2), (-HOLE_PITCH/2, -HOLE_PITCH/2)])\n    .circle(M3_CLR / 2)\n    .extrude(-14.0)\n)\nbracket = bracket.cut(motor_cut.val())\n\n# base fixing holes\nbase_cut = (\n    cq.Workplane(\"XY\", origin=(0, 0, -1))\n    .pushPoints([(SCREW_X, SCREW_Y), (-SCREW_X, SCREW_Y), (SCREW_X, -SCREW_Y), (-SCREW_X, -SCREW_Y)])\n    .circle(M4_CLR / 2)\n    .extrude(BASE_T + 6)\n)\nbracket = bracket.cut(base_cut.val())\n\nresult = bracket\n```\n\nWait: `.extrude(-14.0)` after `.circle(...)` \u2014 the pending wires include the bore circle and the 4 small circles. extrude with a negative distance extrudes opposite to the workplane normal. The plane's normal is n (outward). So extruding -14 goes into the material \u2713.\n\nOne issue: `cq.Workplane(cq.Plane(...))` \u2014 does Workplane accept a Plane as the first arg? Yes: `Workplane(inPlane=\"XY\", origin=(0,0,0), obj=None)` where inPlane can be a Plane, a string, or a face. \u2713\n\nAnother: `.edges(\"|Z\")` filter \u2014 `e.center()` returns a Vector; `.x` \u2713.\n\nThe vertical edges of the base: are they still full-height edges after the union? The base's vertical corner edges at (\u00b135, \u00b132) span Z from 0 to 6 \u2014 the plate doesn't touch them. \u2713 Their centers: (\u00b135, \u00b132, 3). My filter: abs(x) > 35-6 = 29 \u2713 (35 > 29), abs(y) > 32-6 = 26 \u2713 (32 > 26). Any other |Z| edges with centers in that region? The plate's vertical edges? The plate's side faces are at Y=\u00b125 \u2014 the plate's edges along... The plate's edges parallel to Z: the plate's side faces (Y=\u00b125) intersect the front/back faces along lines in the u direction (45\u00b0), not vertical. The plate's end faces' edges are along Y (horizontal) or 45\u00b0. So no other vertical edges. \u2713 Good.\n\nWait, one more: the vertical edges of the base are only 6 mm tall, and filleting r=4 leaves 2 mm flat on the top and bottom. OK.\n\nHmm, but there's a subtlety: after the union, are the base's top-face boundary edges still there? Yes.\n\nAlso, is the base's top face at Z=6 a single face? It's split by the plate's footprint into a region... whatever.\n\nOne risk: fillet(4.0) on the concave junction with the NearestToPointSelector \u2014 if the selector picks an edge that's not the intended one, it might fail. Let's build and see.\n\nAlso: the printability check might complain about the 45\u00b0 overhang. That's acceptable.\n\nLet me build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 1.075407999996969,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import sqrt\n\nR = sqrt(2.0) / 2.0          # cos45 = sin45\n\n# ---------------- parameters (mm) ----------------\nBASE_L, BASE_W, BASE_T = 70.0, 64.0, 6.0     # flat mounting flange\nPLATE_W, PLATE_T, PLATE_L = 50.0, 6.0, 56.5  # inclined motor plate\nFOOT_X, FOOT_Z = -16.0, 0.0                  # ramp back-face lower edge (inside base)\nBORE_D = 22.5                                # NEMA-17 pilot boss clearance\nHOLE_PITCH = 31.0                            # NEMA-17 screw pattern\nM3_CLR, M4_CLR = 3.4, 4.5\nSCREW_X, SCREW_Y = 26.0, 25.0\n\nu = (R, 0.0, R)      # up-slope direction of the motor face\nn = (-R, 0.0, R)     # motor-face outward normal (up + back)\n\n# ---------------- flat base flange ----------------\nbase = cq.Workplane(\"XY\").box(BASE_L, BASE_W, BASE_T, centered=(True, True, False))\n\n# ---------------- 45 deg inclined motor plate ----------------\n# back face of the plate lies in the plane z = x + 16\ncx = FOOT_X + (PLATE_L / 2.0) * u[0] + (PLATE_T / 2.0) * n[0]\ncz = FOOT_Z + (PLATE_L / 2.0) * u[2] + (PLATE_T / 2.0) * n[2]\nplate = (\n    cq.Workplane(\"XY\")\n    .box(PLATE_L, PLATE_W, PLATE_T)\n    .rotate((0, 0, 0), (0, 1, 0), -45.0)\n    .translate((cx, 0.0, cz))\n)\n\nbracket = base.union(plate)\n\n# fillet the concave joint where the ramp meets the flange\nbracket = bracket.edges(cq.NearestToPointSelector((-10.0, 0.0, BASE_T))).fillet(4.0)\n\n# round the four vertical corners of the flange\nbracket = (\n    bracket.edges(\"|Z\")\n    .filter(lambda e: abs(e.Center().x) > 0.5 * BASE_L - 6.0 and abs(e.Center().y) > 0.5 * BASE_W - 6.0)\n    .fillet(4.0)\n)\n\n# ---------------- motor bolt pattern on the inclined face ----------------\nface_o = (\n    FOOT_X + (PLATE_L / 2.0) * u[0] + PLATE_T * n[0],\n    0.0,\n    FOOT_Z + (PLATE_L / 2.0) * u[2] + PLATE_T * n[2],\n)\nmotor_cut = (\n    cq.Workplane(cq.Plane(origin=face_o, xDir=u, normal=n))\n    .circle(BORE_D / 2.0)\n    .pushPoints([\n        (HOLE_PITCH / 2.0, HOLE_PITCH / 2.0),\n        (-HOLE_PITCH / 2.0, HOLE_PITCH / 2.0),\n        (HOLE_PITCH / 2.0, -HOLE_PITCH / 2.0),\n        (-HOLE_PITCH / 2.0, -HOLE_PITCH / 2.0),\n    ])\n    .circle(M3_CLR / 2.0)\n    .extrude(-14.0)\n)\nbracket = bracket.cut(motor_cut.val())\n\n# ---------------- flange fixing holes ----------------\nbase_cut = (\n    cq.Workplane(\"XY\", origin=(0.0, 0.0, -1.0))\n    .pushPoints([\n        (SCREW_X, SCREW_Y), (-SCREW_X, SCREW_Y),\n        (SCREW_X, -SCREW_Y), (-SCREW_X, -SCREW_Y),\n    ])\n    .circle(M4_CLR / 2.0)\n    .extrude(BASE_T + 6.0)\n)\nbracket = bracket.cut(base_cut.val())\n\nresult = bracket",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 70.0,
+            "y": 64.0,
+            "z": 44.19417382415922,
+            "min": [
+              -35.0,
+              -32.0,
+              0.0
+            ],
+            "max": [
+              35.0,
+              32.0,
+              44.19417382415922
+            ]
+          },
+          "volume_mm3": 39961.597311877355,
+          "area_mm2": 15846.697256400623,
+          "face_count": 27,
+          "surface_types": {
+            "cylinder": 14,
+            "plane": 13
+          },
+          "cylinder_count": 14,
+          "cylinders": [
+            {
+              "center": [
+                -31.0,
+                -28.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 6.0,
+              "area": 37.69911184307752,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -31.0,
+                28.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 6.0,
+              "area": 37.69911184307752,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                31.0,
+                -28.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 6.0,
+              "area": 37.69911184307752,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                31.0,
+                28.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 6.0,
+              "area": 37.69911184307752,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -26.0,
+                -25.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 6.0,
+              "area": 84.82300164692441,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                26.0,
+                -25.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 6.0,
+              "area": 84.82300164692441,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -0.3431457505076221,
+                0.0,
+                10.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 50.0,
+              "area": 453.77693663704144,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -26.0,
+                25.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 6.0,
+              "area": 84.82300164692441,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                26.0,
+                25.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 6.0,
+              "area": 84.82300164692441,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -6.277281758684972,
+                -15.5,
+                8.308504678941937
+              ],
+              "axis": [
+                0.7071067811865476,
+                -0.0,
+                -0.7071067811865476
+              ],
+              "radius": 1.7,
+              "depth": 14.0,
+              "area": 144.5104154629386,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                1.9133219043221077,
+                0.0,
+                22.03821123271783
+              ],
+              "axis": [
+                0.7071067811865476,
+                -0.0,
+                -0.7071067811865476
+              ],
+              "radius": 11.25,
+              "depth": 6.166525568494722,
+              "area": 425.0141690101659,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                12.814601333351817,
+                -15.5,
+                33.05724202047111
+              ],
+              "axis": [
+                0.7071067811865476,
+                -0.0,
+                -0.7071067811865476
+              ],
+              "radius": 1.7,
+              "depth": 6.000000000000011,
+              "area": 64.0884901332319,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -6.277281758684972,
+                15.5,
+                8.308504678941937
+              ],
+              "axis": [
+                0.7071067811865476,
+                -0.0,
+                -0.7071067811865476
+              ],
+              "radius": 1.7,
+              "depth": 14.0,
+              "area": 144.51041547253604,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                12.814601333351817,
+                15.5,
+                33.05724202047111
+              ],
+              "axis": [
+                0.7071067811865476,
+                -0.0,
+                -0.7071067811865476
+              ],
+              "radius": 1.7,
+              "depth": 6.000000000000011,
+              "area": 64.0884901332319,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 9,
+          "holes": [
+            {
+              "center": [
+                -26.0,
+                -25.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 6.0,
+              "drilled_depth": 6.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -26.0,
+                25.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 6.0,
+              "drilled_depth": 6.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -6.277281758684972,
+                -15.5,
+                8.308504678941937
+              ],
+              "axis": [
+                0.7071067811865476,
+                -0.0,
+                -0.7071067811865476
+              ],
+              "radius": 1.7,
+              "depth": 14.0,
+              "drilled_depth": 14.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -6.277281758684972,
+                15.5,
+                8.308504678941937
+              ],
+              "axis": [
+                0.7071067811865476,
+                -0.0,
+                -0.7071067811865476
+              ],
+              "radius": 1.7,
+              "depth": 14.0,
+              "drilled_depth": 14.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                1.9133219043221086,
+                0.0,
+                22.03821123271783
+              ],
+              "axis": [
+                0.7071067811865476,
+                -0.0,
+                -0.7071067811865476
+              ],
+              "radius": 11.25,
+              "depth": 6.166525568494723,
+              "drilled_depth": 6.166525568494722,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                12.814601333351815,
+                -15.5,
+                33.05724202047111
+              ],
+              "axis": [
+                0.7071067811865476,
+                -0.0,
+                -0.7071067811865476
+              ],
+              "radius": 1.7,
+              "depth": 6.000000000000012,
+              "drilled_depth": 6.000000000000011,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                12.814601333351815,
+                15.5,
+                33.05724202047111
+              ],
+              "axis": [
+                0.7071067811865476,
+                -0.0,
+                -0.7071067811865476
+              ],
+              "radius": 1.7,
+              "depth": 6.000000000000012,
+              "drilled_depth": 6.000000000000011,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                26.0,
+                -25.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 6.0,
+              "drilled_depth": 6.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                26.0,
+                25.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 6.0,
+              "drilled_depth": 6.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2018,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 11.049,
+              "outer_area_mm2": 461.88,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 22.097,
+              "outer_area_mm2": 117.895,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 33.146,
+              "outer_area_mm2": 424.265,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 3.0459,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 745.13,
+            "interior_trough_slice": 5,
+            "interior_trough_mm2": 244.635
+          },
+          "hole_count": 9,
+          "hole_diameters_mm": [
+            4.5,
+            4.5,
+            3.4,
+            3.4,
+            22.5,
+            3.4,
+            3.4,
+            4.5,
+            4.5
+          ],
+          "surface_census": {
+            "cylinder": 14,
+            "plane": 13
+          },
+          "cross_section_mm2": [
+            [
+              2.21,
+              4405.737
+            ],
+            [
+              6.629,
+              745.13
+            ],
+            [
+              11.049,
+              437.69
+            ],
+            [
+              15.468,
+              336.142
+            ],
+            [
+              19.887,
+              244.636
+            ],
+            [
+              24.307,
+              244.635
+            ],
+            [
+              28.726,
+              336.135
+            ],
+            [
+              33.146,
+              400.47
+            ],
+            [
+              37.565,
+              425.848
+            ],
+            [
+              41.984,
+              222.52
+            ]
+          ],
+          "notes": [
+            "end slice areas 4405.7 and 222.5 mm2 at z=2.21 and z=41.984 give a ratio of 19.80"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0811/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.372222222222228,
+            4.665384615384944
+          ],
+          "min_hole_diameter_mm": 3.4,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Clear angled motor mount: flat base plate with four corner mounting holes, inclined motor face with central shaft clearance bore and four motor screw holes. Proportions and hole pattern suit a small motor; single-piece bracket with fillet transition is appropriate. No missing or wrong features."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Edge objects have `.Center()` (capital C) in CadQuery 2.8. Fix the filter."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

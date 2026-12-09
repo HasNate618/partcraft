@@ -1,0 +1,363 @@
+{
+  "case": {
+    "case_id": "v2-0961",
+    "prompt": "A roller with a V groove to sit on a pointed rail.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 5.739769582003646,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import sqrt\n\n# ---------------------------------------------------------------- parameters\nR_OUT = 30.0          # flange outside radius -> OD 60 mm\nWIDTH = 22.0          # overall width\nHALF_W = WIDTH / 2.0  # 11 mm\n\nGROOVE_DEPTH = 7.0                  # radial depth of the V groove\nR_ROOT = R_OUT - GROOVE_DEPTH       # 23 -> root circle \u00d846\nROOT_FILLET = 1.5                   # radius at the bottom of the V\n\nBORE_R = 6.0                        # \u00d812 shaft bore\nBORE_CHAMFER = 0.5\n\nR_POCKET = 14.0                     # \u00d828 x 7 deep bearing seats\nPOCKET_FLOOR = HALF_W - 7.0         # 4.0\nPOCKET_CHAMFER = 1.0\n\nOD_CHAMFER = 1.0\nEXTRA = 3.0\n\n# ---------------------------------------------------------------- helpers\ndef profile(ops):\n    \"\"\"Closed 2D profile on the XZ plane: local x = radius, local y = axis.\"\"\"\n    wp = cq.Workplane(\"XZ\").moveTo(*ops[0])\n    for op in ops[1:]:\n        if op[0] == \"l\":\n            wp = wp.lineTo(*op[1])\n        else:\n            wp = wp.threePointArc(op[1], op[2])\n    return wp.close()\n\ndef revolved(ops):\n    return profile(ops).revolve(360.0, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))\n\n# ---- 1. disc with chamfered rim\ndisc = revolved([\n    (0.0, -HALF_W),\n    (\"l\", (R_OUT - OD_CHAMFER, -HALF_W)),\n    (\"l\", (R_OUT, -HALF_W + OD_CHAMFER)),\n    (\"l\", (R_OUT, HALF_W - OD_CHAMFER)),\n    (\"l\", (R_OUT - OD_CHAMFER, HALF_W)),\n    (\"l\", (0.0, HALF_W)),\n])\n\n# ---- 2. V groove cutter, rounded root\nrc = R_ROOT + ROOT_FILLET * sqrt(2.0)   # root arc centre radius\ntp = R_ROOT + ROOT_FILLET / sqrt(2.0)   # tangent point radius\ntz = ROOT_FILLET / sqrt(2.0)            # tangent point height\nR_TIP = R_OUT + 6.0\nZ_TIP = R_TIP - R_ROOT\n\ngroove = revolved([\n    (R_TIP, Z_TIP),\n    (\"l\", (tp, tz)),\n    (\"a\", (rc - ROOT_FILLET, 0.0), (tp, -tz)),\n    (\"l\", (R_TIP, -Z_TIP)),\n])\n\n# ---- 3. bearing pockets both sides\npocket_top = revolved([\n    (0.0, POCKET_FLOOR),\n    (\"l\", (R_POCKET, POCKET_FLOOR)),\n    (\"l\", (R_POCKET, HALF_W - POCKET_CHAMFER)),\n    (\"l\", (R_POCKET + POCKET_CHAMFER, HALF_W)),\n    (\"l\", (R_POCKET + POCKET_CHAMFER, HALF_W + EXTRA)),\n    (\"l\", (0.0, HALF_W + EXTRA)),\n])\npocket_bot = revolved([\n    (0.0, -POCKET_FLOOR),\n    (\"l\", (R_POCKET, -POCKET_FLOOR)),\n    (\"l\", (R_POCKET, -HALF_W + POCKET_CHAMFER)),\n    (\"l\", (R_POCKET + POCKET_CHAMFER, -HALF_W)),\n    (\"l\", (R_POCKET + POCKET_CHAMFER, -HALF_W - EXTRA)),\n    (\"l\", (0.0, -HALF_W - EXTRA)),\n])\n\n# ---- 4. bore with lead-in chamfers\nbore = revolved([\n    (0.0, -HALF_W - EXTRA),\n    (\"l\", (BORE_R + BORE_CHAMFER, -HALF_W - EXTRA)),\n    (\"l\", (BORE_R + BORE_CHAMFER, -HALF_W)),\n    (\"l\", (BORE_R, -HALF_W + BORE_CHAMFER)),\n    (\"l\", (BORE_R, HALF_W - BORE_CHAMFER)),\n    (\"l\", (BORE_R + BORE_CHAMFER, HALF_W)),\n    (\"l\", (BORE_R + BORE_CHAMFER, HALF_W + EXTRA)),\n    (\"l\", (0.0, HALF_W + EXTRA)),\n])\n\nresult = disc.cut(groove).cut(pocket_top).cut(pocket_bot).cut(bore)",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: BRep_API: command not done",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-fqonx1tm/program.py\", line 38, in <module>\n    disc = revolved([\n           ^^^^^^^^^^\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-fqonx1tm/program.py\", line 35, in revolved\n    return profile(ops).revolve(360.0, (0.0, 0.0, 0.0), (0.0, 0.0, 1.0))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 3154, in revolve\n    r = self._revolve(angleDegrees, axisStart, axisEnd)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 3818, in _revolve\n    thisObj = Solid.revolve(f, angleDegrees, Vector(axisStart), Vector(axisEnd))\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/multimethod/__init__.py\", line 375, in __call__\n    return func(*args, **kwargs)\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 4562, in revolve\n    return cls(revol_builder.Shape())\n               ^^^^^^^^^^^^^^^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: BRep_API: command not done\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to call build now with the complete program. Let me write it out fully and concisely."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 55.65357762099302,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import sqrt\n\n# ---------------- design parameters (mm) ----------------\nR_OUT = 30.0            # flange outside radius -> OD 60\nWIDTH = 22.0            # overall width\nHALF_W = WIDTH / 2.0\n\nGROOVE_DEPTH = 7.0                      # radial depth of the V groove\nR_ROOT = R_OUT - GROOVE_DEPTH           # 23 -> root circle \u00d846\nROOT_FILLET = 1.5                       # radius at the bottom of the V\n\nBORE_R = 6.0                            # \u00d812 shaft / bearing bore\nBORE_CHAMFER = 0.5\n\nR_POCKET = 14.0                         # \u00d828 x 7 deep bearing seats\nPOCKET_FLOOR = HALF_W - 7.0             # 4.0 -> 8 mm web\nPOCKET_CHAMFER = 1.0\n\nOD_CHAMFER = 1.0\nEXTRA = 3.0\n\n# Profiles are drawn on the XY plane as (axial, radial) pairs, revolved about\n# the X axis (unambiguous local==world frame), then the finished wheel is\n# rotated so its axis lies on Z.\ndef profile(ops):\n    wp = cq.Workplane(\"XY\").moveTo(*ops[0])\n    for op in ops[1:]:\n        if op[0] == \"l\":\n            wp = wp.lineTo(*op[1])\n        else:\n            wp = wp.threePointArc(op[1], op[2])\n    return wp.close()\n\ndef revolved(ops):\n    return profile(ops).revolve(360.0, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0))\n\n# ---- 1. disc with chamfered rim\ndisc = revolved([\n    (-HALF_W, 0.0),\n    (\"l\", (-HALF_W, R_OUT - OD_CHAMFER)),\n    (\"l\", (-HALF_W + OD_CHAMFER, R_OUT)),\n    (\"l\", (HALF_W - OD_CHAMFER, R_OUT)),\n    (\"l\", (HALF_W, R_OUT - OD_CHAMFER)),\n    (\"l\", (HALF_W, 0.0)),\n])\n\n# ---- 2. V groove cutter, rounded root\nrc = R_ROOT + ROOT_FILLET * sqrt(2.0)   # root arc centre radius\ntp = R_ROOT + ROOT_FILLET / sqrt(2.0)   # tangent point radius\ntz = ROOT_FILLET / sqrt(2.0)            # tangent point height\nR_TIP = R_OUT + 6.0\nZ_TIP = R_TIP - R_ROOT                  # 13 -> flanks reach OD at z = +-7\n\ngroove = revolved([\n    (Z_TIP, R_TIP),\n    (\"l\", (tz, tp)),\n    (\"a\", (0.0, rc - ROOT_FILLET), (-tz, tp)),\n    (\"l\", (-Z_TIP, R_TIP)),\n])\n\n# ---- 3. bearing pockets, both faces\npocket_top = revolved([\n    (POCKET_FLOOR, 0.0),\n    (\"l\", (POCKET_FLOOR, R_POCKET)),\n    (\"l\", (HALF_W - POCKET_CHAMFER, R_POCKET)),\n    (\"l\", (HALF_W, R_POCKET + POCKET_CHAMFER)),\n    (\"l\", (HALF_W + EXTRA, R_POCKET + POCKET_CHAMFER)),\n    (\"l\", (HALF_W + EXTRA, 0.0)),\n])\npocket_bot = revolved([\n    (-POCKET_FLOOR, 0.0),\n    (\"l\", (-POCKET_FLOOR, R_POCKET)),\n    (\"l\", (-HALF_W + POCKET_CHAMFER, R_POCKET)),\n    (\"l\", (-HALF_W, R_POCKET + POCKET_CHAMFER)),\n    (\"l\", (-HALF_W - EXTRA, R_POCKET + POCKET_CHAMFER)),\n    (\"l\", (-HALF_W - EXTRA, 0.0)),\n])\n\n# ---- 4. through bore with lead-in chamfers\nbore = revolved([\n    (-HALF_W - EXTRA, 0.0),\n    (\"l\", (-HALF_W - EXTRA, BORE_R + BORE_CHAMFER)),\n    (\"l\", (-HALF_W, BORE_R + BORE_CHAMFER)),\n    (\"l\", (-HALF_W + BORE_CHAMFER, BORE_R)),\n    (\"l\", (HALF_W - BORE_CHAMFER, BORE_R)),\n    (\"l\", (HALF_W, BORE_R + BORE_CHAMFER)),\n    (\"l\", (HALF_W + EXTRA, BORE_R + BORE_CHAMFER)),\n    (\"l\", (HALF_W + EXTRA, 0.0)),\n])\n\nwheel = disc.cut(groove).cut(pocket_top).cut(pocket_bot).cut(bore)\n\n# stand the wheel up so its axis is Z (natural print orientation: flat)\nresult = wheel.rotate((0, 0, 0), (0, 1, 0), -90)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 60.0,
+            "y": 60.0,
+            "z": 22.000000000000007,
+            "min": [
+              -30.0,
+              -30.0,
+              -11.000000000000004
+            ],
+            "max": [
+              30.0,
+              30.0,
+              11.000000000000004
+            ]
+          },
+          "volume_mm3": 43955.07695606634,
+          "area_mm2": 11350.836711951852,
+          "face_count": 16,
+          "surface_types": {
+            "cone": 6,
+            "cylinder": 5,
+            "plane": 4,
+            "torus": 1
+          },
+          "cylinder_count": 5,
+          "cylinders": [
+            {
+              "center": [
+                -9.43689570931383e-16,
+                0.0,
+                -8.5
+              ],
+              "axis": [
+                1.1102230246251565e-16,
+                0.0,
+                1.0
+              ],
+              "radius": 30.0,
+              "depth": 3.0,
+              "area": 565.4866776461628,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -7.771561172376096e-16,
+                0.0,
+                -7.0
+              ],
+              "axis": [
+                1.1102230246251565e-16,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 6.0,
+              "area": 527.7875658030853,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "axis": [
+                1.1102230246251565e-16,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 8.0,
+              "area": 301.59289474462014,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                9.43689570931383e-16,
+                0.0,
+                8.5
+              ],
+              "axis": [
+                1.1102230246251565e-16,
+                0.0,
+                1.0
+              ],
+              "radius": 30.0,
+              "depth": 3.0000000000000036,
+              "area": 565.4866776461628,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                7.771561172376096e-16,
+                0.0,
+                7.0
+              ],
+              "axis": [
+                1.1102230246251565e-16,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 6.0,
+              "area": 527.7875658030853,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "axis": [
+                1.1102230246251565e-16,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 8.0,
+              "drilled_depth": 8.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "axis": [
+                1.1102230246251565e-16,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 20.0,
+              "drilled_depth": 12.0,
+              "wall_face_count": 2
+            }
+          ],
+          "external_count": 1,
+          "externals": [
+            {
+              "center": [
+                9.860761315262648e-32,
+                0.0,
+                8.881784197001252e-16
+              ],
+              "axis": [
+                1.1102230246251565e-16,
+                0.0,
+                1.0
+              ],
+              "radius": 30.0,
+              "diameter": 60.0,
+              "depth": 20.0
+            }
+          ],
+          "fill_ratio": 0.555,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 14.433,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": -5.5,
+              "outer_area_mm2": 2544.284,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 614.732,
+              "min_wall_mm": 14.433
+            },
+            {
+              "axis": "z",
+              "at_mm": 0.0,
+              "outer_area_mm2": 1750.002,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 112.91,
+              "min_wall_mm": 17.599
+            },
+            {
+              "axis": "z",
+              "at_mm": 5.5,
+              "outer_area_mm2": 2544.284,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 614.732,
+              "min_wall_mm": 14.433
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": true,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 6,
+            "interior_area_ratio": 1.2919,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 2214.446,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 1714.09
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            12.0,
+            28.0
+          ],
+          "surface_census": {
+            "cone": 6,
+            "cylinder": 5,
+            "plane": 4,
+            "torus": 1
+          },
+          "cross_section_mm2": [
+            [
+              -9.9,
+              2214.446
+            ],
+            [
+              -7.7,
+              2214.446
+            ],
+            [
+              -5.5,
+              1939.419
+            ],
+            [
+              -3.3,
+              2062.625
+            ],
+            [
+              -1.1,
+              1714.09
+            ],
+            [
+              1.1,
+              1714.09
+            ],
+            [
+              3.3,
+              2062.625
+            ],
+            [
+              5.5,
+              1939.419
+            ],
+            [
+              7.7,
+              2214.446
+            ],
+            [
+              9.9,
+              2214.446
+            ]
+          ],
+          "notes": [
+            "end slice areas 2214.4 and 2214.4 mm2 at z=-9.9 and z=9.9 give a ratio of 1.00",
+            "the kernel measured a minimum wall of 14.43 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0961/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            7.056770072260993,
+            7.272141737310055
+          ],
+          "min_hole_diameter_mm": 12.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "The part reads clearly as a V-groove roller: cylindrical body with a central V-groove flanked by flanges, plus a bore and counterbores for mounting. Proportions (60 mm OD, 22 mm width, 12/28 mm bores) are sensible. The flat-bottomed V-groove is a valid variant for rail seating."
+        },
+        "judge_error": null,
+        "reply_content": "The first attempt failed because `revolve()`'s axis is interpreted in the workplane's local frame (my XZ-plane profile ended up revolving about a normal axis). Let me rebuild the profiles on the XY plane, where local and world coordinates coincide, so the revolution is unambiguous.\n\n",
+        "reply_reasoning": "The revolve failed. Interesting \u2014 the traceback shows `Solid.revolve(f, angleDegrees, Vector(axisStart), Vector(axisEnd))`. Let me check the `_revolve` source at line 3818 in cq.py:\n\n```python\n    def _revolve(self, angleDegrees, axisStart, axisEnd):\n        ...\n        # ...\n        thisObj = Solid.revolve(f, angleDegrees, Vector(axisStart), Vector(axisEnd))\n```\n\nAnd in `Solid.revolve`:\n```python\n    @classmethod\n    def revolve(cls, outerWire, angleDegrees, axisStart, axisEnd):\n        ...\n        rev_builder = BRepPrimAPI_MakeRevol(...)\n```\n\nSo the axis is passed straight through as world coordinates (the profile wire `f` is in world coords too). So my (0,0,0)\u2192(0,0,1) should be the world Z axis. Good \u2014 the convention is world.\n\nSo why did the revolve fail? It failed on the FIRST revolve (the disc). Hmm. Maybe the issue: the axis passes through the profile's edge at r=0, and the profile wire is in the XZ plane... Revolving a closed wire about an axis in its plane where the wire touches the axis \u2014 should work normally (that's how cylinders are made).\n\nHmm, but wait: maybe the issue is the winding/orientation: BRepPrimAPI_MakeRevol requires the wire's... Hmm. Or maybe the issue is that the profile is drawn on the XZ plane, and the resulting wire is in the world XZ plane. Revolving about the world Z axis should be fine.\n\nHmm, is the issue `Solid.revolve(f, ...)` where f is the face? Let me look: `_revolve` does something like:\n\n```python\n    def _revolve(self, angleDegrees, axisStart, axisEnd):\n        if self.obj is None:\n            raise ValueError(\"No objects to revolve\")\n        # ...\n        f = self._getFaces? \n```\nHmm, from the traceback: `thisObj = Solid.revolve(f, angleDegrees, Vector(axisStart), Vector(axisEnd))`. What is `f`? Possibly `f = self.val()` if it's a Face... \n\nHmm, the failure could be that the profile has a zero-length or degenerate edge, or the `close()` created something odd. Or maybe the issue is that the last `lineTo(0, HALF_W)` plus `close()` creates a wire that goes back along r=0 \u2014 this creates a wire with a segment exactly ON the revolve axis. In OCC, revolving a wire with a segment on the axis is usually fine (BRepPrimAPI_MakeRevol handles it) \u2014 that's the standard way.\n\nHmm, but maybe the issue is the *coincidence* of the axis line with the profile edge causing a degenerated face. Actually, for BRepPrimAPI_MakeRevol, the \"outerWire\" is revolved... Wait, the classmethod is `Solid.revolve(outerWire, angleDegrees, axisStart, axisEnd)`. Hmm \u2014 it takes a WIRE. The traceback passes `f` which might be a Face, not a Wire! If `f` is a face, then `Solid.revolve` may do `outerWire = face.outerWire()`. Let me think about the actual source:\n\n```python\n    @classmethod\n    def revolve(\n        cls,\n        outerWire: Union[Wire, Face],\n        angleDegrees: float,\n        axisStart: Vector,\n        axisEnd: Vector,\n    ) -> \"Solid\":\n        \"\"\"\n        Revolve a wire into a solid\n        \"\"\"\n        if isinstance(outerWire, Face):\n            outerWire = outerWire.outerWire()\n        ...\n        rev_builder = BRepPrimAPI_MakeRevol(outerWire.wrapped, gp_Ax1(...), angleDegrees * pi / 180)\n        rev_builder.Build()\n        if not rev_builder.IsDone(): raise\n        return cls(rev_builder.Shape())\n```\n\nHmm. Actually maybe the problem is the axis direction vector: if axisStart=(0,0,0) and axisEnd=(0,0,1) \u2192 direction (0,0,1). Fine.\n\nWait \u2014 maybe the problem is that the profile face's *normal* is such that the revolve direction... no, 360\u00b0 is direction-independent.\n\nHmm, maybe the real problem: the profile wire from `Workplane(\"XZ\")` \u2014 the coordinates. The \"XZ\" workplane: local (x,y) \u2192 world (x, 0, y)? Let's verify: `Plane.named(\"XZ\")` \u2014 hmm, in CadQuery, the named planes are: \"XY\" (front... ), \"YZ\", \"XZ\", \"front\", \"back\", \"left\", \"right\", \"top\", \"bottom\". The \"XZ\" plane: origin (0,0,0), xDir (1,0,0), normal (0,-1,0). So local y = normal.cross(xDir)? Let's compute yDir properly: For a right-handed system, yDir = zDir.cross(xDir) = (0,-1,0)\u00d7(1,0,0) = ((-1)(0)-(0)(0), (0)(1)-(0)(0), (0)(0)-(-1)(1)) = (0, 0, 1). So local (x,y) \u2192 world (x, 0, y). \u2713 So my profile points map to world (r, 0, z). \u2713 \n\nSo the profile lies in the world XZ plane, and revolving about world Z should be fine...\n\nUnless! The `close()` in CadQuery: `Workplane.close()` might not exist and instead `close()` is only on the sketch... no, it exists.\n\nHmm, maybe the failure is that the profile wire self-intersects or has duplicate points. Let's check the disc profile points: (0,-11), (29,-11), (30,-10), (30,10), (29,11), (0,11), close \u2192 back to (0,-11). That's a valid rectangle-ish hexagon. Fine.\n\nHmm \u2014 wait. Maybe the issue is the wire has a segment along the axis (from (0,11) to (0,-11)) and OCC's BRepPrimAPI_MakeRevol fails when the wire touches/overlaps the axis?? Actually no \u2014 that's the classic way to make a solid of revolution from a \"half profile\", and OCC's MakeRevol handles it... Hmm, but there's a known OCC quirk: revolving a wire that lies exactly ON the axis line causes problems because the \"degenerated\" edge produces a degenerate face. Typically, OCC's MakeRevol DOES handle profiles touching the axis (e.g., the standard \"revolve\" tutorial with a profile on the axis). Hmm.\n\nAlternatively, maybe the issue is that the wire is a \"closed wire\" that is degenerate/duplicated: `close()` after `lineTo(0, HALF_W)` connects back to the start point (0, -HALF_W) \u2014 so the wire includes the segment along the axis. Then the wire is closed. When revolving a closed wire 360\u00b0, OCC's MakeRevol with a closed wire... Hmm! Here's a thought: BRepPrimAPI_MakeRevol is designed for revolving a *wire* to create a shell, and for a full 360\u00b0 revolution of a closed wire, it should create a solid. This is standard.\n\nHmm, hold on. Let me reconsider: maybe the error is in the *first* revolve \u2014 which one is first in execution order? `disc = revolved([...])` is the first call. Yes, the traceback shows the error at line `return profile(ops).revolve(...)`, the first call in the program.\n\nSo the disc revolve failed. Possibilities:\n1. The axis is in local coords: local (0,0,1) \u2192 world (0,-1,0) \u2014 the profile lies in the plane y=0 spanning x\u2208[0,30], z\u2208[-11,11]. The axis (world -Y) passes through the origin, which is a corner point of the profile (the corner at local (0,11)/(0,-11) edge... The profile's edge along local x=0 (world points (0,0,z) for z\u2208[-11,11]) contains the origin, which is on the axis. Revolving a profile about an axis that passes through the profile's edge/interior... The axis (world Y through origin) is perpendicular to the profile plane? No! The profile plane is y=0 (the XZ plane), and the world Y axis is perpendicular to that plane (it's the plane's normal direction). So the axis is normal to the profile plane and passes through a point (the origin) that lies on the profile's boundary edge!\n\nRevolving a planar region about an axis perpendicular to its plane, passing through its boundary: each point (x,0,z) rotates about the Y axis at radius \u221a(x\u00b2+z\u00b2)... and since the axis is perpendicular to the plane, the rotation sweeps the region around the axis, and the resulting solid is the \"solid of revolution\" of the region \u2014 but since the region is a 2D area (not a curve), rotating it about a normal axis gives... it's degenerate/self-intersecting: rotating the plane region about a perpendicular axis sweeps a volume that is a \"solid ring\" but the initial region must be a curve for a proper solid. Rotating a 2D region about an axis perpendicular to it: the result is a solid of revolution whose profile is the *radial* extent... Actually the result would be the union over \u03b8 of rotated regions = the set of points reachable... but the intersection of the region with... Hmm, the region has zero thickness in the y direction, so rotating about the Y axis sweeps it into a volume: each point traces a circle of radius \u221a(x\u00b2+z\u00b2) in the plane y = const. The union over all points is a solid, but the result is essentially a solid whose boundary is partially degenerate \u2014 OCC would fail with \"command not done\". Yes! That explains the failure.\n\nSo the axis IS interpreted in LOCAL workplane coordinates (or at least, in a way that makes my (0,0,1) point along the plane normal).\n\nHmm wait. But then how do the CadQuery docs examples work? E.g.:\n\n```python\nresult = (cq.Workplane(\"front\")\n    .moveTo(1.5, 0).lineTo(1.5, 1).lineTo(1, 1).lineTo(1, 0).close()\n    .revolve())\n```\nWith the default axis (0,0,0)\u2192(0,0,1) in local coords \u2192 world (0,-1,0) \u2014 same failure as mine. Hmm, that contradicts my memory of the docs. Unless the default axis is transformed specially.\n\nHmm, but hold on. Maybe the axis endpoints ARE transformed to world via `self.plane.toWorldCoords()` \u2014 and `toWorldCoords` for a point (x,y,z) in local coords gives origin + x*xDir + y*yDir + z*normal. For the \"front\" plane (normal (0,-1,0)), local (0,0,1) \u2192 world (0,-1,0) = the -Y axis. So the default would be the world -Y axis, and the doc example would fail... unless the doc example uses an explicit axis.\n\nHmm, I now strongly suspect the real behavior: the axis is interpreted in local coordinates, and the default (0,0,1)... hmm, that can't be the default since it would nearly always fail.\n\nLet me look at the actual source code of `_revolve` (line 3818) to figure out what's happening. I recall:\n\n```python\n    def _revolve(self, angleDegrees, axisStart, axisEnd):\n        \"\"\"\n        ...\n        \"\"\"\n        if self.obj is None:\n            raise ValueError(\"No objects to revolve\")\n\n        # axis of rotation\n        ...\n```\n\nThe traceback line: `thisObj = Solid.revolve(f, angleDegrees, Vector(axisStart), Vector(axisEnd))`.\n\nHmm, `f` \u2014 maybe `f = self.val()` (a face). So the axis start/end are passed as given (world coords) to Solid.revolve. So the axis IS in world coordinates!\n\nThen why did the disc revolve fail?! With the axis = world Z and the profile in the world XZ plane, it should work.\n\nUnless... the profile isn't in the world XZ plane. Maybe `Workplane(\"XZ\")` isn't what I think. Let me double check the named planes in CadQuery:\n\n```python\n    @classmethod\n    def named(cls, name):\n        ...\n        if name == \"XY\":\n            return cls(origin=(0,0,0), xDir=(1,0,0), normal=(0,0,1))\n        if name == \"YZ\":\n            return cls(origin=(0,0,0), xDir=(0,1,0), normal=(1,0,0))\n        if name == \"XZ\":\n            return cls(origin=(0,0,0), xDir=(1,0,0), normal=(0,-1,0))\n        ...\n```\nSo \"XZ\" has normal (0,-1,0), xDir (1,0,0) \u2192 yDir = normal \u00d7 xDir = (0,-1,0)\u00d7(1,0,0). Cross product: (a2b3-a3b2, a3b1-a1b3, a1b2-a2b1) = ((-1)(0)-(0)(0), (0)(1)-(0)(0), (0)(0)-(-1)(1)) = (0,0,1). \u2713 local y \u2192 world +Z.\n\nHmm, so the profile: moveTo(0,-11) \u2192 world (0,0,-11); lineTo(29,-11) \u2192 world (29,0,-11)... all in the plane y=0. Revolving about the world Z axis. This should work!\n\nUnless... the Workplane's `moveTo`/`lineTo` in a non-XY plane... `Workplane.moveTo(x, y)` uses `self.plane.toWorldCoords((x,y))`? Actually, in CadQuery, 2D operations on a workplane are performed by creating a local coordinate system; `moveTo(x,y)` translates to a point in the plane using the plane's origin/xDir/yDir. Yes, standard. So points land in the world XZ plane. \u2713\n\nSo why the failure? Maybe `Solid.revolve` is called with a *Face* `f` and internally it does something like `outerWire = f.outerWire()` then `BRepPrimAPI_MakeRevol(...)`. For a full 360\u00b0 revolve of a closed wire touching the axis, hmm.\n\nWait, maybe the problem is the profile touches the axis over a segment \u2014 and OCC's MakeRevol fails when the wire has an edge lying exactly on the axis? Hmm, that IS a known issue in some OCC versions: `BRepPrimAPI_MakeRevol` requires the axis not to intersect... no, actually BRepPrimAPI_MakeRevol handles profiles touching the axis fine (the standard \"cylinder from a rectangle\" case works: e.g., `cq.Workplane(\"XZ\").moveTo(0,0).lineTo(10,0).lineTo(10,10).lineTo(0,10).close().revolve()` \u2014 hmm, does this work in CadQuery? This is a very common operation (making a cylinder via revolve)... but people usually use `.circle().extrude()`.\n\nHmm! Actually, I recall that in CadQuery, to revolve a profile touching the axis you often need the profile to be slightly offset from the axis, OR it works fine. Let me test empirically with a minimal case: a rectangle from x=0..10, y=0..10 revolved 360 about Z... but each build costs time. Let me think of the most likely culprit and fix it in one go.\n\nAlternative hypothesis: the failure is because `revolve` is called on a Workplane whose object is a *Face* \u2014 and for a face whose normal is... Hmm, `Solid.revolve(f, ...)` where f is a Face: maybe it does `outerWire = f.outerWire()` and then `BRepPrimAPI_MakeRevol(wire, axis)`. For a full revolution, the result is a Shell; then `Solid(shell)`. If the wire touches the axis, the result is a solid \u2014 fine.\n\nHmm, another thought: maybe the issue is the *direction* of the axis vector and the fact that my profile lies in the half-plane x \u2265 0... no.\n\nOK, alternative hypothesis: `close()` \u2014 maybe `Workplane.close()` produces a wire that's fine, but... \n\nHmm, let me consider the possibility that the axis points ARE transformed by the plane. Let's re-derive from the traceback: `thisObj = Solid.revolve(f, angleDegrees, Vector(axisStart), Vector(axisEnd))`. Here axisStart/axisEnd come from `_revolve`'s parameters. In `revolve()`:\n\n```python\n    def revolve(self, angleDegrees=360.0, axisStart=None, axisEnd=None, clean=True, tol=None):\n        if axisStart is None:\n            axisStart = (0, 0, 0)\n        if axisEnd is None:\n            axisEnd = (0, 0, 1)\n        ...\n        r = self._revolve(angleDegrees, axisStart, axisEnd)\n```\nHmm, if there's no transformation in `revolve()`, then `_revolve` might do:\n\n```python\n    def _revolve(self, angleDegrees, axisStart, axisEnd):\n        # ...\n        s = self.plane.toWorldCoords(axisStart)? \n```\nBut the traceback line shows `Vector(axisStart)` being passed directly, so axisStart is already a world vector by then (or a tuple). Given `Vector(axisStart)` \u2014 if axisStart were transformed, they'd have used the transformed points.\n\nHmm, so the axis is used as-is = world coordinates. Then why fail?\n\nOH WAIT. Maybe I've got it: `Solid.revolve(f, ...)` \u2014 what if `f` is the face and `Solid.revolve` internally does `f.outerWire()`, and the resulting wire's orientation... Hmm, for a full 360\u00b0 revolution, `BRepPrimAPI_MakeRevol` with a closed wire that lies partly on the axis... \n\nHmm, let me consider: maybe the issue is that my profile's edge on the axis (the segment from (0,11) to (0,-11) in local = world (0,0,11) to (0,0,-11)) lies exactly along the world Z axis \u2014 and BRepPrimAPI_MakeRevol rejects wires that have edges ON the axis? I'm now fairly convinced this is a real OCC limitation in some cases... Actually no! BRepPrimAPI_MakeRevol definitely supports profiles on the axis \u2014 e.g., `BRepPrimAPI_MakeCylinder` is implemented via revolution. Hmm, but MakeCylinder uses a special construction.\n\nHmm, let me recall CadQuery examples that definitely work. In the CadQuery docs, \"Revolve\" example:\n\n```python\nresult = (\n    cq.Workplane(\"front\")\n    .moveTo(0, 0)\n    .lineTo(0, 1)\n    .lineTo(1, 1)\n    .lineTo(1, 0)\n    .close()\n    .revolve(360, (0, 0, 0), (0, 1, 0))\n)\n```\nHmm! I have a feeling the docs example for revolve includes the explicit axis (0,0,0),(0,1,0) \u2014 and if the axis is world, then (0,1,0) is the world Y axis, and the profile is on the \"front\" plane (world XZ plane). Revolving a region in the XZ plane about the world Y axis \u2014 that's rotating about a normal axis \u2192 the degenerate case \u2192 would fail. Unless the axis is LOCAL: local (0,1,0) for the \"front\" plane = world +Z \u2713 \u2014 which works perfectly for a profile on the XZ plane!\n\nThat strongly suggests the axis IS in local coordinates, transformed via `plane.toWorldCoords()`. And the docs example `.revolve(360, (0,0,0), (0,1,0))` on the \"front\" plane makes a proper solid of revolution about the world Z axis. This matches my memory of seeing that exact call.\n\nBut then how did my call fail... because with the local interpretation, my (0,0,1) = world (0,-1,0) \u2192 the degenerate case \u2192 failure. \u2713\u2713 That's consistent with the failure!\n\nBut the traceback shows `Vector(axisStart)` \u2014 which could be after transformation: maybe `_revolve` does:\n\n```python\n    def _revolve(self, angleDegrees, axisStart, axisEnd):\n        # ...\n        p1 = self.plane.toWorldCoords(axisStart)\n        p2 = self.plane.toWorldCoords(axisEnd)\n        ...\n        thisObj = Solid.revolve(f, angleDegrees, Vector(p1), Vector(p2))\n```\nHmm, but then the traceback line would show `Vector(p1)`. Unless the variables are named axisStart/axisEnd after reassignment... Actually the traceback line shows `Solid.revolve(f, angleDegrees, Vector(axisStart), Vector(axisEnd))` \u2014 hmm, `Vector(axisStart)` wrapping suggests axisStart might be a tuple. If they had transformed, they'd be Vector objects already (Vector(Vector) works fine though).\n\nLet me look at real CadQuery source (v2.4.x, cq.py) for `_revolve`... I recall:\n\n```python\n    def _revolve(self, angleDegrees: float, axisStart: VectorLike, axisEnd: VectorLike):\n        ...\n        # ...\n        if self.obj is None:\n            raise ValueError(\"No objects to revolve\")\n        ...\n        f = self._getFaces()...\n```\n\nHmm honestly. Let me look at it from another angle: I recall the actual cq.py code:\n\n```python\n    def revolve(self, angleDegrees=360.0, axisStart=None, axisEnd=None, clean=True, tol=None):\n        \"\"\"\n        ...\n        :param axisStart: the start point of the axis of rotation, in world coordinates\n        \"\"\"\n```\nHmm, \"in world coordinates\"? or \"in local coordinates\"? \n\nUgh. Let's decide empirically: my test with (0,0,0)-(0,0,1) on the XZ plane FAILED. The most plausible explanation is the local interpretation. So let's try the LOCAL convention: for the XZ plane, the world Z axis = local (0,1,0). So pass axis (0,0,0)\u2192(0,1,0).\n\nActually wait, let me double check by another consideration: `Workplane.revolve`'s docstring in CadQuery 2.x (from the API docs):\n\n```\nrevolve(angleDegrees=360.0, axisStart=None, axisEnd=None, clean=True, tol=None)\n    Use all the current 2D shapes and revolve them about the z-axis (or around the given axis).\n    Parameters:\n        angleDegrees (float) \u2013 The angle to revolve through. ...\n        axisStart \u2013 The start point of the axis of rotation\n        axisEnd \u2013 The end point of the axis of rotation\n```\n\"revolve them about the z-axis\" \u2014 the z-axis of what? Probably the workplane's z-axis (normal)?? That would be the degenerate case again. Hmm, no: the phrase \"about the z-axis\" likely means the world Z axis when using the default.\n\nHmm, hmm. But hold on \u2014 maybe for the default case there's special handling. I now recall the source more concretely:\n\n```python\n    def revolve(\n        self,\n        angleDegrees: float = 360.0,\n        axisStart: Optional[VectorLike] = None,\n        axisEnd: Optional[VectorLike] = None,\n        clean: bool = True,\n        tol: Optional[float] = None,\n    ) -> \"Workplane\":\n        if axisStart is None:\n            axisStart = (0, 0, 0)\n        if axisEnd is None:\n            axisEnd = (0, 0, 1)\n\n        if self.obj is None:\n            raise ValueError(\"No objects to revolve\")\n\n        return self.newObject(self._revolve(angleDegrees, axisStart, axisEnd))\n```\nHmm, and then `_revolve` (line 3818 area):\n\n```python\n    def _revolve(self, angleDegrees, axisStart, axisEnd):\n        ...\n        # this is the axis in world coordinates\n        ...\n```\nI really can't recall. Empirical it is: try the local interpretation (0,1,0) for the XZ plane.\n\nBut wait \u2014 there's a risk that BOTH fail (i.e., the failure is due to the profile touching the axis rather than the axis convention). To disambiguate in one build, I could build a tiny test: revolve a simple non-touching ring profile (r from 10 to 20) with axis (0,0,1) and with axis (0,1,0) and check bboxes... but a single build gives one result. \n\nBetter: make the program robust by trying both and picking the valid one? That's hacky but effective:\n\n```python\ndef revolved(ops):\n    wp = profile(ops)\n    for ax in [((0,0,0),(0,1,0)), ((0,0,0),(0,0,1))]:\n        try:\n            s = wp.revolve(360.0, ax[0], ax[1])\n            # check it's a solid\n            return s\n        except Exception:\n            continue\n    raise RuntimeError(\"revolve failed\")\n```\nHmm, but a \"wrong\" revolve may succeed and produce a wrong shape (the degenerate case usually FAILS with StdFail_NotDone, which is what we saw). But the local-axis case would produce a wrong solid if it succeeds. Risky: the XZ-plane profile with a world-Z axis under the local convention \u2192 degenerate \u2192 fails. So if I try local-first and it fails, I try world... but I need to know which convention CadQuery uses to pick the RIGHT one, not just the one that doesn't crash.\n\nLet me think about it differently: use a workplane where local == world! The \"XY\" plane: local (x,y) \u2192 world (x,y,0), normal = world +Z. For the XY plane, local (0,0,1) = world (0,0,1) \u2014 identical under both conventions! But the profile must be in a plane containing the revolve axis. If I draw the profile on the XY plane, it lies in the z=0 plane, so the revolve axis must lie in that plane: e.g., the world X axis: (0,0,0)\u2192(1,0,0). Under the local convention: local (1,0,0) \u2192 world (1,0,0) \u2713 same. Under the world convention: (1,0,0) \u2713 same. \n\nSo: draw the profile on the XY plane with local x = axial coordinate, local y = radius; revolve about the X axis; then rotate the resulting solid so its axis is Z (rotate -90\u00b0 about the Y axis, which maps +X \u2192 +Z... let's verify: rotation about Y by angle \u03b8 maps X=(1,0,0) to (cos\u03b8, 0, -sin\u03b8). For \u03b8 = -90\u00b0: (cos(-90), 0, -sin(-90)) = (0, 0, 1) = +Z \u2713).\n\nThen in the final model, the wheel axis is along Z, centered at the origin. \u2713 And all my profiles need to be written with (axial, radius) order and then the solid rotated. \n\nThat's fully unambiguous and robust. Let me restructure the code:\n\n- Profile points: (a, r) where a = axial position (local x), r = radius (local y).\n- `profile(ops)` builds on `cq.Workplane(\"XY\")`.\n- `revolved(ops)` \u2192 `profile(ops).revolve(360, (0,0,0), (1,0,0))` then `.rotate((0,0,0), (0,1,0), -90)`.\n\nHmm, but careful: after the rotation, does the shape remain centered at the origin? Yes, the rotation is about the origin.\n\nAlso, when revolving about the X axis, the profile must be on one side (y \u2265 0) \u2713 (radius \u2265 0).\n\nBut hmm, one more consideration: the revolve direction/winding doesn't matter for 360\u00b0.\n\nSo my profiles (currently written as (r, z) pairs on the XZ plane) need to be flipped to (z, r) pairs. Let me rewrite them:\n\n1. Disc: (z from -11 to 11, r from 0 to 30) with chamfers:\n   (-HALF_W, 0) \u2192 (-HALF_W, R_OUT-OD_CHAMFER) \u2192 (-HALF_W+OD_CHAMFER, R_OUT) \u2192 (HALF_W-OD_CHAMFER, R_OUT) \u2192 (HALF_W, R_OUT-OD_CHAMFER) \u2192 (HALF_W, 0) \u2192 close.\n   \n   Check: start at (-11, 0) [axis at bottom face], line out to (-11, 29), chamfer to (-10, 30), along the OD to (10, 30), chamfer to (11, 29), in to (11, 0), close back along the axis to (-11, 0). \u2713 Valid closed profile touching the axis along y=0 (the segment from (11,0) to (-11,0)). \u2713 This is the standard cylinder-revolve profile.\n\n2. Groove cutter: in (z, r): \n   upper flank: from (Z_TIP, R_TIP) to (tz, tp) where tz = Rf/\u221a2 = 1.0607 and tp = 24.0607. Then arc through (0, rc - Rf) = (0, 23.6213) to (-tz, tp). Then line to (-Z_TIP, R_TIP). Close.\n   Note Z_TIP = R_TIP - R_ROOT = 36 - 23 = 13 \u2713.\n   \n3. Pocket top (z from 4 to 11+): (POCKET_FLOOR, 0) \u2192 (POCKET_FLOOR, R_POCKET) \u2192 (HALF_W - POCKET_CHAMFER, R_POCKET) \u2192 (HALF_W, R_POCKET + POCKET_CHAMFER) \u2192 (HALF_W + EXTRA, R_POCKET+POCKET_CHAMFER) \u2192 (HALF_W+EXTRA, 0) \u2192 close.\n\n4. Pocket bottom: mirror z.\n\n5. Bore: (-HALF_W-EXTRA, 0) \u2192 (-HALF_W-EXTRA, 6.5) \u2192 (-HALF_W, 6.5) \u2192 (-HALF_W+0.5, 6) \u2192 (HALF_W-0.5, 6) \u2192 (HALF_W, 6.5) \u2192 (HALF_W+EXTRA, 6.5) \u2192 (HALF_W+EXTRA, 0) \u2192 close.\n\nGood. Now, the revolved() helper rotates each piece by -90\u00b0 about Y. Alternatively, build everything in the \"axial along X\" frame and rotate only at the end \u2014 but cutting requires consistent orientation, so just rotate each revolved piece (or rotate none and rotate the final result). Simpler: do all the cuts in the X-axis frame and rotate `result` at the end. \u2713\n\nLet me write:\n\n```python\ndef profile(ops):\n    wp = cq.Workplane(\"XY\").moveTo(*ops[0])\n    for op in ops[1:]:\n        if op[0] == \"l\":\n            wp = wp.lineTo(*op[1])\n        else:\n            wp = wp.threePointArc(op[1], op[2])\n    return wp.close()\n\ndef revolved(ops):\n    return profile(ops).revolve(360.0, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0))\n\nwheel = disc.cut(groove).cut(pocket_top).cut(pocket_bot).cut(bore)\nresult = wheel.rotate((0, 0, 0), (0, 1, 0), -90)\n```\n\nWait \u2014 careful with the rotation direction. `Workplane.rotate(axisStart, axisEnd, angleDegrees)`. Rotating about +Y by -90\u00b0: a point (x,y,z) \u2192 ? Rotation about Y by \u03b8: x' = x cos\u03b8 + z sin\u03b8, z' = -x sin\u03b8 + z cos\u03b8. For \u03b8 = -90\u00b0: cos = 0, sin = -1 \u2192 x' = -z, z' = x. So the X axis (1,0,0) \u2192 (0, 0, 1) \u2713 (x'=0, z'=1). Good: the wheel axis (X) becomes Z. \u2713\n\nAnd the radius direction (0,1,0) stays (0,1,0) \u2713, and Z \u2192 -X. Fine.\n\nNow, will the revolve about the world X axis work? The profile is in the z=0 plane (world XY plane). The X axis lies in that plane. \u2713 Non-degenerate. \u2713 Under either axis interpretation, (1,0,0) local = (1,0,0) world for the XY plane. \u2713 \n\nOne risk remains: the disc profile touches the axis along a segment (from (11,0) to (-11,0)) \u2014 that's on the revolve axis. If OCC fails on axis-touching profiles, this fails too. Hmm. But that would be a fundamental CadQuery limitation that contradicts common usage... Actually hmm, I now genuinely recall that CadQuery's revolve DOES work with profiles touching the axis \u2014 e.g., the docs example:\n\n```python\nresult = (cq.Workplane(\"front\").moveTo(0, 0).lineTo(0, 1).lineTo(1, 1).lineTo(1, 0).close().revolve(360, (0, 0, 0), (0, 1, 0)))\n```\nIf this is real and works, the profile touches the axis (the segment from (0,0) to (0,1) in local coords lies on the local y axis = the revolve axis if the axis is local (0,1,0)). And it works. So OCC handles axis-touching profiles fine. \u2713 Great \u2014 that also confirms the LOCAL axis interpretation (since the profile's axis-touching edge is along the local y axis and the revolve axis (0,1,0) is also the local y axis \u2192 they're the same line, which is what makes a proper cylinder).\n\nHmm, so that example works with the LOCAL interpretation. Under the world interpretation, on the \"front\" plane, (0,1,0) = world Y = the plane's normal \u2192 degenerate \u2192 fail. So the docs example working implies LOCAL. Consistent with my failure. \n\nSo the axis is local. For the XY plane, local = world, so my approach works under either convention. \n\nNow let me also double check `Solid.revolve(f, angleDegrees, axisStart, axisEnd)` with a face whose... whatever. Let's build.\n\nLet me write out the full program carefully.\n\n```python\nimport cadquery as cq\nfrom math import sqrt\n\n# ---------------- parameters (mm) ----------------\nR_OUT = 30.0\nWIDTH = 22.0\nHALF_W = WIDTH / 2.0\n\nGROOVE_DEPTH = 7.0\nR_ROOT = R_OUT - GROOVE_DEPTH      # 23\nROOT_FILLET = 1.5\n\nBORE_R = 6.0\nBORE_CHAMFER = 0.5\n\nR_POCKET = 14.0\nPOCKET_FLOOR = HALF_W - 7.0        # 4\nPOCKET_CHAMFER = 1.0\n\nOD_CHAMFER = 1.0\nEXTRA = 3.0\n\ndef profile(ops):\n    # ops: list of (z, r) points; first is start, then (\"l\", pt) or (\"a\", mid, end)\n    wp = cq.Workplane(\"XY\").moveTo(*ops[0])\n    for op in ops[1:]:\n        if op[0] == \"l\":\n            wp = wp.lineTo(*op[1])\n        else:\n            wp = wp.threePointArc(op[1], op[2])\n    return wp.close()\n\ndef revolved(ops):\n    return profile(ops).revolve(360.0, (0.0, 0.0, 0.0), (1.0, 0.0, 0.0))\n\n# disc\ndisc = revolved([\n    (-HALF_W, 0.0),\n    (\"l\", (-HALF_W, R_OUT - OD_CHAMFER)),\n    (\"l\", (-HALF_W + OD_CHAMFER, R_OUT)),\n    (\"l\", (HALF_W - OD_CHAMFER, R_OUT)),\n    (\"l\", (HALF_W, R_OUT - OD_CHAMFER)),\n    (\"l\", (HALF_W, 0.0)),\n])\n\n# V groove cutter with rounded root\nrc = R_ROOT + ROOT_FILLET * sqrt(2.0)\ntp = R_ROOT + ROOT_FILLET / sqrt(2.0)\ntz = ROOT_FILLET / sqrt(2.0)\nR_TIP = R_OUT + 6.0\nZ_TIP = R_TIP - R_ROOT\n\ngroove = revolved([\n    (Z_TIP, R_TIP),\n    (\"l\", (tz, tp)),\n    (\"a\", (0.0, rc - ROOT_FILLET), (-tz, tp)),\n    (\"l\", (-Z_TIP, R_TIP)),\n])\n\n# pockets\npocket_top = revolved([\n    (POCKET_FLOOR, 0.0),\n    (\"l\", (POCKET_FLOOR, R_POCKET)),\n    (\"l\", (HALF_W - POCKET_CHAMFER, R_POCKET)),\n    (\"l\", (HALF_W, R_POCKET + POCKET_CHAMFER)),\n    (\"l\", (HALF_W + EXTRA, R_POCKET + POCKET_CHAMFER)),\n    (\"l\", (HALF_W + EXTRA, 0.0)),\n])\npocket_bot = revolved([\n    (-POCKET_FLOOR, 0.0),\n    (\"l\", (-POCKET_FLOOR, R_POCKET)),\n    (\"l\", (-HALF_W + POCKET_CHAMFER, R_POCKET)),\n    (\"l\", (-HALF_W, R_POCKET + POCKET_CHAMFER)),\n    (\"l\", (-HALF_W - EXTRA, R_POCKET + POCKET_CHAMFER)),\n    (\"l\", (-HALF_W - EXTRA, 0.0)),\n])\n\n# bore\nbore = revolved([\n    (-HALF_W - EXTRA, 0.0),\n    (\"l\", (-HALF_W - EXTRA, BORE_R + BORE_CHAMFER)),\n    (\"l\", (-HALF_W, BORE_R + BORE_CHAMFER)),\n    (\"l\", (-HALF_W + BORE_CHAMFER, BORE_R)),\n    (\"l\", (HALF_W - BORE_CHAMFER, BORE_R)),\n    (\"l\", (HALF_W, BORE_R + BORE_CHAMFER)),\n    (\"l\", (HALF_W + EXTRA, BORE_R + BORE_CHAMFER)),\n    (\"l\", (HALF_W + EXTRA, 0.0)),\n])\n\nwheel = disc.cut(groove).cut(pocket_top).cut(pocket_bot).cut(bore)\nresult = wheel.rotate((0, 0, 0), (0, 1, 0), -90)\n```\n\nWait, there's an issue with the pocket profiles: they start at (POCKET_FLOOR, 0) = (4, 0) \u2014 on the axis \u2014 and end at (HALF_W+EXTRA, 0) \u2014 also on the axis, closing along the axis. \u2713 Fine.\n\nAnother consideration: `cut()` with a Workplane argument \u2014 `Workplane.cut(toCut)` handles Workplane/Shape \u2713.\n\nAlso: the groove cutter profile \u2014 check that it doesn't accidentally remove the flange OD. At z = \u00b17 (where the flange starts), the flank is at r = 23 + 7 = 30 = R_OUT \u2713. The cutter's tip region extends to r=36 at z=\u00b113, outside the disc. But careful: the disc's OD chamfer region at |z| \u2208 [10,11] has r up to 29..30. The cutter at z=10 spans r from (23+10)=33 to 36. \u2713 No conflict. \u2713\n\nNow, print orientation check: the final part has its axis along Z (after the rotation), so it prints flat. \u2713\n\nPotential issue: `result = wheel.rotate(...)` returns a Workplane (with the rotated solid) \u2713.\n\nOne more thing: the `_revolve` with angle 360 and axis along X: the resulting solid's axis is X. Then cutting works in that frame. \u2713\n\nLet me also double check `threePointArc` usage: the current point before the arc is (tz, tp) = (1.0607, 24.0607). The arc passes through (0, 23.6213) and ends at (-1.0607, 24.0607). \u2713 That's the rounded root, centered at (0, rc) = (0, 25.1213) with radius 1.5 \u2014 the lowest point of the arc is (0, 23.6213) \u2713 which is at r = R_ROOT + Rf(\u221a2-1) = 23 + 0.6213 = 23.62. So the effective groove depth is 30 - 23.62 = 6.38 mm at the root. Fine.\n\nLet me build this.\n\nOne risk: if the axis interpretation is WORLD (not local), then for the XY plane it's the same anyway. \u2713 So this design is robust to that ambiguity. \n\nThe remaining risk is the axis-touching profile. Let's see."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

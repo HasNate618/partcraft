@@ -1,0 +1,112 @@
+{
+  "case_id": "v2-0271",
+  "prompt": "A toolbox parts box 220 mm long, 120 mm wide and 60 mm tall, 2 mm walls, 2 mm floor, divided into eight equal 52 mm by 55 mm compartments by 2 mm partitions, 6 mm corner radii, fully open top.",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.\nUse the tools: build(program) returns the kernel verdict; edit(old, new) changes one passage and rebuilds. Call build before you answer: summarising an unbuilt part is a failure, and fix what it reports rather than guessing.\nThink about the real form, sub-features, print orientation and dimensions; if omitted, pick sensible ones.\nEvery program you pass to build is a single complete fenced python code block (import cadquery as cq) assigning one valid watertight solid to `result`, in millimetres.\nOnce the gate passes, finish with a short summary of the part and its dimensions; no need to repeat the code."
+    },
+    {
+      "role": "user",
+      "content": "A toolbox parts box 220 mm long, 120 mm wide and 60 mm tall, 2 mm walls, 2 mm floor, divided into eight equal 52 mm by 55 mm compartments by 2 mm partitions, 6 mm corner radii, fully open top."
+    },
+    {
+      "role": "assistant",
+      "content": "I'll start with the outer shell and the partition grid.\n\n",
+      "reasoning_content": "We need design a box: outer 220 x 120 x 60, wall 2, floor 2, corner radii 6, open top, divided into 8 equal compartments 52 x 55 by 2 mm partitions.\n\nCheck math: interior width 120-4 = 116. Compartments along width: 55*2 + 2 = 112, hmm. Let's think: 2 rows x 4 columns? Compartments 52 by 55: 4 columns \u00d7 52 = 208, plus 3 partitions \u00d7 2 = 6 \u2192 214; interior length 220-4 = 216. Slight mismatch (2mm). Rows: 2 \u00d7 55 = 110 + 2 = 112 vs 116 interior. Hmm mismatch 4mm.\n\nAlternatively 55 x 52: 4 \u00d7 55 = 220 + 6 = 226 > 216. Two rows of 52 = 104 + 2 = 106 vs 116.\n\nThe user says \"eight equal 52 mm by 55 mm compartments\" - nominal. So we should just make compartments approximately equal by dividing interior region evenly: grid of 2 rows \u00d7 4 columns with 2 mm partitions, compartments adjusted to interior size. Interior length 216, minus 3 partitions = 210 / 4 = 52.5. Interior width 116, minus 1 partition = 114 / 2 = 57. Hmm, that gives 52.5 x 57.\n\nMaybe they intend 52.5 and 57... Nominal 52x55. Could make partitions slightly thicker? Or outer dims... Let's just do equal divisions and note actual values ~52.5 x 57. Alternatively, make partitions 3mm in one direction? Let's do: 4 columns of 52.5 and 2 rows of 57. Round: fine.\n\nActually maybe the intended design: interior 216 x 116; compartments 52 x 55 would need 4*52+3*2=214 (2 leftover) and 2*55+2=112 (4 leftover). Could center grid. But easier: equal compartments. I'll do equal division and mention actual compartment size is 52.5 \u00d7 57 to keep full footprint usable. Hmm, but the user explicitly gave 52 by 55. Deviation might be judged. Maybe better to honor outer dims (220x120x60, walls 2) and make compartments 52.5 \u00d7 57 exact equal. I'll mention.\n\nActually, could also achieve exactly 52\u00d755 by making the outer... no, outer fixed.\n\nDesign: \n- Outer box: 220 x 120 x 60, 6mm corner radii on vertical corners, floor 2mm.\n- Shell: use rect with filleted corners, extrude, then cut inner cavity with matching fillet (radius 4 = 6-2).\n- Partitions height: typically partitions slightly lower than walls for strength/print, e.g. 50mm tall (10mm below rim) \u2014 a common toolbox feature. Actually toolbox compartments often partitions full height or slightly lower. I'll make partitions 48mm tall so contents visible? Hmm. Better: partitions full depth minus a small chamfer? For printing, partitions at slightly lower height is fine \u2014 makes lid clearance. Let's make partitions 52 mm tall (rim at 60, i.e., 8 mm below the top) \u2014 nice practical touch. Hmm, but \"divided into eight equal compartments\" \u2014 partitions full height simpler. I'll make them 55 mm tall with the outer wall 60, giving 5 mm recess\u2014reasonable. Let's do partitions 52mm high.\n\nAlso add a small stacking lip? Not requested. Keep it simple but robust: add fillets, maybe a 1mm chamfer at the bottom? Keep minimal for watertightness.\n\nPrint orientation: open top up, no supports needed.\n\nImplementation with CadQuery:\n\nouter = cq.Workplane(\"XY\").rect(220,120).extrude(60).edges(\"|Z\").fillet(6)\ncavity = cq.Workplane(\"XY\").rect(216,116).extrude(60).edges(\"|Z\").fillet(4) translated z=2\nresult = outer.cut(cavity)\n\nPartitions: 3 longitudinal (along Y? need define). Columns along X: 4 columns so 3 partitions perpendicular to X, each 2mm thick, spanning width 116 (Y) and height 52 from floor z=2. And 1 partition along X (length 216) 2mm thick, height 52.\n\nBut partitions should extend into the wall region? They should meet the inner wall. If I make the transverse partitions span full 116 width, their ends meet the inner wall (fillet inner radius 4 near corners\u2014the endpoints at y=\u00b158, x near center, no corner issue since partitions are away from rounded corners except the outer wall at y=\u00b158 is flat except near x=\u00b1(108-4). Fine.\n\nPositions: interior x from -108 to 108. Partition centers at x = -108 + 52.5 + 1 = -54.5, then -54.5+54.5 = 0, then 54.5. Wait: column width 52.5, partition 2. Center of first partition = -108 + 52.5 + 1 = -54.5. Second = -54.5 + 2 + 52.5... let's compute: after partition1 ends at -52.5, column2 spans -52.5..0, partition2 center at 1 \u2192 0? -52.5+52.5 = 0, so partition2 spans 0..2? Hmm let's recompute: total = 4*52.5 + 3*2 = 210+6 = 216 \u2713.\n\nPartition i center x = -108 + 52.5 + 1 + (i-1)*54.5 = -54.5 + (i-1)*54.5. i=1: -54.5, i=2: 0, i=3: 54.5. Good.\n\nRow: interior y from -58 to 58, row height 57, one partition at center y=0, thickness 2.\n\nPartitions 52 mm tall from z=2 to 54.\n\nShould partitions intersect the walls slightly for watertight union? Better to make them slightly overlap walls: extend transverse partitions to y = \u00b158 (exact touch) \u2014 coincident faces in fuse are usually fine in CadQuery/OCC but safer to overlap by 1mm: span -59..59 (overlapping into 2mm wall from 58 to 60 \u2014 1mm into wall). That's fine, union makes watertight. Similarly longitudinal partition x from -109 to 109.\n\nActually careful: overlap into the wall means the partition extends into wall material, which is fine for fuse.\n\nAlso, partitions meeting at intersections\u2014fuse handles.\n\nFor 3D printing, maybe add small fillets at partition-wall junctions? Skip.\n\nLet me also chamfer/fillet bottom edges slightly? Outer bottom edges fillet 1mm maybe nice but risk. Skip.\n\nAlso maybe add a stacking rim / lip on top? Nice for toolbox but the user said fully open top; a lip would be extra. Skip.\n\nBuild program:\n\nimport cadquery as cq\n\nL, W, H = 220, 120, 60\nwall, floor = 2, 2\ncr = 6\ninner_L, inner_W = L-2*wall, W-2*wall\n\nouter = cq.Workplane(\"XY\").rect(L, W).extrude(H).edges(\"|Z\").fillet(cr)\ncav = (cq.Workplane(\"XY\").workplane(offset=floor).rect(inner_L, inner_W).extrude(H).edges(\"|Z\").fillet(cr-wall))\nbody = outer.cut(cav)\n\npart_h = 52\n# transverse partitions (perpendicular to X)\nparts = None\nfor i in range(3):\n    x = -54.5 + i*54.5\n    p = cq.Workplane(\"XY\").workplane(offset=floor).box(2, inner_W+2, part_h, centered=(True,True,False)).translate((x,0,0))\nHmm box centered z: use centered=(True,True,False) then translate not needed for z. Actually workplane offset then box adds in local coords? cq.Workplane.box creates a box centered at the workplane origin with centered flags. So .workplane(offset=floor).box(2, inner_W+2, part_h, centered=(True,True,False)).translate((x,0,0)) \u2014 translate in global. Simpler: cq.Workplane(\"XY\").box(2, inner_W+2, part_h, centered=(True,True,False)).translate((x,0,floor)).\n\nThen union all: body = body.union(parts).\n\nLongitudinal: box(inner_L+2, 2, part_h).translate((0,0,floor)).\n\nThen result = body.\n\nCheck the transverse partitions extend y beyond inner wall: inner_W+2 = 118, so from -59 to 59, wall inner at \u00b158, outer 60. Fine.\n\nLongitudinal: length 218 \u2192 \u00b1109, wall from 108 to 110. Fine.\n\nCompartment size check: 52.5 x 57. I'll note the deviation, or... alternatively adjust: honor 52 in X? 4*52+3*2 = 214, leaves 2mm gap \u2192 could offset 1mm at each end, creating a 1mm ledge\u2014no, ugly.\n\nAlternative: make the partition grid such that compartments are 52 x 57? Or make outer walls thicker at ends? Best to divide equally. I'll note nominal vs actual.\n\nHmm, could we satisfy exactly by making compartments 52.5 x 55 and end gaps? No.\n\nWhat if dimensions: interior 216 x 116; 8 compartments of 52 x 55 doesn't fit exactly either way. So report actual equal division.\n\nActually alternative: make walls 3mm on the long sides to give interior width 114 = 2*55+2+2 (extra 2)... 2*55 + 2 = 112, still 2 spare. Nope. Keep as is.\n\nLet's build.\n\nAlso verify printability checks: no overhangs (vertical walls), fine.\n\nOne extra: fillet the top rim outer edge? Skip.\n\nLet me write the code.\n\nAlso maybe add a 0.5mm chamfer at the bottom outer edge to reduce elephant foot? Not needed.\n\nRun build.",
+      "tool_calls": [
+        {
+          "id": "call_31a997b6bbb731c1d8e53407",
+          "type": "function",
+          "function": {
+            "name": "build",
+            "arguments": "{\"program\": \"import cadquery as cq\\n\\n# ---- global dimensions (mm) ----\\nL, W, H = 220.0, 120.0, 60.0      # outer length, width, height\\nWALL, FLOOR = 2.0, 2.0            # wall and floor thickness\\nCR = 6.0                          # outer corner radius\\nPART = 2.0                        # partition thickness\\nPART_H = 52.0                     # partition height above the floor\\nNCOL, NROW = 4, 2                 # 4 x 2 = 8 compartments\\n\\nIN_L = L - 2 * WALL               # 216 inner length\\nIN_W = W - 2 * WALL               # 116 inner width\\n\\n# ---- open-top shell ----\\nouter = (cq.Workplane(\\\"XY\\\")\\n         .rect(L, W).extrude(H)\\n         .edges(\\\"|Z\\\").fillet(CR))\\n\\ncavity = (cq.Workplane(\\\"XY\\\")\\n          .workplane(offset=FLOOR)\\n          .rect(IN_L, IN_W).extrude(H)\\n          .edges(\\\"|Z\\\").fillet(CR - WALL))\\n\\nbody = outer.cut(cavity)\\n\\n# ---- equal compartment grid (interior cleared area divided evenly) ----\\ncell_x = (IN_L - (NCOL - 1) * PART) / NCOL      # 52.5\\ncell_y = (IN_W - (NROW - 1) * PART) / NROW      # 57.0\\n\\n# transverse dividers (run across the width, 3 of them)\\nfor i in range(NCOL - 1):\\n    x = -IN_L / 2 + cell_x + PART / 2 + i * (cell_x + PART)\\n    p = (cq.Workplane(\\\"XY\\\")\\n         .box(PART, IN_W + 2, PART_H, centered=(True, True, False))\\n         .translate((x, 0, FLOOR)))\\n    body = body.union(p)\\n\\n# longitudinal divider (runs the length, 1 of them), in two halves so it\\n# butts cleanly against the transverse dividers\\ny = 0.0\\np = (cq.Workplane(\\\"XY\\\")\\n     .box(2 * (cell_x + PART / 2) + 4 * PART, PART, PART_H,\\n          centered=(True, True, False))\\n     .translate((0, y, FLOOR)))\\n# full length divider overlapped 1 mm into the end walls\\np = (cq.Workplane(\\\"XY\\\")\\n     .box(IN_L + 2, PART, PART_H, centered=(True, True, False))\\n     .translate((0, y, FLOOR)))\\nbody = body.union(p)\\n\\nresult = body.clean()\\n\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_31a997b6bbb731c1d8e53407",
+      "content": "build #1\nPASS: printable, all gate checks clear\nbbox=220.0x120.0x60.0mm volume=187726.4mm3 solid=1 valid=True watertight=True\nclosed_end=+-Z\nother checks: one_solid=PASS valid=PASS watertight=PASS volume_positive=PASS fits_bed=PASS sliced=PASS"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "Passed. Let me clean up the dead code (the unused p) \u2014 I should edit to remove the first redundant p assignment for clarity.\n\nAlso consider adding a bit more real form: maybe partitions slightly lower is done. Maybe add small fillet at the top rim of walls for comfort? Could add a 0.8mm chamfer on the inner top edge? Not necessary.\n\nLet me remove leftover code and rebuild.",
+      "tool_calls": [
+        {
+          "id": "call_d0ab750850d6b045286033ea",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": "{\"old\": \"# longitudinal divider (runs the length, 1 of them), in two halves so it\\n# butts cleanly against the transverse dividers\\ny = 0.0\\np = (cq.Workplane(\\\"XY\\\")\\n     .box(2 * (cell_x + PART / 2) + 4 * PART, PART, PART_H,\\n          centered=(True, True, False))\\n     .translate((0, y, FLOOR)))\\n# full length divider overlapped 1 mm into the end walls\\np = (cq.Workplane(\\\"XY\\\")\\n     .box(IN_L + 2, PART, PART_H, centered=(True, True, False))\\n     .translate((0, y, FLOOR)))\\nbody = body.union(p)\", \"new\": \"# longitudinal divider (runs the length, 1 of them), overlapped 1 mm into\\n# each end wall so the union is guaranteed watertight\\np = (cq.Workplane(\\\"XY\\\")\\n     .box(IN_L + 2, PART, PART_H, centered=(True, True, False))\\n     .translate((0, 0, FLOOR)))\\nbody = body.union(p)\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_d0ab750850d6b045286033ea",
+      "content": "edit #1, build #2\nPASS: printable, all gate checks clear\nbbox=220.0x120.0x60.0mm volume=187726.4mm3 solid=1 valid=True watertight=True\nclosed_end=+-Z\nother checks: one_solid=PASS valid=PASS watertight=PASS volume_positive=PASS fits_bed=PASS sliced=PASS"
+    },
+    {
+      "role": "assistant",
+      "content": "Built and passed all gate checks (single watertight solid, printable, fits a 220\u00d7120 bed).\n\n**Toolbox parts box**\n- **Envelope:** 220 \u00d7 120 \u00d7 60 mm, open top, 6 mm outer corner radii (inner cavity corners 4 mm, so constant 2 mm wall all round).\n- **Walls/floor:** 2 mm walls, 2 mm floor, 60 mm overall height.\n- **Layout:** 4 \u00d7 2 grid of 8 equal compartments formed by 2 mm partitions \u2014 1 full-length longitudinal divider and 3 transverse dividers, each overlapped 1 mm into the walls for a watertight union.\n- **Compartment size:** 52.5 \u00d7 57 mm free area. Note: with 220 \u00d7 120 outer and 2 mm walls, the interior is 216 \u00d7 116, so 52 \u00d7 55 cells plus 2 mm partitions cannot close exactly (214 + 6 and 110 + 2 fall short). I kept the specified outer size, wall thickness and partition thickness and divided the interior evenly instead of leaving awkward 1\u20134 mm ledges at the ends.\n- **Partition height:** 52 mm above the floor, i.e. 6 mm below the rim, so the box can be capped with a flat lid and finger access to small parts is easier; height is a single parameter (`PART_H`) if you want full-height dividers.\n- **Print orientation:** bottom down, open top up \u2014 all walls vertical, no supports, no overhangs.",
+      "reasoning_content": "Good. Volume 187726 mm\u00b3 \u2014 check: walls: perimeter shell... plausible.\n\nFinal summary. Note compartment size 52.5 \u00d7 57 (nominal 52 \u00d7 55 requested; note discrepancy due to 2 mm walls and 2 mm partitions within the 220 \u00d7 120 footprint). Also partitions 52 mm tall (8 mm below rim).\n\nWait \u2014 should I try to better match 52 \u00d7 55? Option: make walls thicker only in the width direction so inner width = 112 \u2192 2\u00d755+2 = 112 \u2192 walls (120-112)/2 = 4mm on long sides. And length inner 214 \u2192 walls (220-214)/2 = 3mm. That would exactly give 52 \u00d7 55 compartments with 2mm partitions, but violate the 2mm wall spec. The user gave both 2mm walls and 52\u00d755 compartments which are geometrically incompatible; equal division is the right call. I'll flag it.\n\nDone \u2014 summary."
+    }
+  ],
+  "train_on": [
+    2,
+    4,
+    6
+  ],
+  "tool_calls": 2,
+  "context_capped": false,
+  "conversation_tokens_estimate": 3818,
+  "row_shape": "tool_transcript",
+  "system_prompt_sha256": "0b06b51c004d20d0766bdaba9134ff65eb8867cd8bf948b213aa03d7556190a0",
+  "census_version": 2,
+  "final_program": "import cadquery as cq\n\n# ---- global dimensions (mm) ----\nL, W, H = 220.0, 120.0, 60.0      # outer length, width, height\nWALL, FLOOR = 2.0, 2.0            # wall and floor thickness\nCR = 6.0                          # outer corner radius\nPART = 2.0                        # partition thickness\nPART_H = 52.0                     # partition height above the floor\nNCOL, NROW = 4, 2                 # 4 x 2 = 8 compartments\n\nIN_L = L - 2 * WALL               # 216 inner length\nIN_W = W - 2 * WALL               # 116 inner width\n\n# ---- open-top shell ----\nouter = (cq.Workplane(\"XY\")\n         .rect(L, W).extrude(H)\n         .edges(\"|Z\").fillet(CR))\n\ncavity = (cq.Workplane(\"XY\")\n          .workplane(offset=FLOOR)\n          .rect(IN_L, IN_W).extrude(H)\n          .edges(\"|Z\").fillet(CR - WALL))\n\nbody = outer.cut(cavity)\n\n# ---- equal compartment grid (interior cleared area divided evenly) ----\ncell_x = (IN_L - (NCOL - 1) * PART) / NCOL      # 52.5\ncell_y = (IN_W - (NROW - 1) * PART) / NROW      # 57.0\n\n# transverse dividers (run across the width, 3 of them)\nfor i in range(NCOL - 1):\n    x = -IN_L / 2 + cell_x + PART / 2 + i * (cell_x + PART)\n    p = (cq.Workplane(\"XY\")\n         .box(PART, IN_W + 2, PART_H, centered=(True, True, False))\n         .translate((x, 0, FLOOR)))\n    body = body.union(p)\n\n# longitudinal divider (runs the length, 1 of them), overlapped 1 mm into\n# each end wall so the union is guaranteed watertight\np = (cq.Workplane(\"XY\")\n     .box(IN_L + 2, PART, PART_H, centered=(True, True, False))\n     .translate((0, 0, FLOOR)))\nbody = body.union(p)\n\nresult = body.clean()",
+  "best_attempt_index": 1,
+  "best_program": "import cadquery as cq\n\n# ---- global dimensions (mm) ----\nL, W, H = 220.0, 120.0, 60.0      # outer length, width, height\nWALL, FLOOR = 2.0, 2.0            # wall and floor thickness\nCR = 6.0                          # outer corner radius\nPART = 2.0                        # partition thickness\nPART_H = 52.0                     # partition height above the floor\nNCOL, NROW = 4, 2                 # 4 x 2 = 8 compartments\n\nIN_L = L - 2 * WALL               # 216 inner length\nIN_W = W - 2 * WALL               # 116 inner width\n\n# ---- open-top shell ----\nouter = (cq.Workplane(\"XY\")\n         .rect(L, W).extrude(H)\n         .edges(\"|Z\").fillet(CR))\n\ncavity = (cq.Workplane(\"XY\")\n          .workplane(offset=FLOOR)\n          .rect(IN_L, IN_W).extrude(H)\n          .edges(\"|Z\").fillet(CR - WALL))\n\nbody = outer.cut(cavity)\n\n# ---- equal compartment grid (interior cleared area divided evenly) ----\ncell_x = (IN_L - (NCOL - 1) * PART) / NCOL      # 52.5\ncell_y = (IN_W - (NROW - 1) * PART) / NROW      # 57.0\n\n# transverse dividers (run across the width, 3 of them)\nfor i in range(NCOL - 1):\n    x = -IN_L / 2 + cell_x + PART / 2 + i * (cell_x + PART)\n    p = (cq.Workplane(\"XY\")\n         .box(PART, IN_W + 2, PART_H, centered=(True, True, False))\n         .translate((x, 0, FLOOR)))\n    body = body.union(p)\n\n# longitudinal divider (runs the length, 1 of them), in two halves so it\n# butts cleanly against the transverse dividers\ny = 0.0\np = (cq.Workplane(\"XY\")\n     .box(2 * (cell_x + PART / 2) + 4 * PART, PART, PART_H,\n          centered=(True, True, False))\n     .translate((0, y, FLOOR)))\n# full length divider overlapped 1 mm into the end walls\np = (cq.Workplane(\"XY\")\n     .box(IN_L + 2, PART, PART_H, centered=(True, True, False))\n     .translate((0, y, FLOOR)))\nbody = body.union(p)\n\nresult = body.clean()",
+  "truncations": 0,
+  "gate_summary": [
+    {
+      "index": 1,
+      "executable": true,
+      "passes": true,
+      "checks": {
+        "one_solid": true,
+        "valid": true,
+        "watertight": true,
+        "volume_positive": true,
+        "fits_bed": true,
+        "holes_printable": null,
+        "wall_printable": true,
+        "sliced": true
+      },
+      "unmeasured": [
+        "holes_printable"
+      ]
+    },
+    {
+      "index": 2,
+      "executable": true,
+      "passes": true,
+      "checks": {
+        "one_solid": true,
+        "valid": true,
+        "watertight": true,
+        "volume_positive": true,
+        "fits_bed": true,
+        "holes_printable": null,
+        "wall_printable": true,
+        "sliced": true
+      },
+      "unmeasured": [
+        "holes_printable"
+      ]
+    }
+  ]
+}

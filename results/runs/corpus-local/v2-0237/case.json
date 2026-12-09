@@ -1,0 +1,418 @@
+{
+  "case": {
+    "case_id": "v2-0237",
+    "prompt": "A pot for a trailing plant to hang on the wall.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 14.57825021899771,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nH = 130.0                       # overall height\nW0, D0, R0 = 96.0, 56.0, 18.0   # bottom width / depth / front corner radius\nW1, D1, R1 = 148.0, 74.0, 26.0  # top width / depth / front corner radius\nT = 3.2                         # side + front wall thickness\nTB = 8.0                        # back wall (mounting plate) thickness\nFLOOR = 6.0                     # floor thickness\nS = math.sqrt(0.5)\n\n\ndef dims(z):\n    f = z / H\n    return (W0 + (W1 - W0) * f,\n            D0 + (D1 - D0) * f,\n            R0 + (R1 - R0) * f)\n\n\ndef dprof(z, W, D, r, y0=0.0):\n    \"\"\"D shaped closed wire: flat back at y=y0, width W, depth D, front corners radius r.\"\"\"\n    hw = W / 2.0\n    yf = y0 + D\n    c = r * S\n    wp = (cq.Workplane(\"XY\").workplane(offset=z)\n          .moveTo(-hw, y0)\n          .lineTo(hw, y0)\n          .lineTo(hw, yf - r)\n          .threePointArc((hw - r + c, yf - r + c), (hw - r, yf))\n          .lineTo(-hw + r, yf)\n          .threePointArc((-hw + r - c, yf - r + c), (-hw, yf - r))\n          .close())\n    return wp.wires().val()\n\n\n# ---------------- outer body ----------------\nouter = cq.Solid.makeLoft([dprof(0.0, W0, D0, R0),\n                           dprof(H, W1, D1, R1)], ruled=True)\n\n# ---------------- inner cavity ----------------\nz_top = H + 3.0\nwb, db, rb = dims(FLOOR)\nwt, dt, rt = dims(z_top)\ncav_bot = dprof(FLOOR, wb - 2 * T, db - T - TB, max(rb - T, 3.0), y0=TB)\ncav_top = dprof(z_top, wt - 2 * T, dt - T - TB, max(rt - T, 3.0), y0=TB)\ncavity = cq.Solid.makeLoft([cav_bot, cav_top], ruled=True)\n\nbody = outer.cut(cavity)\n\n# ---------------- lowered / scooped front rim ----------------\n# cylinder (axis along X) centred at y=130, z=164.9, r=105.9\n# -> passes through the front rim at (y=74, z=75) and starts cutting at the\n#    side rim around y=30, leaving the back rim at full height\nscoop = cq.Solid.makeCylinder(105.9, 260.0,\n                              cq.Vector(-130.0, 130.0, 164.9),\n                              cq.Vector(1, 0, 0))\nbody = body.cut(scoop)\n\n# ---------------- keyhole mounting slots in the back plate ----------------\nfor x0 in (-34.0, 34.0):\n    hole = cq.Solid.makeCylinder(4.0, 12.0, cq.Vector(x0, -1.0, 112.0), cq.Vector(0, 1, 0))\n    slot = cq.Solid.makeBox(4.0, 12.0, 10.0, cq.Vector(x0 - 2.0, -1.0, 102.0))\n    round_bot = cq.Solid.makeCylinder(2.0, 12.0, cq.Vector(x0, -1.0, 102.0), cq.Vector(0, 1, 0))\n    body = body.cut(hole.fuse(slot).fuse(round_bot))\n\n# ---------------- drainage holes in the floor ----------------\nfor (dx, dy) in ((0.0, 40.0), (-28.0, 30.0), (28.0, 30.0)):\n    body = body.cut(cq.Solid.makeCylinder(2.75, 20.0,\n                                         cq.Vector(dx, dy, -6.0),\n                                         cq.Vector(0, 0, 1)))\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 148.0000002,
+            "y": 67.04185322266768,
+            "z": 130.00000020000002,
+            "min": [
+              -74.0000001,
+              -1e-07,
+              -1e-07
+            ],
+            "max": [
+              74.0000001,
+              67.04185312266769,
+              130.00000010000002
+            ]
+          },
+          "volume_mm3": 211629.04687707737,
+          "area_mm2": 83040.28382462093,
+          "face_count": 29,
+          "surface_types": {
+            "bspline": 12,
+            "cylinder": 10,
+            "plane": 7
+          },
+          "cylinder_count": 10,
+          "cylinders": [
+            {
+              "center": [
+                -34.0,
+                4.000000000000002,
+                112.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 8.000000000000004,
+              "area": 83.7758040957278,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -34.0,
+                4.000000000000001,
+                102.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 8.000000000000002,
+              "area": 50.26548245743669,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -34.0,
+                3.999999999999999,
+                112.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 8.000000000000002,
+              "area": 83.77580409572782,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                4.0,
+                102.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 8.0,
+              "area": 50.26548245743669,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                4.000000000000001,
+                112.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 8.000000000000002,
+              "area": 83.77580409572782,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                4.0,
+                112.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 8.0,
+              "area": 83.7758040957278,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                28.0,
+                30.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.75,
+              "depth": 6.0,
+              "area": 103.67255756846316,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -28.0,
+                30.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.75,
+              "depth": 6.0,
+              "area": 103.67255756846316,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                40.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.75,
+              "depth": 6.0,
+              "area": 103.67255756846316,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                130.0,
+                164.9
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 105.9,
+              "depth": 148.0,
+              "area": 785.9404004266084,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 3,
+          "holes": [
+            {
+              "center": [
+                -28.0,
+                30.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.75,
+              "depth": 6.0,
+              "drilled_depth": 6.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                40.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.75,
+              "depth": 6.0,
+              "drilled_depth": 6.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                28.0,
+                30.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.75,
+              "depth": 6.0,
+              "drilled_depth": 6.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1641,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 2.914,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 32.5,
+              "outer_area_mm2": 6417.299,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 4932.082,
+              "min_wall_mm": 3.098
+            },
+            {
+              "axis": "z",
+              "at_mm": 65.0,
+              "outer_area_mm2": 7715.371,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 6062.264,
+              "min_wall_mm": 2.914
+            },
+            {
+              "axis": "z",
+              "at_mm": 97.5,
+              "outer_area_mm2": 1338.082,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": true,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 12,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.4052,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 1695.448,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 1206.537
+          },
+          "hole_count": 3,
+          "hole_diameters_mm": [
+            5.5,
+            5.5,
+            5.5
+          ],
+          "surface_census": {
+            "bspline": 12,
+            "cylinder": 10,
+            "plane": 7
+          },
+          "cross_section_mm2": [
+            [
+              6.5,
+              1356.292
+            ],
+            [
+              19.5,
+              1424.123
+            ],
+            [
+              32.5,
+              1491.954
+            ],
+            [
+              45.5,
+              1559.785
+            ],
+            [
+              58.5,
+              1627.616
+            ],
+            [
+              71.5,
+              1695.448
+            ],
+            [
+              84.5,
+              1398.26
+            ],
+            [
+              97.5,
+              1342.607
+            ],
+            [
+              110.5,
+              1206.537
+            ],
+            [
+              123.5,
+              1324.254
+            ]
+          ],
+          "notes": [
+            "end slice areas 1356.3 and 1324.3 mm2 at z=6.5 and z=123.5 give a ratio of 1.02",
+            "the kernel measured a minimum wall of 2.91 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0237/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.129234982060769,
+            3.129277567521198
+          ],
+          "min_hole_diameter_mm": 5.5,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a wall-mounted planter with keyhole hangers, an open planting cavity, and drainage holes. Proportions suit a trailing plant pot; wall thickness and depth are plausible. No missing requested form or object substitution is evident."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": ""
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

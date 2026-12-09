@@ -1,0 +1,1640 @@
+{
+  "case": {
+    "case_id": "v2-0495",
+    "prompt": "My phone charger cable keeps pulling the phone off the nightstand, I need a weighted stand to hold it.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 181.69796810499975,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import tan, radians\n\nT = tan(radians(12.0))\nBT = 22.0        # base plate thickness / base top Z\nTOPZ = 140.0     # backrest top\nYB = -14.0       # backrest front face at base top\n\n# ---------------- base plate ----------------\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(110.0, 85.0)\n    .vertices()\n    .fillet(14.0)\n    .extrude(BT)\n)\n\n# ---------------- front retaining lip ----------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(76.0, 13.0, 16.0, centered=(True, True, False))\n    .translate((0.0, -42.5 + 6.5, BT))\n)\ntry:\n    lip = lip.edges(\"|Z\").fillet(6.0)\nexcept Exception:\n    pass\ntry:\n    lip = lip.edges(\">Z\").fillet(4.0)\nexcept Exception:\n    pass\n\n# ---------------- inclined backrest ----------------\nh = TOPZ - BT\nprof = [\n    (YB, BT),\n    (YB + h * T, TOPZ),\n    (YB + h * T + 11.0, TOPZ),\n    (YB + 11.0, BT),\n]\nback = (\n    cq.Workplane(\"YZ\")\n    .polyline(prof)\n    .close()\n    .extrude(90.0)\n    .translate((-45.0, 0.0, 0.0))\n)\ntry:\n    back = back.edges(\">Z\").fillet(4.0)\nexcept Exception:\n    pass\n\n# ---------------- rear cable-lock tab ----------------\ntab = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 8.5, 16.0, centered=(True, True, False))\n    .translate((0.0, 42.5 + 4.25, 0.0))\n)\n\nbody = base.union(lip).union(back).union(tab)\n\n# ---------------- charging plug pocket ----------------\npocket = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 15.5, 13.0, centered=(True, True, False))\n    .translate((0.0, (-29.5 - 14.0) / 2.0, 9.0))\n)\n\n# ---------------- cable tunnel to rear face ----------------\ntunnel = (\n    cq.Workplane(\"XY\")\n    .box(10.0, 71.0, 6.0, centered=(True, True, False))\n    .translate((0.0, (-26.0 + 45.0) / 2.0, 3.0))\n)\n\n# ---------------- strain-relief hole + snap slit ----------------\ncable_hole = (\n    cq.Workplane(\"XZ\")\n    .center(0.0, 6.0)\n    .circle(2.6)\n    .extrude(20.0, both=True)\n    .translate((0.0, 44.0, 0.0))\n)\nslit = (\n    cq.Workplane(\"XY\")\n    .box(2.4, 12.0, 12.0, centered=(True, True, False))\n    .translate((0.0, 47.0, 5.0))\n)\n\nresult = body.cut(pocket).cut(tunnel).cut(cable_hole).cut(slit)\n\ntry:\n    result = result.edges(\"<Z\").chamfer(1.0)\nexcept Exception:\n    pass\n\nresult = result.val()",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "ValueError: Cannot find a solid on the stack or in the parent chain",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.TGc43B/partcraft-exec-rbsjvqay/program.py\", line 14, in <module>\n    .fillet(14.0)\n     ^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1238, in fillet\n    solid = self.findSolid()\n            ^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 747, in findSolid\n    raise ValueError(\nValueError: Cannot find a solid on the stack or in the parent chain\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me write the program now with my design, keeping it reasonably simple to reduce failure risk.\n\nPlan:\n- Base: rounded rect 110 x 85, extrude 18.\n- Front lip: box X -38..38, Y -42.5..-31.5, Z 18..34, fillet vertical edges and top.\n- Backrest: profile extruded in X, from YZ polygon.\n- Port pocket: X -13..13, Y -24..-6, Z 8..18 (cut).\n- Cable tunnel: X -4.5..4.5, Z 2.5..9.5? Wait the pocket floor is at Z=8, so the tunnel must connect to the pocket: tunnel from Z 1..8? bottom wall 1mm is too thin. Let's make the base 20 tall? Hmm.\n\nReconsider: Base 18 thick. Pocket floor at Z=10 (8 deep). Tunnel from Z 2..10 (8 tall, 2mm bottom wall)... thin.\n\nAlternative: make the pocket floor at Z=10 and the tunnel at Z 4..10 (6 tall), bottom wall 4mm. Then the pocket depth is 8 (from 18 down to 10) \u2014 the plug needs ~8mm below the phone's bottom. The phone's bottom face is at Z=18 minimum at its front edge, and the plug overmold needs ~10mm. Hmm.\n\nOK: make the base 22 tall. Pocket floor at Z=9 (13 deep pocket). Tunnel Z 3..9 (6 tall, 3mm bottom wall). Base top at 22.\n\nRecompute phone geometry with base top Z=22:\n- Backrest front face at (Y=-6, Z=22).\n- Phone back-bottom corner: Y = -6 + (Z-22)*tan12 where Z = 22 + 11.7*tan12 = 22+2.49 = 24.49 \u2192 Y = -6+0.53 = -5.47; bottom-front corner Y = -5.47-11.7 = -17.17, Z=22.\n- Pocket spans Y from -22 to -6 (16 long), floor Z=9. The phone's bottom face at Y=-22 would be below Z=22... wait, the phone's bottom face exists only between Y=-17.17 and -5.47. For Y in -17.17..-5.47 its Z is 22..24.49. The pocket's rear wall at Y=-6 rises from Z=9 to Z=22 \u2014 the phone's bottom face at Y=-6 is at Z=23.96 \u2713 above 22. Good, no collision. Pocket's front wall at Y=-22 also below the phone. \u2713\n\n- Lip inner face at Y=-31.5, top Z=38 (16 above the base top). Gap from the phone's bottom front edge (-17.17) to the lip: 14mm.\n\nHmm, the lip at 14mm in front is basically just a guard rail. It could also serve to hold a second smaller phone... whatever. Alternatively move the lip back to Y=-24 (inner face) so the pocket's front wall is the lip's inner face and the lip is thinner in the Y direction? Then the base front face at -42.5 and the lip's front face flush... the lip would be 18.5 thick. Nah.\n\nAlternative simpler and prettier: make the lip the front edge of the base itself: i.e., the base's front region is raised? Let's keep the guard lip. Actually, reduce the \"gap\" by moving the whole phone forward? The phone's position is set by the backrest. Move the backrest forward: Y0 = -14 (at Z=22). Then the phone's bottom-front corner at -25.2, and the pocket Y -30..-14, and the lip inner face at -31.5 \u2192 gap 6mm \u2713 nice. And the backrest foot (-14..-3) sits on solid base top (pocket rear at -14 \u2713 but that's exactly at the boundary \u2014 make the pocket rear at -15.5 so the backrest foot has 1.5mm of solid behind... no wait, the backrest foot front is at Y=-14, so the base top must be solid for Y > -14. The pocket must end at or before -14. Set pocket rear edge Y=-14.5, backrest foot front at Y=-14. \u2713 0.5mm of solid... they overlap? The pocket from -30 to -14.5; the backrest from -14 backward. There's a 0.5mm solid strip at Z=22 between them. Fine but delicate. Make the pocket rear at -16 and the backrest foot at -14: 2mm strip. Check the phone: bottom-front corner at -25.2, back-bottom corner at -13.5. The back-bottom corner at Y=-13.5 is behind the pocket's rear wall at -16! And its Z = 24.49 > 22 \u2713 so no collision with the wall (which tops at 22). \u2713\n\nSo the pocket: X -13..13, Y -34..-16 (18 long), Z 9..22 (13 deep). Wait, pocket front edge -34 would cut into the lip's inner face at -31.5. Let's set the pocket front at -31.5 (flush with the lip's inner face) \u2014 the lip inner face goes from Z=9 to Z=38 then. Pocket: Y -31.5..-16, floor Z=9.\n\nPlug access: the phone's port is at Y=-25.2 (bottom center, bottom face). The pocket region above Z=9 spans Y -31.5..-16 \u2192 includes -25.2 \u2713. Plug height available below the phone's bottom face at Y=-25.2... the bottom face at that Y is at Z=22. So 13mm of clearance in the pocket. Good for the plug overmold.\n\nCable tunnel: from the pocket floor (Z=9) to the rear face. Tunnel: X -5..5 (10 wide), Z 3..9 (6 tall). It runs from Y=-20 (inside the pocket) to Y=42.5 (rear face). It merges with the pocket at the floor. \u2713 Bottom wall 3mm.\n\nHmm, the tunnel exits at the rear face at Z 3..9. Then the cable goes out the back and off the nightstand. Good. Actually, we might want a slight \"exit ramp\"/fillet at the rear face. Skip.\n\nRear ledge for the cable clip: base top Z=22 behind the backrest (Y from -3 to 42.5). Add a small cable channel/guide? Optional. I'll add a simple \"fairlead\" bridge: nah. Keep it simple \u2014 maybe add a shallow channel across the rear face for a rubber band? Skip.\n\nAdd non-slip detail: small recesses? Skip; mention adhesive pads.\n\nWait \u2014 one more consideration: the user's actual problem is that the cable pulls the phone off the nightstand. The stand holds the phone; the cable coming from the rear. If the cable is pulled (e.g., someone yanks it), it pulls through the tunnel and the plug goes with it \u2192 phone follows. So the strain relief matters: the cable should be clamped at the rear so pulls go into the stand, not the phone. Add a clamping feature at the rear exit: a slot/clip. \n\nHow about this: at the rear exit, extend a small \"tab\" from the rear face at Z 0..14, X -12..12, Y 42.5..50, with a horizontal \u00d86 hole aligned with the tunnel... but the tunnel exit is at Z 3..9, so a hole at Z=6, \u00d86, aligned, through the tab in Y. Then a slot from the top of the tab down to the hole (X -3..3, Z 6..14) so you press the cable down into the hole \u2192 it grips. Print-wise: the tab is a vertical wall from Z=0 up to 14 \u2713 no overhang. The slot from the top is vertical \u2713. The \u00d86 hole is a horizontal round hole (self-supporting) \u2713. But the tab sticking out at the back increases the footprint to 50mm. Fine, it's at the rear and low.\n\nHmm, careful: the tab must not extend beyond the base's rear rounded corners. Put it at X -12..12, centered \u2713.\n\nActually the tunnel exit at Z 3..9 (6 tall, 10 wide) and the tab with the \u00d86 hole at Z 3..9 \u2014 the gap between the tunnel exit and the tab hole is zero (contiguous). And the snap slot from Z=9 up to Z=16 in X -3..3. That makes the tab a \"C\" clamp open at the top. The cable presses down into it. Nice strain relief.\n\nWait, but with the cable in the tunnel and it being a press-in clamp, the cable path is: from the rear, press it down into the clamp from above, then it runs forward through the tunnel into the pocket, up to the plug. Good.\n\nLet's include this tab. Width 26 in X? Make it X -13..13 (26), Y 42.5..51 (8.5 deep), Z 0..16. Then the \u00d86 hole at Z 3..9 through Y 42.5..51 \u2014 hmm, that's aligned with the tunnel (Z 3..9, X -5..5) so it's continuous. And the snap slot X -3..3 from Z=9 to Z=16. That makes the tab's top have a 6mm slot. Since the hole is \u00d86 centered at Z=6, the slot must reach down to the hole's top (Z=9) \u2713.\n\nFine.\n\nAlso: fillet/chamfer the tab's vertical edges? Skip.\n\nRounded corners of the tab would be nicer but skip for robustness.\n\nNow the lip: X -38..38, Y -42.5..-31.5, Z 22..38. Fillet the top edges R6 and the vertical front corners R6? Let's try fillets on selected edges with try/except.\n\nNow, careful about the lip's front face flush with the base front face at Y=-42.5: unioning coplanar faces is fine.\n\nHmm, one issue: the base's front face is at Y=-42.5 only for |X| \u2264 41 (straight portion), with corners R14 centered at (\u00b141, -28.5). The lip at |X| \u2264 38 \u2713 fine.\n\nTop fillet of the base: skip (would conflict with lip/backrest). Instead, keep sharp top edges but chamfer? Skip entirely \u2014 acceptable.\n\nActually, let me fillet the base's top perimeter edges only on the sides/rear where nothing merges? Complicated. Skip. But the sharp base top edges at the front-side look okay.\n\nHmm, for print quality/strength, sharp vertical edges are fine.\n\nLet me also add a slight taper to the backrest top: fillet the top edges R8.\n\nAlso, the phone rests against the backrest with its back \u2014 a couple of small ridges? Skip.\n\nOne more thing: the pocket is 26 wide and 13 deep with vertical walls \u2014 printable \u2713 (it's open at the top).\n\nNow, potential issue: the top face fillet of the lip (R6) \u2014 the lip is 11 thick (Y) and 16 tall; a 6mm fillet on the top edge between the front face and top face needs 6mm of material on each side \u2713.\n\nLet's write the code.\n\n```python\nimport cadquery as cq\n\nTAN12 = 0.2125565617  # tan(12 deg)\nBASE_TOP = 22.0\n\n# Base\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(110, 85)\n    .vertices()\n    .fillet(14)   # corner radius on the base plate\n    .extrude(BASE_TOP)\n)\n```\nWait, fillet on the 2D rect vertices: use `.rect(...).vertices().fillet(14)` works on the sketch (radius of corner). Actually for a Workplane 2D rect, `vertices().fillet()` works on the pending wire. Yes, cadquery supports filleting 2D vertices.\n\nHmm, with rect 110x85 and fillet 14, need 14 < 42.5 \u2713.\n\nThen `.extrude(22)`.\n\nFront lip:\n```python\nlip = (cq.Workplane(\"XY\").box(76, 11, 16, centered=(True, True, False))\n       .translate((0, -42.5+5.5, 22)))\n```\nWait box centered in X,Y and from Z=0 up: `.box(76,11,16, centered=(True,True,False))` gives Z 0..16; translate to Z=22 \u2192 22..38, Y center = -42.5+5.5 = -37 \u2192 Y from -42.5 to -31.5 \u2713.\n\nThen fillet the lip: after union with the base it's harder to select. Better: fillet the lip separately before union. Fillet its top edges (4 edges at Z=38) with R6, and the two vertical front edges at X=\u00b138 (the edge between the front face and the side faces) with R6. Hmm, the vertical front edges: two edges running in Z at (X=\u00b138, Y=-42.5) and the vertical rear edges at (X=\u00b138, Y=-31.5). Filleting all four vertical edges would round the corners where the lip meets... the rear vertical edges at Y=-31.5 are the inner corners \u2014 rounding them R6 is nice.\n\nActually, careful: filleting the lip's vertical edges before the union means the lip's side faces are rounded; where the lip meets the base top, the fillet continues down to Z=22 \u2713 good.\n\nSimple approach: `lip = lip.edges().fillet(4)` \u2014 no, that fillets everything including bottom edges. Let's do:\n- fillet top edges (Z=38): `lip.edges(\">Z\").fillet(5)`\n- fillet vertical edges: `lip.edges(\"|Z\").fillet(6)`\n\nCareful: `|Z` selects 4 vertical edges. Do the vertical first then the top.\n\nHmm, but filleting the vertical edges at the front (X=\u00b138, Y=-42.5) \u2014 the lip front face is flush with the base front face; rounding the lip's front corners means the base front face will show a small step. It's fine visually.\n\nLet me instead not fillet the lip's vertical edges at the front, to keep the front face flat: fillet only the rear/inner vertical edges? Meh. Simpler: fillet all vertical edges R6 and top R5. Let's just do it and see if the render looks fine.\n\nBackrest:\n```python\npts = [(-14, BASE_TOP), (0, ...)]\n```\nCompute: front-bottom (Y=-14, Z=22). Front-top at Z=140: Y = -14 + (140-22)*TAN12 = -14 + 118*0.21256 = -14+25.08 = 11.08. Back-top: Y = 11.08 + 11 = 22.08 at Z=140. Back-bottom: Y = -14+11 = -3 at Z=22.\n\nProfile: [(-14,22), (11.08,140), (22.08,140), (-3,22)]. Extrude X \u00b145.\n\nWait \u2014 I earlier set the backrest front face at Y0=-14 at Z=22 \u2713 matches.\n\nPhone bottom-front corner: Y = -14 + 0.53 - 11.7 = -25.17, Z=22. Hmm wait: I computed Y_bb = Y0 + (Z_bb - 22)*TAN12 where Z_bb = 22 + 11.7*tan12 = 24.49 \u2192 Y_bb = -14 + 0.53 = -13.47. And Y_front = -13.47 - 11.7 = -25.17. Yes.\n\nPocket: front edge at -31.5, rear edge at -16 \u2192 the phone's bottom-front corner at -25.17 is inside the pocket's Y range, but the phone's bottom edge rests on the base top at Z=22 which only exists outside |X|>13. \u2713 The pocket floor at Z=9.\n\nHmm, but the pocket's rear wall at Y=-16 (from Z=9 to 22) \u2014 the phone's bottom face at Y=-16: is the phone's bottom face above Z=22 there? The phone's bottom face spans Y -25.17..-13.47 with Z 22..24.49. At Y=-16: Z = 22 + (-16+25.17)*tan12 = 22+1.95 = 23.95 \u2713 above 22. Good.\n\nBut wait: the phone's back-face plane at Y=-16 \u2192 Z = 22 + (-16+14)/tan12... no: the plane is Y = -14 + (Z-22)*tan12 \u2192 Z = 22 + (Y+14)/tan12. At Y=-16, Z = 22 - 2/0.2126 = 12.6. That means the phone's back face plane at Y=-16 is at Z=12.6, i.e., the region Y<-14 is below the backrest. Fine, the pocket rear wall at Y=-16 is in front of the backrest foot at Y=-14 \u2713 2mm of solid base top strip.\n\nHmm, actually is the pocket rear wall at -16 problematic: the base top region from Y=-16 to -14 is a 2mm wide strip at Z=22 between the pocket and the backrest. That's a thin ridge standing 13mm tall? No \u2014 a 2mm-wide strip on the base top surface between the pocket edge and the backrest foot. It's part of the base (solid below), just 2mm wide at the top surface. It's fine structurally since it's backed by the backrest above.\n\nHmm, but the backrest foot at Y=-14 exactly on the base top at Z=22. The pocket's rear wall at Y=-16 \u2014 the strip from -16 to -14 at Z=22 top. Since the backrest rises right at -14, that strip is a little valley. Fine.\n\nActually simpler: set the pocket's rear edge at Y=-14 exactly, flush with the backrest foot. Then no strip; the pocket's rear wall continues into the backrest's front face. That's cleaner! But then does the pocket rear wall (Y=-14, Z 9..22) merge with the backrest front face (which at Z=22 is Y=-14)? Yes, they'd be tangent/continuous \u2014 a clean vertical-ish wall from the pocket floor up into the backrest. And the phone's back face at Z=22 is at Y=-14, resting against the backrest \u2713. And the pocket's rear wall at Y=-14 from Z=9..22 is under the phone's back face region... the phone's back-bottom corner is at Y=-13.47 which is BEHIND Y=-14, so the phone's back-bottom corner would be inside the backrest? Let's check: the phone's back face lies on the backrest front plane. The backrest front face is that plane for Z \u2265 22. At Z=24.49 the plane is at Y=-13.47. The backrest occupies Y \u2265 -14+(Z-22)*tan12 for Z\u226522 \u2014 so yes, the phone's back face is exactly ON the backrest surface \u2713 and behind it is solid backrest. But the pocket cut is at Y \u2264 -14, so it doesn't cut the backrest. Wait, the pocket is a box from Y=-31.5 to -14, so no. But the phone's back-bottom corner at Y=-13.47, Z=24.49 is on the backrest surface \u2713, so no clash.\n\nHmm \u2014 but this means the phone's back face only touches the backrest starting at Z=22 upward, and it's flush; fine.\n\nHowever there's a subtlety: the pocket's rear wall at Y=-14 from Z=9 to 22 and the backrest front face which at Z=22 is at Y=-14 and continues up-back. So the wall and the backrest front face form a continuous surface with a concave crease at Z=22. That's fine, it's a nice continuous \"cradle\". Actually then the phone's back rests on the backrest and the bottom of the pocket is 8mm... hmm, the phone's back-bottom corner at Z=24.49 is only 2.5mm above the crease. Good, the phone sits nicely.\n\nOK, so pocket: X -13..13, Y -31.5..-14, Z 9..22. Length in Y = 17.5. Good.\n\nWait, but the pocket ends at exactly Y=-14 where the backrest begins; the box cut at Y=-14 and the backrest at Y=-14 \u2014 coplanar faces; the cut goes from -31.5 to -14, so it doesn't cut the backrest \u2713.\n\nTunnel: X -5..5, Z 3..9, Y from -20 to 42.5 (extends beyond, use 45). The pocket floor is at Z=9 from Y -31.5..-14. The tunnel top at Z=9 meets the pocket floor \u2713, and the tunnel from Y=-20 forward... the tunnel must be under the pocket floor: at Y between -20 and -14, Z 3..9 is solid base material, and the tunnel cuts it, connecting to the pocket at the floor. Since the tunnel's top face (Z=9) is coplanar with the pocket floor, they merge \u2014 making an open channel from Y=-20 to -14 at Z 3..9, and then the pocket above. So effectively the pocket floor has a slot opening at its rear portion. The plug cable comes up there \u2713. And the plug sits in the pocket at Y \u2248 -25 (the phone's port at Y=-25.17). The cable from the tunnel moves forward from the slot (at Y -20..-14) to the plug at -25 \u2014 5mm gap. Fine.\n\nHmm, maybe better to extend the tunnel's opening slot forward so the cable can come up right under the port. Let's make the tunnel from Y=-26 to 45 \u2192 then the slot at the pocket floor spans Y -26..-14, which is right under the port at -25.17 \u2713. But then the pocket's floor in front of Y=-26 remains (from -31.5 to -26) \u2014 a 5.5mm ledge. That's fine and gives the plug a little shelf.\n\nWait, but with the tunnel 10 wide (X -5..5) and Z 3..9, the base's bottom wall under it is 3mm and the base is 22 thick with the pocket floor at 9 \u2192 so above the tunnel at Y -31.5..-26 is solid from Z=9 to 22 (the pocket front ledge) \u2713.\n\nNow the tab at the rear: X -13..13, Y 42.5..51, Z 0..16, with a \u00d86 hole at Z=3..9? The hole must align with the tunnel (Z 3..9, so center Z=6, radius 3) \u2713. And a snap slot X -3..3, Z 9..16 cutting from the top down to the hole.\n\nHmm, the tab's height 16 while the base is 22 tall \u2014 the tab is lower than the base rear face. Fine, looks like a little foot/buttress.\n\nActually, is the snap slot going to work as \"press the cable in from the top\"? The slot is 6 wide (X -3..3) and the hole \u00d86 \u2192 the cable (\u00d84-5) presses in. \u2713 \n\nLet me also make sure the tab is joined to the base: Y from 42.5 (base rear face) to 51 \u2713 touching.\n\nAlso add: at the front, the lip. And maybe round the tab's corners: skip.\n\nLet me also consider the top of the backrest \u2014 fillet R8.\n\nAnd add side fillets to the backrest vertical edges? The backrest is a flat slab 90 wide; its side faces at X=\u00b145 are vertical planes. Filleting the edges where the side faces meet the front/back inclined faces (4 edges running along the incline) R4 would be nice. Try it.\n\nNow, the phone's cradle: maybe add two small side \"wings\"? Skip.\n\nPrint orientation: as modeled (base on bed, Z up). Overhangs: the backrest top face is horizontal \u2713; the inscribed faces... the lip's top fillet \u2713. Nothing needs support except... the tab's \u00d86 hole (self-supporting, round). The tunnel \u2014 its ceiling at Z=9 is a flat 10mm-wide bridge over ~60mm length; that's fine.\n\nThe pocket \u2014 open at the top \u2713.\n\nWait, one problem: the tunnel's ceiling at Z=9 spans the length of the base \u2014 but the base's top face at Z=22 above the tunnel between Y=-14 and 42.5 \u2014 the material above the tunnel is solid \u2713.\n\nAlso, the tunnel's roof at Z=9 becomes an internal bridge \u2014 the slicer will bridge 10mm, easy.\n\nAlright, also the base bottom chamfer: `edges(\"<Z\").chamfer(1.5)` on the base only, before unions? The bottom edges include the rounded corner edges. Let's do the chamfer at the end on the assembled solid: `result.edges(\"<Z\").chamfer(1.5)` \u2014 but the tab's bottom edges are also at Z=0, so they'd get chamfered too (fine).\n\nHmm, chamfering the bottom face perimeter edges of a rounded rect: `edges(\"<Z\")` selects edges at min Z \u2014 includes the bottom perimeter and possibly the bottom face's outer wire. Should work.\n\nActually, with the tab included, the bottom face outline is more complex; chamfer 1.5 should still work.\n\nLet me be careful about `cq.Workplane(\"YZ\")` for the backrest profile: in the YZ plane, the local coordinates are (Y, Z) with the normal +X? In CadQuery, Workplane(\"YZ\") has xDir = (0,1,0) and normal = (1,0,0). So local (x,y) \u2192 global (Y,Z) \u2713. Extrude(90) goes along +X. Then I need it centered: extrude from X=-45. So place the workplane at origin and extrude 90, then translate X by -45. Or use `.polyline(...).close().extrude(90).translate((-45,0,0))`.\n\nLet me write it:\n\n```python\nimport cadquery as cq\nfrom math import tan, radians\n\nT = tan(radians(12))\nBT = 22.0      # base top Z\nBASE_Z = 22.0\n\nbase = (cq.Workplane(\"XY\").rect(110, 85).vertices().fillet(14).extrude(BASE_Z))\n\n# front lip\nlip = (cq.Workplane(\"XY\")\n       .box(76, 11, 16, centered=(True, True, False))\n       .translate((0, -37.0, BT)))\nlip = lip.edges(\"|Z\").fillet(6)\nlip = lip.edges(\">Z\").fillet(5)\n\n# backrest\nh = 140 - BT\nyb = -14.0\nprof = [(yb, BT), (yb + h*T, 140), (yb + h*T + 11, 140), (yb + 11, BT)]\nback = (cq.Workplane(\"YZ\").polyline(prof).close().extrude(90).translate((-45,0,0)))\nback = back.edges(cq.selectors.NearestToPointSelector((0,0,140))).fillet(6)  # hmm\n```\n\nFilleting the backrest's top edges: the top face is at Z=140; edges(\">Z\") on the backrest selects the 4 edges? The top face is a rectangle at Z=140 with 4 boundary edges (2 in X at the front/back, 2 along Y at the sides). Actually the top face's boundary consists of 4 edges. `back.edges(\">Z\").fillet(6)` would select all 4 edges of the top face. Filleting R6 with a slab 11 thick in Y \u2192 the fillet radius 6 on both the front and back top edges would exceed the 11 thickness at the top \u2192 the two fillets would nearly merge (6+6=12 > 11) \u2192 failure. Use R4 (4+4=8 < 11) \u2713. Hmm, but the thickness is horizontal at 11; the top face is a parallelogram 11 wide... R4 leaves 3mm flat. OK.\n\nActually, better: chamfer the top? Or just round with R4. And also the side vertical edges R4? The side faces at X=\u00b145 meet the front face; a fillet R4 along those 4 inclined edges. Total: 8 edges. Let me just do a global fillet on the backrest slab's non-bottom edges: select edges not at Z=BT... The bottom is buried in the base, so filleting the bottom edges doesn't matter much (they'd be consumed by the union). Let's do:\n\nback.edges(\"|X and not <Z\")... hmm complicated. Simpler: build the backrest as a box, fillet all edges except the bottom ones, then rotate/translate. \n\nEven simpler: create the slab as a box: `cq.Workplane(\"XY\").box(90, 11, L)` then rotate about X by -12\u00b0? Let's think: a box of size X=90, Y=11, Z=L where L is the slab length. Rotating -12\u00b0 about the X axis tilts the top backward? Rotation about X by angle \u03b8 maps +Z toward... For a rotation about X by \u03b8: Y' = Y cos\u03b8 - Z sin\u03b8, Z' = Y sin\u03b8 + Z cos\u03b8. Take \u03b8 = -12\u00b0 (i.e., rotate so the top goes +Y): a point at the top (0,0,L) \u2192 (0, -L sin(-12), L cos(-12)) = (0, +L sin12, L cos12) \u2713 top moves back. Good, rotate about X by -12\u00b0.\n\nThen the slab's bottom face is tilted too, but it's buried in the base if I make it long enough and position it. The bottom would be at Z<22 in the front, cutting... no, union: the slab's bottom being below the base top means it just merges into the base \u2713 as long as it doesn't stick out below Z=0 or outside the base outline.\n\nLet's define the slab: length L along its axis = 125 (to reach Z \u2248 22 + 125*cos12 = 22+122 = 144 minus extra below). Let me just place it: the front face at the base top should pass through (Y=-14, Z=22). Center the box at the origin with X centered, Y centered, Z from 0..L. Then rotate about X by -12\u00b0, then translate so that the front-bottom corner lands at (-14, 22) \u2014 hmm, the box's front face at Y=-5.5 (half of 11), the bottom at Z=0. Rotating about the X axis (through the origin) tilts the bottom face too: the bottom face would be at an angle, fine. Then after rotation, the point (-5.5, 0) [in Y,Z] \u2192 (-5.5cos12, -5.5 sin12) = (-5.38, -1.14). We want that at (-14, 22), so translate by (-8.62, 23.14). The bottom face then extends from that point going down-back... The bottom face after rotation: from (-5.38,-1.14) to (+5.38, +1.14) \u2192 after translation to (-14, 22) and (-3.24, 24.28). Hmm, the back-bottom at Z=24.28 > 22, so the slab's bottom face rises above the base top behind the front face \u2192 the slab's back-bottom would be floating above the base top at Z=24.28 with a gap under it. No! Because with a rotation about the front-bottom edge, the rest of the bottom face rises. That creates an overhang under the backrest.\n\nBetter to use the parallelogram profile (with a horizontal bottom at Z=22) as I planned. So use the polyline approach, keep the bottom horizontal at exactly Z=22 for both front and back bottom points. Wait \u2014 my profile [(yb,BT),(yb+h*T,140),(yb+h*T+11,140),(yb+11,BT)] has a horizontal bottom from Y=-14 to -3 at Z=22 \u2713 and the back face parallel to the front at 12\u00b0 \u2713, top horizontal at Z=140 \u2713.\n\nThen fillets: the 4 edges at Z=140 (top face) R4 and the 4 side edges. Let me apply:\n```python\nback = back.edges(\">Z\").fillet(4)\n```\nand for the side edges (X=\u00b145 faces): those edges are in the planes X=\u00b145 and run near-vertically. After the first fillet, selecting them: `back.edges(\"|X\")`? No. Use `back.edges(cq.selectors.BoxSelector(...))`? Let's keep it simple and skip the side fillets, or use `.edges(\">X or <X\")` which selects all edges lying on the max/min X faces? `\">X\"` selects edges at max X in the normal direction \u2014 that would be edges whose center is at max X: the 4 edges on each side face. Filleting those 8 edges R4 \u2014 but they include the top fillet edges (now tangent arcs). Might fail.\n\nKeep it simpler: just fillet the top 4 edges R4, skip the sides. Or even skip all fillets on the backrest. I'll do the top ones inside a try/except.\n\nLet me now think about whether the union of the backrest (bottom at exactly Z=22) with the base (top at Z=22) works \u2014 coplanar faces union fine in OCCT \u2713.\n\nThe lip bottom at Z=22 also coplanar \u2713.\n\nNow the cuts:\n```python\npocket = cq.Workplane(\"XY\").box(26, 17.5, 13, centered=(True,True,False)).translate((0, -22.75, 9))\n```\nThat gives X -13..13, Y -31.5..-14 \u2713, Z 9..22 \u2713.\n\n```python\ntunnel = cq.Workplane(\"XY\").box(10, 71, 6, centered=(True,True,False)).translate((0, (-26+45)/2, 3))\n```\nY from -26 to 45 \u2713, Z 3..9 \u2713.\n\nTab:\n```python\ntab = cq.Workplane(\"XY\").box(26, 8.5, 16, centered=(True,True,False)).translate((0, 42.5+4.25, 0))\n```\nY 42.5..51, Z 0..16, X -13..13.\n\ncable hole: cylinder along Y at (0, y, 6), radius 3, through the tab and merging with the tunnel: `cq.Workplane(\"XZ\").center(0,6).circle(3).extrude(20)` \u2014 careful with workplane orientation. Use:\n```python\nhole = cq.Workplane(\"XZ\").moveTo(0, 6).circle(3).extrude(20)\n```\nWorkplane(\"XZ\"): xDir = (1,0,0), normal = (0,-1,0). So local (x,y) \u2192 global (X, Z) and extrude along -Y. Hmm, extrude(20) goes along the normal (-Y). So starting at Y=0, it goes to Y=-20. I want it to span Y from 40 to 52. Let's use `cq.Workplane(\"XZ\", origin=(0,45,0))`? The origin parameter exists in CadQuery 2.x: `cq.Workplane(\"XZ\", origin=(0,45,0))`. Then extrude(10) or extrude both ways: `.extrude(10, both=True)`.\n\nSimpler: `cq.Workplane(\"YZ\")...` no. Let's just create a cylinder: `cq.Solid.makeCylinder(3, 20, cq.Vector(0,40,6), cq.Vector(0,1,0))` and use it in a cut. That's straightforward.\n\nSnap slot: box X -3..3, Z 9..16, Y from 44 to 52: `cq.Workplane(\"XY\").box(6, 8, 7, ...)` translate (0, 48, 12.5)? Let's compute: Z 9..16 \u2192 center 12.5, height 7. Y 44..52 \u2192 center 48, depth 8. \u2713 But the slot must fully open the top of the tab: tab top at Z=16 \u2713 so the slot from 9 to 16 opens it.\n\nWait, but the tab's top is at Z=16 and the hole's top is at Z=9 \u2192 the slot from 9 to 16 is 7 tall \u2713. And it must also cut through the region where the tunnel is (Y 42.5..44 is the base). Actually the tunnel's top is at Z=9, so above the tunnel there's solid base up to 22. The slot only affects the tab (Y>44 say). Let's make the slot Y from 43.5 to 52 to be safe, X -3..3, Z 9..16. Hmm, cutting into the base at Y 42.5..43.5 above the tunnel: that would make a small notch in the base's rear face at Z 9..16. Minor, but it would break the rear face. Let's keep the slot within the tab: Y from 44 to 52. But then the tab region from Y 42.5..44 stays solid above the hole? That's a little roof over the hole at Y 42.5..44 \u2014 the cable would press down into a hole with a partial roof. Hmm, the cable comes in horizontally through the tunnel and would need to be pressed down from above at the tab. The roof at Y 42.5..44 (1.5mm) doesn't matter much for the snap-in. Actually it does: it's a 1.5mm-thick blade over the hole? No \u2014 the roof is the material above the hole from Z 9..16 at Y 42.5..44 which is 1.5mm long in Y. It's part of the base's rear wall above the tunnel. Fine.\n\nHmm wait, actually there's an issue: the hole \u00d86 at center Z=6 spans Z 3..9, exactly matching the tunnel (Z 3..9). The tunnel is 10 wide and the tab is 26 wide, so the hole \u00d86 in the tab connects to the 10-wide tunnel \u2713. The cable passes from the tunnel into the hole.\n\nAlternatively make the hole a slot in the tab matching the tunnel (10 wide \u00d7 6 tall) and then the snap slot on top. Simpler & aligns perfectly: cut a box X -5..5, Z 3..9 through the tab (Y 42.5..51). But then the strain relief grip wouldn't be snug. A \u00d86 round hole grips a \u00d84 cable. Eh, let's keep \u00d86 round hole; the transition from the 10\u00d76 tunnel to the \u00d86 hole is fine.\n\nActually, the round hole should be printed horizontally \u2014 it's an arch, self-supporting \u2713.\n\nNow assemble:\n```python\nresult = base.union(lip).union(back).cut(pocket).cut(tunnel).cut(hole).cut(slot) ... plus the tab unioned before cutting\n```\n\nOrder: base \u222a lip \u222a back \u222a tab \u2192 cut pocket, tunnel, cable hole, snap slot \u2192 chamfer bottom edges.\n\nChamfer: `result = result.edges(\"<Z\").chamfer(1.2)` \u2014 with the tab included, the bottom face has a complex outline; chamfering all bottom edges should be OK. Risk of failure \u2014 wrap in try/except.\n\nAlso fillet the base's top edges? Skip.\n\nHmm, one more consideration on stability: the phone's mass is at the front-center, leaning back. The base's COM is low. Fine.\n\nLet me also double check the total height: backrest top at Z=140. Phone height 150 \u2192 sticks out 10-25mm above. Good.\n\nLet me also make the phone's cradle a bit more secure with a small ledge at the front? The lip is at Y=-31.5, 6.3mm in front of the phone's bottom-front edge at -25.17. Good \u2014 the lip guards against forward slide.\n\nWait, the lip's inner face at Y=-31.5 and the pocket's front edge is at Y=-31.5 too, and the pocket floor at Z=9. So the lip's inner face is a wall from Z=9 to 38 (with the fillet at the top). And the pocket region in front of the phone (Y -31.5..-25.17) is an empty well 13 deep. So the phone sits in a well at the front. Actually the pocket's floor is a \"tray\" in front of the phone where the plug sits. Good \u2014 that's where the plug's body sits: the plug at the phone's port at Y=-25.17 pointing down-back? The port is on the phone's bottom face, so the plug axis is perpendicular to the bottom face, i.e., 12\u00b0 from vertical, pointing down and forward. The plug body extends down from the port into the pocket: the pocket's floor is at Z=9, the port at Z\u224822 (the phone's bottom face at Y=-25 is at Z=22). So 13mm of plug space \u2713 good for a Lightning/USB-C overmold.\n\nNow, the cable comes from the tunnel, which opens at the pocket floor Y -26..-14. The plug is at Y \u2248 -25. So the cable emerges right under the plug \u2713 .\n\nEverything checks. One risk: the pocket (26 wide, Z 9..22) intersects the lip's inner fillet region? The lip's vertical edge fillets R6 at X=\u00b138 don't reach X=13 \u2713.\n\nAnother risk: the lip's bottom at Z=22 union with the base \u2014 but the lip's vertical fillet at the front corners creates a rounded surface near the base front corners at Y=-42.5 \u2713 within the straight region (X \u00b138 < 41) \u2713. But the fillet R6 on the vertical edge at (X=38, Y=-42.5) curves the lip's edge, so the lip front face spans |X| < 32 at Y=-42.5 and then curves back. Where the fillet meets the base top at Z=22, the base front face at Y=-42.5 is straight for |X|<41 \u2713 so the lip's rounded corner sits on the base top surface. \u2713 fine.\n\nNow the base's top-front region between the lip and the phone... fine.\n\nLet's write the code and build.\n\nAlso for robustness, I'll wrap the fillets in try/except.\n\nOne more: `edges(\"|Z\").fillet(6)` on the lip box \u2014 the lip box has 4 vertical edges; filleting R6 on an 11-thick lip: the two edges at X=+38 front and rear are 11 apart; 6+6=12 > 11 \u2192 the fillets would overlap/fail. Use R5 (5+5=10 < 11) \u2713. Let's use R4.5 to be safe. Hmm, 4.5+4.5 = 9 < 11 \u2713.\n\nAnd the top fillet R5 on a lip 11 thick with the vertical fillets... After the vertical fillets, the top face's boundary has arcs; the top fillet 5 in the Y direction where the lip is 11 thick \u2192 5+5=10 < 11 \u2713 but at the rounded corners the geometry is complex. Might fail. Use R4 for the top.\n\nAlternatively: don't fillet the lip's vertical edges, only the top. Then the top fillet R5 on a rectangular top face 76\u00d711: filleting all 4 top edges with R5 \u2192 in Y, 5+5=10 < 11 \u2713 ok.\n\nI'll do: vertical fillets R4 first, then top fillet R3.5. In try/except each.\n\nLet me write it.\n\nActually, alternatively I could make the lip thicker (Y 14) to allow better fillets. The lip from Y=-42.5..-28.5 and the pocket front edge at -28.5... then the phone's bottom-front corner at -25.17 is only 3.3mm behind the lip. Good, tighter guard. Let's set the lip thickness to 13 (Y -42.5..-29.5) and the pocket front edge at -29.5. Then the lip is 13 thick, allowing R6 fillets (6+6=12<13) \u2713.\n\nPocket: Y -29.5..-14 (15.5 long), X -13..13, Z 9..22.\n\nOK. And the top of the lip Z=38 (16 tall).\n\nFinal code. I'll add a `.clean()`? Not needed.\n\nLet me write it.\n\n```python\nimport cadquery as cq\nfrom math import tan, radians\n\nT = tan(radians(12.0))\nBT = 22.0\nTOPZ = 140.0\nYB = -14.0\n\n# ---- base plate\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(110.0, 85.0)\n    .vertices()\n    .fillet(14.0)\n    .extrude(BT)\n)\n\n# ---- front retaining lip\nlip = (\n    cq.Workplane(\"XY\")\n    .box(76.0, 13.0, 16.0, centered=(True, True, False))\n    .translate((0.0, -42.5 + 6.5, BT))\n)\ntry:\n    lip = lip.edges(\"|Z\").fillet(6.0)\nexcept Exception:\n    pass\ntry:\n    lip = lip.edges(\">Z\").fillet(4.0)\nexcept Exception:\n    pass\n\n# ---- backrest\nh = TOPZ - BT\nprof = [\n    (YB, BT),\n    (YB + h * T, TOPZ),\n    (YB + h * T + 11.0, TOPZ),\n    (YB + 11.0, BT),\n]\nback = (\n    cq.Workplane(\"YZ\")\n    .polyline(prof)\n    .close()\n    .extrude(90.0)\n    .translate((-45.0, 0.0, 0.0))\n)\n```\nHmm: Workplane(\"YZ\") extrudes along +X from X=0 to 90 \u2192 translate(-45) centers \u2713.\n\nCareful: for Workplane(\"YZ\"), the local x-axis is global Y and local y-axis is global Z? In CadQuery, Plane.named(\"YZ\") has xDir = (0,1,0), normal = (1,0,0), so yDir = normal \u00d7 xDir = (1,0,0)\u00d7(0,1,0) = (0,0,1) \u2713 local y = global Z. So polyline points (Y,Z) \u2713.\n\nThen:\n```python\ntry:\n    back = back.edges(\">Z\").fillet(4.0)\nexcept Exception:\n    pass\n```\n`edges(\">Z\")` selects edges at the max Z (140): the 4 top edges? The top face at Z=140 has 4 boundary edges but two of them (the X-direction ones at Y = front-top and back-top) are at Z=140 \u2713, and the two side edges at X=\u00b145 along Y are also at Z=140 \u2713. So all 4 \u2192 fillet R4 on a top face that is 11 wide in Y and 90 in X \u2713. But the two Y-direction side edges at |X|=45 are 11 long; filleting R4 with the adjacent X-face fillets... all 4 edges at R4 on the corners of the top face \u2192 fine.\n\nThen the tab:\n```python\ntab = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 8.5, 16.0, centered=(True, True, False))\n    .translate((0.0, 42.5 + 4.25, 0.0))\n)\n```\n\nAssembly + cuts.\n\nThe cable hole cylinder: `cq.Solid.makeCylinder(3.0, 20.0, cq.Vector(0, 38, 6), cq.Vector(0, 1, 0))` \u2014 20 long from Y=38 to 58 \u2713 covers the tab (42.5..51).\n\nSnap slot: box X -3..3, Y 43.5..52, Z 9..16. Let's do Y from 43.0 to 52 to make sure the tab is fully slotted, but not cut the base... the base rear face is at 42.5, so Y from 43 leaves 0.5mm of roof at the base rear. Fine, use 43.0.\n\nHmm, but the roof over the hole in the tab from Y=42.5 to 43 spanning Z 9..16 is a 0.5mm thin wall? No \u2014 it's the region Y 42.5..43, Z 9..16 in the tab, which is real material connected to the base's rear wall. It's 0.5mm thin in Y and 7 tall \u2014 that's a thin flake! It would be a fragile sliver. Better: make the snap slot start at Y=42.5 exactly, i.e., cut into the base's rear face a bit: Y from 42.0 to 52. That cuts a notch in the base's rear face 6 wide \u00d7 7 tall at Z 9..16 \u2014 but above the tunnel? The tunnel occupies Z 3..9 at X -5..5, so above it at Z 9..16 is solid base up to Z=22. Cutting a 6\u00d77 notch there from the rear face creates a notch. It's fine visually (it's at the back) and structurally fine. But it also creates a thin region: the base material above the notch is Z 16..22 = 6mm thick \u2713 fine.\n\nBut wait, we cut the tunnel first, then the slot from Z 9..16 at Y 42..52 \u2192 this connects the tunnel to the top of the tab. Then the \u00d86 hole is redundant for the cable passage but still provides the \"grip\" for... hmm. If the slot is 6 wide (X -3..3) and the hole is \u00d86, then the grip comes from the hole's sides. Actually if I cut the slot from Z=9 up, the cable can just lift out of the hole. That's the \"snap in\" design \u2713.\n\nHmm, but with the slot cutting into the base's rear face at Y 42..42.5 for X -3..3, the tunnel's roof from Z 9..16... the tunnel roof is at Z=9; cutting Z 9..16 creates an open notch from the tunnel up through the rear face and the tab top. So the cable channel: from the tunnel, at the rear face, there's an open-topped slot 6 wide. The cable enters the \u00d86 hole region (which is a hole 6 tall \u00d7 6 wide = the same as the slot!). Actually the \u00d86 hole spans X -3..3 at Z 6 max; the slot is X -3..3 at Z 9..16. So the \"hole\" plus \"slot\" = a U-shaped trough: the hole's lower half (a semicircular cradle at Z 3..6, radius 3) with the sides up to Z=9, then the slot walls continue up 7mm. So the cable sits in a U-shaped channel with 3mm semicircular bottom... \n\nThe grip: the cable is pressed down into the semicircular cradle. The channel is 6 wide from Z above center. So the cable \u00d84-5 sits in a 6-wide slot with a semicircular bottom. Retention is weak but adequate \u2014 plus the channel is 60+mm long through the tunnel, giving friction. Good enough.\n\nSimplify: forget the round hole; just cut a U-slot: box X -4..4, Z 3..16, Y 42..52 (through the tab and slightly into the base rear). But then the tunnel (Z 3..9, X -5..5) meets it. Effectively the cable exits the rear face through an open-topped notch 8 wide. Then the press-in grip is weak.\n\nAlternative grip: make a narrow slit at the top: X -2..2, Z 6..16, so the cable (\u00d84.5) has to squeeze through a 4mm slit into a 6-8mm cavity. That's a real snap fit.\n\nLet's do: \n- cable cavity: cylinder \u00d87 at (0, Y, 6), Y 36..52 (a round tunnel through the tab).\n- slit: box X -2.5..2.5, Z 6..16, Y 43..53 (cut down to the cavity center from the top).\nThe slit is 5 wide, the cavity 7 \u2192 the cable \u00d85 presses in and is retained by the 5mm slit? Too loose. Make the slit 3.5 wide, the cavity \u00d87, cable \u00d84-5. Then a 3.5mm gap and the cable must deform. PLA/PETG flex: the tab's top surface at Z=16; the slit walls from Z 6..16 = 10mm tall, 26 wide tab. Squeezing a 4.5mm cable through a 3.5mm slit needs the sides to flex \u2014 plausible if thin, but the tab is 26 wide. Hmm.\n\nI'm over-thinking the strain relief. Simplify: the cable passes through a snug \u00d85 hole in the tab (Y 42.5..51) and the tab is 8.5 deep \u2014 a snug-fit hole. Add a vertical slit (2mm wide) from the hole to the top so the user can insert the cable (the plug won't fit through a 5mm hole). A 2mm slit in a 8.5mm-deep tab: the cable can be pushed through the slit with modest force, and afterwards it sits in the \u00d85 hole. That's a standard cable clip. But a 2mm slit with a \u00d85 hole means the cable (4.5) can pop out too. It's fine \u2014 friction in a 5mm hole over 8.5mm depth holds it. Good enough. Actually many 3D printed clips work exactly like this.\n\nLet's make the hole \u00d85.2 and the slit 2.4 wide. Fine.\n\nHmm, do I even want to spend effort on this? Yes, it's the actual functional requirement (cable strain relief).\n\nNow, does the \u00d85.2 hole align with the tunnel exit at Z 3..9 (center 6)? The hole center at Z=6 \u2713, so the hole spans Z 3.4..8.6 within the tunnel's Z 3..9 \u2713 and X -2.6..2.6 within the tunnel's \u00b15 \u2713.\n\nCylinder for the hole: from Y=36 to Y=52 (length 16) \u2713 \u2014 through the base's rear wall too? The base's rear face at Y=42.5; the tunnel already there. Cutting a \u00d85.2 cylinder from Y=36 to 52 within the tunnel space \u2014 no change inside the base (it's already void from the tunnel), except it rounds nothing. Fine.\n\nNow write the final code.\n\nAlso: should I add a slight backward rake to the lip's inner face? No.\n\nLet me also double-check the pocket doesn't undercut the lip: the lip's inner face at Y=-29.5; the pocket from -29.5 to -14 \u2713 the pocket's front wall is the lip's inner face, which continues up to Z=38 \u2713.\n\nWait, the lip's vertical fillets at X=\u00b138 don't matter here; the pocket's sides at X=\u00b113 are inside \u2713.\n\nHmm, but there's an issue with the lip's top fillet R4 and the vertical fillet R6 at the corners \u2014 potential fillet failure. I'll try/except.\n\nFinal check on printability concerns the gate might flag:\n- The lip's underside: none (it sits on the base).\n- The backrest's underside: bottom at Z=22 exactly on the base top \u2713 no overhang.\n- The tab: from Z=0 \u2713.\n- The tunnel ceiling: internal bridge, may be flagged as overhang. It's a 10mm span \u2713 acceptable.\n- The pocket: open top \u2713.\n- The \u00d85.2 cable hole: circular, self-supporting \u2713 (it's a hole in the Y direction: the top of the hole is an arch with radius 2.6 \u2713).\n\nGood. Let's build.\n\nOne more: the base bottom chamfer \u2014 I'll do 1.0 to be safe.\n\nLet me write the code carefully.\n\n```python\nimport cadquery as cq\nfrom math import tan, radians\n\nT = tan(radians(12.0))\nBT = 22.0\nTOPZ = 140.0\nYB = -14.0\n\n# base plate\nbase = cq.Workplane(\"XY\").rect(110.0, 85.0).vertices().fillet(14.0).extrude(BT)\n\n# front lip\nlip = (\n    cq.Workplane(\"XY\")\n    .box(76.0, 13.0, 16.0, centered=(True, True, False))\n    .translate((0.0, -42.5 + 6.5, BT))\n)\ntry:\n    lip = lip.edges(\"|Z\").fillet(6.0)\nexcept Exception:\n    pass\ntry:\n    lip = lip.edges(\">Z\").fillet(4.0)\nexcept Exception:\n    pass\n\nh = TOPZ - BT\nprof = [\n    (YB, BT),\n    (YB + h * T, TOPZ),\n    (YB + h * T + 11.0, TOPZ),\n    (YB + 11.0, BT),\n]\nback = cq.Workplane(\"YZ\").polyline(prof).close().extrude(90.0).translate((-45.0, 0, 0))\ntry:\n    back = back.edges(\">Z\").fillet(4.0)\nexcept Exception:\n    pass\n\ntab = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 8.5, 16.0, centered=(True, True, False))\n    .translate((0.0, 42.5 + 4.25, 0.0))\n)\n\nbody = base.union(lip).union(back).union(tab)\n\n# port pocket\npocket = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 15.5, 13.0, centered=(True, True, False))\n    .translate((0.0, (-29.5 - 14.0) / 2.0, 9.0))\n)\n```\ncenter Y = (-29.5 + -14)/2 = -21.75, depth 15.5 \u2713 \u2192 Y -29.5..-14 \u2713.\n\n```python\ntunnel = (\n    cq.Workplane(\"XY\")\n    .box(10.0, 71.0, 6.0, centered=(True, True, False))\n    .translate((0.0, (-26.0 + 45.0) / 2.0, 3.0))\n)\ncable_hole = cq.Solid.makeCylinder(2.6, 20.0, cq.Vector(0, 34, 6), cq.Vector(0, 1, 0))\nslit = (\n    cq.Workplane(\"XY\")\n    .box(2.4, 12.0, 12.0, centered=(True, True, False))\n    .translate((0.0, 47.0, 5.0))\n)\n```\nSlit: X \u00b11.2, Y 41..53, Z 5..17. It should cut from the hole (center Z=6) up through the tab top (16). Starting at Z=5 and going to 17 \u2713. Y from 41 to 53 \u2014 cutting into the base at Y 41..42.5, Z 5..17: but the tunnel is there (Z 3..9) \u2713 void, and above the tunnel Z 9..17, X \u00b11.2 \u2014 this cuts a 2.4mm slit in the base's rear wall above the tunnel. That creates a thin wall issue? The material at Z 9..22 above the tunnel: cutting a 2.4-wide slit from the rear face to Y=41 (1.5 deep into the base) leaves walls on either side \u2713 no sliver.\n\nHmm, but it does create a notch in the top... no, Z only to 17 < 22 \u2713.\n\nWait, the slit needs to extend from Y=41 to 53 to be fully open at the rear? The tab is at Y 42.5..51. The slit covers 41..53 \u2713 full.\n\nCut everything:\n```python\nresult = body.cut(pocket).cut(tunnel).cut(cable_hole).cut(slit)\n```\n\nThen chamfer the bottom.\n```python\ntry:\n    result = result.edges(\"<Z\").chamfer(1.0)\nexcept Exception:\n    pass\n```\n\nThen `result = result.clean()`? Might help remove coplanar artifacts. Actually `.clean()` can sometimes break things; I'll skip it.\n\nAlso validate: `result.val().isValid()`.\n\nHmm, but one thing: `cq.Solid.makeCylinder` in CadQuery 2.8 \u2014 signature makeCylinder(radius, height, pnt=Vector(0,0,0), dir=Vector(0,0,1), angleDegrees=360). \u2713\n\nAnd `.cut()` accepts a Solid? Workplane.cut(toCut) accepts a Workplane or a Solid/Shape \u2014 yes, in CadQuery 2.x, `cut` takes a Workplane or a Shape... Let me check: `Workplane.cut(self, toCut)` \u2014 \"toCut: the object to cut\" \u2014 it handles Workplane or Shape via `self._toTuple`. In cadquery's cut implementation: \n```python\ndef cut(self, toCut):\n    cutlist = self._toTuple(toCut)\n```\nand `_toTuple` handles Shape by converting to a Workplane. Actually `_toTuple` accepts Workplane, Solid, or a list. I believe it works. To be safe, wrap the solid in a Workplane: `cq.Workplane(\"XY\").newObject([cable_hole])`. Hmm, simpler: build the cylinder as a Workplane:\n\n```python\ncable_hole = cq.Workplane(\"XZ\").center(0, 6).circle(2.6).extrude(20, both=True)\n```\nWorkplane(\"XZ\") normal is -Y; extrude both=True goes \u00b110 in Y from Y=0 \u2192 spans Y -10..10. Then I need it at Y 34..54: translate by (0,44,0)? With both=True from Y=0: spans -10..+10; translate (0,44,0) \u2192 34..54 \u2713.\n\nHmm, workplane(\"XZ\") local coords: center(0,6) \u2192 global (0, 0, 6)? In the XZ plane, xDir=(1,0,0), normal=(0,-1,0), yDir = normal \u00d7 xDir = (0,-1,0)\u00d7(1,0,0) = (0*0-0*0, 0*1-(-1)*0... let me compute: (0,-1,0)\u00d7(1,0,0) = ((-1)(0)-(0)(0), (0)(1)-(0)(0), (0)(0)-(-1)(1)) = (0, 0, 1). So yDir = +Z \u2713. So center(0,6) \u2192 global (0,0,6) \u2713.\n\nCareful: extrude in the XZ workplane goes along the normal (0,-1,0) \u2192 -Y. both=True \u2192 symmetric \u2713.\n\nAlternatively, simplest: use `cq.Workplane(\"YZ\")`... why complicate? Let me just use a box for the cable hole? No, a round hole is better.\n\nI'll use: `cable_hole = cq.Workplane(\"XZ\").workplane(offset=...)`. Meh \u2014 use `.circle(2.6).extrude(20, both=True).translate((0,44,0))`.\n\nActually careful: `cq.Workplane(\"XZ\").center(0,6)` \u2014 center is a 2D move in the local plane \u2713.\n\nThen cut.\n\nLet me write the final program.\n\nAlso potential issue: uniting the tab (X \u00b113, Y 42.5..51, Z 0..16) with the base rounded rect rear face. The base's rear face is at Y=42.5 for |X| \u2264 41 \u2713, so the tab merges flush \u2713.\n\nAlright, build.\n\nOne more thought on the pocket floor Z=9 and the tunnel Z 3..9: the pocket floor is at Z=9 and the tunnel's top face is also at Z=9 \u2192 the cut regions touch tangentially at a plane. Since both are cuts on the solid, they merge into one void; coplanar faces at Z=9 in the region Y -26..-14, X \u00b15 \u2014 the cutting boxes are separate but the resulting void: the pocket void (Z 9..22) and the tunnel void (Z 3..9) share the face Z=9 \u2192 union of voids creates a single connected void \u2713. OCCT handles coplanar face merging in cuts fine.\n\nLet me build now."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 2.9549822119952296,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import tan, radians\n\nT = tan(radians(12.0))\nBT = 22.0        # base plate thickness / base top Z\nTOPZ = 140.0     # backrest top\nYB = -14.0       # backrest front face at base top\n\n# ---------------- base plate ----------------\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(110.0, 85.0)\n    .extrude(BT)\n    .edges(\"|Z\")\n    .fillet(14.0)\n)\n\n# ---------------- front retaining lip ----------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(76.0, 13.0, 16.0, centered=(True, True, False))\n    .translate((0.0, -42.5 + 6.5, BT))\n)\ntry:\n    lip = lip.edges(\"|Z\").fillet(6.0)\nexcept Exception:\n    pass\ntry:\n    lip = lip.edges(\">Z\").fillet(4.0)\nexcept Exception:\n    pass\n\n# ---------------- inclined backrest ----------------\nh = TOPZ - BT\nprof = [\n    (YB, BT),\n    (YB + h * T, TOPZ),\n    (YB + h * T + 11.0, TOPZ),\n    (YB + 11.0, BT),\n]\nback = (\n    cq.Workplane(\"YZ\")\n    .polyline(prof)\n    .close()\n    .extrude(90.0)\n    .translate((-45.0, 0.0, 0.0))\n)\ntry:\n    back = back.edges(\">Z\").fillet(4.0)\nexcept Exception:\n    pass\n\n# ---------------- rear cable-lock tab ----------------\ntab = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 8.5, 16.0, centered=(True, True, False))\n    .translate((0.0, 42.5 + 4.25, 0.0))\n)\n\nbody = base.union(lip).union(back).union(tab)\n\n# ---------------- charging plug pocket ----------------\npocket = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 15.5, 13.0, centered=(True, True, False))\n    .translate((0.0, (-29.5 - 14.0) / 2.0, 9.0))\n)\n\n# ---------------- cable tunnel to rear face ----------------\ntunnel = (\n    cq.Workplane(\"XY\")\n    .box(10.0, 71.0, 6.0, centered=(True, True, False))\n    .translate((0.0, (-26.0 + 45.0) / 2.0, 3.0))\n)\n\n# ---------------- strain-relief hole + snap slit ----------------\ncable_hole = (\n    cq.Workplane(\"XZ\")\n    .center(0.0, 6.0)\n    .circle(2.6)\n    .extrude(20.0, both=True)\n    .translate((0.0, 44.0, 0.0))\n)\nslit = (\n    cq.Workplane(\"XY\")\n    .box(2.4, 12.0, 12.0, centered=(True, True, False))\n    .translate((0.0, 47.0, 5.0))\n)\n\nresult = body.cut(pocket).cut(tunnel).cut(cable_hole).cut(slit)\n\ntry:\n    result = result.edges(\"<Z\").chamfer(1.0)\nexcept Exception:\n    pass\n\nresult = result.val()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 110.0,
+            "y": 93.5,
+            "z": 140.0,
+            "min": [
+              -55.0,
+              -42.5,
+              -4.107825191113079e-15
+            ],
+            "max": [
+              55.0,
+              51.0,
+              140.0
+            ]
+          },
+          "volume_mm3": 326383.8064248142,
+          "area_mm2": 56607.03697217275,
+          "face_count": 67,
+          "surface_types": {
+            "cone": 4,
+            "cylinder": 17,
+            "plane": 42,
+            "torus": 4
+          },
+          "cylinder_count": 17,
+          "cylinders": [
+            {
+              "center": [
+                -41.0,
+                -28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                -28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -32.0,
+                -36.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -38.5,
+                34.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 64.0,
+              "area": 402.1238596594935,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                32.0,
+                -36.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                32.0,
+                -35.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -32.0,
+                -35.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                -36.0,
+                34.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 1.0,
+              "area": 6.283185307179586,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -33.5,
+                34.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 64.0,
+              "area": 402.1238596594935,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                15.686766840652627,
+                136.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 10.910637620540212,
+              "area": 49.75158636619966,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                14.32081040984264,
+                136.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 89.82518080587232,
+              "area": 471.87186171387964,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                15.686766840652627,
+                136.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 10.910637620540212,
+              "area": 49.751586366234484,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                17.142085650922404,
+                136.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 90.0,
+              "area": 622.6194188747563,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -34.0,
+                -36.0,
+                34.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 1.0,
+              "area": 6.283185307179586,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                48.0,
+                6.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.6,
+              "depth": 6.0,
+              "area": 83.05015729651805,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2267,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -19.125,
+              "outer_area_mm2": 2021.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 4.25,
+              "outer_area_mm2": 4657.581,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 27.625,
+              "outer_area_mm2": 2419.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 4,
+            "interior_area_ratio": 1.9451,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 1929.629,
+            "interior_trough_slice": 3,
+            "interior_trough_mm2": 992.06
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cone": 4,
+            "cylinder": 17,
+            "plane": 42,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              7.0,
+              8669.436
+            ],
+            [
+              21.0,
+              8783.242
+            ],
+            [
+              35.0,
+              1929.629
+            ],
+            [
+              49.0,
+              992.06
+            ],
+            [
+              63.0,
+              992.06
+            ],
+            [
+              77.0,
+              992.06
+            ],
+            [
+              91.0,
+              992.06
+            ],
+            [
+              105.0,
+              992.06
+            ],
+            [
+              119.0,
+              992.06
+            ],
+            [
+              133.0,
+              992.06
+            ]
+          ],
+          "notes": [
+            "end slice areas 8669.4 and 992.1 mm2 at z=7 and z=133 give a ratio of 8.74"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0495/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            6.0,
+            6.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a weighted phone stand: broad stable base, inclined backrest, and front retaining lip. It should hold a phone upright, but there is no explicit cable retention or routing, so the cable-pull issue is only indirectly addressed. Proportions suit a desktop phone stand."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "2D fillet on rect vertices isn't supported that way. Use a different approach: create the rounded rect via `cq.Workplane(\"XY\").rect(...).extrude()` then fillet the vertical edges with R14 after extrusion, or use `cq.Sketch`. Simplest: extrude then `edges(\"|Z\").fillet(14)`.\n\nBase: extruded rect then fillet vertical edges R14."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 93.56371807899995,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import tan, radians\n\nT = tan(radians(12.0))\nBT = 22.0        # base plate thickness / base top Z\nTOPZ = 140.0     # backrest top\nYB = -14.0       # backrest front face at base top\n\n# ---------------- base plate ----------------\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(110.0, 85.0)\n    .extrude(BT)\n    .edges(\"|Z\")\n    .fillet(14.0)\n)\n\n# ---------------- front retaining lip ----------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(76.0, 13.0, 16.0, centered=(True, True, False))\n    .translate((0.0, -42.5 + 6.5, BT))\n)\ntry:\n    lip = lip.edges(\"|Z\").fillet(6.0)\nexcept Exception:\n    pass\ntry:\n    lip = lip.edges(\">Z\").fillet(4.0)\nexcept Exception:\n    pass\n\n# ---------------- inclined backrest ----------------\nh = TOPZ - BT\nprof = [\n    (YB, BT),\n    (YB + h * T, TOPZ),\n    (YB + h * T + 11.0, TOPZ),\n    (YB + 11.0, BT),\n]\nback = (\n    cq.Workplane(\"YZ\")\n    .polyline(prof)\n    .close()\n    .extrude(90.0)\n    .translate((-45.0, 0.0, 0.0))\n)\ntry:\n    back = back.edges(\">X or <X\").fillet(4.0)\nexcept Exception:\n    pass\ntry:\n    back = back.edges(\">Z\").fillet(3.5)\nexcept Exception:\n    pass\n\n# ---------------- rear cable-lock tab ----------------\ntab = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 8.5, 16.0, centered=(True, True, False))\n    .translate((0.0, 42.5 + 4.25, 0.0))\n)\n\nbody = base.union(lip).union(back).union(tab)\n\n# ---------------- charging plug pocket ----------------\npocket = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 15.5, 13.0, centered=(True, True, False))\n    .translate((0.0, (-29.5 - 14.0) / 2.0, 9.0))\n)\n\n# ---------------- cable tunnel to rear face ----------------\ntunnel = (\n    cq.Workplane(\"XY\")\n    .box(10.0, 71.0, 6.0, centered=(True, True, False))\n    .translate((0.0, (-26.0 + 45.0) / 2.0, 3.0))\n)\n\n# ---------------- strain-relief hole + snap slit ----------------\ncable_hole = (\n    cq.Workplane(\"XZ\")\n    .center(0.0, 6.0)\n    .circle(2.6)\n    .extrude(20.0, both=True)\n    .translate((0.0, 44.0, 0.0))\n)\nslit = (\n    cq.Workplane(\"XY\")\n    .box(2.4, 12.0, 12.0, centered=(True, True, False))\n    .translate((0.0, 47.0, 5.0))\n)\n\nresult = body.cut(pocket).cut(tunnel).cut(cable_hole).cut(slit)\n\ntry:\n    result = result.edges(\"<Z\").chamfer(1.0)\nexcept Exception:\n    pass\n\nresult = result.val()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 110.0,
+            "y": 93.5,
+            "z": 140.0,
+            "min": [
+              -55.0,
+              -42.5,
+              -4.107825191113079e-15
+            ],
+            "max": [
+              55.0,
+              51.0,
+              140.0
+            ]
+          },
+          "volume_mm3": 325358.1933506419,
+          "area_mm2": 56249.37383346838,
+          "face_count": 71,
+          "surface_types": {
+            "cone": 4,
+            "cylinder": 21,
+            "plane": 42,
+            "torus": 4
+          },
+          "cylinder_count": 21,
+          "cylinders": [
+            {
+              "center": [
+                -41.0,
+                -28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                -28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -32.0,
+                -36.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -38.5,
+                34.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 64.0,
+              "area": 402.1238596594935,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                32.0,
+                -36.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                32.0,
+                -35.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                -8.5,
+                26.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 11.0,
+              "area": 50.44149267496588,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                -8.5,
+                26.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 11.0,
+              "area": 50.4414941778997,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -32.0,
+                -35.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                -36.0,
+                34.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 1.0,
+              "area": 6.283185307179586,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -33.5,
+                34.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 64.0,
+              "area": 402.1238596594935,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                2.4534275414665316,
+                80.16835323672898
+              ],
+              "axis": [
+                0.0,
+                0.20791169081775934,
+                0.9781476007338057
+              ],
+              "radius": 4.0,
+              "depth": 120.63619019407348,
+              "area": 739.3059935406301,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.00000000000001,
+                2.4534275414665316,
+                80.16835323672898
+              ],
+              "axis": [
+                0.0,
+                0.20791169081775934,
+                0.9781476007338057
+              ],
+              "radius": 4.0,
+              "depth": 120.63619019407348,
+              "area": 739.3059929181851,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.00000000000001,
+                5.628246735596081,
+                81.83164676327104
+              ],
+              "axis": [
+                -0.0,
+                0.20791169081775934,
+                0.9781476007338057
+              ],
+              "radius": 4.0,
+              "depth": 120.63619019407346,
+              "area": 739.3059920369789,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                5.628246735596081,
+                81.83164676327104
+              ],
+              "axis": [
+                -0.0,
+                0.20791169081775934,
+                0.9781476007338057
+              ],
+              "radius": 4.0,
+              "depth": 120.63619019407346,
+              "area": 739.3059935405972,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -34.0,
+                -36.0,
+                34.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 1.0,
+              "area": 6.283185307179586,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                48.0,
+                6.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.6,
+              "depth": 6.0,
+              "area": 83.05015729651805,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                16.58167427706261,
+                136.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 11.0,
+              "area": 50.44149417790972,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                16.58167427706261,
+                136.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 11.0,
+              "area": 50.44149355563737,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.226,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -19.125,
+              "outer_area_mm2": 2021.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 4.25,
+              "outer_area_mm2": 4591.346,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 27.625,
+              "outer_area_mm2": 2419.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 4,
+            "interior_area_ratio": 1.9587,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 1915.517,
+            "interior_trough_slice": 3,
+            "interior_trough_mm2": 977.949
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cone": 4,
+            "cylinder": 21,
+            "plane": 42,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              7.0,
+              8669.436
+            ],
+            [
+              21.0,
+              8783.242
+            ],
+            [
+              35.0,
+              1915.517
+            ],
+            [
+              49.0,
+              977.949
+            ],
+            [
+              63.0,
+              977.949
+            ],
+            [
+              77.0,
+              977.949
+            ],
+            [
+              91.0,
+              977.949
+            ],
+            [
+              105.0,
+              977.949
+            ],
+            [
+              119.0,
+              977.949
+            ],
+            [
+              133.0,
+              977.949
+            ]
+          ],
+          "notes": [
+            "end slice areas 8669.4 and 977.9 mm2 at z=7 and z=133 give a ratio of 8.86"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0495/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            6.0,
+            6.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a weighted phone stand with a thick stable base, angled back support, and front retaining lip. Proportions suit holding a phone and resisting cable drag. Cable retention is not explicit, but the main requested weighted-stand form is present and plausible."
+        },
+        "judge_error": null,
+        "reply_content": "The part built cleanly. Now a cosmetic pass to soften the exposed corners of the backrest and the rear cable tab.\n\n",
+        "reply_reasoning": "It passed. Volume 326 cm\u00b3 \u2192 405 g of PLA. That's heavy \u2014 maybe too heavy on filament (long print). Hmm, 326 cm\u00b3 is a lot. Could reduce by hollowing, but that hurts printability.\n\nLet's consider reducing: base 110\u00d785\u00d722 = ~196 cm\u00b3, backrest ~ 90\u00d711\u00d7122 = 120 cm\u00b3? Hmm 90*11*122 = 120,780 mm\u00b3 = 121 cm\u00b3. Plus lip 76*13*16=15.8 cm\u00b3. Total ~335 cm\u00b3. Yes matches.\n\n405 g of filament \u2248 12-14 hours. For a \"weighted\" stand that's arguably the point, but maybe I should lighten the backrest \u2014 it doesn't need to be 11mm thick solid... it does need to be robust though. I could hollow the backrest with a pocket on its rear face? That rear face is inclined \u2192 an overhanging pocket. No.\n\nAlternative: reduce the base to 18mm and keep the pocket/tunnel working. Base 18: pocket floor at Z=9 leaves 9mm of plug clearance (fine), tunnel Z 3..9 with the pocket floor at 9 \u2192 base bottom wall 3mm, ok, and the base top at 18 above the tunnel \u2192 9mm. That works and saves 4mm \u00d7 9227mm\u00b2 = 37 cm\u00b3 \u2248 46 g.\n\nAlso the phone geometry depends on BT. I'd need to recompute? No \u2014 the phone position derives from YB and BT, both parametric. Changing BT to 18 keeps everything consistent (the phone's bottom-front corner moves from -25.17 to -25.2 basically \u2014 the .53 offset from the phone thickness doesn't change). Fine.\n\nHmm, but is 405 g a problem? The task says \"weighted stand\". Mass is the feature. I'll keep it moderately heavy but trim a bit to be reasonable: base 20mm. Actually, let me reconsider: does the render look right? I didn't see the render (only bbox/checks). The bbox Y = 93.5 = 85 + 8.5 tab \u2713. Height 140 \u2713.\n\nI should visually verify the design intent. The tool returned a render but I can't see it. I only have the text. Hmm \u2014 \"Returns the kernel verdict, the measured bounding box, the printability checks and a 4-view render.\" I can't see the image, so I rely on the numbers.\n\nLet me double check important functional aspects via the numbers: volume positive, watertight \u2713.\n\nOne concern: `interior_area_ratio` 1.945 suggests internal voids exist (tunnel/pocket) \u2713 good.\n\nAnother concern: does the pocket actually connect to the tunnel? Yes, both were cut.\n\nLet me consider whether the geometry makes sense for stability: the phone's mass sits above the front-center of a 110\u00d785 base. The phone leaning back at 12\u00b0. The critical check: the phone's COM is at Y \u2248 -25 + (75 * sin12) \u2248 -25 + 15.6 = -9.4, i.e., behind the base's front edge (-42.5) and well within the footprint \u2713. Tipping forward requires the COM to go past Y=-42.5 \u2192 no. Tipping backward: the phone COM is at -9.4, base COM near 0 or slightly back. Combined COM \u2248 (200 g at -9.4 + 405 g at ~+5) / 605 \u2248 0.2. Deep inside the footprint \u2713. Very stable.\n\nNow some refinement for quality: \n1. Reduce weight a bit? Let's keep it heavy \u2014 that's requested. But 405g... Actually the user wants a \"weighted stand\". Keep it. Maybe reduce base thickness to 20 for slightly less. Meh \u2014 I'd rather add value elsewhere.\n\n2. Add a subtle feature: a shallow recess in the rear ledge for a rubber band? Not needed.\n\n3. The front lip currently sits 16mm tall (Z 22..38). The base top is at 22. The total height is 38 at the front \u2014 the phone sits in a well between the lip (top at Z=38) and the backrest. Reasonable.\n\nWait, one potential issue: the phone's bottom-front edge at Y=-25.17 and the lip's inner face at Y=-29.5 gives a 4.3mm gap. The pocket's front wall (the lip's inner face) is below at Y=-29.5. Since the phone's bottom edge rests on the base top at Z=22 and the lip rises to Z=38 in front \u2014 the phone's bottom edge for |X| in 13..37... hold on, the phone's bottom-front edge is a horizontal line at Y=-25.17, Z=22, all across the phone's width. The lip at Y=-29.5 doesn't touch it. And the base top at Z=22 from Y=-29.5 to -14 has the pocket cut for |X|<13, so the phone's bottom edge (|X| up to 37) rests on the base top on both sides of the pocket \u2713.\n\nGood, but there's a subtlety: for a phone whose case is thicker or thinner, the position shifts slightly but works.\n\n4. Print orientation + supports: the model as-is has no problematic overhangs, though the tunnel bridges 10mm.\n\nNow, should I improve the fillets on the base top edges for a nicer look? Currently, sharp. Also the backrest's side edges are sharp. It's fine.\n\nOne genuine improvement: the phone rests against the backrest's front face with a line/plane contact; adding a soft felt? Not needed.\n\nAnother improvement worth making: the backrest's front face at Z=22 starts at Y=-14 and the pocket's rear wall is also at Y=-14 \u2014 the phone's back-bottom corner sits at Z=24.5, right at the crease. Since I cut the pocket to Y=-14 exactly and the backrest starts at Y=-14, they form a continuous surface \u2713.\n\nHowever \u2014 the union of the base and backrest produces a solid; then cutting the pocket (X \u00b113, Y -29.5..-14, Z 9..22) creates a vertical wall at Y=-14 from Z=9..22. The backrest's front face is inclined starting from Y=-14 at Z=22 \u2713 continuous.\n\nI'm fairly satisfied. But let me reconsider the aesthetic: The stand is 140 tall and 110 wide with a big 37mm rear ledge behind the backrest at Z=22 (a flat shelf from Y=5 to 42.5). That ledge is a large flat area \u2014 pretty big. It's the \"weight\" part. Visually it's like a plinth. Could be fine. Should I add a small feature there, e.g., a shallow groove to hold the cable when not in use, or a couple of coin/washer recesses? Adding recesses would reduce weight. Hmm.\n\nAlternatively, reduce the base depth from 85 to 78 to make the rear ledge less dominant: the rear ledge would be 30mm. But then the tab and the base rear... it's parametric in the base only. Let's keep 85 for stability \u2014 it's a weighted stand designed to not be pulled.\n\nActually, let me reconsider the overall proportions: the phone leans back and the back of the stand extends 42mm behind the phone's back face at the base. The stand looks like a heavy plinth with an inclined back. I think that reads fine as \"weighted\".\n\nLet me do a small refinement pass for a better look and function:\n- Round the backrest's top more (currently R4 chamfered-ish). Fine.\n- Add a subtle chamfer on the base top edges where they are exposed (rear ledge perimeter) to avoid sharp edges: maybe `edges(\">Z\").chamfer(1.5)` on the final solid would hit the lip top too and the backrest top. Risky. Skip.\n\nOne more functional check: the charging cable tunnel from the pocket to the rear: the cable rises from the tunnel at Y -26..-14 up into the pocket. But the phone's bottom edge overhangs the pocket at Y -25.17 onward, so the plug at Y=-25.17 sits above the tunnel's opening (which starts at -26) \u2713 so the cable comes up right under the port. \n\nNow let me reconsider the plug clearance: The pocket from Y -29.5 to -14, Z 9..22, X \u00b113. The plug body needs to point up-and-forward at 12\u00b0 into the phone's port at (Y=-25.17, Z=22). Plug length ~25mm (connector + overmold) extending downward. From Z=22 down to Z=9 gives 13mm; then the cable bends. The cable then must go rearward to the tunnel 21mm away \u2014 it would press against the pocket floor at Z=9. Since the tunnel roof is at Z=9 and the pocket floor is at 9, the cable lies flat on the floor from Y=-26 to the plug at -25... hmm, the tunnel's opening is from Y=-26 to -14, right under the plug \u2713. So the cable comes up from Z=9 right below the plug. There's very little room for the plug body (13mm) minus the bend. It works for a Lightning connector (the overmold is ~ 10mm). Acceptable.\n\nI might deepen the pocket by lowering the floor to Z=7 and the tunnel to Z 2..7? Then the base's bottom wall is 2mm \u2014 too thin. Alternatively, keep BT=22 and set the pocket floor at Z=9; fine.\n\nConsider increasing BT to 24 and the pocket floor at Z=8 \u2192 14mm plug clearance. Marginal difference. Keep.\n\nI think the model is good. But I want to verify visually. I can't see renders. I'll trust the geometry math.\n\nLet me do one final improvement to make the cradle more forgiving: widen the pocket so that thicker phone cases don't hit the pocket's sides? The phone's bottom is 75 wide; the pocket is 26 wide, so the phone's bottom edge rests on the base top outside the pocket \u2014 good for any phone \u2265 26 wide. \u2713 Fine.\n\nWait, a problem! The phone's bottom edge rests on the base top at Z=22, which is at Y=-25.17 \u2014 but that only works if the phone's bottom edge is at Y=-25.17, i.e., the phone is exactly positioned. The backrest contact fixes the phone's back plane \u2713. The phone's bottom rests on the base top \u2713 because the pocket is right there only for |X|<13. So the phone rests on the base top on two segments at X \u00b1(13..37). If the phone were narrower than 26mm \u2014 no phone is.\n\nBut hold on: the phone rests on the base top at Z=22 with its bottom-front edge at Y=-25.17, and behind the pocket at Y=-14 the base top rises again? No \u2014 the base top is at 22 from Y=-14 backwards, and the backrest rises from Y=-14. So the phone's bottom edge contact at Y=-25.17 is a single line contact on the two side segments. Then the phone's front face... this all works: the phone is held between the backrest (plane contact) and rests on the base top edge. It's a stable 2-point/line contact system as long as the phone leans back at 12\u00b0. \u2713\n\nAny risk the phone slides forward? The bottom edge at Z=22, moving forward would require lifting... The phone leaning at 12\u00b0 with its bottom-front edge on a horizontal surface: gravity wants to slide it down the backrest's incline, which pushes it forward along the base top. It would slide forward off the base top edge at... it slides forward until the bottom-front edge reaches the pocket's front region? Actually the phone's bottom edge would slide forward into the pocket region \u2014 but the pocket is only 26 wide in the center. For |X| > 13 the base top continues forward to Y=-29.5, where the lip rises to Z=38! So the phone's bottom edge would slide forward until it hits the lip's inner face at Y=-29.5 \u2014 a 4.3mm forward slide, at which point the phone's bottom edge sits at the lip's inner face and the phone is fully held (bottom edge against the vertical lip's bottom, leaning back on the backrest). But wait, the lip's inner face is vertical and the phone leans back, so at the contact, the phone's front face at its bottom edge touches the lip at the very corner. Then the phone's bottom edge would rest at the corner between the lip's inner face and the... the lip's inner face runs from Z=9 to 38, and the base top at Y=-29.5 is interrupted by the pocket for |X|<13 only. For |X|>13, the base top at Z=22 meets the lip's inner face at Y=-29.5 at a 90\u00b0 internal corner. So the phone's bottom-front edge would settle into that corner \u2014 a secure seat! And in the center (|X|<13) the phone's bottom spans the pocket.\n\nSo the phone actually seats forward against the lip in the corner and rests against the backrest. That's even better than my earlier modeled position: my model has the phone at Y=-25.17 with the backrest contact. If the phone slides forward 4.3mm to Y=-29.5, then its back face would be at Y = -29.5 + 12 = -17.5 at the bottom... and the backrest front face at Z=22 is Y=-14, so the phone's back would be 3.5mm in front of the backrest at Z=22, and the phone's back face is parallel to the backrest \u2014 so it would never contact.\n\nHmm! That's the parallel-plane problem again. Since the phone's tilt equals the backrest's tilt, the phone's final position is set by whichever constraint engages first. Let's reason properly: the phone is a rigid body with 3 DOF in this 2D section. Constraints: (a) back face against the backrest plane (inclined 12\u00b0), (b) bottom-front edge against the base top (horizontal plane at Z=22), (c) front face against the lip inner face (vertical plane at Y=-29.5)? But (a) and (b) already determine the pose uniquely (2 contacts). Adding (c) is redundant.\n\nWith (a)+(b): the phone's back plane = backrest plane; the bottom-front corner on Z=22. That's the pose I designed: bottom-front corner at Y=-25.17. Then the front face plane is at... the front face is offset 12mm perpendicular from the back face. At the bottom-front corner, the front face... the bottom-front corner is the intersection of the front face and the bottom face, at Y=-25.17, Z=22. The lip's inner face is at Y=-29.5, which is 4.3mm in FRONT of the corner, so there's no contact \u2713. So the phone is stable with contacts (a) and (b), no sliding forward (the base top stops the downward motion).\n\nCorrect, so it's held as designed. The lip is a guard, 4.3mm in front. Good, and if a case makes the phone thicker, the corner moves forward up to 4.3mm \u2014 accommodating cases up to 16mm thick. \n\nNow, I'm reasonably confident. Let me do a final quality pass:\n\n1. Should I round the base's top-rear edges? Let's add a chamfer to the exposed rear ledge perimeter edges \u2014 risky selection. I'll skip.\n\n2. I'd like a small \"phone-lean pad\" \u2014 the backrest is already a plane.\n\nI'll also slightly reduce the base thickness for a shorter print... no, keep.\n\nActually, one thing I should double check: is the model free of a self-intersecting thin wall between the pocket and the lip's vertical fillet? The pocket X \u00b113 vs the lip's inner face at Y=-29.5 \u2014 no interaction.\n\nAnd the tab's \u00d85.2 hole plus slit \u2014 the slit is 2.4 wide, cutting from Z=5 to 17 at Y 41..53. The tab is Y 42.5..51. The slit at Y 41..42.5 cuts a 2.4 \u00d7 12 notch into the base's rear face above the tunnel (tunnel Z 3..9). The notch spans Z 5..17, X \u00b11.2. So the base's rear wall gets a small open slot from the tunnel up to Z=17 \u2014 leaving material from Z=17..22 above it: a 5mm-thick lintel over a 2.4mm-wide slot. Hmm, that's the base's rear wall region. Actually, wait: is that thin? The lintel is 5mm tall (17..22) and 2.4 wide \u2014 a solid bridge \u2713 no problem.\n\nAlso, the slit's Z from 5 to 17 \u2014 it doesn't reach the base top (22) \u2713.\n\nEverything's fine. However, I realize the slit should ideally only be in the tab for aesthetics; the small notch at the base's rear face is invisible. Fine.\n\nFinal consideration \u2014 the \"printability\" gate passed. The part is 405g. Let me reconsider one more time whether to lighten. The prompt: \"weighted stand\". Heavier = better function. But a 400g print is ~13 h. Many would accept. I'll keep it but maybe trim slightly: I could reduce the base to 20mm (saves 18 cm\u00b3 \u2248 23 g). Not worth the risk of breaking proportions. Keep as is.\n\nActually, let me reconsider adding a functional upgrade: the rear ledge (37mm deep, 22 tall) is a good place for a second, small item \u2014 but no.\n\nOne risk I should double check: the `edges(\"<Z\").chamfer(1.0)` \u2014 did it succeed? The build passed with a valid solid, so either it succeeded or was caught. Either way, fine.\n\nLet me do one more edit to improve the aesthetics: fillet the backrest's side vertical/inclined edges (R4) to avoid sharp edges, and chamfer the base top perimeter... risky. I'll try a modest improvement: fillet the lip's top more, and add rounding on the tab's vertical edges so it looks intentional. If it fails, revert.\n\nLet me try: tab vertical edge fillets R6 (tab is 26 \u00d7 8.5 \u2192 6+6=12 < 26 \u2713 but in Y it's 8.5 \u2192 6+6=12 > 8.5 \u2717 would fail for the Y-direction edges). The tab's 4 vertical edges: at the corners, each fillet spans both faces. R6 needs 6mm on each adjacent face: the Y faces are 8.5 wide \u2192 two fillets of 6 = 12 > 8.5 \u2717. Use R3 (3+3=6 < 8.5 \u2713). But the tab's front face is joined to the base, so only the 2 rear vertical edges matter. Selecting them: `tab.edges(\">Y\")`... then vertical. Let's use `tab.edges(\"|Z\").edges(\">Y\")`? The filter chaining: `.edges(\"|Z\")` then `.edges(\">Y\")` would need both on the same selector \u2014 actually `tab.edges(\"|Z and >Y\")` works in CadQuery (combined string selector). Then fillet R3.\n\nAlso the backrest's inclined side edges: `back.edges(\">X or <X\")` \u2014 those are 8 edges (4 per side face, including the top fillet edges if already filleted). Order matters; do the sides before the top fillet. Let me add sides R4 before the top fillet. The backrest is 90 wide, 11 thick; filleting the 4 side edges R4 \u2014 at the top corners, 4+4=8 > 11? In the Y direction the top is 11 wide, so two R4 fillets from the front-top and back-top edges don't both apply to the side fillets... The side fillets are in the Y direction at each of the 4 edges: front-top-side, front-bottom-side, back-top-side, back-bottom-side. Filleting the front-top and back-top edges with R4 in the Y direction \u2192 4+4=8 < 11 \u2713. OK but when combined with the top face fillet R4 in the Z direction, the corner patch is a sphere blend \u2014 OCCT usually handles it.\n\nI'll do it in a try/except. Let's just do it and see if it passes. Marginal benefit but nicer.\n\nActually, risk vs reward: the part currently passes and looks geometrically sound. Small cosmetic fillets could break. I'll make one careful attempt with try/except so failures are silently skipped.\n\nLet me apply the tab fillet and backrest side fillets.\n\nActually `back.edges(\">X or <X\")` \u2014 the X-face selector \">X\" selects edges whose... in CadQuery string selectors, \">X\" means \"edges with the max X value\" (extreme), not \"edges on the face at max X\". So `>X` gives only the 4 edges at X=+45 with the highest X. Combined \">X or <X\" gives 8 edges \u2713 (all 4 on each side face). Good.\n\nLet's try.\n\nAlso I want to double check the render orientation isn't obviously broken. I can't. Accept.\n\nI'll apply the cosmetic edits in a single edit? No \u2014 two separate passages. Let me just do the tab one and the backrest one in one edit each.\n\nActually, to keep things simple and safe, I'll skip the cosmetic edits. The part passes, is functional and clean. Hmm, but \"think about the real form\" \u2014 the form should look decent. Sharp edges on a printed part are fine.\n\nHmm, but wait. Let me reconsider a real design concern: is the front lip 16mm tall above the base top really useful as a guard, given the phone's bottom edge is 4.3mm behind it? Yes, it stops the phone from being knocked forward off the base, and it keeps the phone's bottom from sliding forward into the plug pocket... Actually good.\n\nBut visually: the lip's top (Z=38) is higher than the phone's bottom edge seat (Z=22) by 16mm. Fine.\n\nI'm going to also verify the volume is sensible: 326 cm\u00b3 solid. With the pocket (26\u00d715.5\u00d713 = 5.2 cm\u00b3), tunnel (10\u00d771\u00d76 = 4.3 cm\u00b3) removed. Fine.\n\nLet me finish with a summary. Actually, one more valuable thing: the gate mentioned 'closed_end=+-Z' meaning the solid closes at both Z ends \u2713.\n\nI'll do the cosmetic fillets \u2014 small risk, try/except protected. Then final summary.\n\nActually no: if a fillet partially succeeds and creates an invalid solid, the try/except won't catch it (build would report invalid). Risky but the gate will tell me. Let me try once; if it fails, revert. It's worth it for the form.\n\nCombine: after building `back` (before the top fillet), add side fillets. And the tab.\n\nLet me write the edits."
+      },
+      {
+        "index": 4,
+        "prompt_kind": "edit",
+        "latency_s": 8.240666903999227,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import tan, radians\n\nT = tan(radians(12.0))\nBT = 22.0        # base plate thickness / base top Z\nTOPZ = 140.0     # backrest top\nYB = -14.0       # backrest front face at base top\n\n# ---------------- base plate ----------------\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(110.0, 85.0)\n    .extrude(BT)\n    .edges(\"|Z\")\n    .fillet(14.0)\n)\n\n# ---------------- front retaining lip ----------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(76.0, 13.0, 16.0, centered=(True, True, False))\n    .translate((0.0, -42.5 + 6.5, BT))\n)\ntry:\n    lip = lip.edges(\"|Z\").fillet(6.0)\nexcept Exception:\n    pass\ntry:\n    lip = lip.edges(\">Z\").fillet(4.0)\nexcept Exception:\n    pass\n\n# ---------------- inclined backrest ----------------\nh = TOPZ - BT\nprof = [\n    (YB, BT),\n    (YB + h * T, TOPZ),\n    (YB + h * T + 11.0, TOPZ),\n    (YB + 11.0, BT),\n]\nback = (\n    cq.Workplane(\"YZ\")\n    .polyline(prof)\n    .close()\n    .extrude(90.0)\n    .translate((-45.0, 0.0, 0.0))\n)\ntry:\n    back = back.edges(\">X or <X\").fillet(4.0)\nexcept Exception:\n    pass\ntry:\n    back = back.edges(\">Z\").fillet(3.5)\nexcept Exception:\n    pass\n\n# ---------------- rear cable-lock tab ----------------\ntab = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 8.5, 16.0, centered=(True, True, False))\n    .translate((0.0, 42.5 + 4.25, 0.0))\n)\ntry:\n    tab = tab.edges(\"|Z and >Y\").fillet(3.0)\nexcept Exception:\n    pass\n\nbody = base.union(lip).union(back).union(tab)\n\n# ---------------- charging plug pocket ----------------\npocket = (\n    cq.Workplane(\"XY\")\n    .box(26.0, 15.5, 13.0, centered=(True, True, False))\n    .translate((0.0, (-29.5 - 14.0) / 2.0, 9.0))\n)\n\n# ---------------- cable tunnel to rear face ----------------\ntunnel = (\n    cq.Workplane(\"XY\")\n    .box(10.0, 71.0, 6.0, centered=(True, True, False))\n    .translate((0.0, (-26.0 + 45.0) / 2.0, 3.0))\n)\n\n# ---------------- strain-relief hole + snap slit ----------------\ncable_hole = (\n    cq.Workplane(\"XZ\")\n    .center(0.0, 6.0)\n    .circle(2.6)\n    .extrude(20.0, both=True)\n    .translate((0.0, 44.0, 0.0))\n)\nslit = (\n    cq.Workplane(\"XY\")\n    .box(2.4, 12.0, 12.0, centered=(True, True, False))\n    .translate((0.0, 47.0, 5.0))\n)\n\nresult = body.cut(pocket).cut(tunnel).cut(cable_hole).cut(slit)\n\ntry:\n    result = result.edges(\"<Z\").chamfer(1.0)\nexcept Exception:\n    pass\n\nresult = result.val()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 110.0,
+            "y": 93.5,
+            "z": 140.0,
+            "min": [
+              -55.0,
+              -42.5,
+              -4.107825191113079e-15
+            ],
+            "max": [
+              55.0,
+              51.0,
+              140.0
+            ]
+          },
+          "volume_mm3": 325297.5325654991,
+          "area_mm2": 56202.13092684991,
+          "face_count": 75,
+          "surface_types": {
+            "cone": 6,
+            "cylinder": 23,
+            "plane": 42,
+            "torus": 4
+          },
+          "cylinder_count": 23,
+          "cylinders": [
+            {
+              "center": [
+                -41.0,
+                -28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                -28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -32.0,
+                -36.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -38.5,
+                34.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 64.0,
+              "area": 402.1238596594935,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                32.0,
+                -36.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                28.5,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 21.0,
+              "area": 461.81412007769967,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                32.0,
+                -35.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                -8.5,
+                26.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 11.0,
+              "area": 50.44149267495838,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                -8.5,
+                26.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 11.0,
+              "area": 50.4414941778997,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -32.0,
+                -35.5,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 12.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                -36.0,
+                34.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 1.0,
+              "area": 6.283185307179586,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -33.5,
+                34.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 64.0,
+              "area": 402.1238596594935,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                2.4534275414665316,
+                80.16835323672898
+              ],
+              "axis": [
+                0.0,
+                0.20791169081775934,
+                0.9781476007338057
+              ],
+              "radius": 4.0,
+              "depth": 120.63619019407348,
+              "area": 739.3059935406327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.00000000000001,
+                2.4534275414665316,
+                80.16835323672898
+              ],
+              "axis": [
+                0.0,
+                0.20791169081775934,
+                0.9781476007338057
+              ],
+              "radius": 4.0,
+              "depth": 120.63619019407348,
+              "area": 739.3059929181865,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.00000000000001,
+                5.628246735596081,
+                81.83164676327104
+              ],
+              "axis": [
+                -0.0,
+                0.20791169081775934,
+                0.9781476007338057
+              ],
+              "radius": 4.0,
+              "depth": 120.63619019407346,
+              "area": 739.3059920369802,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                5.628246735596081,
+                81.83164676327104
+              ],
+              "axis": [
+                -0.0,
+                0.20791169081775934,
+                0.9781476007338057
+              ],
+              "radius": 4.0,
+              "depth": 120.63619019407346,
+              "area": 739.3059935405909,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -34.0,
+                -36.0,
+                34.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 1.0,
+              "area": 6.283185307179586,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -10.0,
+                48.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.0,
+              "depth": 15.0,
+              "area": 70.68583470577035,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                10.0,
+                48.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.0,
+              "depth": 15.0,
+              "area": 70.68583470577035,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                48.0,
+                6.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.6,
+              "depth": 6.0,
+              "area": 83.05015729651805,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                16.58167427706261,
+                136.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 11.0,
+              "area": 50.44149417791239,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                16.58167427706261,
+                136.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 11.0,
+              "area": 50.44149355564208,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2259,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -19.125,
+              "outer_area_mm2": 2021.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 4.25,
+              "outer_area_mm2": 4591.346,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 27.625,
+              "outer_area_mm2": 2419.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 6,
+            "interior_area_ratio": 1.9587,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 1915.517,
+            "interior_trough_slice": 3,
+            "interior_trough_mm2": 977.949
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cone": 6,
+            "cylinder": 23,
+            "plane": 42,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              7.0,
+              8665.548
+            ],
+            [
+              21.0,
+              8783.242
+            ],
+            [
+              35.0,
+              1915.517
+            ],
+            [
+              49.0,
+              977.949
+            ],
+            [
+              63.0,
+              977.949
+            ],
+            [
+              77.0,
+              977.949
+            ],
+            [
+              91.0,
+              977.949
+            ],
+            [
+              105.0,
+              977.949
+            ],
+            [
+              119.0,
+              977.949
+            ],
+            [
+              133.0,
+              977.949
+            ]
+          ],
+          "notes": [
+            "end slice areas 8665.5 and 977.9 mm2 at z=7 and z=133 give a ratio of 8.86"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0495/attempt-4.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            6.0,
+            6.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a weighted phone stand: broad base, tilted backrest, and front lip are proportioned to hold a phone while resisting cable pull. Cable-specific routing or a clip is not evident, but the requested holding stand is present."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Both fillets took (volume dropped slightly). Now the tab fillets.\n\nAlso let me reconsider the mass: 325 cm\u00b3 \u2248 403 g. Hmm. I'd rather trim this to something more reasonable while keeping it heavy. Options: reduce base thickness from 22 to 18 \u2192 saves ~37 cm\u00b3 (46 g). But that changes pocket/plug clearance (pocket floor at 9 stays \u2192 9mm clearance; tunnel Z 3..9 stays; base top 18 \u2192 wall above tunnel 9mm \u2713; pocket depth 9 (from 18 down to 9) \u2713 plug clearance 9mm \u2014 a bit tight for an overmolded connector. Actually the phone's bottom face at Z=18, the pocket floor at 9 \u2192 9mm. Typical Lightning/USB-C overmold is ~10mm long. Tight.\n\nKeep 22. Filament cost is the trade-off for \"weighted\". I'll mention it in the summary \u2014 the user can also print with lower infill if desired but that reduces weight.\n\nNow the tab fillets: `tab.edges(\"|Z and >Y\").fillet(3.0)`. Let's do it."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

@@ -1,0 +1,73 @@
+{
+  "case_id": "v2-0389",
+  "prompt": "A drawer divider set as one part: 250 mm long, 120 mm wide, 35 mm tall, 2 mm walls forming a 2 by 3 grid, with the outer frame 3 mm thick, open top and bottom, no loose pieces.",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.\nUse the tools: build(program) returns the kernel verdict; edit(old, new) changes one passage and rebuilds. Call build before you answer: summarising an unbuilt part is a failure, and fix what it reports rather than guessing.\nThink about the real form, sub-features, print orientation and dimensions; if omitted, pick sensible ones.\nEvery program you pass to build is a single complete fenced python code block (import cadquery as cq) assigning one valid watertight solid to `result`, in millimetres.\nOnce the gate passes, finish with a short summary of the part and its dimensions; no need to repeat the code."
+    },
+    {
+      "role": "user",
+      "content": "A drawer divider set as one part: 250 mm long, 120 mm wide, 35 mm tall, 2 mm walls forming a 2 by 3 grid, with the outer frame 3 mm thick, open top and bottom, no loose pieces."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "Let me design a drawer divider set: 250 mm long (X), 120 mm wide (Y), 35 mm tall (Z). Walls 2 mm thick internal dividers, outer frame 3 mm thick. 2 by 3 grid: 2 divisions along one axis, 3 along another? \"2 by 3 grid\" \u2014 2 columns by 3 rows presumably. Let's say along length (250) there are 3 cells \u2192 2 internal dividers; along width (120) there are 2 cells \u2192 1 internal divider. Actually \"2 by 3 grid\" = 6 cells. Let's define 2 rows along Y (width) and 3 columns along X (length). So internal dividers: 2 vertical walls perpendicular to X, and 1 wall perpendicular to Y.\n\nOpen top and bottom: it's a frame with walls, no floor.\n\nOuter frame 3 mm thick: outer walls 3 mm thick.\n\nApproach: Create outer box 250x120x35, shell it? Better: subtract inner box inset by 3 mm: 244 x 114 x 35. Then add internal walls of 2 mm thickness.\n\nInternal walls: divide interior region 244 x 114. Along X: 3 cells \u2192 2 dividers of 2 mm thick. Along Y: 2 cells \u2192 1 divider 2 mm thick.\n\nBuild internal grid as a solid: rectangles along full interior.\n\nSimplest with union: \n- frame = box(250,120,35) minus box(244,114,35) centered.\n- Internal walls: wall perpendicular to Y at center: box(244, 2, 35) at y=0.\n- Walls perpendicular to X: two at x positions. Interior spans x from -122 to 122, width 244. With 3 cells and 2 dividers of 2 mm: cell width = (244 - 4)/3 = 80. So divider centers at x = -122 + 80 + 1 = -41 and x = -41 + 82 = 41. Walls box(2, 114, 35) at x=-41, x=41.\n\nUnion all and done. That's watertight, open top and bottom.\n\nMaybe add small detail? Not necessary. Print orientation: flat on bottom, no supports needed.\n\nLet me write code.\n\nAlso consider slight stands? No loose pieces requirement \u2014 it's one solid.\n\nLet me write:\n\n```python\nimport cadquery as cq\n\nL, W, H = 250.0, 120.0, 35.0\nT_OUT = 3.0\nT_IN = 2.0\n\nouter = cq.Workplane(\"XY\").box(L, W, H)\ninner = cq.Workplane(\"XY\").box(L - 2*T_OUT, W - 2*T_OUT, H + 1)\nframe = outer.cut(inner)\n\n# interior dims\nix = L - 2*T_OUT  # 244\niy = W - 2*T_OUT  # 114\n\n# vertical dividers perpendicular to X: 2 dividers -> 3 cells along X\ncell_x = (ix - 2*T_IN)/3  # 80\nxc1 = -ix/2 + cell_x + T_IN/2  # -41\nxc2 = xc1 + cell_x + T_IN\n\n# divider perpendicular to Y: 1 -> 2 cells along Y\ndiv_y = cq.Workplane(\"XY\").box(ix, T_IN, H+1)\n\nd1 = cq.Workplane(\"XY\").box(T_IN, iy, H+1).translate((xc1, 0, 0))\nd2 = cq.Workplane(\"XY\").box(T_IN, iy, H+1).translate((xc2, 0, 0))\n\nresult = frame.union(div_y).union(d1).union(d2)\n```\n\nBetter to clean up with a final intersection with outer box for exact height, but heights are exact H already since translated boxes centered at z=0 with height H+1 would stick out 0.5 mm each side. Use height H exactly for the internal walls to avoid protrusion. Fine: use H.\n\nActually inner cutter used H+1 (centered) so it cuts through fully, fine.\n\nUse H for dividers exactly so they align flush.\n\nLet me build.",
+      "tool_calls": [
+        {
+          "id": "call_2c522f44e7a1d35ef4c5ce1f",
+          "type": "function",
+          "function": {
+            "name": "build",
+            "arguments": "{\"program\": \"import cadquery as cq\\n\\nL, W, H = 250.0, 120.0, 35.0   # length (X), width (Y), height (Z)\\nT_OUT = 3.0                    # outer frame thickness\\nT_IN = 2.0                     # internal divider thickness\\nNX, NY = 3, 2                  # 3 cells along X, 2 cells along Y  -> 2 x 3 grid\\n\\n# ---- outer frame (open top and bottom) ----\\nouter = cq.Workplane(\\\"XY\\\").box(L, W, H)\\ninner = cq.Workplane(\\\"XY\\\").box(L - 2 * T_OUT, W - 2 * T_OUT, H + 2)\\nframe = outer.cut(inner)\\n\\nix = L - 2 * T_OUT              # interior span in X\\niy = W - 2 * T_OUT              # interior span in Y\\n\\n# ---- dividers perpendicular to X (NX-1 of them) ----\\ncell_x = (ix - (NX - 1) * T_IN) / NX\\nx0 = -ix / 2 + T_IN / 2 + cell_x     # centre of first divider\\nfor i in range(NX - 1):\\n    frame = frame.union(\\n        cq.Workplane(\\\"XY\\\").box(T_IN, iy, H).translate((x0 + i * (cell_x + T_IN), 0, 0))\\n    )\\n\\n# ---- dividers perpendicular to Y (NY-1 of them) ----\\ncell_y = (iy - (NY - 1) * T_IN) / NY\\ny0 = -iy / 2 + T_IN / 2 + cell_y\\nfor j in range(NY - 1):\\n    frame = frame.union(\\n        cq.Workplane(\\\"XY\\\").box(ix, T_IN, H).translate((0, y0 + j * (cell_y + T_IN), 0))\\n    )\\n\\nresult = frame.clean()\\n\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_2c522f44e7a1d35ef4c5ce1f",
+      "content": "build #1\nPASS: printable, all gate checks clear\nbbox=250.0x120.0x35.0mm volume=109200.0mm3 solid=1 valid=True watertight=True\nclosed_end=+none\nother checks: one_solid=PASS valid=PASS watertight=PASS volume_positive=PASS fits_bed=PASS sliced=PASS"
+    },
+    {
+      "role": "assistant",
+      "content": "Build passed first time \u2014 one solid, watertight, printable.\n\n**Part summary**\n\nA single-piece drawer divider insert, printed open-side-up with no supports (all walls are vertical, uniform height).\n\n- **Envelope:** 250 \u00d7 120 \u00d7 35 mm (L \u00d7 W \u00d7 H)\n- **Outer frame:** 3 mm thick walls all round, open top and open bottom (no floor, no lid)\n- **Grid:** 2 \u00d7 3 cells \u2014 2 internal dividers perpendicular to the length, 1 perpendicular to the width, each 2 mm thick, full 35 mm height, flush with the frame top and bottom\n- **Cell sizes:** 80 \u00d7 55 mm clear (interior 244 \u00d7 114 mm split as (244 \u2212 2\u00b72)/3 = 80 mm and (114 \u2212 2)/2 = 55 mm)\n- **Material volume:** 109 200 mm\u00b3 (~109 cm\u00b3), all unions of frame + dividers merged and cleaned so every junction is fillet-free and fully fused \u2014 no loose pieces\n\nThe corner junctions of the internal walls are merged into the frame, so the part is one continuous watertight solid.",
+      "reasoning_content": "Passed on first try. Volume check: frame material: outer perimeter walls: 2*(250*3) + 2*(114*3) = 1500+684 = 2184 mm\u00b2 area \u00d7 35 = 76440. Dividers: 2 \u00d7 (2*114) = 456; 1 \u00d7 (2*244)=488; total 944 mm\u00b2 \u00d7 35 = 33040. Sum = 109480. Hmm reported 109200. Difference 280. Maybe overlapping counts: dividers cross each other; the Y divider at x=0? Actually x dividers at \u00b141, y divider at y=0 \u2014 do they intersect? The X dividers span full iy so they intersect Y divider... no, Y divider is at y=0 and spans full ix, X dividers span full iy so they cross. Overlap: 2 crossings \u00d7 (2\u00d72)=4 mm\u00b2 \u00d72 = 8 mm\u00b2... times 35 = 280. Yes exactly. Good.\n\nSo volume = 109480 - 280 = 109200. Consistent.\n\nDone. Give summary."
+    }
+  ],
+  "train_on": [
+    2,
+    4
+  ],
+  "tool_calls": 1,
+  "context_capped": false,
+  "conversation_tokens_estimate": 1861,
+  "row_shape": "tool_transcript",
+  "system_prompt_sha256": "0b06b51c004d20d0766bdaba9134ff65eb8867cd8bf948b213aa03d7556190a0",
+  "census_version": 2,
+  "final_program": "import cadquery as cq\n\nL, W, H = 250.0, 120.0, 35.0   # length (X), width (Y), height (Z)\nT_OUT = 3.0                    # outer frame thickness\nT_IN = 2.0                     # internal divider thickness\nNX, NY = 3, 2                  # 3 cells along X, 2 cells along Y  -> 2 x 3 grid\n\n# ---- outer frame (open top and bottom) ----\nouter = cq.Workplane(\"XY\").box(L, W, H)\ninner = cq.Workplane(\"XY\").box(L - 2 * T_OUT, W - 2 * T_OUT, H + 2)\nframe = outer.cut(inner)\n\nix = L - 2 * T_OUT              # interior span in X\niy = W - 2 * T_OUT              # interior span in Y\n\n# ---- dividers perpendicular to X (NX-1 of them) ----\ncell_x = (ix - (NX - 1) * T_IN) / NX\nx0 = -ix / 2 + T_IN / 2 + cell_x     # centre of first divider\nfor i in range(NX - 1):\n    frame = frame.union(\n        cq.Workplane(\"XY\").box(T_IN, iy, H).translate((x0 + i * (cell_x + T_IN), 0, 0))\n    )\n\n# ---- dividers perpendicular to Y (NY-1 of them) ----\ncell_y = (iy - (NY - 1) * T_IN) / NY\ny0 = -iy / 2 + T_IN / 2 + cell_y\nfor j in range(NY - 1):\n    frame = frame.union(\n        cq.Workplane(\"XY\").box(ix, T_IN, H).translate((0, y0 + j * (cell_y + T_IN), 0))\n    )\n\nresult = frame.clean()",
+  "best_attempt_index": 1,
+  "best_program": "import cadquery as cq\n\nL, W, H = 250.0, 120.0, 35.0   # length (X), width (Y), height (Z)\nT_OUT = 3.0                    # outer frame thickness\nT_IN = 2.0                     # internal divider thickness\nNX, NY = 3, 2                  # 3 cells along X, 2 cells along Y  -> 2 x 3 grid\n\n# ---- outer frame (open top and bottom) ----\nouter = cq.Workplane(\"XY\").box(L, W, H)\ninner = cq.Workplane(\"XY\").box(L - 2 * T_OUT, W - 2 * T_OUT, H + 2)\nframe = outer.cut(inner)\n\nix = L - 2 * T_OUT              # interior span in X\niy = W - 2 * T_OUT              # interior span in Y\n\n# ---- dividers perpendicular to X (NX-1 of them) ----\ncell_x = (ix - (NX - 1) * T_IN) / NX\nx0 = -ix / 2 + T_IN / 2 + cell_x     # centre of first divider\nfor i in range(NX - 1):\n    frame = frame.union(\n        cq.Workplane(\"XY\").box(T_IN, iy, H).translate((x0 + i * (cell_x + T_IN), 0, 0))\n    )\n\n# ---- dividers perpendicular to Y (NY-1 of them) ----\ncell_y = (iy - (NY - 1) * T_IN) / NY\ny0 = -iy / 2 + T_IN / 2 + cell_y\nfor j in range(NY - 1):\n    frame = frame.union(\n        cq.Workplane(\"XY\").box(ix, T_IN, H).translate((0, y0 + j * (cell_y + T_IN), 0))\n    )\n\nresult = frame.clean()",
+  "truncations": 0,
+  "gate_summary": [
+    {
+      "index": 1,
+      "executable": true,
+      "passes": true,
+      "checks": {
+        "one_solid": true,
+        "valid": true,
+        "watertight": true,
+        "volume_positive": true,
+        "fits_bed": true,
+        "holes_printable": null,
+        "wall_printable": true,
+        "sliced": true
+      },
+      "unmeasured": [
+        "holes_printable"
+      ]
+    }
+  ]
+}

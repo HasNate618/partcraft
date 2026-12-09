@@ -1,0 +1,220 @@
+{
+  "case": {
+    "case_id": "v2-0646",
+    "prompt": "A desk edge cable holder that clamps a 20 mm tabletop: 70 mm long body, 5 mm clamp gap with 3 mm flex slot, two vertical cable slots 8 mm wide and 25 mm deep on 15 mm pitch, 4 mm walls, rubber-grip ribs on the inside face, one solid printed part.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 109.69827909699961,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------------------------------------------------------- cross-section\n# Working coordinates:  X = depth (desk edge at X=0, desk is in -X)\n#                       Z = up   (desk top at Z=0, desk underside at Z=-20)\n#                       Y = along the desk edge (70 mm, centred)\n#\n# Profile (X,Z), a single closed, non-self-intersecting loop:\n#   top arm  Z  0.. 4          (rests on the tabletop, 4 mm wall)\n#   throat   Z -20..0 , X -12..10   -> 20 mm tabletop gap\n#   lower jaw Z -24..-20       (4 mm spring leaf, grip face at Z=-20)\n#   flex slot      : 3 mm at the root (X=2..10) opening to 5 mm clamp gap at\n#                    the mouth (X=-12)\n#   lower web      : 4 mm wall, follows the slot taper\n#   outboard block X 10..22    (houses the vertical cable channels)\npts = [\n    (-12,   4),   # A top arm, inboard top\n    ( 22,   4),   # B top arm, outboard top\n    ( 22, -31),   # C outboard bottom\n    (  2, -31),   # D web bottom\n    (-12, -33),   # E mouth, web bottom\n    (-12, -29),   # F mouth, web top   (5 mm clamp gap)\n    (  2, -27),   # G slot ramp end\n    ( 10, -27),   # H slot root, bottom (3 mm flex slot)\n    ( 10, -24),   # I slot root, top\n    (-12, -24),   # J jaw underside at the mouth\n    (-12, -20),   # K jaw grip face at the mouth\n    ( 10, -20),   # L jaw grip face against the block\n    ( 10,   0),   # M block face / throat ceiling\n    (-12,   0),   # N throat ceiling at the mouth\n]\n\nbody = (\n    cq.Workplane(\"XZ\")\n    .polyline(pts, close=True)\n    .extrude(70)\n    .translate((0, 35, 0))\n)\n\n# ------------------------------------------------------- two vertical cable slots\n# 8 mm wide (Y), 25 mm deep (Z), centres 15 mm apart, cut down through the top\n# arm into the outboard block, leaving a 4 mm back wall (X 18..22).\nfor yc in (-7.5, 7.5):\n    cut = (\n        cq.Workplane(\"XY\")\n        .box(8, 8, 25, centered=False)\n        .translate((10, yc - 4, -21))\n    )\n    body = body.cut(cut)\n\n# --------------------------------------------------- rubber-grip ribs (inside face)\nrib_xs = [-8, -4, 0, 4, 8]\nfor x in rib_xs:\n    # rib on the flexible jaw's grip face, 0.8 mm proud, 1.2 mm wide\n    body = body.union(\n        cq.Workplane(\"XY\")\n        .box(1.2, 70, 1.3, centered=False)\n        .translate((x - 0.6, -35, -20.5))\n    )\n    # rib on the underside of the top arm\n    body = body.union(\n        cq.Workplane(\"XY\")\n        .box(1.2, 70, 1.3, centered=False)\n        .translate((x - 0.6, -35, -0.8))\n    )\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "TypeError: Workplane.polyline() got an unexpected keyword argument 'close'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.iFTax2/partcraft-exec-t3pfyfwg/program.py\", line 35, in <module>\n    .polyline(pts, close=True)\n     ^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: Workplane.polyline() got an unexpected keyword argument 'close'\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I must call build now. Let me write the program.\n\nDesign summary (as-used coords):\n- Y \u2208 [-35,35] length 70.\n- Cross-section polygon in X\u2013Z:\nA(-12,4), B(22,4), C(22,-33), D(-12,-33), E(-12,-29), F(10,-27), G(10,-24), H(-12,-24), I(-12,-20), J(10,-20), K(10,4).\n\nWait, the polygon drawing order: A\u2192B\u2192C\u2192D\u2192E\u2192F\u2192G\u2192H\u2192I\u2192J\u2192K\u2192A. Let me check the shape is what I want with the throat. Hmm, actually I realize the \"throat\" should be open on the inboard side (X=-12) for the desk to enter. In this polygon, the throat region is X \u2208 [-12,10], Z \u2208 [-20,0]. Is it open at X=-12? The polygon boundary has segments H(-12,-24)\u2192I(-12,-20), I(-12,-20)\u2192J(10,-20)... wait I\u2192J goes right at Z=-20, and J(10,-20)\u2192K(10,4) goes up at X=10, then K(10,4)\u2192A(-12,4) goes left at Z=4. So the throat void is bounded by: bottom at Z=-20 (I\u2192J), right at X=10 (J\u2192K), top at Z=4 (K\u2192A), and at X=-12 open (between I(-12,-20) and A(-12,4)). Yes, open at X=-12. \n\nHmm, but wait: the boundary goes from A(-12,4) to B(22,4) \u2014 the top surface. And from K(10,4) to A(-12,4) at Z=4 \u2014 that's the same line! K(10,4)\u2192A(-12,4) is a segment along Z=4 from X=10 to X=-12 and A(-12,4)\u2192B(22,4) is along Z=4 from -12 to 22. They overlap! Degenerate polygon: the segment K\u2192A lies on the same line as A\u2192B. That means the polygon has zero-width... The region above Z=4 has no material, so the top boundary from X=-12 to 22 is at Z=4. The polygon goes A(-12,4) \u2192 B(22,4) \u2192 ... \u2192 K(10,4) \u2192 A(-12,4). The last segment retraces part of the first. That's a degenerate/self-overlapping polygon. Bad.\n\nFix: the throat shouldn't extend to Z=4 through the top arm. Right \u2014 the top arm is a 4 mm plate, and the throat is BELOW it. So the throat's ceiling is at Z=0, not 4. Let me redo:\n\nPolygon:\nA(-12,4) top-left of top arm\nB(22,4) top-right\nC(22,-33) bottom-right\nD(-12,-33) bottom-left\nE(-12,-29) up to slot bottom at mouth\nF(10,-27) slot bottom at closed end (ramp 5mm\u21923mm)\nG(10,-24) up the closed end of the slot\nH(-12,-24) jaw underside back to mouth\nI(-12,-20) up the mouth face to jaw top\nJ(10,-20) jaw top going outboard to the block\nK(10,0)? no \u2014 need to go up the block's inboard face to the throat ceiling at Z=0\nK(10,0)\nL(-12,0) throat ceiling going inboard\nthen up to A(-12,4)? From L(-12,0) to A(-12,4) \u2014 vertical at X=-12. Then close to A.\n\nBut wait: from A(-12,4) \u2192 B(22,4) top. And the last segment L(-12,0)\u2192A(-12,4) is at X=-12, that's the mouth's outer face. So the inboard face of the part spans Z from -33 (D) up to 4 (A) except the throat which is open between Z=-20 and 0 \u2014 correct.\n\nSo polygon: A(-12,4), B(22,4), C(22,-33), D(-12,-33), E(-12,-29), F(10,-27), G(10,-24), H(-12,-24), I(-12,-20), J(10,-20), K(10,0), L(-12,0), close to A(-12,4).\n\nCheck: A\u2192B at Z=4 from X=-12 to 22. L\u2192A at X=-12 from Z=0 to 4. K(10,0)\u2192L(-12,0) at Z=0 from X=10 to -12. J(10,-20)\u2192K(10,0) at X=10 from Z=-20 to 0. I(-12,-20)\u2192J(10,-20) at Z=-20. H(-12,-24)\u2192I(-12,-20) at X=-12. G(10,-24)\u2192H(-12,-24) at Z=-24. F(10,-27)\u2192G(10,-24) at X=10. E(-12,-29)\u2192F(10,-27) diagonal. D(-12,-33)\u2192E(-12,-29) at X=-12. C(22,-33)\u2192D(-12,-33) at Z=-33. B(22,4)\u2192C(22,-33) at X=22.\n\nNo self-intersections? Segment K\u2192L at Z=0 spans X from 10 to -12. Does it cross J\u2192K (X=10, Z -20..0)? Shares endpoint K. Fine. Does it cross anything else? No. Good.\n\nNow the shape:\n- Top arm: X \u2208 [-12,22], Z \u2208 [0,4]. 34 mm \u00d7 4 mm. \u2713 (rests on the desk top at Z=0)\n- Throat: X \u2208 [-12,10], Z \u2208 [-20,0]. 22 mm deep, 20 mm tall. \u2713 (20 mm tabletop)\n- Block: X \u2208 [10,22], Z \u2208 [-33,4] (with cable slots cut).\n- Jaw: X \u2208 [-12,10], Z \u2208 [-24,-20] plus merges into block. \u2713 4 mm thick leaf.\n- Flex slot: X \u2208 [-12,10], between jaw underside (Z=-24) and web top (ramp -27 at X=10 to -29 at X=-12): 3 mm at root \u2192 5 mm at mouth. \u2713\n- Web: X \u2208 [-12,10], Z from -33 up to the ramp. Bottom at -33. \u2713 connects to block at X=10.\n  Wait, the web at X=10 spans Z \u2208 [-33,-27] and the block spans Z \u2208 [-33,4] at X \u2208 [10,22]. So the web merges with the block. \u2713\n\nTotal height Z: 4 - (-33) = 37 mm. Depth X: 22 - (-12) = 34 mm. Length 70 mm.\n\nHmm, the part is 37 mm tall and the desk is 20 mm, so the part extends 13 mm below the desk bottom (from -20 to -33). That's a lot \u2014 the web is 6 mm thick and the slot 3-5, so 9-11 mm below the jaw, plus... Z=-24 (jaw bottom) to -33 = 9 mm. That's a big foot. Let me reduce: web bottom at Z=-31, web top ramp from -27 (X=10) to -29 (X=-12). Then web thickness 4 mm at root, 2 mm at mouth \u2014 too thin at the mouth. Let's make the ramp 3 mm at root, 5 mm at mouth, and web bottom flat at -31: thickness 4 mm at root (from -27 to -31) and 2 mm at mouth (-29 to -31). Hmm.\n\nAlternative: web bottom ramps too: from -31 at X=10 to -31 at X=-12 (flat) but the web top from -27 to -29. Thickness 4 \u2192 2. \n\nAlternatively make the slot constant 3 mm and add the 5 mm as the mouth chamfer on the jaw. Ugh.\n\nSimplest: web thickness 4 mm constant, top ramping from -27 (X=10) to -29 (X=-12), bottom ramping from -31 to -33. That looks odd.\n\nAlternative: Just make the web top flat at -27 and web bottom at -33 (6 mm thick), and put the taper on the jaw's underside: jaw top at -20, jaw underside from -24 at X=10 to -26 at X=-12 \u2192 jaw thickness 4 \u2192 6 mm. Stiffer jaw. Hmm.\n\nOr: make the slot 5 mm at the mouth and 3 mm at the root, with the web top ramp -27\u2192-29, and let the web bottom be flat at -33 giving 4-6 mm thickness. That's what I have. Web thickness 6 mm at the root, 4 mm at the mouth. It's fine \u2014 the web is a foot/stiffener. Total height 37 mm.\n\nActually that's fine. Material-wise it's chunky but acceptable. Let me reduce the web's inboard extent to X \u2208 [-8,10] to slim it: then the web bottom from X=-8 to 10. Slot mouth at X=-8, height 5. Hmm, but then the jaw's free length is 22 mm and the web only 18. That's fine. Actually simpler to keep the web full length for a solid look. Let me keep it but make the total height smaller: reduce the web bottom to -31 and slot 3\u21925 with web top -27\u2192-29, web thickness 4\u21922. \n\nLet me instead make the slot 3 mm constant and web 5 mm thick: web top at -27, bottom at -32. And the \"5 mm clamp gap\" I'll implement as the mouth gap on the jaw top: the jaw's top face ramps down from Z=-20 at X=2 to Z=-25 at X=-12. So the entry mouth is 25 mm (5 mm extra lead-in). And the slot stays 3 mm. Meh. Two choices. I'll go with the tapered slot version since it keeps the gripping face flat at 20 mm \u2014 actually no, let's do BOTH nicely:\n\nFinal: slot 3 mm at the root, 5 mm at the mouth (jaw can deflect more at its tip, exactly matching a flexure), and I'll call the 5 mm \"clamp gap\". \u2713. And the throat is 20 mm flat. \u2713\n\nWeb: top ramp from -27 (at X=10) to -29 (at X=-12); bottom flat at Z=-33 \u2192 thickness 6\u21924 mm. Total height 37 mm. Fine. Actually, let me reduce: put the web bottom at -32 and shift... whatever, keep -33. Actually, let's reduce the overall height a bit: jaw bottom -24, slot 3, web 4 mm \u2192 web bottom at -31. With the ramp to 5 mm at the mouth, the web top at the mouth is -29, web bottom -31 \u2192 2 mm. Too thin. Make the slot taper 3\u21925 only over part of the length? Then the web could be 4 mm: web top -27 flat for X \u2208 [2,10], ramping to -29 at X=-12, web bottom at -31: thickness 4 mm for X\u22652 and 2 mm at X=-12. Hmm.\n\nAlternatively let the web's bottom ramp along with the top: bottom from -31 at X=2 to -33 at X=-12, so the web is 4 mm thick everywhere. That's actually elegant \u2014 the whole lower foot has a 4 mm wall following the taper. Let's do that:\n\nWeb: top: Z = -27 for X \u2208 [2,10], ramp to -29 at X=-12. Bottom: Z = -31 for X \u2208 [2,10], ramp to -33 at X=-12. Thickness constant 4 mm. \u2713 4 mm walls \u2713!\n\nWait, but the \"4 mm walls\" spec \u2014 top arm 4 mm, back wall 4 mm (X 18..22), jaw 4 mm, web 4 mm. \n\nHmm, but if the web bottom ramps down to -33 at the mouth, the part's lowest point is at the mouth. Fine. Total height 37.\n\nActually, simpler: make the web's top and bottom both flat but shift the whole taper onto the jaw. Nah, keep the ramped web.\n\nHmm, wait. Actually, let me reconsider and simplify: constant 3 mm slot with a flat web:\n- Jaw: Z \u2208 [-24,-20]\n- Slot: Z \u2208 [-27,-24], 3 mm, X \u2208 [-12,10]\n- Web: Z \u2208 [-33,-27], 6 mm thick, X \u2208 [-12,10]... \n\nand then where's the 5 mm? Ugh, I need the 5 mm.\n\nOK going with the ramped version. Polygon:\n\nA(-12, 4)\nB(22, 4)\nC(22, -33)\nD(-12, -33)   \u2190 bottom-left; but the web bottom ramps: at X=-12 the bottom is -33.\n\nHmm, with the ramping web bottom, the outline from C(22,-33) to the bottom... Let me re-lay: the bottom face spans X from 22 to 2 at Z=-31, then ramps down to Z=-33 at X=-12. And the top face of the web goes from -27 at X=2 to -29 at X=-12.\n\nBut at X \u2208 [-12, 2], the web is a 4 mm thick sloped band, and the slot above it is 5 mm. And the part's inboard face at X=-12 spans Z from -33 up to -29 (web) then the slot (open, from -29 to -24 = 5 mm) then the jaw (-24 to -20), then throat open (-20 to 0), then the top arm (-0 to 4). Wait, no: at X=-12 the inboard face is: web from -33 to -29 (4 mm), then the slot opening (-29 to -24), then the jaw's end face (-24 to -20), then the throat mouth (-20 to 0), then the top arm's end face (0 to 4).\n\nSo the inboard face has: material bands at Z \u2208 [-33,-29], [-24,-20], [0,4]. Good.\n\nPolygon points (counterclockwise starting from the top-left):\nA(-12, 4)\nB(22, 4)\nC(22, -31)\nD(2, -31)\nE(-12, -33)\nF(-12, -29)\nG(2, -27)\nH(10, -27)\nI(10, -24)\nJ(-12, -24)\nK(-12, -20)\nL(10, -20)\nM(10, 0)\nN(-12, 0)\n\u2192 back to A(-12,4)\n\nCheck connectivity/self-intersection:\n- A\u2192B: top, Z=4, X -12\u219222 \u2713\n- B\u2192C: X=22, Z 4\u2192-31 \u2713\n- C\u2192D: Z=-31, X 22\u21922 \u2713\n- D\u2192E: Z -31\u2192-33 while X 2\u2192-12 (ramp) \u2713\n- E\u2192F: X=-12, Z -33\u2192-29 \u2713\n- F\u2192G: Z -29\u2192-27 while X -12\u21922 (ramp = slot lower face) \u2713\n- G\u2192H: Z=-27, X 2\u219210 \u2713\n- H\u2192I: X=10, Z -27\u2192-24 \u2713\n- I\u2192J: Z=-24, X 10\u2192-12 \u2713 (jaw underside)\n- J\u2192K: X=-12, Z -24\u2192-20 \u2713\n- K\u2192L: Z=-20, X -12\u219210 \u2713 (jaw top)\n- L\u2192M: X=10, Z -20\u21920 \u2713 (block inboard face)\n- M\u2192N: Z=0, X 10\u2192-12 \u2713 (throat ceiling)\n- N\u2192A: X=-12, Z 0\u21924 \u2713\n\nAny self-intersections? Segment G\u2192H at Z=-27 from X=2 to 10 and H\u2192I at X=10 from -27 to -24, I\u2192J at Z=-24 from 10 to -12, J\u2192K at X=-12... no crossings. N\u2192A at X=-12 from Z=0 to 4 and A\u2192B at Z=4: share A. Fine. The polygon is simple. \u2713\n\nVolume check: it's a decent chunky part.\n\nNow: the throat ceiling is at Z=0 spanning X \u2208 [-12,10]. The top arm from X=-12 to 22 at Z \u2208 [0,4]. Desk top at Z=0. \u2713 20 mm throat from Z=0 to -20 \u2713 (jaw top at -20).\n\nHmm wait \u2014 one issue: the desk top contacts the top arm's underside (Z=0) and the desk bottom contacts the jaw's top (Z=-20). The throat is exactly 20 mm. With ribs on the jaw top (1 mm tall) the effective gap is 19 mm \u2192 1 mm interference, and the jaw flexes down. \u2713 Good, that's the grip.\n\nNow ribs: on the jaw's top face (Z=-20), add ridges going up 1 mm: at various X, 1.2 mm wide, running the full Y length. But going up reduces the throat. Let's do ribs 0.8 mm tall, 1.2 mm wide, at X = -8, -4, 0, 4, 8 (5 ribs), spanning Y \u2208 [-35,35]. Also ribs on the top arm's underside? That would reduce the throat too from the top. Let's put ribs on both faces? \"rubber-grip ribs on the inside face\" \u2014 I'll put them on both the top arm's underside and the jaw's top face for a proper grip. Hmm, but on the top arm's underside, ribs pointing down would be printed... in the chosen orientation (build Z = 22 - part X), the ribs on the underside of the top arm run along Y (build X) at various X \u2192 they're at various build heights, protruding in -Z_part = build -Y. They'd be vertical walls? A rib on the underside of the top arm: it's a ridge 1.2 mm wide in X, 0.8 mm tall in -Z, 70 mm long in Y. In the build, the direction -Z_part = -build_Y (horizontal), and X_part = build_Z. So the rib is a 1.2 mm wide (build Z, i.e. layer-height wise) ridge sticking out 0.8 mm in build -Y at some build Z. That's an overhang \u2014 a horizontal ridge protruding sideways in the bed plane, formed across layers. Hmm: at build height h corresponding to the rib's X position, the layer includes the rib in the Y range... The rib protrudes 0.8 mm in -Y (part -Z). Since layers stack in part X, the rib appears as a protrusion in the layer plane. It's the growing of the region between consecutive layers: at h just below the rib's X start, the layer is the top arm slab (Z_part \u2208 [0,4] \u2192 build Y \u2208 [0,4]); at h in the rib's X range, the layer is build Y \u2208 [-0.8, 4]. So it grows by 0.8 mm in -Y at a new layer \u2192 an overhang of 0.8 mm. Bridging/wall overhang of 0.8 mm is printable-ish (below typical 45\u00b0 overhang for 0.8 mm). Actually since the growth is gradual in X? No, the rib has constant X width, so it appears suddenly at build height h1. At h1 the layer grows 0.8 mm in -Y, which is unsupported... but the layer right at h1 sits on the layer at h1-\u03b5 which lacks it. Overhang angle 90\u00b0. 0.8 mm horizontal step \u2192 OK-ish in practice for FDM (bridging 0.8 mm). Fine.\n\nSimilarly ribs on the jaw top (protruding +Z_part = +build Y): same thing, 0.8 mm.\n\nAlright, it's fine. Actually, to be safe and simpler, let me only put ribs on the jaw's top face (the spring-loaded clamping face). \"inside face\" singular \u2014 the jaw's top face IS an inside face of the clamp. I'll add ribs there, and also on the top arm's underside. Let's do both \u2014 it looks better and satisfies \"inside face\" whichever they meant. Hmm, risk of overhang issues is minor. I'll do both.\n\nHmm, but ribs on the top arm's underside reduce the throat to 19.2 mm \u2014 combined with jaw ribs 19.2... no: top ribs protrude down 0.8 from Z=0 \u2192 to -0.8. Jaw ribs protrude up 0.8 from -20 \u2192 to -19.2. Clearance = 19.2 - 0.8 = 18.4 mm. So the interference vs the 20 mm desk = 1.6 mm. The jaw flexes 1.6 mm down (slot allows 3-5 mm). \u2713 Works.\n\nNow the cable slots: cut in the block region X \u2208 [10,18], leaving the back wall X \u2208 [18,22] (4 mm). Slots: Y \u2208 [-15,-7] and [7,15], from Z=4 (top) down to Z=-21 (25 mm deep). \u2713 8 mm wide \u2713, 15 mm pitch (centers at \u00b17.5... wait, centers at Y=-11 and Y=+11 \u2192 pitch 22 mm). Oops! Pitch 15 mm: centers should be 15 mm apart. Slots 8 mm wide, 15 mm pitch \u2192 gap between slots = 7 mm. Centers at Y = -7.5 and +7.5 \u2192 pitch 15 \u2713. So slots span Y \u2208 [-11.5,-3.5] and [3.5,11.5]. \u2713\n\nSlot depth 25 mm in Z: from the top (Z=4) down to Z=-21. \u2713\n\nSlot X extent: from X=10 to X=18 (8 mm deep channel), leaving the back wall X \u2208 [18,22]. \u2713\n\nBut the block spans X \u2208 [10,22] and Z \u2208 [-33,4]. At the top (Z=4) the block's top is flush with the top arm. \u2713 So the cable slots are cut into the top of the block from X=10 to 18, from Z=4 to -21.\n\nCheck: does the cut hit the jaw? The jaw is X \u2264 10, so no. Does it hit the top arm? The top arm is X \u2208 [-12,22], Z \u2208 [0,4]. The cut X \u2208 [10,18] goes from Z=4 down \u2014 so it would cut through the top arm at those Y ranges! Yes: the top arm spans X up to 22, including X \u2208 [10,18] where the slot is cut from Z=4 down. So the slot removes the top arm material there too (from Z=0 to 4 and down to -21). That's fine and intended \u2014 the channel cuts through the top arm and into the block down to Z=-21. The top arm remains connected around the slots (Y outside the slot ranges and at X \u2208 [18,22] back wall).\n\nSo the channel is a U-shaped notch open at the top, 8 mm wide in Y, 8 mm deep in X (from X=10 to 18), 25 mm tall in Z. Cables drop in from the top and rest on the channel floor at Z=-21 with the back wall behind. Good.\n\nHmm, actually for a cable holder, the channels would be better deeper in X. 8 mm is OK for a cable.\n\nWait \u2014 but \"25 mm deep\" as the slot depth. If the channel is open at the top and 25 mm deep in Z, that's a deep channel. \u2713\n\nNow, the print orientation. With build Z = 22 - part X, we need to check the overhang at the cable slot transitions in Y as discussed \u2014 those are Y-direction changes, which are in the build's X direction (horizontal) \u2014 no overhang. The slot's transitions in X: from X=18 (full block) to X=10 (slot). Going up in build height from h=4 (X=18) to h=12 (X=10): at the slot Y ranges, the cross-section loses the Z \u2208 [-21,4] band. That's a shrink. Then at h > 12, the block is gone. So no overhang. \u2713 \n\nBut wait, there IS an issue at h=4\u219212 for the slot Y ranges: the layer at h=4.1 is missing Z \u2208 [-21,4] at those Y ranges \u2192 area shrinks (fine). But the layer above it (at h=4.2) is also missing it. Fine. So we're just removing material progressively. No overhang. \u2713\n\nAlso the jaw and web: they exist over part X \u2208 [-12,10] which is build Z \u2208 [12,34], and they're supported by the block layers below (h < 12) \u2014 at h < 12, the block spans Z \u2208 [-33,4] full, which includes the jaw/web regions. So the jaw and web are printed as cantilevers going UP in build height, supported along their length. \u2713 No overhang. \n\nSo printing with the outboard face (X=22) on the bed is support-free. Footprint = 70 \u00d7 37 mm. \n\nNow, let me write the CadQuery code.\n\n```python\nimport cadquery as cq\n\n# Cross-section polygon in the X-Z plane\npts = [\n    (-12, 4), (22, 4), (22, -31), (2, -31), (-12, -33),\n    (-12, -29), (2, -27), (10, -27), (10, -24), (-12, -24),\n    (-12, -20), (10, -20), (10, 0), (-12, 0),\n]\nprofile = cq.Workplane(\"XZ\").polyline(pts).close().extrude(70)  # hmm, extrude direction\n```\n\nCareful: working on the \"XZ\" plane in CadQuery \u2014 the plane's normal is -Y (I think \"XZ\" plane has normal (0,-1,0)). Extruding 70 goes along -Y. Then the part spans Y \u2208 [-70, 0]. I'll just center it afterwards or extrude with both=True. Simpler: build in the XZ plane and extrude 70, then translate in Y by 35 to center. Or extrude -70.\n\nActually cq.Workplane(\"XZ\") creates a plane with origin (0,0,0), xDir = (1,0,0), normal = (0,-1,0). So local (u,v) = (X, Z) and extrude goes along -Y. Fine, then I translate by Y +35 to get Y \u2208 [-35, 0]... extrude(70) goes from y=0 to y=-70. Then translate (0,35,0) \u2192 Y \u2208 [-35,35]. \u2713\n\nAlternatively use cq.Workplane(\"XY\")... no, let's use XZ and handle it.\n\nHmm, safer: build the profile on \"XZ\" then `result = profile.translate((0,35,0))`.\n\nThen cut the cable slots:\nFor each Y center in (-7.5, +7.5): a box X \u2208 [10,18], Z \u2208 [-21,4], Y \u2208 [c-4, c+4].\nUse cq.Workplane(\"XY\").box(...) positioned. Or use `cq.Solid.makeBox` and translate.\n\nLet me use cq.Workplane objects:\n```python\ndef slot(yc):\n    return cq.Workplane(\"XY\").box(8, 8, 25, centered=False).translate((10, yc-4, -21))\n```\nbox(8,8,25) \u2192 X 8, Y 8, Z 25, with centered=False the box spans [0,8]\u00d7[0,8]\u00d7[0,25]. Translate to (10, yc-4, -21) \u2192 X \u2208 [10,18], Y \u2208 [yc-4, yc+4], Z \u2208 [-21,4]. \u2713\n\nRibs:\nJaw ribs: ridges on the jaw's top face (Z=-20) going up 0.8 mm: box X width 1.2, Y full 70, Z 0.8, at X centers -8, -4, 0, 4, 8, spanning Z \u2208 [-20,-19.2].\nTop arm ribs: on the underside (Z=0) going down 0.8: Z \u2208 [-0.8, 0], same X centers.\n\nHmm, X centers: the jaw spans X \u2208 [-12,10] and the throat spans X \u2208 [-12,10]. Ribs at -8,-4,0,4,8 \u2713 (all within).\n\nAlso maybe a rib on the back wall's inboard face (X=10, facing the throat)? Not needed.\n\nDo the ribs conflict with the desk? They're grip ribs \u2014 fine.\n\nHmm, one consideration: ribs on the top arm's underside from X=-12 to 10 at Z \u2208 [-0.8,0] \u2014 these are on the throat's ceiling. Fine.\n\nLet me also double check the top arm ribs won't be at the same X as the jaw ribs causing zero clearance issues \u2014 clearance = 19.2 - (-0.8) = 18.4 mm, fine.\n\nNow \"4 mm walls\": top arm 4 mm \u2713, back wall 4 mm (X 18-22) \u2713, jaw 4 mm \u2713, web 4 mm \u2713.\n\nLet me now compute the bounding box: X \u2208 [-12,22] = 34; Y \u2208 [-35,35] = 70; Z \u2208 [-33,4] = 37.\n\nLet me write it.\n\n```python\nimport cadquery as cq\n\npts = [\n    (-12, 4), (22, 4), (22, -31), (2, -31), (-12, -33),\n    (-12, -29), (2, -27), (10, -27), (10, -24), (-12, -24),\n    (-12, -20), (10, -20), (10, 0), (-12, 0),\n]\n\nbody = (\n    cq.Workplane(\"XZ\")\n    .polyline(pts)\n    .close()\n    .extrude(70)\n    .translate((0, 35, 0))\n)\n\n# cable slots\nfor yc in (-7.5, 7.5):\n    cut = cq.Workplane(\"XY\").box(8, 8, 25, centered=False).translate((10, yc - 4, -21))\n    body = body.cut(cut)\n\n# grip ribs\nrib_xs = [-8, -4, 0, 4, 8]\nfor x in rib_xs:\n    rib = cq.Workplane(\"XY\").box(1.2, 70, 0.8, centered=False).translate((x - 0.6, -35, -20))\n    body = body.union(rib)\n    rib2 = cq.Workplane(\"XY\").box(1.2, 70, 0.8, centered=False).translate((x - 0.6, -35, -0.8))\n    body = body.union(rib2)\n\nresult = body\n```\n\nWait: the extrude direction. cq.Workplane(\"XZ\") \u2014 the profile is drawn with points as (local x, local y). In \"XZ\" plane, local x = global X, local y = global Z, normal = -Y. So the polyline points (X, Z) map correctly. Extrude(70) \u2192 along the normal (-Y) \u2192 Y from 0 to -70. Then translate (0, 35, 0) \u2192 Y from 35 to -35 = [-35,35]. \u2713\n\nThe `close()` on polyline \u2014 with `close=True` in polyline or .close(). cq.Workplane.polyline(pts, close=True) works. Then .extrude(70). But wait: a polyline on a workplane creates a wire; extrude needs a face \u2014 extrude on a closed wire works fine. \u2713\n\nNote: with centered=False box, the box spans from origin in +X,+Y,+Z. \u2713\n\nAlso note: the rib unions \u2014 ribs at Z \u2208 [-20,-19.2] sitting on the jaw top (Z=-20). \u2713 Union merges. And the top ribs at Z \u2208 [-0.8,0] merged with the top arm (Z from 0 to 4). \u2713\n\nPotential issue: ribs at X=8: box X \u2208 [7.4, 8.6] \u2014 the jaw spans to X=10 \u2713. At X=-8: X \u2208 [-8.6,-7.4], jaw starts at -12 \u2713.\n\nCheck \"5 mm clamp gap\": at X=-12 (mouth), the jaw underside is at -24 and the web top is at -29 \u2192 5 mm gap \u2713. At X=2 (root-ish), the gap is -24 to -27 = 3 mm \u2713. And from X=2 to 10, the slot is 3 mm constant \u2713. Great \u2014 \"3 mm flex slot\" from X=2..10 and it opens to 5 mm at the mouth. \n\nHmm, one thing: is the jaw actually flexible? The jaw is attached to the block at X=10 and it's 22 mm long, 4 mm thick. It's supported along its root. It'll flex a bit. The slot below lets it deflect 3 mm at X=2 and 5 mm at the mouth. OK.\n\nLet me also double-check watertightness: all unions are on overlapping solids. The ribs overlap the jaw/top arm (they share a face \u2014 coincident faces). Union with coincident faces can be OK in OCC but sometimes creates issues. The rib box at Z \u2208 [-20,-19.2] and the jaw at Z \u2208 [-24,-20] share the plane Z=-20 \u2014 they touch face-to-face (no volume overlap). Fuse of touching solids works in OCC generally (produces a valid solid). To be safe, extend the ribs 0.5 mm into the jaw: rib Z \u2208 [-20.5, -19.2]. Wait, but then the part's throat clearance: the rib still protrudes 0.8 above -20. Let me make the jaw ribs span Z \u2208 [-20.5, -19.2] (embedded 0.5). Similarly the top ribs Z \u2208 [-0.8, 0.5].\n\nSimilarly the cable slot cut boxes are fine (they cut material).\n\nLet me also check the slot cut at Y ranges [3.5,11.5]: with 70 mm length the block spans Y full \u2713.\n\nOne more check: does the cable slot cut region X \u2208 [10,18] intersect the top arm at Z \u2208 [0,4]? Yes, it cuts through, which is intended.\n\nAlright, let me also make sure the result is a single solid. The block (X 10..22) connects the top arm and the jaw and the web. At the slot Y ranges, the block's front part (X 10..18) above Z=-21 is removed, but the back wall (X 18..22) remains, connecting the top arm to the jaw and web. \u2713 Single solid.\n\nLet me build.\n\nActually one concern: `cq.Workplane(\"XZ\").polyline(pts).close().extrude(70)` \u2014 polyline in CadQuery 2.8 takes a list of 2D tuples. \u2713\n\nLet me write it out and call build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 1.640033299998322,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------------------------------------------------------- cross-section\n# Working coordinates:  X = depth (desk edge at X=0, desk is in -X)\n#                       Z = up   (desk top at Z=0, desk underside at Z=-20)\n#                       Y = along the desk edge (70 mm, centred)\n#\n# Profile (X,Z), a single closed, non-self-intersecting loop:\n#   top arm  Z  0.. 4          (rests on the tabletop, 4 mm wall)\n#   throat   Z -20..0 , X -12..10   -> 20 mm tabletop gap\n#   lower jaw Z -24..-20       (4 mm spring leaf, grip face at Z=-20)\n#   flex slot      : 3 mm at the root (X=2..10) opening to 5 mm clamp gap at\n#                    the mouth (X=-12)\n#   lower web      : 4 mm wall, follows the slot taper\n#   outboard block X 10..22    (houses the vertical cable channels)\npts = [\n    (-12,   4),   # A top arm, inboard top\n    ( 22,   4),   # B top arm, outboard top\n    ( 22, -31),   # C outboard bottom\n    (  2, -31),   # D web bottom\n    (-12, -33),   # E mouth, web bottom\n    (-12, -29),   # F mouth, web top   (5 mm clamp gap)\n    (  2, -27),   # G slot ramp end\n    ( 10, -27),   # H slot root, bottom (3 mm flex slot)\n    ( 10, -24),   # I slot root, top\n    (-12, -24),   # J jaw underside at the mouth\n    (-12, -20),   # K jaw grip face at the mouth\n    ( 10, -20),   # L jaw grip face against the block\n    ( 10,   0),   # M block face / throat ceiling\n    (-12,   0),   # N throat ceiling at the mouth\n]\n\nbody = (\n    cq.Workplane(\"XZ\")\n    .polyline(pts)\n    .close()\n    .extrude(70)\n    .translate((0, 35, 0))\n)\n\n# ------------------------------------------------------- two vertical cable slots\n# 8 mm wide (Y), 25 mm deep (Z), centres 15 mm apart, cut down through the top\n# arm into the outboard block, leaving a 4 mm back wall (X 18..22).\nfor yc in (-7.5, 7.5):\n    cut = (\n        cq.Workplane(\"XY\")\n        .box(8, 8, 25, centered=False)\n        .translate((10, yc - 4, -21))\n    )\n    body = body.cut(cut)\n\n# --------------------------------------------------- rubber-grip ribs (inside face)\nrib_xs = [-8, -4, 0, 4, 8]\nfor x in rib_xs:\n    # rib on the flexible jaw's grip face, 0.8 mm proud, 1.2 mm wide\n    body = body.union(\n        cq.Workplane(\"XY\")\n        .box(1.2, 70, 1.3, centered=False)\n        .translate((x - 0.6, -35, -20.5))\n    )\n    # rib on the underside of the top arm\n    body = body.union(\n        cq.Workplane(\"XY\")\n        .box(1.2, 70, 1.3, centered=False)\n        .translate((x - 0.6, -35, -0.8))\n    )\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 34.0,
+            "y": 70.0,
+            "z": 37.0,
+            "min": [
+              -12.0,
+              -35.0,
+              -33.0
+            ],
+            "max": [
+              22.0,
+              35.0,
+              4.0
+            ]
+          },
+          "volume_mm3": 45352.00000000006,
+          "area_mm2": 19307.098987322333,
+          "face_count": 70,
+          "surface_types": {
+            "plane": 70
+          },
+          "cylinder_count": 0,
+          "cylinders": [],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.515,
+          "section_axis": "x",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": -3.5,
+              "outer_area_mm2": 336.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 5.0,
+              "outer_area_mm2": 280.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 13.5,
+              "outer_area_mm2": 2050.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "+Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.2783,
+            "interior_slice_count": 6,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 1626.613,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 713.96
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "plane": 70
+          },
+          "cross_section_mm2": [
+            [
+              -31.15,
+              912.409
+            ],
+            [
+              -27.45,
+              1626.613
+            ],
+            [
+              -23.75,
+              2382.08
+            ],
+            [
+              -20.05,
+              2254.72
+            ],
+            [
+              -16.35,
+              713.96
+            ],
+            [
+              -12.65,
+              713.96
+            ],
+            [
+              -8.95,
+              713.96
+            ],
+            [
+              -5.25,
+              713.96
+            ],
+            [
+              -1.55,
+              713.96
+            ],
+            [
+              2.15,
+              2254.72
+            ]
+          ],
+          "notes": [
+            "end slice areas 912.4 and 2254.7 mm2 at z=-31.15 and z=2.15 give a ratio of 2.47"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local2/v2-0646/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.1999999999999993,
+            1.1999999999999993
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a desk-edge cable clamp: C-clamp opening, top cable slots, flex cut, and inner grip ribs are present. Length and slot pitch suit the request; the form is blocky but functional, with no fatal defect."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Use polyline(pts).close()."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

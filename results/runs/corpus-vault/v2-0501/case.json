@@ -1,0 +1,545 @@
+{
+  "case": {
+    "case_id": "v2-0501",
+    "prompt": "My phone keeps falling off the dashboard, I want a stand for the car vent.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 78.96871245300281,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ------------------------------------------------------------------\n# Car air-vent phone mount  (single printable piece)\n# World frame:  y = 0 is the vent face plane, +y toward the driver,\n#               +z up,  +x right.  The clamped vane top sits at z = 60.\n# ------------------------------------------------------------------\nTILT = 10.0                      # phone lean-back angle (deg)\nt = math.radians(TILT)\n\ndef box(x0, x1, y0, y1, z0, z1):\n    \"\"\"axis aligned box helper (world/local coords)\"\"\"\n    return (cq.Workplane(\"XY\")\n            .box(abs(x1 - x0), abs(y1 - y0), abs(z1 - z0))\n            .translate(((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0)))\n\n# ---------------- vent clip: C-shaped saddle that drops over a vane\n# slot between jaws is y = -16 .. -6  (10 mm) so a 5-9 mm vane\n# sitting 6-11 mm behind the vent face is gripped.\nfront_wall = box(-18, 18, -6.0, -3.0, 50.0, 61.0)     # jaw in front of vane\nback_wall  = box(-18, 18, -18.5, -16.0, 50.0, 61.0)   # jaw behind vane\nbridge     = box(-18, 18, -18.5, -3.0, 60.0, 64.5)    # sits on vane top\nspine      = box(-18, 18, -3.5, 2.0, 46.0, 64.0)      # through the opening\n\n# ---------------- wedge body (front face is the tilted cradle plane)\ntop_y, bot_y = 8.0, 8.0 + (76.0 - 30.0) * math.tan(t)\nwedge = (cq.Workplane(\"YZ\")\n         .polyline([(0, 30), (0, 76), (top_y + 1.0, 76), (bot_y + 1.0, 30)])\n         .close().extrude(30, both=True))\n\n# ---------------- cradle, built flat then tilted + positioned\n# local frame: origin at (0, 8, 76); local +y = phone support normal\nplate = box(-44, 44, 0, 4, -95, 0)                    # back plate 88 x 95\nfloor = (cq.Workplane(\"YZ\")\n         .polyline([(0, -95), (18, -95), (18, -106.13), (0, -102.96)])\n         .close().extrude(44, both=True))             # flat print footprint\nlip   = box(-44, 44, 13, 17, -99, -81)                # front retaining lip\nsideL = box(-44, -40, 0, 16, -99, -55)                # side wall  (inner 80)\nsideR = box(40, 44, 0, 16, -99, -55)\n\ncradle = (plate.union(floor).union(lip).union(sideL).union(sideR)\n          .rotate((0, 0, 0), (1, 0, 0), TILT)\n          .translate((0.0, 8.0, 76.0)))\n\n# ---------------- fuse everything\nresult = (front_wall.union(back_wall).union(bridge).union(spine)\n          .union(wedge).union(cradle)).clean()\n\nprint(\"solids:\", result.solids().size())",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 88.0,
+            "y": 62.65582065001106,
+            "z": 102.09039896080466,
+            "min": [
+              -44.0,
+              -18.5,
+              -25.39580625013693
+            ],
+            "max": [
+              44.0,
+              44.15582065001106,
+              76.69459271066773
+            ]
+          },
+          "volume_mm3": 96771.51673537333,
+          "area_mm2": 31762.609320794698,
+          "face_count": 36,
+          "surface_types": {
+            "plane": 36
+          },
+          "cylinder_count": 0,
+          "cylinders": [],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1719,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -2.836,
+              "outer_area_mm2": 648.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 12.828,
+              "outer_area_mm2": 3144.256,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 28.492,
+              "outer_area_mm2": 1076.721,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 3.0816,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 7,
+            "interior_peak_mm2": 1409.098,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 457.267
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "plane": 36
+          },
+          "cross_section_mm2": [
+            [
+              -20.291,
+              1610.588
+            ],
+            [
+              -10.082,
+              791.911
+            ],
+            [
+              0.127,
+              457.267
+            ],
+            [
+              10.336,
+              457.267
+            ],
+            [
+              20.545,
+              457.267
+            ],
+            [
+              30.754,
+              1318.294
+            ],
+            [
+              40.963,
+              1210.251
+            ],
+            [
+              51.172,
+              1409.098
+            ],
+            [
+              61.381,
+              1660.534
+            ],
+            [
+              71.59,
+              886.121
+            ]
+          ],
+          "notes": [
+            "end slice areas 1610.6 and 886.1 mm2 at z=-20.291 and z=71.59 give a ratio of 1.82"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0501/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.5,
+            2.5
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "",
+        "reply_reasoning": "Let me write the code now.\n\nI'll construct:\n1. Clip: front wall, back wall, bridge.\n2. Spine.\n3. Wedge (front block).\n4. Cradle in a tilted frame: back plate, floor, front lip, side walls.\n\nI'll build the cradle in local coordinates as a solid, then rotate and translate.\n\nLocal cradle build (before transform): local origin at P. Local coordinates: x, y (forward normal), z (up-back along the plate).\n- Back plate: Box(88, 4, 100) centered at (0, 2, -50).\n- Floor: Box(88, 24, 8) centered at (0, 10, -104) \u2192 y \u2208 [-2, 22], z \u2208 [-108, -100]. Let me set y \u2208 [0, 24] \u2192 center y=12, so Box(88,24,8) at (0,12,-104).\n- Lip: Box(88, 4, 16) at (0, 20, -92) \u2192 y \u2208 [18,22], z \u2208 [-100,-84].\n- Side walls: Box(4, 20, 40) at (\u00b142, 10, -80) \u2192 x \u2208 [40,44] & [-44,-40], y \u2208 [0,20], z \u2208 [-100,-60].\n\nHmm, the side walls at y \u2208 [0,20] would overlap the lip (y \u2208 [18,22]) \u2014 they intersect slightly, which is fine for a union.\n\nWait, but the side walls' front at y=20 and the lip at y \u2208 [18,22] \u2014 the side walls would merge with the lip. That's fine, it makes a solid corner.\n\nHmm, but should the side walls extend to y=20? The lip's top is at z=-84, and the side walls span z \u2208 [-100,-60], so above the lip they extend to y=20. Fine.\n\nNow the transform: rotate about X by \u03b8 (so that local +z maps to (0,-sin\u03b8,cos\u03b8)) then translate by P=(0,8,76).\n\nRotation about the X axis by angle a maps (x,y,z) \u2192 (x, y\u00b7cos a - z\u00b7sin a, y\u00b7sin a + z\u00b7cos a).\nI want local (0,0,1) \u2192 (0, -sin\u03b8, cos\u03b8). So with a = \u03b8: y' = 0\u00b7cos\u03b8 - 1\u00b7sin\u03b8 = -sin\u03b8 \u2713, z' = 0 + cos\u03b8 \u2713. So a rotation of +\u03b8 about X. \u2713\n\nAnd local (0,1,0) \u2192 (0, cos\u03b8, sin\u03b8) \u2713.\n\nSo: cradle_solid = cradle_local.rotate((0,0,0),(1,0,0), \u03b8).translate((0,8,76)).\n\nIn CadQuery: `cq.Workplane(\"XY\").box(...)` creates boxes centered at the origin; then `.rotate(...)`. But I need to build multiple boxes as one solid: I can union them in the local frame using `.union()` or by combining solids with `+`.\n\nEasier: build each piece as a separate solid with cq.Solid.makeBox or Workplane boxes, then union them all with `+` (fuse). Let me use a helper:\n\ndef box(x0,x1,y0,y1,z0,z1): return cq.Workplane(\"XY\").box(x1-x0, y1-y0, z1-z0).translate(((x0+x1)/2, (y0+y1)/2, (z0+z1)/2))\n\nActually cq.Workplane(\"XY\").box(w,h,d) makes a box centered at the origin. Then translate. This returns a Workplane; to fuse multiple, I can do `s = box1.union(box2)...` or work with solids.\n\nI'll write:\nparts = [ ... ] then use functools.reduce with `+`? In CadQuery, Workplane + Workplane fuses them. Or I can collect the solids: `cq.Workplane().add(...)`.\n\nSimplest: \nresult = (box(...).union(box(...)).union(...)) \u2014 chaining unions works but can be slow. With ~10 boxes it's fine.\n\nAlternatively use `cq.Compound`? No, need a solid.\n\nLet me write it with a helper that returns a Workplane and then fuse.\n\nFor the wedge, I'll make a polyline profile in the YZ plane and extrude along X:\n```\nwedge_profile = cq.Workplane(\"YZ\").polyline([(0,30),(0,76),(8,76),(16.1,30)]).close()\nwedge = wedge_profile.extrude(60/2, both=True)  # extrude along the plane's normal (X)\n```\nIn CadQuery, a workplane \"YZ\" has its normal along +X. Points in the workplane's local coords map to (y,z)... For \"YZ\", the local x-axis is the global Y and the local y-axis is the global Z. So polyline points (a,b) \u2192 global (y=a, z=b). Extruding by some amount goes along the global +X. To center it: extrude 30 both=True gives x \u2208 [-30,30]. \n\nHmm, does `extrude(distance, both=True)` exist in CadQuery 2.8? Yes, `extrude(until, both=False)`. With both=True it extrudes in both directions by `distance`. So extrude(30, both=True) \u2192 x \u2208 [-30, 30]. Total width 60. \u2713\n\nAlternatively, build the wedge as a box and cut it with the tilted plane. Simpler: use the polyline.\n\nActually even simpler: build the wedge as a big box (x \u2208 [-30,30], y \u2208 [0, 20], z \u2208 [30,76]) and then cut everything in front of the plane \u03a0. The plane \u03a0: the set of points where (world - P)\u00b7n > 0 with n = (0, cos\u03b8, -sin\u03b8)... hmm, let me check: the plane's normal pointing forward-down: the local +y direction is (0,cos\u03b8,sin\u03b8) which points forward-UP. Hmm. The plane \u03a0 contains P and the directions (1,0,0) and (0,-sin\u03b8,cos\u03b8). Its normal = (1,0,0) \u00d7 (0,-sin\u03b8,cos\u03b8) = (0*cos\u03b8 - 0*(-sin\u03b8), 0*0 - 1*cos\u03b8, 1*(-sin\u03b8) - 0) = (0, -cos\u03b8, -sin\u03b8). So the normal is (0,-cos\u03b8,-sin\u03b8) \u2014 backward and down. The front side is the direction (0, cos\u03b8, sin\u03b8) (forward and up).\n\nSo the wedge = box minus the half-space where (p - P)\u00b7(0,cos\u03b8,sin\u03b8) > 0.\n\nI can do this with a cut using a large rotated box. Let me just do it with the polyline extrude \u2014 cleaner. I'll compute the wedge profile points:\n- (y=0, z=30), (y=0, z=76), (y=8, z=76), (y=16.1, z=30).\n16.1 = 8 + 46*tan(10\u00b0) = 8 + 46*0.17633 = 8 + 8.11 = 16.11.\n\nLet me now also double check the front wall/spine/wedge connections and the overall shape.\n\nClip pieces:\n- Front wall: x \u2208 [-18,18], y \u2208 [-6,-3.5], z \u2208 [50,60]\n- Back wall: x \u2208 [-18,18], y \u2208 [-16.5,-14], z \u2208 [50,60]\n- Bridge: x \u2208 [-18,18], y \u2208 [-16.5,-3.5], z \u2208 [60,64]\n- Spine: x \u2208 [-18,18], y \u2208 [-3.5, 0], z \u2208 [40,70]\n\nWait, the spine at y \u2208 [-3.5, 0] \u2014 but the wedge's back face is at y=0. So the spine touches the wedge at y=0. \u2713 And the spine touches the front wall at y=-3.5. \u2713\n\nHmm, but is the spine too tall (z from 40 to 70, 30mm)? It's inside the vent's opening, in front of the vanes. It should be fine, but if the vent opening's top/bottom edges are at z=40 or z=70, it'd interfere. Whatever, it's a reasonable assumption. Actually, let me reduce it: z \u2208 [44, 68]. Hmm, it needs to connect the front wall (z \u2208 [50,60]) to the wedge (z \u2208 [30,76]) \u2014 any overlap works. Let me use z \u2208 [44, 66], 22mm tall. That's more compact and less likely to interfere with the vent's frame.\n\nHmm, but wait: the spine's back is at y=0 and its front... the wedge's back is also at y=0. So actually the spine doesn't need to be tall at all \u2014 it just needs to bridge from the front wall (y=-3.5) to the wedge (y=0). Right, it's a 3.5mm-thick connector. Its z-extent just needs to overlap both. z \u2208 [48, 62] would be enough. Let me use z \u2208 [46, 64] to be safe. OK.\n\nNow, one more thought on the mount's stability: the mount's weight is carried by the bridge resting on the vane's top. The front wall presses forward on the vane's front face. But there's another consideration: the mount could slide sideways (along x) \u2014 no problem, friction.\n\nAlso, the mount's insertion: drop it down over the vane. The bridge's bottom is at z=60; the vane's top must be at z=60 when installed. The back wall (y \u2208 [-16.5,-14], z \u2208 [50,60]) must descend behind the vane. The vane is at y \u2208 [-14,-6] \u2014 so the back wall at y \u2208 [-16.5,-14] is just behind it. When lowering the mount, the back wall descends behind the vane and the front wall descends in front. Both are 10mm tall (z from 50 to 60) \u2014 they must descend past the vane. The vane's top is at z=60... \n\nHold on: if the vane's top is at z=60 and the mount's bridge's bottom is at z=60, then when the mount is lowered, the front wall (z \u2208 [50,60]) starts above the vane's top and descends to its final position where its bottom is at z=50 (below the vane's top by 10mm). But the vane occupies z \u2208 [54,60] \u2014 so the front wall descends past the vane's front face \u2014 no collision since it's in front (y \u2208 [-6,-3.5] vs the vane at y \u2208 [-14,-6]). \u2713 They touch at y=-6. \n\nHmm, but there's a subtlety: the vane's front face is at y=-6 and the front wall's back face is at y=-6. Perfect contact. But for the drop-in to work, there must be clearance \u2014 the mount is lowered vertically, so the front wall slides down past the vane's front face with zero clearance. Fine (a sliding contact).\n\nBut wait \u2014 the vane's front face position varies. If the vane's front face is at y=-7 instead of -6, then the front wall's back face (y=-6) is 1mm in front of the vane, and the back wall's front face (y=-14) is 7mm behind the vane's back face (y=-13) \u2014 the mount would rock by \u00b11mm. Acceptable. If the vane is thicker (7mm) and its front face is at y=-6, the back face is at y=-13 \u2014 fits in the slot ([-14,-6] = 8mm). \u2713\n\nSo the slot accepts vanes from ~5mm to 7.5mm thick with a front face between 6 and 8mm deep. Good enough. Actually, hmm, what if the vane's front face is at y=-10 (deep)? Then the mount is lowered and the back wall (y \u2208 [-16.5,-14]) would hit the vane (at y \u2208 [-17,-10])! The back wall at y \u2208 [-16.5,-14] overlaps the vane's y-range \u2192 collision during insertion. So the mount would just sit on top of the vane, unable to descend. In that case, the user could still use it by resting... no, it'd be broken.\n\nTo handle deeper vanes, I could make the slot wider (say 12mm) and rely on the bridge's contact + the front wall. But a wide slot means the mount rocks more. Hmm. Trade-off. \n\nCompromise: make the slot 10mm (y from -6 to -16): the front wall's back face at y=-6, the back wall's front face at y=-16, the back wall at y \u2208 [-18.5,-16]. Then the mount fits vanes with a front face 6-10mm deep (for a 6mm vane). And the rocking: with a 10mm slot and a 6mm vane, there's 4mm of play \u2192 the mount can tilt by ~4mm/10mm... The bridge rests on the vane's top, so the rocking is constrained by the front/back wall contacts. With 4mm of play, the mount could tilt back by 4mm at the bridge \u2014 i.e., the bridge would lift off the vane's top on one side... no: the bridge's bottom face is a plane resting on the vane's top edge. If there's 4mm of y-play, the mount can shift backward by 4mm (until the back wall contacts the vane's back) \u2014 a translation, not a rotation. Then the bridge still rests on the vane's top. The shift just moves the mount back by 4mm. Then the tipping moment increases slightly (the CoM moves further from the vane). Acceptable.\n\nHmm, but actually with the play, the mount's position is determined by the front wall's contact with the vane's front face (pushed by the tipping moment, since the moment pushes the front wall forward... wait no. The tipping moment (front-down) makes the front wall's lower part press FORWARD on the vane's front face. Hmm, that pushes the mount BACKWARD (the reaction), so the mount shifts back until the back wall contacts the vane's back face. Then it's locked between the two walls. Good \u2014 the play resolves itself into a solid contact.\n\nSo a 10mm slot works fine. Let's use: front wall's back face at y=-6, back wall's front face at y=-16, back wall y \u2208 [-18.5,-16], bridge y \u2208 [-18.5,-3.5].\n\nHmm, but the deeper the back wall, the more it risks hitting the vent's internal structure. It's fine.\n\nLet me finalize: slot = y \u2208 [-16, -6], 10mm wide. Fits vanes 5-9mm thick with a front face 6-11mm deep.\n\nNow the front wall: y \u2208 [-6, -3.5] (2.5 thick). The spine: y \u2208 [-3.5, 0]. The wedge: y \u2208 [0, ...].\n\nTotal depth from the back wall's back (y=-18.5) to the cradle's bottom front (y\u224827) = 45.5mm. Height: from z=-30.4 to z=76.7 \u2192 107mm. Width 88mm.\n\nNow let's write the code.\n\n```python\nimport cadquery as cq\nimport math\n\nTH = 10.0  # tilt degrees\nt = math.radians(TH)\n\ndef box(x0, x1, y0, y1, z0, z1):\n    return (cq.Workplane(\"XY\")\n            .box(x1-x0, y1-y0, z1-z0)\n            .translate(((x0+x1)/2.0, (y0+y1)/2.0, (z0+z1)/2.0)))\n\n# --- clip (world frame: y=0 vent face, z=60 vane top)\nfront_wall = box(-18, 18, -6.0, -3.5, 50, 60)\nback_wall  = box(-18, 18, -18.5, -16.0, 50, 60)\nbridge     = box(-18, 18, -18.5, -3.5, 60, 64.5)\nspine      = box(-18, 18, -3.5, 0.0, 46, 64)\n\n# --- wedge body\nP = (0.0, 8.0, 76.0)\ny_at_30 = 8.0 + (76.0-30.0)*math.tan(t)\nwedge = (cq.Workplane(\"YZ\")\n         .polyline([(0,30),(0,76),(8,76),(y_at_30,30)]).close()\n         .extrude(30, both=True))\n```\nHmm: for the \"YZ\" workplane, the polyline's points are (u,v) where u \u2192 global Y and v \u2192 global Z. And the extrusion is along the global +X (the plane's normal). `extrude(30, both=True)` gives x \u2208 [-30, 30]. \u2713\n\nThen the cradle:\n\n```python\nplate  = box(-44, 44, 0, 4, -100, 0)\nfloor_ = box(-44, 44, 0, 24, -108, -100)\nlip    = box(-44, 44, 18, 22, -100, -84)\nsideL  = box(-44, -40, 0, 20, -100, -60)\nsideR  = box(40, 44, 0, 20, -100, -60)\n\ncradle_local = plate.union(floor_).union(lip).union(sideL).union(sideR)\ncradle = cradle_local.rotate((0,0,0),(1,0,0), TH).translate(P)\n```\n\nWait \u2014 the rotation: `Workplane.rotate(axisStart, axisEnd, angle)` rotates about the axis by the angle (in degrees). Rotating about the X axis from (0,0,0) to (1,0,0) by +10\u00b0: maps (0,1,0) \u2192 (0, cos10, sin10) and (0,0,1) \u2192 (0,-sin10, cos10). \u2713 That's what I want.\n\nThen translate by P = (0,8,76). \u2713\n\nThen:\n```python\nresult = front_wall.union(back_wall).union(bridge).union(spine).union(wedge).union(cradle)\n```\n\nThen clean up: `result = result.clean()` maybe.\n\nAlso, add fillets? Optional. Skip for reliability, maybe add small chamfers on the clip's mouth. Let's skip and see the render.\n\nOne thing to verify: does the cradle's back plate (local y \u2208 [0,4]) merge with the wedge? The wedge's front face is the plane \u03a0 (local y=0), spanning world z \u2208 [30,76]. The plate's back face is at local y=0 too. They share the plane. The plate spans local z \u2208 [-100, 0] \u2192 world z from -22.5 to 76. So they overlap in world z \u2208 [30,76] and x \u2208 [-30,30]. The plate's back face coincides with the wedge's front face \u2192 the union merges them. \u2713\n\nAlso check: the wedge's back face is at y=0 (world), and the spine spans y \u2208 [-3.5, 0] \u2014 they touch at y=0. \u2713 And the front wall touches the spine at y=-3.5. \u2713\n\nThe result should be a single connected solid.\n\nPotential issue: coincident faces in unions can create issues but CadQuery/OCCT usually handles them.\n\nLet me also think about print orientation: the part is 107 tall, 88 wide, 45 deep. Printing it lying on its back (the vent face down) would mean printing the clip's walls sticking up... Actually the natural orientation: lay the part on its back (the y=0 plane, i.e., the wedge's back face and the back wall's back edge). Hmm, the back wall's back is at y=-18.5 and the wedge's back at y=0 \u2014 so the part isn't flat on the back. \n\nPrint orientation options:\n(a) Upright (as designed, z up): the cradle's back plate is a 10\u00b0 overhang, fine. The bridge is a 18.5mm-long horizontal bridge with its bottom at z=60 \u2192 that's a horizontal overhang (a bridge) \u2014 actually it's supported at both ends? No: the bridge spans y from -18.5 to -3.5 and connects the front wall and the back wall. Its underside (z=60) is a bridge between the two walls \u2014 a 15mm bridge, printable. The clip's walls are vertical. The floor of the cradle (z \u2208 [-108,-100], y \u2208 [0,24]) is a horizontal slab \u2014 its underside is unsupported \u2192 a 24mm horizontal overhang. That's bad-ish; it needs support. Hmm.\n(b) Lay it on its back (rotate 90\u00b0 about X so the y-axis becomes vertical): the part lies with the vent-face plane down. Then the \"floor\" becomes vertical, the back plate becomes horizontal, and the clip's walls stick up. The wedge's back face (y=0) is a big flat area on the bed. But the back wall's back (y=-18.5) is the lowest point... The part's y-extent is [-18.5, 27]. Laying it on the y=0 plane means the back wall (y \u2208 [-18.5,-16]) would be below the bed. Doesn't work directly.\n(c) Print on the side (rotate about Y by 90\u00b0): the part lies on its side, 88mm wide \u2192 the height becomes 88mm. The cradle's back plate becomes vertical, the floor becomes vertical, and the clip's walls are horizontal plates \u2192 they'd be vertical walls. Hmm.\n\nLet's think about what's simplest to print: the part is essentially a plate-like structure. Option (b) modified: rotate so the part lies on its back, with the clip's walls pointing up. The clip's walls would then be vertical plates sticking up (they're in the y-z plane; rotating about x by -90\u00b0 maps z\u2192y... ). \n\nHonestly, for a first build, let me not worry too much \u2014 I'll print it in the as-designed orientation (upright) with supports under the cradle floor. Actually, the cradle's floor at z \u2208 [-108,-100] with y \u2208 [0,24]: its underside is a horizontal plane at z=-108 spanning 24mm in y \u2014 it's supported only at the back (y=0..4 region where the plate is). So a 20mm overhang. With a 45\u00b0 chamfer or by making the floor's underside sloped, it'd print fine. Let me add a chamfer/slope to the floor's underside: instead of a flat bottom at z=-108, make the floor's underside slope from (y=4, z=-108) up to (y=24, z=-96)? That would thin the floor's front to nothing. \n\nAlternative: make the floor's underside a 45\u00b0 gusset from the plate: the floor's bottom face slopes from z=-108 at y=0 up to z=-100+... \n\nSimplest: give the floor's underside a large chamfer from (y=24, z=-108) to (y=8, z=-100): i.e., the floor's cross-section is a triangle-ish wedge. Then the phone's floor top is at z=-100 and the bottom tapers. Let me build the floor as a polyline profile in the YZ plane extruded in X:\npoints: (0,-100), (24,-100), (24,-108), (0,-108) \u2014 that's the box. Instead: (0,-100),(24,-100),(24,-108),(6,-108),(0,-104) \u2014 a chamfer at the back-bottom? Hmm, the overhang issue is the FRONT-bottom edge (y=24) being unsupported. In the print orientation (z up), the floor's underside at z=-108 is a horizontal plane; its perimeter... the part's lowest point overall is z=-108 at the floor's bottom. So the floor's underside is the bed contact! No overhang at all \u2014 it's the bottom of the part, resting on the bed. \n\nWait, is it the lowest? The cradle's plate goes down to local z=-100 \u2192 world Z = 76 + (-100)(0.9848) = 76 - 98.5 = -22.5. And the floor's bottom at local z=-108, y=0: world Z = 76 + 0*sin10 + (-108)*cos10 = 76 - 106.4 = -30.4. And at y=24: world Z = 76 + 24*sin10 - 108*cos10 = 76 + 4.2 - 106.4 = -26.2. So the floor's bottom face is tilted (from z=-30.4 at the back to -26.2 at the front) \u2014 it's a 10\u00b0 slope, not horizontal. So the part rests on the floor's back-bottom edge (a line contact). Hmm, that's a bit unstable but fine for printing (the part is mostly vertical).\n\nSo printing upright: the part stands on the floor's bottom edge, and the rest of the part goes up. The unsupported overhangs: the floor's underside slopes up at 10\u00b0 from the bed \u2014 that's a shallow overhang, printable (the underside slopes upward from the contact edge, so it's like a 10\u00b0 overhang \u2014 fine, since the layers build on top of each other; a 10\u00b0 overhang is well within limits... actually an overhang is measured from vertical; a surface sloping up at 10\u00b0 from the bed is an 80\u00b0 overhang from vertical, which is fine).\n\nHmm wait, I need to think about this in terms of print orientation. If the part is printed as designed (z up), the layers are horizontal. The floor's bottom face is tilted 10\u00b0 \u2014 nearly horizontal, so its underside needs support... no! The underside faces DOWN. The part's lowest point is the floor's back-bottom edge. As we go up in z, the part's cross-section... the floor's underside at the front (y=24) is HIGHER than at the back. So each successive layer of the floor's underside extends further back \u2014 no, let me think again: the floor's underside is a plane tilted so that the front edge (y=24) is at z=-26.2 and the back edge (y=0) is at z=-30.4. So as we print from the bottom (z=-30.4) upward, the first layer contains only the region near the back (y=0). As z increases, the floor's footprint extends toward the front (+y). So the floor's underside is a 10\u00b0-from-horizontal overhang \u2014 that's an 80\u00b0-from-vertical overhang, which is BAD (needs support). Hmm, no: an overhang's severity is measured by the angle from the vertical. A surface that is 10\u00b0 from horizontal (nearly flat, facing down) is a very severe overhang.\n\nWait, I have it backwards. Let me redo: the floor's bottom surface is a plane whose normal points mostly DOWN. Printing this surface requires each layer to overhang the previous by a lot. Since the surface is nearly horizontal, printing it without support is bad.\n\nHmm, but actually: which direction does the floor extend as z increases? The floor's material is between z=-100 and -108 (local). In world, the floor's top surface goes from z=-22.5 (back) to -18.3 (front) and its bottom from -30.4 to -26.2. The material between them is a 8mm-thick slab tilted 10\u00b0. Printing from the bottom up: at world z=-30.4, the cross-section is a line at y=0. As z increases, the floor's underside is exposed... \n\nThink of it as a tilted slab. Printing a tilted slab at 10\u00b0 from horizontal: the bottom face is at 10\u00b0 from horizontal \u2014 each new layer's footprint extends beyond the previous layer's by 8mm*tan... The overhang angle relative to the vertical is 80\u00b0, which means it's essentially a flat surface needing support. Yes, it needs support.\n\nBUT: the tilt is only 10\u00b0, so the \"staircase\" overhang per layer is tiny: for a 0.2mm layer height, the horizontal step is 0.2/tan(80\u00b0) = 0.2*0.176 = 0.035mm. That's a 3.5% overhang per layer \u2014 trivially printable! The rule of thumb: overhangs up to ~45\u00b0 from vertical are fine without support, meaning the surface makes an angle \u226545\u00b0 with the horizontal... \n\nUgh, let me be careful with conventions. \"45\u00b0 overhang\" means the surface is 45\u00b0 from vertical = 45\u00b0 from horizontal (the same). For a surface tilted 10\u00b0 from horizontal (i.e., nearly flat), the overhang is severe \u2014 bridging-like. But the key metric for FDM: the horizontal step per layer relative to the extrusion width. A 10\u00b0 slope gives a step of 0.035mm per 0.2mm layer \u2014 the extrusion is 0.45mm wide, so each new layer is supported 92% by the previous layer. That's totally fine! \n\nThe real problem with flat overhangs is when the step is large (like a 90\u00b0 overhang where the step = the full extrusion width and there's nothing below). Here the step is tiny. So a 10\u00b0-from-horizontal underside prints fine. Good \u2014 no support needed.\n\nOK so printing upright is fine. The bridge (y from -18.5 to -3.5 at z \u2208 [60,64.5]) \u2014 its underside is a horizontal bridge 15mm long, supported at both ends by the front and back walls. That's a bridge \u2014 printable, maybe slightly saggy. Fine. Actually, is it supported at both ends? The front wall is at y \u2208 [-6,-3.5] and the back wall at y \u2208 [-18.5,-16]. The bridge spans y \u2208 [-18.5,-3.5] at z \u2208 [60,64.5], sitting on top of both walls. So yes, its underside is a bridge between the two walls (spanning 10mm of open slot). Printable.\n\nAlright. But wait, in the as-designed orientation, is the part stable on the bed? It rests on the floor's bottom edge. The center of mass is... the part is mostly above the floor. The contact area: the floor's bottom face is tilted 10\u00b0, so only the back edge touches. That's a knife-edge \u2192 unstable in printing. Hmm. But it's fine \u2014 the printer's bed adhesion + the part's own weight (the CoM is roughly above the contact). Let me compute the CoM roughly: most of the mass is the plate + floor + lip, near the bottom. The CoM's y-coordinate would be around y=15 and z around -10. The contact edge is at (y=0, z=-30.4). The CoM is at y=+15 (in front of the contact) \u2192 the part would tip forward! Hmm, that's a problem.\n\nActually, the part's footprint in the print: what touches the bed? Only the line at y=0 (the floor's back-bottom edge). Plus... the cradle's back plate's bottom is at local z=-100 (world z=-22.5), which is above the floor's bottom. And the plate's back face (local y=0) \u2014 its lowest point is at world z=-22.5. So nothing else touches the bed.\n\nSo the part would balance on a knife edge \u2014 bad. Solution: make the floor's bottom face horizontal in world coordinates (i.e., perpendicular to the print direction) so it has a flat footprint. But then the floor's bottom isn't perpendicular to the plate. \n\nAlternative: add a small flat foot. Or: change the print orientation. \n\nLet me reconsider: print the part lying on its back. Rotate the part about the X axis by -90\u00b0 so that the y-axis becomes the print's -z... Let's see: the part's y-range is [-18.5, 27] (45mm) and its z-range is [-30.4, 76.7] (107mm). If I lay it on its back, the print height becomes 45mm and the footprint is 88 \u00d7 107. The part's back (the wedge's back face at y=0, the cradle's plate's back, etc.) would be on the bed... but the clip's back wall (y \u2208 [-18.5,-16]) sticks out behind the wedge's back plane, so the bed contact would be the clip's back wall's back face (a 36mm \u00d7 10mm area at y=-18.5) plus the wedge's back face (y=0, a 60\u00d746 area). Two different heights \u2192 unstable.\n\nAlternatively, rotate so the part lies on its front (the cradle's opening facing up): the part's front is the cradle's front lip (y=22 local... ). Hmm.\n\nHonestly, the simplest fix: give the floor a horizontal bottom in the world frame \u2014 i.e., cut the floor's bottom flat in the world frame at z = -30.4 (the lowest point). That gives a flat footprint of ~24mm \u00d7 88mm? Let's see: cutting the floor's bottom at world z=-30.4 leaves a flat face where the floor's material extends below that... The floor's bottom (local z=-108) in world: the back edge (y_local=0) is at z=-30.4, and at y_local=24 it's at -26.2. So cutting at z=-30.4 removes nothing (it's the lowest point). To create a flat foot, I'd need to ADD material below.\n\nAlternative: tilt the floor's bottom in the local frame so that it's horizontal in the world frame. In the local frame, \"horizontal in world\" means the plane z_local = const + y_local\u00b7tan(10\u00b0)... The world-horizontal plane at z_world = -30.4: a point (x, y_l, z_l) is on it if 76 + y_l\u00b7sin10 + z_l\u00b7cos10 = -30.4 \u2192 z_l = (-30.4 - 76 - y_l\u00b70.1736)/0.9848 = -108 - 0.176\u00b7y_l. So the floor's bottom face should be a plane tilted in the local frame: z_l = -108 - 0.176\u00b7y_l. That's a wedge shape: at y_l=0, z_l=-108; at y_l=24, z_l=-112.2. So the floor gets thicker toward the front (from 8mm at the back to 12.2mm at the front). That's fine! And it gives a flat, horizontal bottom face in the world frame \u2192 a stable print footprint of 24\u00d788mm. \n\nI can implement this by building the floor as a polyline profile in the local YZ plane and extruding. Let me define the floor's profile (local y,z):\n(0, -100) [back-top] \u2192 (24, -100) [front-top] \u2192 (24, -112.2) [front-bottom] \u2192 (0, -108) [back-bottom] \u2192 close.\nAnd extrude 88 in x, centered: x \u2208 [-44,44].\n\nHmm, but the floor's front-bottom at local z=-112.2 \u2192 world z = 76 + 24*0.1736 - 112.2*0.9848 = 76 + 4.17 - 110.5 = -30.3. And the back-bottom at local z=-108 \u2192 world z = 76 - 106.4 = -30.4. Yes, both \u2248 -30.35. \n\nAlso, the front lip: local z \u2208 [-100,-84] at y \u2208 [18,22]. Its bottom is at local z=-100, which in world is 76 + 18*0.1736 - 100*0.9848 = 76+3.1-98.5 = -19.4 at the back and -18.7 at the front. Above the floor's bottom. Fine.\n\nAnd the side walls: local z \u2208 [-100,-60], y \u2208 [0,20]. Their bottom at z_local=-100 \u2192 world z \u2248 -22.5 (back) to -19. Above the bed. \u2713\n\nGreat, so with the new floor profile, the part's lowest points are the floor's bottom face at world z \u2248 -30.35, which is a flat rectangle 24 \u00d7 88. \n\nNow, with the print orientation as designed (z up), is everything else OK?\n- The cradle's plate: tilted 10\u00b0 from vertical \u2192 fine.\n- The side walls: vertical-ish plates, 40mm tall \u2014 fine.\n- The floor: as discussed, the underside is now horizontal \u2192 perfect.\n- The lip: a vertical wall 16mm tall \u2192 fine.\n- The wedge: vertical-ish.\n- The spine: a vertical plate.\n- The clip's front/back walls: vertical plates.\n- The bridge: a 15mm horizontal bridge \u2192 OK.\n- The clip's walls extend up to z=64.5, above the bridge. Fine.\n\nTotal print height ~107mm + the phone. Fine.\n\nGreat, this design is printable in the as-designed orientation. \n\nNow let me also double check that the part is a single connected solid:\n- floor \u2194 plate: the floor's top face (local z=-100, y \u2208 [0,24]) touches the plate's bottom face (local z=-100, y \u2208 [0,4]). They share a face region \u2192 merged. \u2713\n- lip \u2194 floor: the lip's bottom at z=-100, y \u2208 [18,22] sits on the floor's top (y \u2208 [0,24] at z=-100). \u2713 Shared face.\n- side walls \u2194 plate: the side walls (x \u2208 [40,44]) and the plate (x \u2208 [-44,44]) overlap in x \u2208 [40,44]... The side wall spans y \u2208 [0,20], z \u2208 [-100,-60]; the plate spans y \u2208 [0,4], z \u2208 [-100,0]. They overlap in y \u2208 [0,4], z \u2208 [-100,-60], x \u2208 [40,44]. So they overlap volumetrically \u2192 merged. \u2713\n- side walls \u2194 floor: overlap in y \u2208 [0,20] \u2229 [0,24] = [0,20], z \u2208 [-100,-60] \u2229 [-100,-112] = {-100} \u2192 they touch at the plane z=-100. \u2713 Shared face \u2192 merged (with a tiny sliver maybe). Let me make the side walls extend down to local z=-105 to ensure a solid overlap with the floor. Actually, the floor's top is at z=-100 and the side walls' bottom at z=-100 \u2192 they share a face. That's fine for a union. But to be safe, extend the side walls down to z=-104 (inside the floor) \u2192 volumetric overlap. \u2713 Similarly the lip's bottom: extend to z=-104.\n- The clip \u2194 wedge: the spine (y \u2208 [-3.5,0]) touches the wedge's back face (y=0) \u2192 a shared face. To be safe, extend the spine to y=+2 (into the wedge) \u2192 volumetric overlap. \u2713\n- The front wall \u2194 spine: overlap in y \u2208 [-3.5,-3.5]... the front wall is y \u2208 [-6,-3.5] and the spine y \u2208 [-3.5,2] \u2192 they share the plane y=-3.5. Extend the front wall to y=-3.0 (i.e., y \u2208 [-6,-3.0]) so it overlaps the spine volumetrically. \u2713\n- The bridge \u2194 the walls: the bridge is at z \u2208 [60,64.5], the walls at z \u2208 [50,60] \u2192 shared plane at z=60. Extend the walls to z=61 \u2192 overlap. \u2713 (The walls' tops at z=61 are inside the bridge.)\n- The cradle \u2194 wedge: the plate's back face (local y=0) coincides with the wedge's front face \u2192 a shared plane. The plate's back face is the plane \u03a0 and the wedge's front face is the same plane, overlapping in x \u2208 [-30,30], z \u2208 [30,76]. A shared face \u2192 union works. To be safer, extend the plate backward to local y=-1 (so it penetrates the wedge). But that would make the plate 5mm thick where it's not against the wedge. Hmm, minor. Actually, extending the plate's back by 1mm means the plate's back face is 1mm behind \u03a0 \u2014 that's fine (it just adds a 1mm-thick lip on the plate's back, which is only visible where the wedge isn't). Let me instead make the wedge penetrate the plate: extend the wedge's front face 1mm past \u03a0. That's easy: use y_at_30 = 8+... and the front point (9,76) instead of (8,76). Then the wedge's front face is 1mm in front of \u03a0, penetrating the plate (which spans local y \u2208 [0,4] = world ... at the top, the plate's front face is 4mm in front of \u03a0). So the wedge's front face at 1mm past \u03a0 is inside the plate's material. \u2713 Good, a volumetric overlap.\n\nHmm, but then the wedge's front face would be visible... no, it's inside the plate. Fine.\n\nLet me also reconsider whether to make the wedge wider or the plate narrower. The plate is 88 wide, the wedge 60 wide. The wedge's front face is hidden by the plate except at the edges. OK.\n\nNow, let me write the final code. I'll also add a few fillets? Let's skip fillets for the first build to avoid failures. Maybe add small ones later if the render looks harsh.\n\nOne more consideration: the phone's support surface is the plate's front face (local y=4). The side walls span local y \u2208 [0,20], so they protrude 16mm in front of the phone's support surface. The phone sits between them (inner width 80mm). \u2713\n\nLet me write the code now.\n\n```python\nimport cadquery as cq\nimport math\n\nTILT = 10.0\nt = math.radians(TILT)\n\ndef box(x0, x1, y0, y1, z0, z1):\n    return (cq.Workplane(\"XY\")\n            .box(abs(x1-x0), abs(y1-y0), abs(z1-z0))\n            .translate(((x0+x1)/2.0, (y0+y1)/2.0, (z0+z1)/2.0)))\n\n# ---------- vent clip (world frame, y=0 is the vent face, vane top at z=60)\nfront_wall = box(-18, 18, -6.0, -3.0, 50.0, 61.0)\nback_wall  = box(-18, 18, -18.5, -16.0, 50.0, 61.0)\nbridge     = box(-18, 18, -18.5, -3.0, 60.0, 64.5)\nspine      = box(-18, 18, -3.5, 2.0, 46.0, 64.0)\n\n# ---------- wedge body\np_top = (8.0, 76.0)      # front face at the top\ny_bot = 8.0 + (76.0-30.0)*math.tan(t)\nwedge = (cq.Workplane(\"YZ\")\n         .polyline([(0,30),(0,76),(p_top[0]+1.0,76),(y_bot+1.0,30)]).close()\n         .extrude(30, both=True))\n```\nHmm, careful: the front face of the wedge should be the tilted plane; offsetting both points by +1 in y shifts the face forward by 1mm (approximately, since the plane is nearly vertical: the plane's normal is (0,cos10,sin10), so shifting the points by +1 in y gives a plane offset by 1*cos10 = 0.985mm along the normal. Fine.)\n\nActually, the polyline points: (0,30) \u2192 (0,76) \u2192 (9,76) \u2192 (y_bot+1, 30). y_bot+1 = 8+8.11+1 = 17.11. The front edge from (9,76) to (17.11,30) is parallel to the original plane. \u2713\n\n```python\n# ---------- cradle (built in local frame, then rotated + moved)\nplate = box(-44, 44, 0, 4, -100, 0)\nfloor_ = (cq.Workplane(\"YZ\")  # careful: local frame\n          .polyline([(0,-100),(24,-100),(24,-112.2),(0,-108)]).close()\n          .extrude(44, both=True))\nlip   = box(-44, 44, 18, 22, -104, -84)\nsideL = box(-44, -40, 0, 20, -104, -60)\nsideR = box(40, 44, 0, 20, -104, -60)\n```\n\nWait \u2014 using cq.Workplane(\"YZ\") for the floor gives the polyline's coordinates as (y,z) with the extrusion along global X. In the local frame that's fine since I'm building the local frame from scratch (the local frame is just another coordinate system that I'll rotate). So the local \"YZ\" workplane = the local x-normal plane. \u2713 Extrude 44 both \u2192 x \u2208 [-44,44]. \u2713\n\nThe floor profile: (0,-100) \u2192 (24,-100) \u2192 (24,-112.2) \u2192 (0,-108) \u2192 close. Note this polygon: is it closed properly and non-self-intersecting? Yes, a quadrilateral.\n\nHmm, one thing: the floor's back edge at local y=0 \u2014 the plate is at local y \u2208 [0,4], so the floor at y \u2208 [0,24] extends from the plate's back plane. The floor's back face (y=0) is coplanar with the plate's back face. Fine.\n\nThen:\n```python\ncradle = plate.union(floor_).union(lip).union(sideL).union(sideR)\ncradle = cradle.rotate((0,0,0), (1,0,0), TILT).translate((0.0, 8.0, 76.0))\n```\nHmm, `Workplane.rotate(axisStart, axisEnd, angleDegrees)`. \u2713\n\nThen:\n```python\nresult = front_wall.union(back_wall).union(bridge).union(spine).union(wedge).union(cradle)\nresult = result.clean()\n```\n\nLet me double-check the rotation direction once more. `rotate((0,0,0),(1,0,0), 10)` rotates about the +X axis by +10\u00b0 using the right-hand rule: looking from +X toward the origin, the rotation is counterclockwise, i.e., +Y rotates toward +Z, and +Z rotates toward -Y. So a local point (0,0,-100) \u2192 y' = 0*cos10 - (-100)*sin10 = +17.36, z' = 0*sin10 + (-100)*cos10 = -98.48. \u2713 That's what I want (down and forward). \n\nAnd the local +y (the plate's normal) \u2192 (0, cos10, sin10) = forward and up. \u2713 The phone's support surface faces forward-up. \u2713\n\nThen translate by (0,8,76). \u2713\n\nThe local (0,4,-100) [the plate's bottom front edge] \u2192 world: y = 8 + 4*0.9848 - (-100)*0.1736 = 8 + 3.94 + 17.36 = 29.3, z = 76 + 4*0.1736 + (-100)*0.9848 = 76 + 0.69 - 98.48 = -21.8.\n\nAnd the floor's front-bottom (local (0,24,-112.2)) \u2192 y = 8 + 23.6 + 19.5 = 51.1?? Wait: y = 8 + 24*cos10 - (-112.2)*sin10 = 8 + 23.64 + 19.48 = 51.1. Hmm, that's a big y. And z = 76 + 24*sin10 + (-112.2)*cos10 = 76 + 4.17 - 110.5 = -30.3.\n\nHmm, y=51.1? That doesn't seem right. Let me recheck: the floor's front-bottom corner at local (24, -112.2). The world y = 8 + y_l*cos(t) - z_l*sin(t) = 8 + 24*0.9848 - (-112.2)*0.1736 = 8 + 23.64 + 19.48 = 51.12. Yes. Because the floor's bottom is 112mm below the pivot, and the tilt means it also shifts forward by 112*sin(10\u00b0) = 19.5mm. Plus the floor's 24mm forward extent (rotated: 23.6). Total 51mm in front of the vent face. \n\nSo the part is 51mm deep in front of the vent face, plus 18.5mm behind \u2192 ~70mm total depth. And 107mm tall. Hmm, that's a deep mount. The phone would be centered around y \u2248 30-40. The tipping moment = W \u00d7 (the distance from the vane, ~45mm) = 90 N\u00b7mm \u2192 the front wall's contact force = 9N. Hmm, that's a bit high but OK.\n\nCan I reduce the depth? Options: reduce the tilt to 8\u00b0, shorten the cradle to 90mm. Let's compute: with a 100mm plate at 10\u00b0, the bottom is 17.4mm forward + the floor's 24mm = 41mm + 8 = 49. \n\nHmm, the real issue is the floor's 24mm depth. Do I need 24mm? The phone's bottom needs to rest on it, and the lip must be in front of the phone. The phone is 10mm thick \u2192 the floor needs ~16mm. Let me reduce the floor to 18mm: floor y \u2208 [0,18], lip at y \u2208 [13,17]. Then the front-bottom is at y = 8+18*0.9848+19.48 = 45.2.\n\nAlso, reduce the plate's height to 95: the bottom at local z=-95 \u2192 the world y shift = 95*0.1736 = 16.5. Then the floor's front-bottom at y = 8 + 17.7 + 16.5*(112.2/95...) \u2014 let me just recompute with the numbers.\n\nLet me finalize:\n- plate: local z \u2208 [-95, 0], y \u2208 [0,4], x \u2208 [-44,44].\n- floor: local y \u2208 [0,18], top z=-95, bottom: horizontal in world \u2192 z_l = -103 - 0.176*y_l (at the world z of the lowest point). Let me compute: I want the floor's bottom at world z = Z0 for all y. With the plate's bottom at local z=-95, the floor's thickness is 8 \u2192 its back-bottom at local z=-103. World z = 76 + 0*sin10 + (-103)*cos10 = 76 - 101.4 = -25.4. So Z0 = -25.4.\n  For the bottom to be at world z = -25.4: 76 + y_l*0.1736 + z_l*0.9848 = -25.4 \u2192 z_l = (-101.4 - 0.1736*y_l)/0.9848 = -102.96 - 0.1763*y_l. At y_l=0: -102.96 (\u2248-103 \u2713). At y_l=18: -106.13.\n  So the floor's profile: (0,-95) \u2192 (18,-95) \u2192 (18,-106.13) \u2192 (0,-102.96).\n- lip: y \u2208 [13,17], z \u2208 [-95, -81] (14mm tall), x \u2208 [-44,44].\n- side walls: x \u2208 [\u00b140, \u00b144], y \u2208 [0,16], z \u2208 [-95, -55] (40mm tall).\n\nThen the part's lowest world z = -25.4 \u2713 and the front-most point: the floor's front-bottom corner at local (18, -106.13) \u2192 world y = 8 + 18*0.9848 + 106.13*0.1736 = 8 + 17.73 + 18.42 = 44.2. And the lip's top-front at local (17,-81) \u2192 world y = 8 + 16.74 + 14.06 = 38.8, z = 76 + 2.95 - 79.8 = -0.8.\n\nSo the part spans y \u2208 [-18.5, 44.2] (63mm), z \u2208 [-25.4, 76.7] (102mm), x \u2208 [-44,44] (88mm).\n\nThe phone: its bottom rests on the floor's top surface (local z=-95, y \u2208 [0,18]) and its back against the plate (local y=4). The phone's bottom-back corner at local (4,-95) \u2192 world y = 8+3.94+16.49 = 28.4, z = 76+0.69-93.56 = -16.9. So the phone's bottom edge is at world z=-16.9, y=28.4. The phone extends up 150mm leaning back 10\u00b0 \u2192 its top at y = 28.4 - 150*sin10 = 28.4-26 = 2.4, z = -16.9 + 147.7 = 130.8. So the phone's top is at z=131, y=2.4 \u2014 near the vent's face. Good, that's the natural look.\n\nThe phone's CoM at ~(y=15, z=55)... wait, the phone's center is at 75mm from its bottom along the plate: local z = -95+75 = -20 \u2192 world y = 8 + 4*0.9848 + 20*0.1736 = 8+3.94+3.47 = 15.4, z = 76+0.69-19.7 = 57. Hmm interesting, so the phone's center is at (15.4, 57) in world \u2014 that's ABOVE the vane (z=60)? No: z=57 < 60. So the phone's center is just below the vane's top and 23mm in front of the vane's front face (y=-6 \u2192 15.4-(-6) = 21.4mm). \n\nThe tipping moment about the vane's front-bottom contact: W \u00d7 21.4 = 2*21.4 = 43 N\u00b7mm. The resisting couple: the front wall's lower part contacting the vane's front face at z=50 (10mm below the pivot at z=60): F = 43/10 = 4.3N. Fine.\n\nStability: the phone's CoM is below the vane \u2192 the mount hangs stably. \u2713\n\nNow let me write the code. I also want to double check `cq.Workplane(\"YZ\")` + polyline + extrude(30, both=True). In CadQuery, `Workplane(\"YZ\")` \u2014 the plane's origin is (0,0,0), its xDir is (0,1,0) and its normal is (1,0,0). So local (u,v) \u2192 global (0, u, v). \u2713 And extrude(d) goes along the normal (+X). With both=True, it goes both ways. \u2713\n\nFor the floor, I need to be careful: the profile must be a valid closed wire. polyline([...]).close() then extrude.\n\nLet me now write the whole thing.\n\nAlso: should I add a fillet or chamfer at the lip's top edges? Let's skip.\n\nOne more feature to consider: a rubber pad / grip. Skip.\n\nLet me write and build.\n\nAlso, `result` must be a single solid. After all the unions, I should verify: `result.val().Solids()` count = 1.\n\nI'll add `result = result.clean()` and maybe check `.solids().size()`.\n\nLet me write the code.\n\nActually, regarding the phone cradle's side walls: at local y \u2208 [0,16], z \u2208 [-95,-55]. Their top at z=-55 \u2192 world z = 76 + y*0.1736 - 55*0.9848; at y=0: 76-54.2 = 21.8. Hmm, so the side walls extend up to world z=21.8, which is 38mm below the vane. Fine.\n\nAnd the lip's top at local z=-81 \u2192 world z = 76 + 17*0.1736 - 81*0.9848 = 76+2.95-79.8 = -0.85. So the lip's top is at world z\u2248-0.9.\n\nOK, writing the code now. Let me be careful with the union order and the helper.\n\ndef box(x0,x1,y0,y1,z0,z1) returns a Workplane with a box. `.box(w,h,d)` in the \"XY\" workplane creates a box centered at the origin with the given width (x), height (y), depth (z). So box(0,10,0,20,0,30) \u2192 box(10,20,30).translate((5,10,15)). \u2713\n\nLet me write it.\n\nI'll also verify the printability checks that the tool provides.\n\nLet me write the final program."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 17.989123547005875,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ------------------------------------------------------------------\n# Car air-vent phone mount  (single printable piece)\n# World frame:  y = 0 is the vent face plane, +y toward the driver,\n#               +z up,  +x right.  The clamped vane top sits at z = 60.\n# ------------------------------------------------------------------\nTILT = 10.0                      # phone lean-back angle (deg)\nt = math.radians(TILT)\n\ndef box(x0, x1, y0, y1, z0, z1):\n    \"\"\"axis aligned box helper (world/local coords)\"\"\"\n    return (cq.Workplane(\"XY\")\n            .box(abs(x1 - x0), abs(y1 - y0), abs(z1 - z0))\n            .translate(((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0)))\n\n# ---------------- vent clip: C-shaped saddle that drops over a vane\n# slot between jaws is y = -16 .. -6  (10 mm) so a 5-9 mm vane\n# sitting 6-11 mm behind the vent face is gripped.\nfront_wall = (box(-18, 18, -6.0, -3.0, 50.0, 61.0)    # jaw in front of vane\n              .edges(cq.selectors.NearestToPointSelector((-18, -6.0, 50.0)))\n              .chamfer(1.2))\nback_wall  = (box(-18, 18, -18.5, -16.0, 50.0, 61.0)  # jaw behind vane\n              .edges(cq.selectors.NearestToPointSelector((-18, -16.0, 50.0)))\n              .chamfer(1.2))\nbridge     = box(-18, 18, -18.5, -3.0, 60.0, 64.5)    # sits on vane top\nspine      = box(-18, 18, -3.5, 2.0, 46.0, 64.0)      # through the opening\n\n# ---------------- wedge body (front face is the tilted cradle plane)\ntop_y, bot_y = 8.0, 8.0 + (76.0 - 30.0) * math.tan(t)\nwedge = (cq.Workplane(\"YZ\")\n         .polyline([(0, 30), (0, 76), (top_y + 1.0, 76), (bot_y + 1.0, 30)])\n         .close().extrude(30, both=True))\n\n# ---------------- cradle, built flat then tilted + positioned\n# local frame: origin at (0, 8, 76); local +y = phone support normal\nplate = box(-44, 44, 0, 4, -95, 0)                    # back plate 88 x 95\nfloor = (cq.Workplane(\"YZ\")\n         .polyline([(0, -95), (18, -95), (18, -106.13), (0, -102.96)])\n         .close().extrude(44, both=True))             # flat print footprint\nlip   = box(-44, 44, 13, 17, -99, -81)                # front retaining lip\nsideL = box(-44, -40, 0, 16, -99, -55)                # side wall  (inner 80)\nsideR = box(40, 44, 0, 16, -99, -55)\n\ncradle = (plate.union(floor).union(lip).union(sideL).union(sideR)\n          .rotate((0, 0, 0), (1, 0, 0), TILT)\n          .translate((0.0, 8.0, 76.0)))\n\n# ---------------- fuse everything\nresult = (front_wall.union(back_wall).union(bridge).union(spine)\n          .union(wedge).union(cradle)).clean()\n\nprint(\"solids:\", result.solids().size())",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 88.0,
+            "y": 62.65582065001106,
+            "z": 102.09039896080466,
+            "min": [
+              -44.0,
+              -18.5,
+              -25.39580625013693
+            ],
+            "max": [
+              44.0,
+              44.15582065001106,
+              76.69459271066773
+            ]
+          },
+          "volume_mm3": 96767.91673537335,
+          "area_mm2": 31757.654602168936,
+          "face_count": 38,
+          "surface_types": {
+            "plane": 38
+          },
+          "cylinder_count": 0,
+          "cylinders": [],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1719,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -2.836,
+              "outer_area_mm2": 648.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 12.828,
+              "outer_area_mm2": 3144.256,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 28.492,
+              "outer_area_mm2": 1076.721,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 3.0813,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 7,
+            "interior_peak_mm2": 1408.978,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 457.267
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "plane": 38
+          },
+          "cross_section_mm2": [
+            [
+              -20.291,
+              1610.588
+            ],
+            [
+              -10.082,
+              791.911
+            ],
+            [
+              0.127,
+              457.267
+            ],
+            [
+              10.336,
+              457.267
+            ],
+            [
+              20.545,
+              457.267
+            ],
+            [
+              30.754,
+              1318.294
+            ],
+            [
+              40.963,
+              1210.251
+            ],
+            [
+              51.172,
+              1408.978
+            ],
+            [
+              61.381,
+              1660.534
+            ],
+            [
+              71.59,
+              886.121
+            ]
+          ],
+          "notes": [
+            "end slice areas 1610.6 and 886.1 mm2 at z=-20.291 and z=71.59 give a ratio of 1.82"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0501/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.5110410094637112,
+            2.5
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a simple vent-mounted phone stand with J-hook vent clip, backrest plate, and bottom lip. Proportions suit typical phones. Lacks side grips or clamp, but gravity hold is acceptable. No fatal defects."
+        },
+        "judge_error": null,
+        "reply_content": "Build #1 passed. Now two refinements: guide chamfers on the jaw mouths and a deeper tray so thicker (cased) phones still seat on the floor rather than on the lip edge.\n\n",
+        "reply_reasoning": "The build passed. Let me look at the render to verify it looks right. The tool returned a verdict but I don't see the render in the text \u2014 it says \"4-view render\" is returned. I can't see it directly, but the gate passed. Let me consider improvements:\n\n1. The part looks correct per the geometry. Let me sanity check a few things by re-examining the design.\n2. Potential issue: the `result` has a \"closed_end=+-Z\" note which is just about the print orientation.\n\nShould I refine? A few things I could improve:\n- Add chamfers/fillets for printability and looks.\n- The bridge is a horizontal bridge \u2014 fine.\n- Maybe the lip should be a bit taller and the cradle needs a bit more grip.\n\nLet me do a quick sanity render check by rebuilding with slight refinements? Actually, I can't see the render image directly (it's returned as part of the tool result which I can see... The tool result is text only here). So I'll trust the geometry.\n\nLet me double check some numbers that matter:\n- The phone support surface: the plate's front face at local y=4, world y = 8 + 4*cos10 - z*sin10. \n- The inner width between side walls: 80mm \u2713\n- The floor depth from the support surface: local y from 0 to 18, so from the support surface (y=4) it's 14mm of usable floor \u2713\n- The lip's inner face at local y=13 \u2192 9mm in front of the support surface. A 10mm-thick phone would be 1mm too thick! Hmm: the phone's back is at local y=4 (the support surface), and its front at y=4+thickness. For a 10mm phone: y=14. The lip's inner face is at y=13 \u2192 interference!\n\nThat's a problem. The phone leans back at 10\u00b0, so at the bottom the phone's cross-section... The phone is a flat slab leaning back 10\u00b0. Its bottom edge rests on the floor. The bottom edge's front-bottom corner: the phone's back face is on the plate's plane (local y=4) and the phone's thickness extends in local +y. So the phone's bottom-front corner is at local (y=4+th, z=-95) where th is the thickness. For th=10, that's y=14 \u2014 colliding with the lip at y=13.\n\nBut actually, the phone rests on the floor and leans against the plate. The lip at y=13 would push the phone's bottom edge forward, lifting it off the floor? No: the phone's bottom edge is on the floor (z=-95) and its back is against the plate. If the lip is at y=13, a phone thicker than 9mm can't sit flat; instead, the phone's bottom edge would rest on the lip's top edge... Actually no: the phone would tilt more, or rest on the floor with its bottom-front corner touching the lip's inner face \u2014 the phone would then be pushed forward at the bottom, but it's held by gravity against the plate, so it would rotate slightly and the bottom-back corner would lift. The result: the phone rests against the plate at a point above and against the lip's top edge. It still works but is less secure.\n\nBetter: move the lip forward. Floor to local y=22, lip at y \u2208 [17,21], 14mm tall. Then the phone (up to 13mm thick) fits. But that increases the depth by 4mm.\n\nAlternatively, make the lip shorter (10mm tall) and keep it at y \u2208 [13,17]: a thick phone would just rest on the lip's top edge \u2014 still retained. Hmm.\n\nLet me increase the floor to 22mm and put the lip at y \u2208 [16,20] with a height of 14mm. That accommodates phones up to 12mm thick. The extra depth: the floor's front-bottom corner at local (22, -102.96-0.1763*22 = -106.84) \u2192 world y = 8 + 22*0.9848 + 106.84*0.1736 = 8+21.7+18.5 = 48.2. Slightly deeper.\n\nAlso, I should consider adding a slight forward tilt... no.\n\nAnother improvement: the phone's back against the plate \u2014 I could add a rubber grip pad area, but no.\n\nLet me also reconsider the lip height: 14mm is good.\n\nAlso, I want to double check the clip's ability to accept the vane. The slot is y \u2208 [-16,-6] and the vane's front face must be at 6-11mm depth. Fine.\n\nOne more improvement: chamfer the clip's jaw bottoms so the drop-in is guided. Add a chamfer on the front wall's bottom-inner edge and the back wall's bottom-inner edge. That's a nice touch for usability: the vane slides in more easily.\n\nLet me apply these edits:\n1. Floor: y \u2208 [0,22], profile (0,-95),(22,-95),(22,-106.84),(0,-102.96).\n2. Lip: y \u2208 [16,20], z \u2208 [-99,-81].\n3. Side walls: y \u2208 [0,16] \u2192 keep or extend to 18? Keep 16 (just behind the lip at 16). Hmm, the lip starts at y=16, so the side walls at y \u2208 [0,16] touch the lip's back face. Fine \u2014 let me make them y \u2208 [0,17] to overlap.\n4. Chamfers on the jaws: after building, apply a chamfer to the specific edges. That's tricky to select. Alternative: build the jaws with a tapered bottom by using polyline profiles instead of boxes.\n\nLet me instead create the front and back walls with tapered bottoms using a YZ polyline extrusion:\n- Front wall: profile in the local... in world YZ: points (y=-6, z=50) is the bottom-back... Let me define the front wall's profile: (y=-6,z=50), (y=-3,z=50) at the bottom, and the chamfer: instead of a square bottom, make the bottom-inner edge chamfered: the profile (-6, 52) \u2192 (-6, 61) \u2192 (-3, 61) \u2192 (-3, 50) \u2192 (-5, 50) \u2192 (-6, 52). That gives a 2mm chamfer at the bottom-front (the inner side). Extruded 36 in x (x \u2208 [-18,18]).\n\nSimilarly the back wall: profile (-18.5, 50) \u2192 (-16, 50) \u2192 (-16, 61) \u2192 (-18.5, 61) with a chamfer on the bottom-inner (the +y side, at y=-16): (-16, 50) \u2192 (-16, 52) \u2192 (-18, 50)... \n\nHmm, this is getting fiddly. A simpler approach: use CadQuery's edge selection to chamfer. After the final union, I could select the edges at the jaw bottoms. Something like:\nresult = result.edges(cq.selectors.NearestToPointSelector(...)) \u2014 messy.\n\nAlternative: apply the chamfer to the front_wall and back_wall solids individually before the union, using `.edges(\"|X\")` selections filtered by position. For the front wall box (x \u2208 [-18,18], y \u2208 [-6,-3], z \u2208 [50,61]), the bottom-inner edge is the edge at y=-6, z=50, running along X. I can select it with `cq.selectors.NearestToPointSelector((-18,-6,50))`... but that's a point selector on edges (it selects the nearest edge). Actually, for a Workplane, `.edges(selector)` with NearestToPointSelector picks the single nearest edge. Then `.chamfer(1.5)`.\n\nHmm, `chamfer` on a Workplane applies to all selected edges. Let me try:\n```\nfront_wall = box(...).edges(cq.selectors.NearestToPointSelector((-18, -6.0, 50.0))).chamfer(1.5)\n```\nThe nearest edge to that point would be the edge from (-18,-6,50) to (18,-6,50) \u2014 the bottom-inner edge. \u2713\n\nSimilarly for the back wall: the edge at y=-16, z=50: `NearestToPointSelector((-18,-16,50))`.\n\nHmm, but careful: with a chamfer of 1.5 on the 2.5mm-thick wall, that's most of the wall's thickness. Let me use 1.2mm.\n\nActually, is the chamfer worth the risk? It's a nice usability touch (guides the vane in). Let me try it; if it fails, I'll revert.\n\nAlso, one more thought: should I add a chamfer/fillet to the cradle's lip top and the side walls' tops? Not necessary.\n\nLet me make the edits and rebuild.\n\nActually also: I realize I should double check the \"spine\" \u2014 it's 36 wide (x \u2208 [-18,18]), y \u2208 [-3.5, 2], z \u2208 [46,64]. The spine at y \u2208 [0,2] is inside the wedge, and the wedge spans z \u2208 [30,76], x \u2208 [-30,30] \u2014 so the spine overlaps the wedge in y \u2208 [0,2], z \u2208 [46,64]. \u2713 Good.\n\nAnd the front wall at y \u2208 [-6,-3] overlaps the spine at y \u2208 [-3.5,2] in y \u2208 [-3.5,-3]. That's a thin 0.5mm overlap \u2014 OK, they're fused.\n\nHmm, the front wall is 3mm thick now (y \u2208 [-6,-3]) and the spine starts at -3.5, overlapping 0.5mm. Good.\n\nLet me now make the edits.\n\nEdit 1: floor profile + lip + side walls.\nEdit 2: chamfers on the jaws.\n\nLet me do them in one edit each (the tool takes one passage). I'll do two edit calls sequentially, or one edit covering the block. The floor/lip/sidewalls lines are contiguous:\n\n```\nfloor = (cq.Workplane(\"YZ\")\n         .polyline([(0, -95), (18, -95), (18, -106.13), (0, -102.96)])\n         .close().extrude(44, both=True))             # flat print footprint\nlip   = box(-44, 44, 13, 17, -99, -81)                # front retaining lip\nsideL = box(-44, -40, 0, 16, -99, -55)                # side wall  (inner 80)\nsideR = box(40, 44, 0, 16, -99, -55)\n```\nReplace with the new numbers.\n\nAnd the chamfer edit is separate. Let me do the floor edit first, then the chamfer edit, then rebuild... Actually each edit rebuilds. Fine, two edits = two builds. Let me combine into one edit by replacing a larger passage? The front_wall/back_wall lines and the floor lines are separated by the wedge. I could do one edit for the clip section (front_wall, back_wall, bridge, spine) and another for the cradle. Two edits, two builds \u2014 that's fine and lets me see each result.\n\nActually, to minimize risk, let me do the chamfer edit first (it's the riskier one) and then the floor edit.\n\nHmm, but if the chamfer fails, I'd want to know. Let's do them one at a time.\n\nEdit A (chamfers):\nold:\n```\nfront_wall = box(-18, 18, -6.0, -3.0, 50.0, 61.0)     # jaw in front of vane\nback_wall  = box(-18, 18, -18.5, -16.0, 50.0, 61.0)   # jaw behind vane\n```\nnew:\n```\nfront_wall = (box(-18, 18, -6.0, -3.0, 50.0, 61.0)    # jaw in front of vane\n              .edges(cq.selectors.NearestToPointSelector((-18, -6.0, 50.0)))\n              .chamfer(1.2))\nback_wall  = (box(-18, 18, -18.5, -16.0, 50.0, 61.0)  # jaw behind vane\n              .edges(cq.selectors.NearestToPointSelector((-18, -16.0, 50.0)))\n              .chamfer(1.2))\n```\n\nHmm, does `cq.selectors` exist in CadQuery 2.8? Yes, `cadquery.selectors.NearestToPointSelector` exists. And `.chamfer(length)` requires the edges to be selected. The Workplane.chamfer(length) applies to the current selection of edges. \u2713\n\nBut careful: NearestToPointSelector on edges computes the distance from the point to the edge; the nearest edge to (-18,-6,50) \u2014 the candidates: the box's 12 edges. The edge at y=-6, z=50 (running along x from -18 to 18) passes through that exact point \u2192 distance 0. \u2713 \n\nLet me do it.\n\nThen Edit B (the floor/lip/side walls).\n\nLet's go."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 3.33823805800057,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ------------------------------------------------------------------\n# Car air-vent phone mount  (single printable piece)\n# World frame:  y = 0 is the vent face plane, +y toward the driver,\n#               +z up,  +x right.  The clamped vane top sits at z = 60.\n# ------------------------------------------------------------------\nTILT = 10.0                      # phone lean-back angle (deg)\nt = math.radians(TILT)\n\ndef box(x0, x1, y0, y1, z0, z1):\n    \"\"\"axis aligned box helper (world/local coords)\"\"\"\n    return (cq.Workplane(\"XY\")\n            .box(abs(x1 - x0), abs(y1 - y0), abs(z1 - z0))\n            .translate(((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0)))\n\n# ---------------- vent clip: C-shaped saddle that drops over a vane\n# slot between jaws is y = -16 .. -6  (10 mm) so a 5-9 mm vane\n# sitting 6-11 mm behind the vent face is gripped.\nfront_wall = (box(-18, 18, -6.0, -3.0, 50.0, 61.0)    # jaw in front of vane\n              .edges(cq.selectors.NearestToPointSelector((-18, -6.0, 50.0)))\n              .chamfer(1.2))\nback_wall  = (box(-18, 18, -18.5, -16.0, 50.0, 61.0)  # jaw behind vane\n              .edges(cq.selectors.NearestToPointSelector((-18, -16.0, 50.0)))\n              .chamfer(1.2))\nbridge     = box(-18, 18, -18.5, -3.0, 60.0, 64.5)    # sits on vane top\nspine      = box(-18, 18, -3.5, 2.0, 46.0, 64.0)      # through the opening\n\n# ---------------- wedge body (front face is the tilted cradle plane)\ntop_y, bot_y = 8.0, 8.0 + (76.0 - 30.0) * math.tan(t)\nwedge = (cq.Workplane(\"YZ\")\n         .polyline([(0, 30), (0, 76), (top_y + 1.0, 76), (bot_y + 1.0, 30)])\n         .close().extrude(30, both=True))\n\n# ---------------- cradle, built flat then tilted + positioned\n# local frame: origin at (0, 8, 76); local +y = phone support normal\nplate = box(-44, 44, 0, 4, -95, 0)                    # back plate 88 x 95\nfloor = (cq.Workplane(\"YZ\")\n         .polyline([(0, -95), (22, -95), (22, -106.84), (0, -102.96)])\n         .close().extrude(44, both=True))             # flat print footprint\nlip   = box(-44, 44, 16, 20, -99, -81)                # front retaining lip\nsideL = box(-44, -40, 0, 17, -99, -55)                # side wall  (inner 80)\nsideR = box(40, 44, 0, 17, -99, -55)\n\ncradle = (plate.union(floor).union(lip).union(sideL).union(sideR)\n          .rotate((0, 0, 0), (1, 0, 0), TILT)\n          .translate((0.0, 8.0, 76.0)))\n\n# ---------------- fuse everything\nresult = (front_wall.union(back_wall).union(bridge).union(spine)\n          .union(wedge).union(cradle)).clean()\n\nprint(\"solids:\", result.solids().size())",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 88.0,
+            "y": 66.71834186820342,
+            "z": 102.09119313381957,
+            "min": [
+              -44.0,
+              -18.5,
+              -25.39660042315184
+            ],
+            "max": [
+              44.0,
+              48.21834186820342,
+              76.69459271066773
+            ]
+          },
+          "volume_mm3": 101359.03673537333,
+          "area_mm2": 32893.616435360535,
+          "face_count": 38,
+          "surface_types": {
+            "plane": 38
+          },
+          "cylinder_count": 0,
+          "cylinders": [],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1691,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -1.82,
+              "outer_area_mm2": 648.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 14.859,
+              "outer_area_mm2": 2453.071,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 31.539,
+              "outer_area_mm2": 1124.065,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 3.5677,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 8,
+            "interior_peak_mm2": 1660.534,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 465.431
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "plane": 38
+          },
+          "cross_section_mm2": [
+            [
+              -20.292,
+              1968.1
+            ],
+            [
+              -10.083,
+              816.403
+            ],
+            [
+              0.126,
+              465.431
+            ],
+            [
+              10.335,
+              465.431
+            ],
+            [
+              20.544,
+              465.431
+            ],
+            [
+              30.754,
+              1318.294
+            ],
+            [
+              40.963,
+              1210.251
+            ],
+            [
+              51.172,
+              1408.978
+            ],
+            [
+              61.381,
+              1660.534
+            ],
+            [
+              71.59,
+              886.121
+            ]
+          ],
+          "notes": [
+            "end slice areas 1968.1 and 886.1 mm2 at z=-20.292 and z=71.59 give a ratio of 2.22"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0501/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.729667812142023,
+            2.582077716100532
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a vent-mounted phone stand with a backplate, phone cradle slot, vent hook, and lower support leg. Proportions are plausible for a phone. Minor ambiguity in vent clip security, but form matches intent."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Now edit B: the floor/lip/side walls."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

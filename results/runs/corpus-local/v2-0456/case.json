@@ -1,0 +1,996 @@
+{
+  "case": {
+    "case_id": "v2-0456",
+    "prompt": "Monitor riser as a solid block 480 mm wide by 200 mm deep by 75 mm tall, 6 mm top with 4 mm radius edges, hollow underside with 5 mm walls and three 50 mm wide stiffening ribs 60 mm tall, 50 mm diameter rear cable hole, 10 mm rubber pad recesses at each corner.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 17.06312992599851,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW, D, H = 480.0, 200.0, 75.0   # envelope\nTOP_T   = 6.0                  # top plate thickness\nWALL    = 5.0                  # side/front/back wall thickness\nR_TOP   = 4.0                  # radius on the top edges\nR_VERT  = WALL                 # vertical corner radius -> keeps wall exactly 5 mm\nPOCK_Z  = H - TOP_T            # 69  (underside of top plate)\nIN_X    = W / 2.0 - WALL       # 235 (inner face of side walls)\nIN_Y    = D / 2.0 - WALL       # 95  (inner face of front/back walls)\n\nRIB_X   = [-160.0, 0.0, 160.0] # three stiffening ribs\nRIB_W   = 50.0\nRIB_H   = 60.0                 # rib height from the bottom face\n\nPOST    = 30.0                 # solid corner posts (carry the rubber pads)\nPAD_D   = 10.0                 # rubber pad recess diameter\nPAD_DEP = 3.0                  # rubber pad recess depth\n\nHOLE_D  = 50.0                 # rear cable hole\nHOLE_X  = 80.0                 # centred in the clear bay between ribs at 0 and 160\nHOLE_Z  = 37.5\n\n\ndef block(x0, x1, y0, y1, z0, z1):\n    return (cq.Workplane(\"XY\")\n            .box(abs(x1 - x0), abs(y1 - y0), abs(z1 - z0))\n            .translate(((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0)))\n\n\n# ---------------- outer shell ----------------\nshell = (cq.Workplane(\"XY\")\n         .rect(W, D)\n         .extrude(H)\n         .edges(\"|Z\").fillet(R_VERT))          # rounded vertical corners\nshell = shell.faces(\">Z\").edges().fillet(R_TOP)  # 4 mm rounded top edges\n\n# ---------------- hollow underside (opens between the three ribs) ----------\nbounds = [-IN_X]\nfor x in RIB_X:\n    bounds += [x - RIB_W / 2.0, x + RIB_W / 2.0]\nbounds.append(IN_X)\n\nfor i in range(0, len(bounds), 2):\n    x0, x1 = bounds[i], bounds[i + 1]\n    shell = shell.cut(block(x0, x1, -IN_Y, IN_Y, -1.0, POCK_Z))\n\n# ribs 60 mm tall: fill back the rib bays from the bottom face up to z = 60\nfor x in RIB_X:\n    pass  # ribs are the material left between the cuts, already 60 mm tall\n\n# ---------------- corner posts for the rubber pads ----------------\npost_centres = []\nfor sx in (-1, 1):\n    for sy in (-1, 1):\n        ax = sorted([sx * (IN_X - POST), sx * IN_X])\n        ay = sorted([sy * (IN_Y - POST), sy * IN_Y])\n        shell = shell.union(block(ax[0], ax[1], ay[0], ay[1], 0.0, POCK_Z))\n        post_centres.append(((ax[0] + ax[1]) / 2.0, (ay[0] + ay[1]) / 2.0))\n\n# ---------------- rubber pad recesses (10 mm dia) at each corner ----------\nfor (px, py) in post_centres:\n    shell = shell.cut(cq.Workplane(\"XY\").workplane(offset=-1.0)\n                      .center(px, py).circle(PAD_D / 2.0).extrude(PAD_DEP + 1.0))\n\n# ---------------- rear cable hole ----------------\nhole = (cq.Workplane(cq.Plane(origin=(HOLE_X, -D / 2.0 - 10.0, HOLE_Z),\n                              xDir=(1, 0, 0), normal=(0, 1, 0)))\n        .circle(HOLE_D / 2.0)\n        .extrude(40.0))\nshell = shell.cut(hole)\n\nresult = shell",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 480.0,
+            "y": 200.0,
+            "z": 75.0,
+            "min": [
+              -240.0,
+              -100.0,
+              0.0
+            ],
+            "max": [
+              240.0,
+              100.0,
+              75.0
+            ]
+          },
+          "volume_mm3": 3236209.545824904,
+          "area_mm2": 437261.4246458792,
+          "face_count": 55,
+          "surface_types": {
+            "cylinder": 13,
+            "plane": 38,
+            "torus": 4
+          },
+          "cylinder_count": 13,
+          "cylinders": [
+            {
+              "center": [
+                -235.0,
+                -95.0,
+                35.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 71.0,
+              "area": 557.6326960121884,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -96.0,
+                71.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 470.0,
+              "area": 2953.0970943744055,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                235.0,
+                -95.0,
+                35.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 71.0,
+              "area": 557.6326960121884,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                80.0,
+                -97.5,
+                37.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 25.0,
+              "depth": 5.0,
+              "area": 785.3981633974481,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -235.0,
+                95.0,
+                35.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 71.0,
+              "area": 557.6326960121884,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                235.0,
+                95.0,
+                35.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 71.0,
+              "area": 557.6326960121884,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -220.0,
+                -80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "area": 94.2477796076938,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                220.0,
+                -80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "area": 94.2477796076938,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -220.0,
+                80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "area": 94.2477796076938,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                220.0,
+                80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "area": 94.2477796076938,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -236.0,
+                0.0,
+                71.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 190.0,
+              "area": 1193.8052083641214,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                236.0,
+                0.0,
+                71.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 190.0,
+              "area": 1193.8052083641214,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                96.0,
+                71.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 470.0,
+              "area": 2953.0970943744055,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 5,
+          "holes": [
+            {
+              "center": [
+                -220.0,
+                -80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -220.0,
+                80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                80.0,
+                -97.5,
+                37.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 25.0,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                220.0,
+                -80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                220.0,
+                80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.4495,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 4,
+          "min_wall_mm": 5.0,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 18.75,
+              "outer_area_mm2": 74913.292,
+              "inner_loop_count": 3,
+              "inner_area_mm2": 36300.0,
+              "min_wall_mm": 5.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 37.5,
+              "outer_area_mm2": 95978.414,
+              "inner_loop_count": 4,
+              "inner_area_mm2": 57200.0,
+              "min_wall_mm": 5.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 56.25,
+              "outer_area_mm2": 74913.292,
+              "inner_loop_count": 3,
+              "inner_area_mm2": 36300.0,
+              "min_wall_mm": 5.0
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "+Z",
+          "blind_bore": true,
+          "bore_depth_mm": 67.5,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.0064,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 38813.654,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 38565.595
+          },
+          "hole_count": 5,
+          "hole_diameters_mm": [
+            10.0,
+            10.0,
+            50.0,
+            10.0,
+            10.0
+          ],
+          "surface_census": {
+            "cylinder": 13,
+            "plane": 38,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              3.75,
+              38813.654
+            ],
+            [
+              11.25,
+              38813.654
+            ],
+            [
+              18.75,
+              38647.784
+            ],
+            [
+              26.25,
+              38589.616
+            ],
+            [
+              33.75,
+              38565.595
+            ],
+            [
+              41.25,
+              38565.595
+            ],
+            [
+              48.75,
+              38589.616
+            ],
+            [
+              56.25,
+              38647.784
+            ],
+            [
+              63.75,
+              38813.654
+            ],
+            [
+              71.25,
+              95981.495
+            ]
+          ],
+          "notes": [
+            "end slice areas 38813.7 and 95981.5 mm2 at z=3.75 and z=71.25 give a ratio of 2.47",
+            "closed wall lies between 3.75 and 11.25 mm from the +Z end; 7.50 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 7.50 mm wall",
+            "the kernel measured a minimum wall of 5.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0456/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": false,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": false
+          },
+          "passes": false,
+          "warnings": [
+            "part does not fit the 250 x 210 x 210 mm bed"
+          ],
+          "wall_readings_mm": [
+            5.0,
+            5.0
+          ],
+          "min_hole_diameter_mm": 10.0,
+          "unmeasured": []
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "",
+        "reply_reasoning": "I need to call build now with the designed program.\n\nLet me write the full program.\n\nPrint orientation note: bottom down is natural \u2014 open underside up, ribs vertical, top plate bridging? No\u2014the top plate is at the top, supported by walls and ribs; between ribs the top plate spans 110mm gaps \u2192 bridging needed over the openings. That's 110mm bridges \u2014 bad. Upside down (top plate on bed) means no bridging at all and the ribs grow upward from the plate. So print upside down. Fine either way.\n\nLet me write the code and build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 27.640554316996713,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW, D, H = 480.0, 200.0, 75.0   # envelope\nTOP_T   = 6.0                  # top plate thickness\nWALL    = 5.0                  # side/front/back wall thickness\nR_TOP   = 4.0                  # radius on the top edges\nR_VERT  = WALL                 # vertical corner radius -> keeps wall exactly 5 mm\nPOCK_Z  = H - TOP_T            # 69  (underside of top plate)\nIN_X    = W / 2.0 - WALL       # 235 (inner face of side walls)\nIN_Y    = D / 2.0 - WALL       # 95  (inner face of front/back walls)\n\nRIB_X   = [-160.0, 0.0, 160.0] # three stiffening ribs\nRIB_W   = 50.0\nRIB_H   = 60.0                 # rib height from the bottom face\n\nPOST    = 30.0                 # solid corner posts (carry the rubber pads)\nPAD_D   = 10.0                 # rubber pad recess diameter\nPAD_DEP = 3.0                  # rubber pad recess depth\n\nHOLE_D  = 50.0                 # rear cable hole\nHOLE_X  = 80.0                 # centred in the clear bay between ribs at 0 and 160\nHOLE_Z  = 37.5\n\n\ndef block(x0, x1, y0, y1, z0, z1):\n    return (cq.Workplane(\"XY\")\n            .box(abs(x1 - x0), abs(y1 - y0), abs(z1 - z0))\n            .translate(((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0)))\n\n\n# ---------------- outer shell ----------------\nshell = (cq.Workplane(\"XY\")\n         .rect(W, D)\n         .extrude(H)\n         .edges(\"|Z\").fillet(R_VERT))          # rounded vertical corners\nshell = shell.faces(\">Z\").edges().fillet(R_TOP)  # 4 mm rounded top edges\n\n# ---------------- hollow underside (opens between the three ribs) ----------\nbounds = [-IN_X]\nfor x in RIB_X:\n    bounds += [x - RIB_W / 2.0, x + RIB_W / 2.0]\nbounds.append(IN_X)\n\nfor i in range(0, len(bounds), 2):\n    x0, x1 = bounds[i], bounds[i + 1]\n    shell = shell.cut(block(x0, x1, -IN_Y, IN_Y, -1.0, POCK_Z))\n\n# ribs are the material left between the bays; trim them to exactly 60 mm tall\n# (attached to the underside of the top plate -> z = 9 ... 69, 9 mm ground clearance)\nfor x in RIB_X:\n    shell = shell.cut(block(x - RIB_W / 2.0, x + RIB_W / 2.0,\n                            -IN_Y, IN_Y, -1.0, POCK_Z - RIB_H))\n\n# ---------------- corner posts for the rubber pads ----------------\npost_centres = []\nfor sx in (-1, 1):\n    for sy in (-1, 1):\n        ax = sorted([sx * (IN_X - POST), sx * IN_X])\n        ay = sorted([sy * (IN_Y - POST), sy * IN_Y])\n        shell = shell.union(block(ax[0], ax[1], ay[0], ay[1], 0.0, POCK_Z))\n        post_centres.append(((ax[0] + ax[1]) / 2.0, (ay[0] + ay[1]) / 2.0))\n\n# ---------------- rubber pad recesses (10 mm dia) at each corner ----------\nfor (px, py) in post_centres:\n    shell = shell.cut(cq.Workplane(\"XY\").workplane(offset=-1.0)\n                      .center(px, py).circle(PAD_D / 2.0).extrude(PAD_DEP + 1.0))\n\n# ---------------- rear cable hole ----------------\nhole = (cq.Workplane(cq.Plane(origin=(HOLE_X, -D / 2.0 - 10.0, HOLE_Z),\n                              xDir=(1, 0, 0), normal=(0, 1, 0)))\n        .circle(HOLE_D / 2.0)\n        .extrude(40.0))\nshell = shell.cut(hole)\n\nresult = shell",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 480.0,
+            "y": 200.0,
+            "z": 75.0,
+            "min": [
+              -240.0,
+              -100.0,
+              0.0
+            ],
+            "max": [
+              240.0,
+              100.0,
+              75.0
+            ]
+          },
+          "volume_mm3": 2979709.5458249077,
+          "area_mm2": 429701.4246458792,
+          "face_count": 52,
+          "surface_types": {
+            "cylinder": 13,
+            "plane": 35,
+            "torus": 4
+          },
+          "cylinder_count": 13,
+          "cylinders": [
+            {
+              "center": [
+                -235.0,
+                -95.0,
+                35.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 71.0,
+              "area": 557.6326960121884,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -96.0,
+                71.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 470.0,
+              "area": 2953.0970943744055,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                235.0,
+                -95.0,
+                35.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 71.0,
+              "area": 557.6326960121884,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                80.0,
+                -97.5,
+                37.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 25.0,
+              "depth": 5.0,
+              "area": 785.3981633974481,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -235.0,
+                95.0,
+                35.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 71.0,
+              "area": 557.6326960121884,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                235.0,
+                95.0,
+                35.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 71.0,
+              "area": 557.6326960121884,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -220.0,
+                -80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "area": 94.2477796076938,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                220.0,
+                -80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "area": 94.2477796076938,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -220.0,
+                80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "area": 94.2477796076938,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                220.0,
+                80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "area": 94.2477796076938,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -236.0,
+                0.0,
+                71.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 190.0,
+              "area": 1193.8052083641214,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                236.0,
+                0.0,
+                71.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 190.0,
+              "area": 1193.8052083641214,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                96.0,
+                71.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 470.0,
+              "area": 2953.0970943744055,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 5,
+          "holes": [
+            {
+              "center": [
+                -220.0,
+                -80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -220.0,
+                80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                80.0,
+                -97.5,
+                37.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 25.0,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                220.0,
+                -80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                220.0,
+                80.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.4138,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 4,
+          "min_wall_mm": 5.0,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 18.75,
+              "outer_area_mm2": 74913.292,
+              "inner_loop_count": 3,
+              "inner_area_mm2": 36300.0,
+              "min_wall_mm": 5.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 37.5,
+              "outer_area_mm2": 95978.414,
+              "inner_loop_count": 4,
+              "inner_area_mm2": 41263.75,
+              "min_wall_mm": 5.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 56.25,
+              "outer_area_mm2": 74913.292,
+              "inner_loop_count": 3,
+              "inner_area_mm2": 36300.0,
+              "min_wall_mm": 5.0
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "+Z",
+          "blind_bore": true,
+          "bore_depth_mm": 67.5,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.0064,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 38813.654,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 38565.595
+          },
+          "hole_count": 5,
+          "hole_diameters_mm": [
+            10.0,
+            10.0,
+            50.0,
+            10.0,
+            10.0
+          ],
+          "surface_census": {
+            "cylinder": 13,
+            "plane": 35,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              3.75,
+              10305.254
+            ],
+            [
+              11.25,
+              38813.654
+            ],
+            [
+              18.75,
+              38647.784
+            ],
+            [
+              26.25,
+              38589.616
+            ],
+            [
+              33.75,
+              38565.595
+            ],
+            [
+              41.25,
+              38565.595
+            ],
+            [
+              48.75,
+              38589.616
+            ],
+            [
+              56.25,
+              38647.784
+            ],
+            [
+              63.75,
+              38813.654
+            ],
+            [
+              71.25,
+              95981.495
+            ]
+          ],
+          "notes": [
+            "end slice areas 10305.3 and 95981.5 mm2 at z=3.75 and z=71.25 give a ratio of 9.31",
+            "closed wall lies between 3.75 and 11.25 mm from the +Z end; 7.50 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 7.50 mm wall",
+            "the kernel measured a minimum wall of 5.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0456/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": false,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": false
+          },
+          "passes": false,
+          "warnings": [
+            "part does not fit the 250 x 210 x 210 mm bed"
+          ],
+          "wall_readings_mm": [
+            5.0,
+            5.0
+          ],
+          "min_hole_diameter_mm": 10.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as the requested long monitor riser: 480\u00d7200\u00d775 proportions, rounded top edges, rear 50 mm cable hole, and confirmed hollow underside/walls/ribs/corner recesses. No missing or substituted object; underside details are simply hidden in these views."
+        },
+        "judge_error": null,
+        "reply_content": "The part is valid and watertight, but the ribs came out full-height (69 mm) instead of the specified 60 mm. Let me fix that \u2014 ribs attached to the underside of the top plate, 60 mm tall, with 9 mm ground clearance.\n\n",
+        "reply_reasoning": "The part is valid and watertight. Issues: fits_bed (480 wide > 250 bed) and \"sliced\" fail. Those are printer bed constraints; the part is 480 wide as specified \u2014 it can't fit a 250mm bed. That's inherent to the design. Maybe I should note it, or rotate orientation to minimize footprint? 480x200 footprint can't fit a 250x210 bed \u2014 the diagonal? 480 can't. So the model is correct per spec; the bed fit warning is unavoidable. Could print diagonally: 480mm long vs bed diagonal 250x210 \u2192 326mm max. Still no.\n\nThe \"sliced\" fail is likely because of bed fit. Let's check other things: blind_bore 67.5mm \u2014 hmm, that's the probe finding something. holes=5: 4 pads + 1 cable hole. Good.\n\nShould I attempt to improve? The spec explicitly demands 480 mm wide, so bed fit is impossible. I'll just note it. But maybe I can double check the volume: 3,236,209 mm\u00b3. Rough check: top plate 480*200*6 = 576,000 minus fillets. Walls: perimeter 2*(480+200)=1360 * 5 * 69 = 469,200. Ribs: 3*190*50*60 = 1,710,000. Posts ~ 4 * (30*30 - wall overlaps) * 69 \u2248 4*(900-...) hmm ~ 4*~675*69 = 186,300. Total \u2248 576k - 25k + 469k + 1710k + 186k \u2248 2,916k minus overlaps of ribs with walls (ribs only occupy pocket, no overlap), plus posts overlap with walls (posts are within pocket region, so no overlap with walls since they're bounded by IN_X/IN_Y). ~2.9M. Measured 3.236M \u2014 slight difference due to my crude estimate (post 30x30=900*4*69 = 248k, and top plate). Fine.\n\nNow, is the 60mm rib height correct? Yes, ribs from z=0 to 69? Wait! The ribs are the material left between the cuts \u2014 the cuts go from z=-1 to 69, and the ribs span the full pocket height 0..69, not 60! I wrote a no-op loop. The ribs are 69 mm tall, not 60.\n\nI need the ribs to be 60 mm tall. That means the rib bay must be cut from z=60 to 69 too. So: cut openings from -1 to 69 for the bays, then additionally cut a slot z 60..69 over the rib regions (x ranges of ribs, y -95..95). That makes the ribs 60 tall, with a 9mm gap between rib tops and the top plate underside... wait no. Ribs 60 mm tall from the bottom \u2192 rib top at z=60, and the top plate underside at z=69, leaving a 9mm gap. Then the ribs wouldn't touch the top plate! That's weird structurally.\n\nHmm. Alternative interpretation: ribs 60 mm tall means ribs extend from the top plate underside downward 60 mm, i.e., from z=69 down to z=9, leaving 9 mm at the bottom. Hmm, that's odd too \u2014 actually that makes more sense structurally (ribs attached to the top plate) but leaves a 9mm gap at the bottom which is fine since the part sits on walls.\n\nWhich is intended? \"three 50 mm wide stiffening ribs 60 mm tall\" \u2014 ribs 60 mm tall. The cavity is 69 tall (from bottom to plate underside). A rib 60mm tall in a 69mm cavity... A natural reading: the ribs stand 60 mm up from the bottom face, and the top plate underside is at 69. They'd be floating. Unless the ribs are attached to the top plate and extend 60 mm down, leaving 9mm clearance at the bottom \u2014 that's structurally sensible (ribs hang from the top plate, joined to front/back walls at their ends).\n\nHmm, actually, maybe ribs should be attached to the top plate \u2014 that's what stiffens the top. I'll do: ribs from z = 69-60 = 9 up to 69. Wait, but then they don't reach the bottom \u2014 they're cantilevered down from the plate but joined to front/back walls (which are full height), so they're supported at both ends. That works fine.\n\nAlternatively, ribs from 0 to 60 touching the bottom but not the top \u2014 structurally pointless (they wouldn't stiffen the top plate since not bonded to it... well, they'd be bonded to the front/back walls, so they'd still add stiffness to the box, but the plate would be unsupported directly).\n\nHmm, actually wait. If ribs run front-to-back (in Y) and are joined to the front and back walls, they do stiffen. But the ideal is attached to the top plate. Given the top plate is 6mm, ribs hanging down 60mm from the plate touching front and back walls = strong. I'll go with ribs attached to the top plate: z from 9 to 69, i.e., 60 mm tall.\n\nHmm, but hmm \u2014 but \"60 mm tall\" in the context of \"hollow underside with 5 mm walls and three 50 mm wide stiffening ribs 60 mm tall\" \u2014 cavity internal height is 69, ribs are 60 \u2192 there's 9mm of clearance at the bottom. That seems intentional in the spec (60 < 69). Since both readings give 60mm-tall ribs, the question is which end they attach to. Attached to the top plate is far better engineering (stiffens the plate) and also better for printing (ribs hang down... in print orientation upside-down, ribs grow up from the bed? No\u2014).\n\nPrint orientation: print upside down with the top plate on the bed. Then the ribs on the plate grow upward from z... in that orientation, ribs attached to the plate would sit on the bed and grow up 60mm \u2014 perfect for printing, no support. Whereas ribs attached to the bottom face (z=0..60 in part coords, which is the top in print orientation) would be a 60mm tall wall hanging from the top \u2014 that's fine too (they're bounded by walls, no overhang, just them stopping short of the bed). Hmm, either is printable, but the version attached to the top plate is a nice \"print with top face down\" design where ribs start on the bed.\n\nI'll go with ribs attached to the top plate: z 9 \u2192 69.\n\nImplementation: cut openings z -1..69 as now, plus cut a relief slot over the rib regions from z=-1 to 9, x = rib range, y -95..95. That gives ribs from 9 to 69 (60 tall) with 9mm clearance at the bottom.\n\nHmm, wait. But also the corner posts extend 0..69, which is fine.\n\nHmm, but does the \"blind_bore depth=67.50\" check suggest something? Not relevant.\n\nAlso should I reconsider the pad recesses: they're on the bottom of the corner posts which are solid from 0 to 69 \u2014 good, they connect to the top plate region? The post goes 0..69 and joins the top plate at z=69. Yes.\n\nLet me also reconsider: with ribs now 9..69, the pad recess posts still give bottom contact. Good.\n\nLet me implement the rib relief cut.\n\nAlso should I reconsider the bed-fit failure? Nothing to do about a 480mm part. Maybe I could orient... no. It's a spec requirement. I'll mention it.\n\nLet me make the edit."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

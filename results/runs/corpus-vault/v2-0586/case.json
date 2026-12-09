@@ -1,0 +1,600 @@
+{
+  "case": {
+    "case_id": "v2-0586",
+    "prompt": "I want a rack for my spice jars that sits on the counter.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 4.429948684999545,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW = 200.0        # overall width  (X)\nT = 6.0          # wall / side-panel thickness\nSTEP = 52.0      # depth of each jar bay (Y)\nLIP = 32.0       # retaining lip height above each shelf\nZ_BASE = 6.0     # top of base slab  (tier 1 shelf)\nZ2 = 50.0        # tier 2 shelf height\nZ3 = 94.0        # tier 3 shelf height\nH = Z3 + LIP     # overall height = 126\n\n# Y stations\ny0 = 0.0\ny1 = y0 + T             # 6    back of front lip\ny2 = y1 + STEP          # 58   riser 1 front face\ny3 = y2 + T             # 64   tier 2 shelf front\ny4 = y3 + STEP          # 116  riser 2 front face\ny5 = y4 + T             # 122  tier 3 shelf front\ny6 = y5 + STEP          # 174  back wall front face\ny7 = y6 + T             # 180  back face\nD = y7\n\n# side panel profile in the YZ plane (Y, Z)\npts = [\n    (y0, 0.0), (y7, 0.0), (y7, H), (y6, H), (y6, Z3),\n    (y5, Z3), (y5, H), (y4, H), (y4, Z2), (y3, Z2),\n    (y3, Z2 + LIP), (y2, Z2 + LIP), (y2, Z_BASE), (y1, Z_BASE),\n    (y1, LIP), (y0, LIP),\n]\n\nrack = cq.Workplane(\"YZ\").polyline(pts).close().extrude(W)\n\n\ndef block(x0, ya, z0, x1, yb, z1):\n    return (\n        cq.Workplane(\"XY\")\n        .box(x1 - x0, yb - ya, z1 - z0, centered=False)\n        .translate((x0, ya, z0))\n    )\n\n\n# hollow the middle out between the two side panels\nfor (ya, yb, z) in [(y1, y2, Z_BASE), (y3, y4, Z2), (y5, y6, Z3)]:\n    rack = rack.cut(block(T, ya, z, W - T, yb, H + 5))\n# open the space under the upper two shelves (keeps them bridge-printable)\nfor (ya, yb, z) in [(y3, y4, Z2 - T), (y5, y6, Z3 - T)]:\n    rack = rack.cut(block(T, ya, -1.0, W - T, yb, z))\n\n# soften stair nosings and wall tops\nzlev = (Z_BASE, LIP, Z2, Z2 + LIP, Z3, H)\nxedges = rack.edges(\"|X\").filter(\n    lambda e: any(abs(e.Center().z - z) < 0.01 for z in zlev)\n)\nrack = xedges.fillet(2.0)\n\n# round the four outer vertical corners\ncorners = rack.edges(\"|Z\").filter(\n    lambda e: (abs(e.Center().x) < 0.01 or abs(e.Center().x - W) < 0.01)\n    and (abs(e.Center().y) < 0.01 or abs(e.Center().y - D) < 0.01)\n)\nrack = corners.fillet(4.0)\n\nresult = rack",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: BRep_API: command not done",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-wsw1sbi9/program.py\", line 62, in <module>\n    rack = corners.fillet(4.0)\n           ^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1244, in fillet\n    s = solid.fillet(radius, edgeList)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 3987, in fillet\n    return self.__class__(fillet_builder.Shape())\n                          ^^^^^^^^^^^^^^^^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: BRep_API: command not done\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me just call build now with the program."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 6.810848476998217,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW = 200.0        # overall width  (X)\nT = 6.0          # wall / side-panel thickness\nSTEP = 52.0      # depth of each jar bay (Y)\nLIP = 32.0       # retaining lip height above each shelf\nZ_BASE = 6.0     # top of base slab  (tier 1 shelf)\nZ2 = 50.0        # tier 2 shelf height\nZ3 = 94.0        # tier 3 shelf height\nH = Z3 + LIP     # overall height = 126\n\n# Y stations\ny0 = 0.0\ny1 = y0 + T             # 6    back of front lip\ny2 = y1 + STEP          # 58   riser 1 front face\ny3 = y2 + T             # 64   tier 2 shelf front\ny4 = y3 + STEP          # 116  riser 2 front face\ny5 = y4 + T             # 122  tier 3 shelf front\ny6 = y5 + STEP          # 174  back wall front face\ny7 = y6 + T             # 180  back face\nD = y7\n\n# side panel profile in the YZ plane (Y, Z)\npts = [\n    (y0, 0.0), (y7, 0.0), (y7, H), (y6, H), (y6, Z3),\n    (y5, Z3), (y5, H), (y4, H), (y4, Z2), (y3, Z2),\n    (y3, Z2 + LIP), (y2, Z2 + LIP), (y2, Z_BASE), (y1, Z_BASE),\n    (y1, LIP), (y0, LIP),\n]\n\nrack = cq.Workplane(\"YZ\").polyline(pts).close().extrude(W)\n\n\ndef block(x0, ya, z0, x1, yb, z1):\n    return (\n        cq.Workplane(\"XY\")\n        .box(x1 - x0, yb - ya, z1 - z0, centered=False)\n        .translate((x0, ya, z0))\n    )\n\n\n# hollow the middle out between the two side panels\nfor (ya, yb, z) in [(y1, y2, Z_BASE), (y3, y4, Z2), (y5, y6, Z3)]:\n    rack = rack.cut(block(T, ya, z, W - T, yb, H + 5))\n# open the space under the upper two shelves (keeps them bridge-printable)\nfor (ya, yb, z) in [(y3, y4, Z2 - T), (y5, y6, Z3 - T)]:\n    rack = rack.cut(block(T, ya, -1.0, W - T, yb, z))\n\n# round the four outer vertical corners first, on the clean prism\ncorners = rack.edges(\"|Z\").filter(\n    lambda e: (abs(e.Center().x) < 0.01 or abs(e.Center().x - W) < 0.01)\n    and (abs(e.Center().y) < 0.01 or abs(e.Center().y - D) < 0.01)\n)\nrack = corners.fillet(4.0)\n\n# soften stair nosings and wall tops\nzlev = (Z_BASE, LIP, Z2, Z2 + LIP, Z3, H)\nxedges = rack.edges(\"|X\").filter(\n    lambda e: any(abs(e.Center().z - z) < 0.01 for z in zlev)\n)\nrack = xedges.fillet(2.0)\n\nresult = rack",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 200.0,
+            "y": 180.0000001,
+            "z": 126.0,
+            "min": [
+              -8.881784197001252e-16,
+              -8.881784197001252e-16,
+              0.0
+            ],
+            "max": [
+              200.0,
+              180.0000001,
+              126.0
+            ]
+          },
+          "volume_mm3": 707330.380639608,
+          "area_mm2": 238763.1589222145,
+          "face_count": 54,
+          "surface_types": {
+            "cylinder": 22,
+            "plane": 28,
+            "torus": 4
+          },
+          "cylinder_count": 22,
+          "cylinders": [
+            {
+              "center": [
+                3.999999999999999,
+                3.999999999999999,
+                15.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 30.0,
+              "area": 188.49555921538757,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                1.9999999999999996,
+                30.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 192.0,
+              "area": 603.1857894892403,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                196.0,
+                3.999999999999999,
+                15.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 30.0,
+              "area": 188.49555921538757,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                3.999999999999999,
+                176.0,
+                62.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 124.0,
+              "area": 779.1149780902687,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                196.0,
+                176.0,
+                62.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 124.0,
+              "area": 779.1149780902687,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                1.9999999999999996,
+                5.000000000000003,
+                30.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0000000000000067,
+              "area": 3.9999999924886236,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                8.0,
+                8.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.0,
+              "area": 628.3185307179587,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                1.9999999999999996,
+                175.0,
+                124.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0000000000000067,
+              "area": 3.999999992488207,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                56.0,
+                8.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.0,
+              "area": 628.3185307179587,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                172.0,
+                96.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.0,
+              "area": 628.3185307179587,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                60.0,
+                80.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.0,
+              "area": 628.3185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                124.0,
+                96.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.0,
+              "area": 628.3185307179587,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                62.0,
+                80.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.0,
+              "area": 628.3185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                120.0,
+                124.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.0,
+              "area": 628.3185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                66.0,
+                52.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.0,
+              "area": 628.3185307179587,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                118.0,
+                124.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.0,
+              "area": 628.3185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                114.0,
+                52.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.0,
+              "area": 628.3185307179587,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.00000000000027,
+                4.0,
+                30.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.00000000000054,
+              "area": 623.7521600961003,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                198.0,
+                5.000000000000001,
+                30.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0000000000000027,
+              "area": 3.9999999924884175,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                198.0,
+                175.0,
+                124.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 2.000000000000002,
+              "area": 3.999999992488256,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                100.0,
+                178.0,
+                124.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 192.0,
+              "area": 603.1857894892403,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                99.99999999999999,
+                176.0,
+                124.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 200.00000000000003,
+              "area": 623.7521600886332,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1559,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 2,
+          "min_wall_mm": 6.0,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 31.5,
+              "outer_area_mm2": 24393.092,
+              "inner_loop_count": 2,
+              "inner_area_mm2": 19552.0,
+              "min_wall_mm": 6.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 63.0,
+              "outer_area_mm2": 12793.092,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 9776.0,
+              "min_wall_mm": 6.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 94.5,
+              "outer_area_mm2": 1336.08,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.4075,
+            "interior_slice_count": 6,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 5781.328,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 2401.338
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 22,
+            "plane": 28,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              6.3,
+              6436.631
+            ],
+            [
+              18.9,
+              6054.357
+            ],
+            [
+              31.5,
+              5781.328
+            ],
+            [
+              44.1,
+              14628.338
+            ],
+            [
+              56.7,
+              4231.298
+            ],
+            [
+              69.3,
+              4231.298
+            ],
+            [
+              81.9,
+              3689.54
+            ],
+            [
+              94.5,
+              2674.298
+            ],
+            [
+              107.1,
+              2401.338
+            ],
+            [
+              119.7,
+              2401.338
+            ]
+          ],
+          "notes": [
+            "end slice areas 6436.6 and 2401.3 mm2 at z=6.3 and z=119.7 give a ratio of 2.68",
+            "the kernel measured a minimum wall of 6.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0586/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            6.0,
+            6.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "A clean, watertight three-tier stepped rack with front retaining lips and a back wall, matching a countertop spice jar rack. Proportions are reasonable for standard jars; depth is slightly generous but not problematic. No holes or mounting features, but none were requested. Form is complete and printable."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The X-parallel fillets worked (it got past line 55-ish), but the vertical corner fillet R4 failed. Likely because the corner edge at (x=0,y=0) is only 6mm wide/32mm tall with the R2 fillet above, and R4 is too big, or because the fillet interacts with the R2 fillets at the corners.\n\nLet me reduce the corner fillet radius to 3.0, or exclude the front-lip corners and only fillet the back corners. Alternatively, do the corner fillets FIRST and then the X-parallel ones. Hmm, that might work better since the corner fillet would be applied to the clean prism.\n\nActually, a cleaner approach: apply the corner fillets first (R4 on the four vertical corners of the prism \u2014 that's a simple box-like fillet), then apply the X-parallel fillets. The X-parallel edges would then be shortened but still exist. However, after the corner fillet, the X-parallel edges at z=32 (lip top front) would now have their ends blended... it should still work.\n\nAlternatively, do the vertical corner fillets on the profile by... no, they're perpendicular to the profile.\n\nLet me try: fillet the corners first with R4, then the X-parallel edges with R2.\n\nActually, the failure might be because the vertical corner edge at (x=0,y=0) got split/trimmed by the R2 fillets and became a tiny or odd edge. Let me check: after the R2 fillet at the lip's top edges (y=0,z=32) and the lip's top-back edge (y=6,z=32)... the corner edge at (0,0) runs z 0..30 now (minus R2 at the top). R4 on a 30mm edge should be fine. Hmm, but also there's the fillet at the front lip's top-front edge \u2014 at x=0, the fillet surface ends. The vertical edge at (0,0) meets the R2 fillet surface at the top \u2014 OCC may struggle with the tangent-ish junction.\n\nHmm, also the R4 fillet at the corner (0,0) would consume y 0..4 of the 6mm lip. And the R2 fillet at (y=6, z=32) is a concave... no, convex corner. Hmm.\n\nSimplest robust fix: reduce the corner radius to 3 and try; if it still fails, drop the corner fillets entirely (the part is still fine).\n\nAlternatively, do the corner fillets on the prism BEFORE the middle cuts and the X fillets. At that stage, the corner edge at (0,0) is a clean 32mm edge and the shape is a simple prism \u2014 R4 fillet should succeed. Then cut, then fillet the X-edges (which now terminate on the rounded corner surfaces \u2014 OCC usually handles fillets terminating on a curved face... hmm, the R2 fillet along the lip's top-front edge would now end on the R4 cylindrical surface. That's a standard \"fillet into a rounded corner\" case; OCC often handles it but it can fail).\n\nLet me try order: corners first (R4), then cuts, then X-fillets (R2). If the X fillet fails, try corners R3, or skip.\n\nLet me just try the swap."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

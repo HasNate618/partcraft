@@ -1,0 +1,111 @@
+{
+  "case_id": "v2-0300",
+  "prompt": "Need a tray to catch crumbs under my toaster.",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.\nUse the tools: build(program) returns the kernel verdict; edit(old, new) changes one passage and rebuilds. Call build before you answer: summarising an unbuilt part is a failure, and fix what it reports rather than guessing.\nThink about the real form, sub-features, print orientation and dimensions; if omitted, pick sensible ones.\nEvery program you pass to build is a single complete fenced python code block (import cadquery as cq) assigning one valid watertight solid to `result`, in millimetres.\nOnce the gate passes, finish with a short summary of the part and its dimensions; no need to repeat the code."
+    },
+    {
+      "role": "user",
+      "content": "Need a tray to catch crumbs under my toaster."
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "The user wants a tray to catch crumbs under a toaster. Simple, sensible design: a flat drip tray with a shallow lip/rim, maybe rounded corners, slight recess, and small feet. Let's design it.\n\nDimensions: toaster ~ 280mm wide, 180mm deep. Tray should be slightly larger: 320 x 220 mm, overall height 18mm, base 3mm thick, walls up 15mm total height, wall thickness 3mm. Rounded corners radius 15mm.\n\nAlso could add small feet (4 pads) so it sits on counter, and rounded lip. Print orientation: flat on bottom, no supports needed. Fillets on bottom edges for printability\u2014actually chamfer/fillet on bottom edges isn't necessary.\n\nLet me make it: outer shell rounded rect 320x220, fillet corners 20, height 18. Inner cavity: offset by 3mm wall -> shell with thickness 3 from bottom: cavity from z=3 to top, rounded rect 314x214 with corner radius 17.\n\nWait using cq: \nbase = cq.Workplane(\"XY\").rect(320,220).extrude(18).edges(\"|Z\").fillet(20)\ncavity = cq.Workplane(\"XY\").workplane(offset=3).rect(314,214).extrude(18).edges(\"|Z\").fillet(17)\nresult = base.cut(cavity)\n\nHmm, fillet of inner cavity after extrude \u2014 fillet edges |Z of the cavity solid, then cut. Fine. Or simply use a shell approach: base.faces(\">Z\").shell(-3) \u2014 but shell on rounded rect gives uniform wall thickness, that's cleaner. But shell() with negative thickness opens the top face. Actually shell(-3) on the top face makes hollow. That gives 3mm walls all around and 3mm bottom. Good and simple. But shell may fail with fillets? Usually fine.\n\nI'd also add a small chamfer on the top rim outer edge for comfort? Not needed.\n\nAdd small feet: 4 cylindrical pads diameter 12, height 2, at corners inset 20mm. These would make the part not flat on bottom \u2014 fine for printing but they'd be printed as small pads; bridging not an issue. Actually feet pads protruding down are fine.\n\nAlternatively, add a recess in the bottom so the tray doesn't rock. Feet are fine.\n\nAlso might add a slight slope? Not needed.\n\nMaybe add a pour spout? Keep simple: add one rounded corner region... nah.\n\nMaybe scale: toasters vary. 320x220 is good for a 2-4 slice toaster.\n\nLet's also make wall top rim with small radius fillet (1mm) to avoid sharp edge. And bottom outer edges fillet 2mm for printability? Fillet bottom outer edges could cause a need for slight overhang \u2014 small 1.5mm fillet is fine.\n\nLet's build.\n\nProgram:\n\nimport cadquery as cq\n\nL, W, H = 320.0, 220.0, 20.0\nwall = 3.0\ncorner = 20.0\n\nbody = (cq.Workplane(\"XY\").rect(L, W).extrude(H).edges(\"|Z\").fillet(corner))\ntray = body.faces(\">Z\").shell(-wall)\n\nThen fillet the rim top edges: tray.edges(\">Z\").fillet(1.0) \u2014 that selects edges at top z, both inner and outer loops. Filleting both with 1mm on a 3mm wall \u2192 could fail since wall is 3 and fillet 1 on both edges leaves 1mm flat \u2014 that's fine.\n\nFeet: \nfeet = (cq.Workplane(\"XY\").workplane(offset=-2.0).pushPoints([...]).circle(6).extrude(2.2)) union.\n\nActually simpler: extrude feet from z=-2 to 0 and union. Then bottom edges... let's just do union and fillet nothing.\n\nBut careful: shell() applied then union feet \u2014 union with separate solids works if touching. Feet from z=-2 to 0 touching the bottom face at z=0 \u2192 they'd share only a face, union merges into one solid. Should be fine as coincident face union. Better to overlap slightly: extrude from z=-2 to z=0.5 (inside the base). Use workplane offset -2, extrude 2.5.\n\nHmm but then feet inside material \u2014 fine.\n\nAlternatively skip feet and just have flat bottom. Feet raise it, allowing airflow under toaster \u2014 nice. Keep feet but small: dia 12, height 2.\n\nPositions: \u00b1(L/2 - 25), \u00b1(W/2 - 25).\n\nAlso chamfer feet edges? Fillet bottom edges of feet for print \u2014 small overhang. Skip.\n\nLet's also add finger grips? No.\n\nOne more consideration: a crumb tray should have a slight lip and maybe a rounded front notch to grab. Add \">Z\" rim fillet is fine.\n\nLet me build.\n\nPrint orientation: flat bottom, but the feet pads create small overhang? No, feet are the lowest part, printed first \u2014 fine. Tray sits on feet - fine.\n\nLet's run build.",
+      "tool_calls": [
+        {
+          "id": "call_b5f92323abd4a142ca95fad1",
+          "type": "function",
+          "function": {
+            "name": "build",
+            "arguments": "{\"program\": \"import cadquery as cq\\n\\n# --- parameters (mm) -------------------------------------------------------\\nL, W, H = 320.0, 220.0, 20.0   # outer size of tray under a 4-slice toaster\\nWALL = 3.0                      # wall + floor thickness\\nCORNER = 22.0                   # outer corner radius\\nRIM_R = 1.0                     # soft edge on the top rim\\nFOOT_D, FOOT_H = 12.0, 2.0      # little feet so air can flow / no rocking\\n\\n# --- open box body ---------------------------------------------------------\\nbody = (\\n    cq.Workplane(\\\"XY\\\")\\n    .rect(L, W)\\n    .extrude(H)\\n    .edges(\\\"|Z\\\")\\n    .fillet(CORNER)\\n)\\n\\ntray = body.faces(\\\">Z\\\").shell(-WALL)\\n\\n# soften the rim (outer and inner top edges)\\ntray = tray.edges(\\\">Z\\\").fillet(RIM_R)\\n\\n# --- feet ------------------------------------------------------------------\\nfx = L / 2 - 28.0\\nfy = W / 2 - 28.0\\nfeet = (\\n    cq.Workplane(\\\"XY\\\")\\n    .workplane(offset=-FOOT_H)\\n    .pushPoints([(fx, fy), (-fx, fy), (-fx, -fy), (fx, -fy)])\\n    .circle(FOOT_D / 2)\\n    .extrude(FOOT_H + 0.6)          # small overlap into the floor\\n)\\n\\nresult = tray.union(feet)\\n\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_b5f92323abd4a142ca95fad1",
+      "content": "build #1\nFAIL fits_bed, sliced\nbbox=320.0x220.0x22.0mm volume=263088.2mm3 solid=1 valid=True watertight=True\nclosed_end=++Z\nother checks: one_solid=PASS valid=PASS watertight=PASS volume_positive=PASS\nwarning: part does not fit the 250 x 210 x 210 mm bed"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "Typo: `.fillet(RIM_R)` \u2014 I wrote RIM_R=1.0, but the code has `fillet(RIM_R)`? Actually I wrote `.fillet(RIM_R)` \u2014 the parameter named RIM_R so it's fine. Wait the code says `.fillet(RIM_R)`. Yes correct.\n\nNeed to fit the bed: 250x210. So reduce to ~240 x 200. Toaster tray: 240 x 200 is still reasonable for a 2-slice toaster. Let's make L=240, W=195, H=20. Bed 250x210 \u2014 195 fits within 210. Good.\n\nFeet fx = 120-28=92, fy=97.5-28=69.5 \u2192 positions fine.\n\nLet's edit.",
+      "tool_calls": [
+        {
+          "id": "call_562f5a2360f45b587d93883c",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": "{\"old\": \"L, W, H = 320.0, 220.0, 20.0   # outer size of tray under a 4-slice toaster\", \"new\": \"L, W, H = 240.0, 195.0, 20.0   # outer size of tray under a toaster\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_562f5a2360f45b587d93883c",
+      "content": "edit #1, build #2\nPASS: printable, all gate checks clear\nbbox=240.0x195.0x22.0mm volume=181668.3mm3 solid=1 valid=True watertight=True\nclosed_end=++Z\nother checks: one_solid=PASS valid=PASS watertight=PASS volume_positive=PASS fits_bed=PASS sliced=PASS"
+    },
+    {
+      "role": "assistant",
+      "content": "Gate passed on the second build. The tray:\n\n**Design**\n- Open-top crumb tray sized for a typical toaster: **240 \u00d7 195 mm** outer footprint, **20 mm** tall (22 mm overall including feet).\n- **3 mm** wall and floor thickness achieved with a `shell` of the rounded box, so the inner cavity is a consistent 17 mm deep with 22 mm corner radii \u2014 easy to wipe/rinse out.\n- Top rim softened with a **1 mm** edge fillet so it isn't sharp against the counter or your fingers.\n- Four **\u00d812 \u00d7 2 mm** feet near the corners, so the tray sits stably on a worktop and doesn't rock on crumbs; they also let the tray slide fingers under for lifting.\n\n**Print notes**\n- Prints flat-bottom-up on the 250 \u00d7 210 bed with the four feet first \u2014 no supports, no bridges, all walls vertical. PLA or PETG at 0.2 mm layers; 3 perimeters is plenty for a watertight, easy-clean tray (~182 cm\u00b3 of material).",
+      "reasoning_content": "Passing. Let me verify details visually? Build returns a render but I can't see it. Consider adding a pour/grip feature? Let's just check volume sanity: 240*195*20 = 936000 outer minus cavity 234*189*20 \u2248 884,520 \u2192 ~51,480 walls solid... hmm actual volume reported 181,668 which is more than expected. Wait shell(-3) gives hollow, so volume should be roughly outer volume minus cavity ~ 936000 - 884,520... let me recompute: cavity includes rounding differences. Roughly 51,480 + feet. But reported 181,668 mm\u00b3. That's inconsistent \u2014 suggests the shell hollowed less? Hmm.\n\nActually wait \u2014 shell(-3) removes material from the top face? In CadQuery, `faces(\">Z\").shell(-3)` creates a hollow with 3mm wall. Volume should be ~wall volume. Let's compute exactly: floor 240*195*3 = 140,400. Yes! I forgot the floor. Floor = 140,400. Walls: perimeter 2*(240+195)=870 mm minus corners; 870*3*17 \u2248 44,370. Total \u2248 184,770 minus corner rounding \u2248 181,668. \u2713 Correct.\n\nSo depth of the tray is 17mm inner \u2014 reasonable.\n\nGood. Feet: 4 pads. All good.\n\nMaybe I should double-check the rim fillet and that it's a nice tray. Volume matches expectation, no issues.\n\nDone. Summarize."
+    }
+  ],
+  "train_on": [
+    4,
+    6
+  ],
+  "tool_calls": 2,
+  "context_capped": false,
+  "conversation_tokens_estimate": 2602,
+  "row_shape": "tool_transcript",
+  "system_prompt_sha256": "0b06b51c004d20d0766bdaba9134ff65eb8867cd8bf948b213aa03d7556190a0",
+  "census_version": 2,
+  "final_program": "import cadquery as cq\n\n# --- parameters (mm) -------------------------------------------------------\nL, W, H = 240.0, 195.0, 20.0   # outer size of tray under a toaster\nWALL = 3.0                      # wall + floor thickness\nCORNER = 22.0                   # outer corner radius\nRIM_R = 1.0                     # soft edge on the top rim\nFOOT_D, FOOT_H = 12.0, 2.0      # little feet so air can flow / no rocking\n\n# --- open box body ---------------------------------------------------------\nbody = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)\n    .extrude(H)\n    .edges(\"|Z\")\n    .fillet(CORNER)\n)\n\ntray = body.faces(\">Z\").shell(-WALL)\n\n# soften the rim (outer and inner top edges)\ntray = tray.edges(\">Z\").fillet(RIM_R)\n\n# --- feet ------------------------------------------------------------------\nfx = L / 2 - 28.0\nfy = W / 2 - 28.0\nfeet = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=-FOOT_H)\n    .pushPoints([(fx, fy), (-fx, fy), (-fx, -fy), (fx, -fy)])\n    .circle(FOOT_D / 2)\n    .extrude(FOOT_H + 0.6)          # small overlap into the floor\n)\n\nresult = tray.union(feet)",
+  "best_attempt_index": 2,
+  "best_program": "import cadquery as cq\n\n# --- parameters (mm) -------------------------------------------------------\nL, W, H = 240.0, 195.0, 20.0   # outer size of tray under a toaster\nWALL = 3.0                      # wall + floor thickness\nCORNER = 22.0                   # outer corner radius\nRIM_R = 1.0                     # soft edge on the top rim\nFOOT_D, FOOT_H = 12.0, 2.0      # little feet so air can flow / no rocking\n\n# --- open box body ---------------------------------------------------------\nbody = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)\n    .extrude(H)\n    .edges(\"|Z\")\n    .fillet(CORNER)\n)\n\ntray = body.faces(\">Z\").shell(-WALL)\n\n# soften the rim (outer and inner top edges)\ntray = tray.edges(\">Z\").fillet(RIM_R)\n\n# --- feet ------------------------------------------------------------------\nfx = L / 2 - 28.0\nfy = W / 2 - 28.0\nfeet = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=-FOOT_H)\n    .pushPoints([(fx, fy), (-fx, fy), (-fx, -fy), (fx, -fy)])\n    .circle(FOOT_D / 2)\n    .extrude(FOOT_H + 0.6)          # small overlap into the floor\n)\n\nresult = tray.union(feet)",
+  "truncations": 0,
+  "gate_summary": [
+    {
+      "index": 1,
+      "executable": true,
+      "passes": false,
+      "checks": {
+        "one_solid": true,
+        "valid": true,
+        "watertight": true,
+        "volume_positive": true,
+        "fits_bed": false,
+        "holes_printable": null,
+        "wall_printable": true,
+        "sliced": false
+      },
+      "unmeasured": [
+        "holes_printable"
+      ]
+    },
+    {
+      "index": 2,
+      "executable": true,
+      "passes": true,
+      "checks": {
+        "one_solid": true,
+        "valid": true,
+        "watertight": true,
+        "volume_positive": true,
+        "fits_bed": true,
+        "holes_printable": null,
+        "wall_printable": true,
+        "sliced": true
+      },
+      "unmeasured": [
+        "holes_printable"
+      ]
+    }
+  ]
+}

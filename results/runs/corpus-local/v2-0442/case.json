@@ -1,0 +1,994 @@
+{
+  "case": {
+    "case_id": "v2-0442",
+    "prompt": "Can you make something to hold my tablet up at a steep angle for drawing?",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 126.38259320399811,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nW        = 210.0     # overall width  (fits 10\"-11\" tablets)\nD        = 145.0     # base depth\nBASE_T   = 6.0       # base plate thickness\nANG      = 65.0      # rest angle from horizontal (steep, for drawing)\nL        = 245.0     # length of the inclined back panel\nPLATE_T  = 6.0       # back panel thickness\nLIP_BACK = 18.5      # y of the lip's rear (tablet contact) face\nLIP_T    = 8.0       # lip thickness in y\nLIP_H    = 26.0      # lip height from the bed (20 mm above base top)\nY0       = 26.0      # where the incline meets the base top surface\nRIB_END  = 70.0      # y where the side rib stops\n\ntanA = math.tan(math.radians(ANG))\nca   = math.cos(math.radians(ANG))\nsa   = math.sin(math.radians(ANG))\n\n# ---------------- base plate ----------------\nbase = (cq.Workplane(\"XY\")\n        .rect(W, D)\n        .extrude(BASE_T)\n        .translate((0, D/2, 0))\n        .edges(\"|Z\").fillet(8))\n\n# ---------------- inclined back panel ----------------\n# built flat, windows cut, then rotated 65 deg about X and placed\nplate = cq.Workplane(\"XY\").rect(W, L).extrude(PLATE_T)\n\ndef window(w, l, ycen):\n    c = (cq.Workplane(\"XY\").box(w, l, PLATE_T + 4)\n         .translate((0, ycen, PLATE_T/2))\n         .edges(\"|Z\").fillet(8))\n    return c\n\nplate = plate.cut(window(170, 88, -58)).cut(window(170, 88, 58))\n\n# corner (local y=-L/2, z=PLATE_T) is the bottom of the tablet-rest face\ny_c = -L/2*ca - PLATE_T*sa\nz_c = -L/2*sa + PLATE_T*ca\nplate = (plate\n         .rotate((0, 0, 0), (1, 0, 0), ANG)\n         .translate((0, Y0 - y_c, BASE_T - z_c)))\n\n# ---------------- front lip (tablet bottom stop) ----------------\nlip = (cq.Workplane(\"XY\")\n       .box(W, LIP_T, LIP_H, centered=(True, False, False))\n       .translate((0, LIP_BACK - LIP_T, 0))\n       .edges(\">Z\").fillet(3))\n\n# charging-cable notch through the lip, down to the base top surface\nnotch = (cq.Workplane(\"XY\").box(18, LIP_T + 10, 34)\n         .translate((0, LIP_BACK - LIP_T/2, BASE_T + 15)))\nlip = lip.cut(notch)\n\n# ---------------- side ribs ----------------\n# hypotenuse runs 3 mm inside the rest face, ending inside the panel\np0y, p0z = Y0 + 3*sa, BASE_T - 3*ca\nz_top = p0z + (RIB_END - p0y) * tanA\n\nrib_profile = [(p0y, BASE_T), (RIB_END, BASE_T), (RIB_END, z_top)]\nrib_l = (cq.Workplane(\"YZ\").polyline(rib_profile).close()\n         .extrude(8).translate((-W/2, 0, 0)))\nrib_r = (cq.Workplane(\"YZ\").polyline(rib_profile).close()\n         .extrude(8).translate((W/2 - 8, 0, 0)))\n\n# ---------------- assemble ----------------\nresult = (base.union(lip).union(plate).union(rib_l).union(rib_r))",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 210.0,
+            "y": 145.0,
+            "z": 228.04540782397925,
+            "min": [
+              -105.0,
+              -1.7763568394002505e-15,
+              0.0
+            ],
+            "max": [
+              105.0,
+              145.0,
+              228.04540782397925
+            ]
+          },
+          "volume_mm3": 364375.975151453,
+          "area_mm2": 129534.331171481,
+          "face_count": 48,
+          "surface_types": {
+            "cylinder": 18,
+            "plane": 30
+          },
+          "cylinder_count": 18,
+          "cylinders": [
+            {
+              "center": [
+                -97.0,
+                7.999999999999998,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                97.0,
+                7.999999999999998,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                97.0,
+                137.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -97.0,
+                137.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                102.0,
+                14.499999999999995,
+                23.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 8.000000000000012,
+              "area": 27.424777923151193,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -102.0,
+                14.500000000000005,
+                23.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 8.000000000000032,
+              "area": 27.42477792315181,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -57.00000000000001,
+                13.5,
+                23.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 96.00000000000001,
+              "area": 447.252175156968,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -57.0,
+                15.5,
+                23.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 96.0,
+              "area": 447.2521751757772,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -77.0,
+                40.76354382071987,
+                30.56191714532242
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -77.0,
+                71.19205866605023,
+                95.81607781196124
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                77.0,
+                40.76354382071987,
+                30.56191714532242
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                77.0,
+                71.19205866605023,
+                95.81607781196124
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -77.0,
+                89.78726218264102,
+                135.6936204415738
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                77.0,
+                89.78726218264102,
+                135.6936204415738
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                77.0,
+                120.21577702797137,
+                200.94778110821264
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -77.0,
+                120.21577702797137,
+                200.94778110821264
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                57.0,
+                15.5,
+                23.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 96.0,
+              "area": 447.2521751750715,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                57.0,
+                13.5,
+                23.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 96.0,
+              "area": 447.25217517506877,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.0525,
+          "section_axis": "y",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 6.0,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 36.25,
+              "outer_area_mm2": 5198.716,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 1510.096,
+              "min_wall_mm": 6.0
+            },
+            {
+              "axis": "y",
+              "at_mm": 72.5,
+              "outer_area_mm2": 1260.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 108.75,
+              "outer_area_mm2": 1260.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 5.2453,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 1395.023,
+            "interior_trough_slice": 6,
+            "interior_trough_mm2": 265.958
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 18,
+            "plane": 30
+          },
+          "cross_section_mm2": [
+            [
+              11.402,
+              3494.332
+            ],
+            [
+              34.207,
+              654.536
+            ],
+            [
+              57.011,
+              483.972
+            ],
+            [
+              79.816,
+              313.4
+            ],
+            [
+              102.62,
+              676.178
+            ],
+            [
+              125.425,
+              1395.023
+            ],
+            [
+              148.23,
+              265.958
+            ],
+            [
+              171.034,
+              265.958
+            ],
+            [
+              193.839,
+              265.958
+            ],
+            [
+              216.643,
+              1395.023
+            ]
+          ],
+          "notes": [
+            "end slice areas 3494.3 and 1395.0 mm2 at z=11.402 and z=216.643 give a ratio of 2.50",
+            "the kernel measured a minimum wall of 6.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0442/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": false,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": false
+          },
+          "passes": false,
+          "warnings": [
+            "part does not fit the 250 x 210 x 210 mm bed"
+          ],
+          "wall_readings_mm": [
+            6.0,
+            6.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a steep tablet drawing stand: inclined backrest, stable base, and front retaining lip are present. Proportions are plausible, though 210 mm width may be tight for larger tablets and the large back cutouts reduce support contact area."
+        },
+        "judge_error": null,
+        "reply_content": "I'll design a steep-angle tablet drawing stand: a weighted base with a front lip and a 65\u00b0 back rest, built for support-free FDM printing.\n\n",
+        "reply_reasoning": "I need to call build now with a complete program. Let me write the full program based on my design.\n\nDesign summary:\n- W = 210, D = 145, base_thk = 6\n- incline at 65\u00b0 from horizontal, plate length 245, thickness 6\n- front lip back face at y=18.5, thickness 8, top at z=26\n- windows in the back plate\n- 4 foot recesses\n- cable notch in lip\n\nLet me write parametrics with trig.\n\n```python\nimport cadquery as cq\nimport math\n\nW = 210.0\nD = 145.0\nBASE_T = 6.0\nANG = 65.0\nL = 245.0\nPLATE_T = 6.0\nLIP_Y = 18.5      # back face of lip\nLIP_T = 8.0\nLIP_H = 26.0      # from z=0\n\nca, sa = math.cos(math.radians(ANG)), math.sin(math.radians(ANG))\n\n# --- base plate (rounded corners) ---\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(W, D)\n    .extrude(BASE_T)\n    .translate((0, D/2, 0))\n    .edges(\"|Z\")\n    .fillet(8)\n)\n```\nWait: `.rect(W,D)` centered at origin \u2192 y \u2208 [-D/2, D/2]. Translate by (0, D/2, 0) \u2192 y \u2208 [0, D]. Then edges(\"|Z\") selects vertical edges; fillet 8. But at this point, the resulting solid's vertical edges are 4 corners. Good. But careful \u2014 fillet after translate should be fine.\n\nHmm, but `.extrude` on a translated workplane... order: rect on XY at z=0, extrude up to z=6, then translate. Good.\n\n# --- back plate built flat then rotated ---\nplate = (\n    cq.Workplane(\"XY\")\n    .rect(W, L)\n    .extrude(PLATE_T)          # z 0..PLATE_T, y -L/2..L/2\n)\nCut windows: need in local coordinates. Let's cut before extrude using rect minus rects in sketch, or cut boxes after extrude.\n\nWindow: rounded rect 150 x 170, centered? Let's do two windows stacked along the length: each 170 wide (X) \u00d7 90 long (Y), centered at y = \u00b155... Wait the plate local Y \u2208 [-122.5, 122.5]. Windows at y=-60 and y=+60, each 90 long, 170 wide. Border: sides 20 mm, ends: -122.5+... window 1 spans y -105..-15, window 2 spans 15..105. Leaves 17.5 at ends and 15 between. Good.\n\nCut with boxes through z.\n\n\"\"\"Actually simpler: use .rect().rect().extrude() with multiple rects \u2014 in CadQuery, calling .rect twice on a Workplane makes a compound sketch of both wires, and extrude makes both solids... but then `cutThruAll` style... Hmm, the standard idiom is workplane.cut() between two extrusions. Let me use a simpler approach: build the sketch as a face with holes:\n\nplate = cq.Workplane(\"XY\").rect(W, L).extrude(PLATE_T)\nplate = plate.cut(cq.Workplane(\"XY\").rect(...).extrude(PLATE_T) ...)\n\nActually cleanest: create cutter as a union of two boxes and cut.\n\ncutter = (cq.Workplane(\"XY\").box(170, 90, PLATE_T+2, centered=(True,True,True)).translate((0,-60,0))\n          .union(cq.Workplane(\"XY\").box(170,90,PLATE_T+2, centered=(True,True,True)).translate((0,60,0))))\nplate = plate.cut(cutter)\n\nbox is centered in Z about z=0 \u2192 spans -5..5 with PLATE_T+2=8 \u2192 -4..4. Plate spans z 0..6. So the box covers -4..4, not cutting z 4..6. Need the cutter to span above the plate: translate z to PLATE_T/2 = 3, so box spans -1..7. Good.\n\nThen rotate: rotate 65\u00b0 about X? Let's check: the plate's local +Y should map to (0, cos65, sin65). Rotation about +X by \u03b8: y' = y cos\u03b8 - z sin\u03b8, z' = y sin\u03b8 + z cos\u03b8. For a point (0,1,0) \u2192 (0, cos\u03b8, sin\u03b8). Yes \u03b8=65\u00b0 works.\n\nBut note the plate is at z \u2208 [0,6] (front face... which face is the tablet rest?). The plate's local +Z face (z=6) has normal +Z which after rotation becomes (0,-sin65, cos65) = (0,-0.906,0.423) \u2192 forward and up. So the z=6 face is the front (tablet rest). Good.\n\nCorner local (y=-L/2, z=PLATE_T) \u2192 after rotation:\ny' = -L/2*ca - PLATE_T*sa\nz' = -L/2*sa + PLATE_T*ca\nWe want this at (26, 6). So translate dy = 26 - y', dz = 6 - z'.\n\nLet me compute in code: \ny_c = -L/2*ca - PLATE_T*sa\nz_c = -L/2*sa + PLATE_T*ca\nplate = plate.rotate((0,0,0),(1,0,0),ANG).translate((0, 26 - y_c, 6 - z_c))\n\nCheck with numbers: ca=0.42262, sa=0.90631, L/2=122.5, PLATE_T=6.\ny_c = -51.77 - 5.44 = -57.21; z_c = -111.02 + 2.54 = -108.49.\ndy = 26 + 57.21 = 83.21; dz = 6 + 108.49 = 114.49.\nTop front corner local (122.5, 6): y' = 51.77 - 5.44 = 46.33; z' = 111.02+2.54 = 113.56 \u2192 +(dy,dz) \u2192 (129.54, 228.05). Good, top of stand at z=228.\nBottom-back corner local (-122.5, 0): y' = -51.77; z' = -111.02 \u2192 (31.44, 3.47). Hmm, the back face bottom is at z=3.47, inside the base (0..6). Good \u2014 embedded.\nTop-back local (122.5, 0): y'=51.77, z'=111.02 \u2192 (134.98, 225.51). Within y<145. Good.\n\nNow lip:\nlip = cq.Workplane(\"XY\").box(W, LIP_T, LIP_H, centered=(True,False,False)).translate((0, LIP_Y-LIP_T, 0))\nbox with centered=(True,False,False): x \u2208 [-W/2,W/2], y \u2208 [0,LIP_T], z \u2208 [0,LIP_H]. Translate y by LIP_Y-LIP_T = 10.5 \u2192 y \u2208 [10.5, 18.5]. z \u2208 [0,26]. Good.\n\nThen fillet the lip's top edges: select edges at z=26. Do fillet before union: `.edges(\">Z\").fillet(3)`. That would fillet the 4 top edges of the box. Good (R3 needs the lip to be \u22656 thick/wide: LIP_T=8, ok).\n\nCable notch in lip: a U notch 18 wide, from z=6 down to... down to z=6 (base top) \u2014 actually the notch should go from the top of the lip down to the base top (z=6), so the cable can pass through. Cut a box 18 (X) \u00d7 LIP_T+4 (Y) \u00d7 (26-6+2) tall positioned from z=5 to 27.\n\nHmm wait, if the notch goes down to z=6, then in the middle of the lip there is a gap from z=6 to 26 \u2014 the tablet's front-bottom edge at (18.75, 9.38) in the middle region would not be caught. But the lip remains on both sides. Fine. Actually the tablet is 180 wide and the notch is 18 wide, so the lip still engages over 81 mm on each side. Fine.\n\nNotch cutter: box(18, LIP_T+6, 24) centered X, y from 10.5-3=7.5 to 18.5+3=21.5, z from 6 to 30.\n\nFoot recesses: 4 cylinders \u00d812, depth 1.5, from the bottom (z=0) up. Positions: x=\u00b1(W/2-20)=\u00b185, y = 20 and D-20=125. Cut cylinders with radius 6 from z=-1 to z=1.5.\n\nBase rounded corners R8 \u2014 need the recess positions to avoid the corner fillets. At (85, 20): the corner fillet is at x>97, y<8. So fine.\n\nNow union everything: base \u222a lip \u222a plate. \n\nAlso, should I add side gussets? I computed they're not strictly needed. But the joint between the plate and base: the plate's bottom is embedded 2.5-4.5 mm into the base over its 6 mm thickness \u2014 the weld is thin but the moment is tiny. Let me add two modest ribs for peace of mind: triangular gussets at the sides.\n\nRib: profile in YZ: from (26, 6) along the base to (85, 6), then up to meet the plate underside. But instead of computing the plate's underside, just make the triangle tall enough to overlap the plate and union \u2014 overlapping is fine as long as it doesn't poke through the front face. That's the danger: if the gusset pokes through the incline face, it would create a bump on the tablet rest surface.\n\nThe incline front face at y: z_front(y) = 6 + (y-26)*tan65 = 6 + (y-26)*2.1445.\nAt y=85: 6 + 59*2.1445 = 132.5.\nThe underside (back face) at y=85: z_back(y) = 3.47 + (y-31.44)*2.1445 = 3.47 + 53.56*2.1445 = 118.3.\nHmm interesting: at y=85 the plate's front is at 132.5 and back at 118.3. Wait, that's a vertical span of 14.2 = PLATE_T/cos(25\u00b0)... 6/0.9063 = 6.62. Hmm, that doesn't match.\n\nLet me recompute. Plate front face: passes through (26,6) with slope 2.1445 (dz/dy = tan65 = 2.1445). Plate back face: passes through (31.44, 3.47) with slope 2.1445. Vertical distance between these two parallel lines: the perpendicular distance is 6, so the vertical offset is 6/cos(65\u00b0)? Let's compute: lines z = 6 + (y-26)*2.1445 and z = 3.47 + (y-31.44)*2.1445. Difference: 6 - 26*2.1445 - 3.47 + 31.44*2.1445 = 2.53 + 5.44*2.1445 = 2.53 + 11.67 = 14.2. So the vertical offset is 14.2 mm. And 6/cos(25\u00b0) = 6/0.9063 = 6.62. That doesn't match 14.2!\n\nHmm, so something's off. Perpendicular distance between two parallel lines z = m y + b1 and z = m y + b2 is |b1-b2|/sqrt(1+m\u00b2) = 14.2/sqrt(1+4.599) = 14.2/2.366 = 6.0. \u2713. Good, it is 6. And 6/cos(65\u00b0)... The angle of the line from horizontal is 65\u00b0, so the normal makes 65\u00b0 with vertical, i.e., 25\u00b0 with horizontal. The vertical offset = t/cos(angle_of_normal_from_vertical)... The normal is (0,-0.906,0.423)... vertical component 0.423. So vertical offset = t / 0.4226 = 14.2. \u2713. OK, my earlier \"6/cos(25\u00b0)\" was wrong. Fine, it's consistent.\n\nSo the plate's underside at y=85 is z=118.3 and the front at 132.5.\n\nGusset: to be safe, make the gusset's top (in the region where it overlaps the plate) not exceed the plate's front face. The simplest safe approach: make the gusset's hypotenuse exactly parallel to and coincident with the plate's front face line, i.e., from (26,6) to (85, 132.5). Then the gusset lies exactly under the front face plane. The gusset would then be a triangle (26,6)-(85,6)-(85,132.5) with hypotenuse coincident with the plate's front face. Union \u2192 the gusset is flush with the front face (no poke-through since coplanar faces union fine \u2014 actually coplanar faces can create issues but usually OK).\n\nHmm, but the gusset front face being coplanar with the incline means the gusset is visible as a side rib below the plate. Nice look actually: side ribs under the back plate.\n\nBut wait \u2014 the gusset at x \u2208 [0,8] and [202,210]: the plate spans the full width 210. So the gusset is flush with the plate's edge and its front face is coplanar with the incline. Looks like a triangular side rib. \n\nBut hold on: will the gusset's front face intersect the front lip? The gusset starts at y=26, the lip ends at y=18.5. No conflict. Good.\n\nVolume: 0.5*59*126.5*8 = 29.9 cm\u00b3 each = 60 cm\u00b3 total. Hmm, that's 72 g. Let me make them shorter: from y=26 to y=70: z_front(70) = 6+44*2.1445 = 100.4. Triangle area = 0.5*44*94.4 = 2077 mm\u00b2 \u00d7 8 = 16.6 cm\u00b3 each. OK, accept ~33 cm\u00b3 total.\n\nHmm, but honestly, do these ribs help? They connect the base to the plate along a larger footprint. Yes, worth it. But they also add overhang issues? The hypotenuse of the gusset at 65\u00b0 \u2014 same as the plate, fine.\n\nActually, let me reconsider whether the ribs are worth the complexity/risk. The main risk is them poking through the incline face and creating a bump on the tablet rest. Since I'm making them exactly coplanar, small numerical issues could cause a tiny protrusion... Which would only be a cosmetic/functional issue (a small ridge line where the tablet rests). Coplanar faces in OCCT union usually merge fine.\n\nAlternatively, keep them 0.5 mm under the incline. But then there'd be a thin gap? No \u2014 a gap between the rib's front face and the incline means the rib's front face is 0.5 mm below the incline surface, so the rib merges into the plate a bit lower. There'd be a step of 0.5 mm in the side profile \u2014 visually a tiny notch. Eh.\n\nActually, the cleanest: make the rib's hypotenuse go from (26,6) up to a point ON the incline surface but stop 15 mm short of the plate's... no.\n\nNew idea: make the ribs go from the base up along the incline but be *thicker* than the plate? No.\n\nI'll go with coplanar. Let's build the rib using a Workplane(\"YZ\") sketch... Actually, easier: build the rib in the XY-ish way: create a polygon in the YZ plane. \n\ncq.Workplane(\"YZ\") \u2014 the YZ workplane's local x-axis is global Y and local y-axis is global Z. So drawing a polyline with points (a,b) gives global (0, a, b). Then extrude along global X. Let's verify: In CadQuery, Workplane(\"YZ\") has xDir = (0,1,0), normal = (1,0,0). So local (u,v) \u2192 global (0 + ..., u*Y + v*Z). Yes, points (u,v) map to global y=u, z=v. And extrude(+d) goes along the normal = +X. \n\nSo: rib = cq.Workplane(\"YZ\").polyline([(26,6),(70,6),(70,100.4)]).close().extrude(8) \u2192 an 8 mm thick rib at x \u2208 [0,8]. Then a second at x \u2208 [202,210] via .translate((202,0,0)).\n\nBut coplanar with the incline: the incline front face line from (26,6) with slope 2.1445: at y=70 \u2192 z=6+44*2.1445 = 100.4. So point (70, 100.4). Let me compute in code: z70 = 6 + (70-26)*math.tan(math.radians(ANG)).\n\nActually, to be safe against poke-through, let me make the rib's top point slightly BELOW the incline: z70 - 0.6. Then the rib's top vertex is inside the plate, and there's a 0.6 mm step at the side. Hmm, that step is at the very top vertex \u2014 a 0.6 mm notch in the silhouette where the rib meets the plate's edge. Negligible visually. Actually no: the rib's hypotenuse would be from (26,6) to (70, 99.8) \u2014 slope 2.132 vs plate 2.1445 \u2014 they diverge slightly, so near y=26 the rib is right at the surface... at y=26 exactly, both at z=6. Then the rib falls below the incline gradually, reaching 0.6 mm below at y=70. So the rib would be just under the surface at the bottom \u2014 leaving a knife edge at (26,6). That's fine for a union (the rib is nearly tangent there). Hmm, knife edges are risky for watertightness/printability.\n\nLet me instead make the rib clearly overlapping the plate: hypotenuse from (26,6) to (70, 108) \u2014 that's steeper (slope 2.318) so it goes INTO the plate, poking above the underside but staying below the front face? At y=70, front face is 100.4, and 108 > 100.4 \u2192 pokes through the front face. Bad.\n\nOK: make the rib's hypotenuse slope *shallower* than the plate's but with the top vertex placed inside the plate. The rib must overlap the plate materially for a good union. \n\nSimplest robust choice: two-point hypotenuse from (26, 6) to (70, 100.4) exactly on the plane (coplanar). I'll do coplanar; OCCT handles this fine in a union since the faces are exactly parallel/coincident? Risk of a sliver face. Let's just do it and see if build passes.\n\nActually, alternative that removes all this fuss: extend the ribs to be flush with the plate front face and just make the rib a *4-sided* profile: (26,6) \u2192 (70,6) \u2192 (70,100.4) \u2192 back down along the incline to (26,6). That's the same triangle. Yeah.\n\nHmm, let me simplify differently: skip the ribs entirely. Instead, make the base plate's connection stronger by making the plate thicker at the bottom? Or... \n\nYou know what, the load is tiny. Let me skip the ribs and keep the design clean: base + incline + lip. If the build looks flimsy I can add.\n\nHmm, but a cantilevered 228 mm tall plate attached to a 6 mm base over a 6 mm thick joint... For a real product you'd want a gusset. The peel stress at the joint: the moment from the tablet \u2248 1 kg * 9.8 * 0.05 m = 0.5 N\u00b7m. If someone leans on it, maybe 5 N\u00b7m. The joint section: 210 mm wide \u00d7 ~5 mm effective \u2192 Z = 210*25/6 = 875 mm\u00b3 \u2192 5.7 MPa. Fine. And the layers run parallel to... hmm, the plate's layers are at 65\u00b0, and the joint is where the plate meets the base. Layer adhesion across the incline direction is not at the joint. It's OK.\n\nBut wait, there IS a real weak spot: the base plate is only 6 mm thick and printed flat, so the plate's wall starts on top of the base. When the tablet pushes back, the plate pulls up on the base's top layer. The base's top layer is a horizontal layer with good intra-layer strength, and the plate's material is continuous with it. So the failure mode would be delaminating the base plate's top layer. With a 6 mm base and a 210\u00d7145 footprint, the load spreads. Fine.\n\nI'll add the ribs anyway \u2014 they're cheap and look good. Let me include them with the coplanar approach but use a slightly *shallower* slope and let the top vertex be at the plate's underside plus a bit. Ugh.\n\nDecision: I'll include ribs whose hypotenuse is parallel to the incline, offset 3 mm below the front face, so they're entirely within the plate's thickness for most of the length:\n- Start point: (26+3*sa... ) hmm. The line 3 mm perpendicular below the front face: offset by 3*(0.9063, -0.4226) = (2.72, -1.27). Start at (28.72, 4.73) \u2014 but that's below z=6, inside the base. Then at y=70: z = 4.73 + (70-28.72)*2.1445 = 4.73+88.5 = 93.2.\n\nSo the rib triangle: (28.72, 6) \u2192 (70, 6) \u2192 (70, 93.2). The hypotenuse from (28.72,6) to (70,93.2) has slope 87.2/41.28 = 2.112 \u2014 slightly shallower than 2.1445, starting on the base top and ending 7.2 mm below the front face. The rib at z=6 starts at y=28.72, while the incline surface at z=6 is at y=26. So at the base level there's a 2.7 mm gap between the rib and the incline \u2014 but the plate is 14 mm tall there, so the rib still merges into the plate's lower region. Actually at y=28.72, the plate spans z from 3.47+(28.72-31.44)*2.1445 = -2.36 (below base) to -2.36+14.2 = 11.8. So at y=28.72 the plate exists from z=0 to 11.8. The rib's top vertex at (70,93.2) \u2014 the plate at y=70 spans z from 3.47+(70-31.44)*2.1445 = 86.2 to 100.4. So 93.2 is inside. \n\nSo the rib is fully within the plate at its top and merges into the base at its bottom. The rib is a triangle in the side silhouette that ends inside the plate. That means the rib's silhouette is hidden inside the plate at the top \u2014 so visually, the side view shows the rib's hypotenuse ending inside the plate. Actually no: the rib is at x\u2208[0,8] and the plate spans the full width, so at x\u2208[0,8] the rib adds material below the plate's underside. The side silhouette shows the rib's hypotenuse from (28.72,6) to (70,93.2), and it terminates at a point inside the plate. Since the plate is opaque, we'd see the rib's edge line against the plate. Fine \u2014 looks intentional.\n\nGood. Let's go with that. Rib length 44 mm along the base, height ~93. Volume: 0.5*41.28*87.2*8 = 14.4 cm\u00b3 each.\n\nHmm, I realize I should double check that the rib's bottom doesn't extend past the base's front... no, it's at y 28.72..70, base spans 0..145. Good.\n\nAlright. Also let me reconsider: should the lip be full width 210? Yes.\n\nAlso let's add a small fillet/chamfer on the top edges of the lip (R3) and maybe on the plate's top edge (R3 along the top of the inclined plate \u2014 the top edge is the plate's top face... the plate's top end face is perpendicular to the incline; a fillet there would be nice but let's skip to reduce risk). Actually a chamfer on the plate top: `.edges(...)`. Let's skip.\n\nOne more consideration: the tablet rest surface. The incline plane's bottom is at (26,6) sharp corner. Good.\n\nAlso \u2014 should there be a \"hook\" at the top? No, the tablet leans against the incline.\n\nLet me now also double-check the bbox: X: -105..105 (210). Y: 0..145 (the plate's max y is 134.98 at the top-back; base is 145; the lip 18.5). So Y max = 145 from the base. Z: 0..228.\n\nPrint check: overhangs \u2014 the incline at 65\u00b0 from horizontal (25\u00b0 from vertical): OK. The lip is vertical: OK. The rib hypotenuse at 64.6\u00b0: OK. The foot recesses: 1.5 mm deep pockets in the bottom face, ceiling overhang \u2014 12 mm diameter circular overhang, 1.5 mm deep. That's an unsupported ceiling \u2014 but it's a small circular pocket; bridging over a \u00d812 circle is doable. Actually the recess is on the BOTTOM, so when printed the recess is at the bed... the recess is a hole in the bottom face \u2192 the first layer has a \u00d812 disc absent, and there's nothing under it. So the recess ceiling at z=1.5 is an overhang bridging a \u00d812 circle. At 1.5 mm up, that's ~7 layers of bridging over a 12 mm circle. FDM can bridge that but it might sag. Alternatively, skip the recesses. Or use small shallow dimples... Let's skip the foot recesses to keep it clean? They're genuinely useful for a drawing stand (non-slip). Hmm. I could make them shallow conical/pyramid to be printable? Or just omit \u2014 many people stick pads on. I'll omit them to keep watertight simplicity and reliability. Actually, let me include them but make them 1.2 mm deep and \u00d811 - bridging 11 mm at 1.2 mm height is fine in practice. Hmm, risk of a failed check? The kernel check might flag overhangs. The build tool \"printability checks\" might flag it. Let's just omit them. Cleaner.\n\nActually, a non-slip base matters for a drawing stand. Alternative: I'll keep 4 shallow recesses but make them octagonal-ish? Nah. Omit. Add a note in the summary.\n\nHmm, actually many slicers handle it fine. But let's avoid the gate risk. Omit.\n\nLet me write the code.\n\n```python\nimport cadquery as cq\nimport math\n\nW = 210.0\nD = 145.0\nBASE_T = 6.0\nANG = 65.0\nL = 245.0\nPLATE_T = 6.0\nLIP_BACK = 18.5\nLIP_T = 8.0\nLIP_H = 26.0\nY0 = 26.0   # bottom of incline\nRIB_END_Y = 70.0\n\ntanA = math.tan(math.radians(ANG))\nca = math.cos(math.radians(ANG))\nsa = math.sin(math.radians(ANG))\n\n# base\nbase = (cq.Workplane(\"XY\").rect(W, D).extrude(BASE_T).translate((0, D/2, 0))\n        .edges(\"|Z\").fillet(8))\n\n# back plate\nplate = cq.Workplane(\"XY\").rect(W, L).extrude(PLATE_T)\ncut1 = cq.Workplane(\"XY\").box(170, 88, PLATE_T + 4, centered=(True, True, True)).translate((0, -58, PLATE_T/2))\ncut2 = cq.Workplane(\"XY\").box(170, 88, PLATE_T + 4, centered=(True, True, True)).translate((0, 58, PLATE_T/2))\nplate = plate.cut(cut1).cut(cut2)\n```\n\nWait, windows: local Y from -122.5 to 122.5. Window 1 spans -58\u00b144 = -102..-14; window 2: 14..102. Border at ends: 20.5; middle 28. That's a chunky middle. Let's use 3 windows? Two is fine; middle 28 mm. Let's make windows 100 long: -55\u00b150 = -105..-5 and 5..105. Middle 10 mm is too thin. Use 88 long at \u00b158 \u2192 middle 28. OK, that's a solid spine, good for strength. Fine.\n\nAlso the cutter boxes must pass through the plate in Z. PLATE_T+4 = 10, centered at z=3 \u2192 spans -2..8. Plate spans 0..6. Good.\n\nNow the plate's edges: after cutting, the plate is a single solid with holes. Good.\n\nThen rotate and translate:\ny_c = -L/2*ca - PLATE_T*sa\nz_c = -L/2*sa + PLATE_T*ca\nplate = plate.rotate((0,0,0),(1,0,0),ANG).translate((0, Y0 - y_c, BASE_T - z_c))\n\nWait: I want the corner (local y=-L/2, z=PLATE_T) to land at (Y0, BASE_T) = (26, 6). After rotation that corner is at (y_c, z_c). So translate by (Y0 - y_c, BASE_T - z_c). Yes.\n\nHmm, but careful: the rounded window corners \u2014 I'm using plain boxes, so the windows have sharp corners. Sharp interior corners in a 6 mm plate = stress risers and they're fine. But for looks, rounded corners would be nicer. I could use `.rect().extrude()` with a fillet on the cutter's vertical edges. Let's add: cut box then fillet its |Z edges R8. Do it inside a helper function.\n\ndef window(w, l, ycen):\n    c = cq.Workplane(\"XY\").box(w, l, PLATE_T+4).translate((0,ycen,PLATE_T/2))\n    c = c.edges(\"|Z\").fillet(8)\n    return c\n\nbox centered \u2192 edges(\"|Z\") gives the 4 vertical edges. fillet 8 with l=88, w=170 \u2192 fine.\n\n# lip\nlip = cq.Workplane(\"XY\").box(W, LIP_T, LIP_H, centered=(True, False, False)).translate((0, LIP_BACK - LIP_T, 0))\nlip = lip.edges(\">Z\").fillet(3)\nnotch = cq.Workplane(\"XY\").box(18, LIP_T+8, 30, centered=(True,True,True)).translate((0, LIP_BACK - LIP_T/2, BASE_T + 15 - 1))\nHmm, let me define the notch to go from z=BASE_T (6) upward beyond the lip top (26): height 30, centered at z = 6+15 = 21 \u2192 spans 6..36. Good. Y: centered at the lip's mid-y = (10.5+18.5)/2 = 14.5, length LIP_T+8=16 \u2192 spans 6.5..22.5. That cuts through the lip fully. Good. But the notch's bottom at z=6 exactly coincides with the base top face \u2014 coplanar cut. That's fine (it will just cut the lip, and the base isn't cut since the notch starts at z=6). Slight coplanar risk. Let me set the notch's bottom at z=6.001? Or just cut the notch only from the lip solid before the union \u2014 yes! Cut it from the lip only, then union. Then coplanarity with the base doesn't matter... but the notch's bottom face at z=6 would be flush with the base top \u2192 after union, the notch's floor IS the base top. That's exactly what I want. Coplanar faces in a union are fine.\n\nHmm, alternatively let the notch bottom be at z=BASE_T so a cable lies on the base top. Good.\n\n# ribs\nz_top = 6 + ... let's compute the rib line: offset from the incline by 3 mm perpendicular down.\np_start = (Y0 + 3*sa, BASE_T - 3*ca) = (26 + 2.72, 6 - 1.27) = (28.72, 4.73). Since 4.73 < 6, start the rib from the base top: the rib profile's first point should be at z=BASE_T anyway (it merges with the base). Use the line through p_start with slope tanA: z(y) = 4.73 + (y-28.72)*2.1445. At y=70: 4.73 + 41.28*2.1445 = 4.73+88.52 = 93.25.\nThen the rib triangle: (28.72, 6) \u2192 (70, 6) \u2192 (70, 93.25). But the hypotenuse from (28.72,6) to (70,93.25) has slope 87.25/41.28 = 2.1136 which is shallower than the plane offset line. So it's below the 3mm offset line everywhere \u2192 safely inside the plate. But is it inside at the top vertex (70, 93.25)? The plate at y=70 spans z 86.2..100.4. 93.25 is inside. \u2713. And at y=40: plate spans 3.47+(40-31.44)*2.1445 = 21.8 to 36.0. The rib's hypotenuse at y=40: 6 + (40-28.72)*2.1136 = 29.8. Inside [21.8, 36.0]. \u2713 \nAt y=28.72: rib hypotenuse at 6; plate spans from -2.36 to 11.84 at y=28.72. \u2713 inside.\nGreat, the whole hypotenuse is inside the plate, so the rib merges cleanly with no protrusion.\n\nRib polygon in YZ plane: [(28.72, 6), (70, 6), (70, 93.25)] closed. Extrude 8 in +X, translate for the other side.\n\nHmm, careful with the Workplane(\"YZ\"): the local coordinates map (u,v) \u2192 (0, u, v)? Let me double check. In CadQuery, `Workplane(\"YZ\")` sets origin (0,0,0), xDir (0,1,0), normal (1,0,0). So local point (u,v,0) \u2192 global = origin + u*xDir + v*(normal \u00d7 xDir) = ... The yDir of the plane = normal \u00d7 xDir = (1,0,0)\u00d7(0,1,0) = (0,0,1). So (u,v) \u2192 (0, u, v). \u2713 And extrude goes along normal (1,0,0) = +X. \u2713\n\nRibs at x\u2208[0,8] and [202,210]. But wait \u2014 will these ribs be at the outer edges of the plate (which is 210 wide, x from -105 to 105)? If the ribs are at x 0..8 and 202..210 in a coordinate system where the plate is centered at x=0... I need to be consistent! Let me use centered X for everything: the base is centered at x=0 (x from -105 to 105), the plate too, the lip too. So the ribs should be at x \u2208 [-105, -97] and [97, 105].\n\nSo: rib1 = polyline extrude 8 \u2192 x 0..8, then translate to (-105,0,0). rib2 = translate to (97,0,0).\n\n# front lip y positions: fine.\n\nresult = base.union(lip).union(plate).union(rib1).union(rib2)\n\nWait, the lip already has the notch cut. And the ribs: do they intersect the lip? Rib starts at y=28.72, lip ends at 18.5. No.\n\nLet me also double check the base's rounded corner fillet with the lip: the lip spans y 10.5..18.5 and x -105..105, so at the corners x=\u00b1105, y=10.5 \u2014 the base's corner fillet R8 at corner (x=105, y=0) affects the region where x > 97 and y < 8. The lip's y starts at 10.5 > 8. So the lip's corners at x=\u00b1105 extend to the base's edge at x=\u00b1105. That's fine \u2014 the lip is flush with the base's side edges (both at 105). But the base's corner rounding doesn't affect y>8. Good.\n\nHmm, one thing: the lip at x=\u00b1105 with sharp side faces flush with the base's sides \u2014 after the union with the base (which has rounded corners), the silhouette is fine.\n\nLet's also add a small chamfer/fillet where the lip meets the base? Skip.\n\nTop lip fillet: `.edges(\">Z\").fillet(3)` \u2014 the lip box has 4 top edges (a rectangle) forming a loop; filleting all 4 with R3 = fine since the lip is 8 thick (needs R < 4 for the 8 mm direction). R3 on the 8 mm width leaves 2 mm flat. OK. Actually the fillet along the top face edges: 3 mm radius on an 8 mm wide top leaves 2 mm. Fine.\n\nLet me now also double check that the plate's bottom-back corner (y=31.44, z=3.47) is inside the base: the base spans y 0..145, z 0..6. \u2713. And the plate's cut windows don't intersect the base: window 1 spans local y -105..-5. Global: the window's local y=-105 \u2192 that's near the bottom of the plate. Global position: point local (y=-105, z=PLATE_T) \u2192 y' = -105*ca - 6*sa = -44.37-5.44 = -49.81; z' = -105*sa+6*ca = -95.16+2.54 = -92.62; + translate (83.21, 114.49) \u2192 (33.4, 21.87). So the window's lower edge is at global y=33.4, z=21.9 \u2014 above the base. Good, the window doesn't hit the base.\n\nWait, translate: dy = Y0 - y_c = 26 - (-57.21) = 83.21; dz = BASE_T - z_c = 6 - (-108.49) = 114.49. \u2713 matches.\n\nBottom window edge at (33.4, 21.9) \u2014 the window's bottom edge is 21.9-6 = 15.9 mm above the base. Hmm, that's fine but it means the plate's lower region is solid there. Good.\n\nWindow 2's top: local y=105 \u2192 y' = 44.37-5.44 = 38.93; z' = 95.16+2.54 = 97.7 \u2192 global (122.1, 212.2). Good.\n\nTotal solid volume estimate: base 183, plate 210*245*6 - windows \u2248 309 - 2*(170*88*6)=309-179=130 cm\u00b3, lip 210*8*26 = 43.7 - notch, ribs 29. Total \u2248 385 cm\u00b3. Still heavy (~460 g PLA at 100% infill, but with 15% infill it's fine). Hmm, 385 cm\u00b3 of solid material. With 3 perimeters and 15% infill, that's maybe 150 g. Acceptable.\n\nBut the base is 183 cm\u00b3 solid at 6 mm thick \u2014 with 6 mm you get solid-ish infill. Fine.\n\nHmm, should I lighten the base? Add a cutout in the base in the region under the incline? The area behind the incline (between the plate and the base's back) is open \u2014 the base is the full 145 deep though. The base needs to be a foot. Actually, should I cut the base's back region? The plate's bottom exits the base at y=31.4 to 26 at z=6. Everything behind y>40 in the base is just a flat plate with nothing above it. That's a big flat tail sticking out at the back. Looking from the side: the stand is a triangle sitting on a flat base extending to y=145, with the plate leaning back to y=135 at the top. Since the plate leans back over the base, the base's back region is under the plate's top. OK, that's the \"foot\" and it prevents tipping. Fine, keep it.\n\nNow, printability: the print orientation is as-modeled (base on the bed). Everything at \u226465\u00b0 from horizontal. Good.\n\nOne risk: the 6 mm plate with windows and the 65\u00b0 incline \u2014 the windows are vertical-ish holes... fine.\n\nLet me write the final code carefully.\n\nAlso, note: `.edges(\"|Z\").fillet(8)` on the base after translate \u2014 the base is a box 210\u00d7145\u00d76 with 4 vertical edges. \u2713\n\nAlso the lip: `box(W, LIP_T, LIP_H, centered=(True, False, False))` then `.edges(\">Z\")` \u2014 the box's top face has 4 edges. But after translate, \">Z\" still works. \u2713\n\nLet me write it.\n\nAlso I should double check `cq.Workplane(\"XY\").rect(W, L).extrude(PLATE_T)` \u2014 rect creates a centered rectangle on the XY plane at z=0, extrude(6) goes +Z. \u2713\n\nOrder of operations for the plate: extrude, cut windows, rotate, translate. Note: rotate() with a tuple center and axis \u2014 `solid.rotate(centerPoint, axisEndPoint, angleDegrees)`. \u2713\n\nLet me write it now.\n\nEdge case: `.polyline(...).close().extrude(8)` on Workplane(\"YZ\") \u2014 polyline of 3 points then close \u2192 a triangle wire. extrude \u2192 prism. \u2713\n\nFinal assembly:\nresult = base.union(lip).union(plate).union(rib_l).union(rib_r)\n\nMaybe use `cq.Compound`? No, union to a single solid. CadQuery's `.union()` on Workplane objects works.\n\nLet me write it out and build.\n\nOne more: is `result` required to be a Workplane or a Solid? \"assigning one valid watertight solid to result\". A Workplane whose val is a Solid works usually. I'll assign `result = base.union(...)` which is a Workplane. Maybe do `result = ... .solids()` \u2014 no, keep it as the workplane result; that's standard.\n\nLet's build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 31.56619471799786,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nW        = 210.0     # overall width  (fits 10\"-11\" tablets)\nD        = 132.0     # base depth\nBASE_T   = 6.0       # base plate thickness\nANG      = 65.0      # rest angle from horizontal (steep, for drawing)\nL        = 212.0     # length of the inclined back panel\nPLATE_T  = 6.0       # back panel thickness\nLIP_BACK = 18.5      # y of the lip's rear (tablet contact) face\nLIP_T    = 8.0       # lip thickness in y\nLIP_H    = 26.0      # lip height from the bed (20 mm above base top)\nY0       = 26.0      # where the incline meets the base top surface\nRIB_END  = 70.0      # y where the side rib stops\n\ntanA = math.tan(math.radians(ANG))\nca   = math.cos(math.radians(ANG))\nsa   = math.sin(math.radians(ANG))\n\n# ---------------- base plate ----------------\nbase = (cq.Workplane(\"XY\")\n        .rect(W, D)\n        .extrude(BASE_T)\n        .translate((0, D/2, 0))\n        .edges(\"|Z\").fillet(8))\n\n# ---------------- inclined back panel ----------------\n# built flat, windows cut, then rotated 65 deg about X and placed\nplate = cq.Workplane(\"XY\").rect(W, L).extrude(PLATE_T)\n\ndef window(w, l, ycen):\n    return (cq.Workplane(\"XY\").box(w, l, PLATE_T + 4)\n            .translate((0, ycen, PLATE_T/2))\n            .edges(\"|Z\").fillet(8))\n\nplate = plate.cut(window(170, 70, -50)).cut(window(170, 70, 50))\n\n# corner (local y=-L/2, z=PLATE_T) is the bottom of the tablet-rest face\ny_c = -L/2*ca - PLATE_T*sa\nz_c = -L/2*sa + PLATE_T*ca\nplate = (plate\n         .rotate((0, 0, 0), (1, 0, 0), ANG)\n         .translate((0, Y0 - y_c, BASE_T - z_c)))\n\n# ---------------- front lip (tablet bottom stop) ----------------\nlip = (cq.Workplane(\"XY\")\n       .box(W, LIP_T, LIP_H, centered=(True, False, False))\n       .translate((0, LIP_BACK - LIP_T, 0))\n       .edges(\">Z\").fillet(3))\n\n# charging-cable notch through the lip, down to the base top surface\nnotch = (cq.Workplane(\"XY\").box(18, LIP_T + 10, 34)\n         .translate((0, LIP_BACK - LIP_T/2, BASE_T + 15)))\nlip = lip.cut(notch)\n\n# ---------------- side ribs ----------------\n# hypotenuse runs 3 mm inside the rest face and ends inside the panel\np0y, p0z = Y0 + 3*sa, BASE_T - 3*ca\nz_top = p0z + (RIB_END - p0y) * tanA\nrib_profile = [(p0y, BASE_T), (RIB_END, BASE_T), (RIB_END, z_top)]\n\nrib_l = (cq.Workplane(\"YZ\").polyline(rib_profile).close()\n         .extrude(8).translate((-W/2, 0, 0)))\nrib_r = (cq.Workplane(\"YZ\").polyline(rib_profile).close()\n         .extrude(8).translate((W/2 - 8, 0, 0)))\n\n# ---------------- assemble ----------------\nresult = (base.union(lip).union(plate).union(rib_l).union(rib_r))",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 210.0,
+            "y": 132.0,
+            "z": 198.13725085176978,
+            "min": [
+              -105.0,
+              -1.7763568394002505e-15,
+              0.0
+            ],
+            "max": [
+              105.0,
+              132.0,
+              198.13725085176978
+            ]
+          },
+          "volume_mm3": 343135.9751514909,
+          "area_mm2": 121470.33117148095,
+          "face_count": 48,
+          "surface_types": {
+            "cylinder": 18,
+            "plane": 30
+          },
+          "cylinder_count": 18,
+          "cylinders": [
+            {
+              "center": [
+                -97.0,
+                7.999999999999998,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                97.0,
+                7.999999999999998,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                97.0,
+                124.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -97.0,
+                124.0,
+                3.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                102.0,
+                14.499999999999995,
+                23.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 8.000000000000012,
+              "area": 27.424777923151193,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -102.0,
+                14.500000000000005,
+                23.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 8.000000000000032,
+              "area": 27.42477792315181,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -57.00000000000001,
+                13.5,
+                23.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 96.00000000000001,
+              "area": 447.252175156968,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -57.0,
+                15.5,
+                23.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 96.0,
+              "area": 447.2521751757772,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -77.0,
+                40.974852951590236,
+                31.015071038840738
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -77.0,
+                63.79623908558801,
+                79.95569153881985
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                77.0,
+                40.974852951590236,
+                31.015071038840738
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                77.0,
+                63.79623908558801,
+                79.95569153881985
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -77.0,
+                83.23667912566019,
+                121.64584974250575
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                77.0,
+                83.23667912566019,
+                121.64584974250575
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                77.0,
+                106.05806525965797,
+                170.58647024248484
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -77.0,
+                106.05806525965797,
+                170.58647024248484
+              ],
+              "axis": [
+                -0.0,
+                0.9063077870366499,
+                -0.4226182617406995
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                57.0,
+                15.5,
+                23.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 96.0,
+              "area": 447.2521751750715,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                57.0,
+                13.5,
+                23.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 96.0,
+              "area": 447.25217517506877,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.0625,
+          "section_axis": "y",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 4.025,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 33.0,
+              "outer_area_mm2": 4412.415,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 66.0,
+              "outer_area_mm2": 19273.863,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 15585.874,
+              "min_wall_mm": 4.025
+            },
+            {
+              "axis": "y",
+              "at_mm": 99.0,
+              "outer_area_mm2": 1260.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 5.2453,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 4,
+            "interior_peak_mm2": 1395.023,
+            "interior_trough_slice": 6,
+            "interior_trough_mm2": 265.958
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 18,
+            "plane": 30
+          },
+          "cross_section_mm2": [
+            [
+              9.907,
+              3505.514
+            ],
+            [
+              29.721,
+              690.375
+            ],
+            [
+              49.534,
+              539.897
+            ],
+            [
+              69.348,
+              391.696
+            ],
+            [
+              89.162,
+              1395.023
+            ],
+            [
+              108.975,
+              1395.023
+            ],
+            [
+              128.789,
+              265.958
+            ],
+            [
+              148.603,
+              265.958
+            ],
+            [
+              168.417,
+              265.958
+            ],
+            [
+              188.23,
+              1395.023
+            ]
+          ],
+          "notes": [
+            "end slice areas 3505.5 and 1395.0 mm2 at z=9.907 and z=188.23 give a ratio of 2.51",
+            "the kernel measured a minimum wall of 4.03 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0442/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            6.0,
+            6.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a fixed-angle tablet stand: broad angled backrest, base, front ledge, and rear support. The steep side profile suits drawing. Two large backrest cutouts are plausible weight-saving details; no required hold-up component appears missing."
+        },
+        "judge_error": null,
+        "reply_content": "Solid, watertight, but 228 mm tall \u2014 over the 210 mm bed height. I'll shorten the back panel and trim the base depth to fit.\n\n",
+        "reply_reasoning": "The solid is valid and watertight, but 228 mm tall exceeds the 210 mm bed height. Also the base is 145 deep \u2014 on the bed, 210 x 145 fits in 250x210. The problem is height 228 > 210.\n\nSo I need to reduce the height to under 210. Options: reduce L to ~215 and/or reduce the angle's effect. Height = 26... let me compute: total height = BASE_T + ... The top-front corner is at z = 6 + (L - something). Actually z_top of the plate = BASE_T + (L*sa) approx? The top front corner local (L/2, PLATE_T): z' = L/2*sa + PLATE_T*ca, + dz. With L=245: 122.5*0.9063 + 6*0.4226 = 111.02+2.54 = 113.56, dz = 114.49 \u2192 228.05.\n\nTo get height \u2264 202 (safe margin), reduce by 26: L*sa decrease 26 \u2192 L*sa/2 decrease 26 \u2192 L/2 * 0.9063 = 26 \u2192 L/2 = 28.7 \u2192 L = 245 - 57.4 = 187.6. Hmm, that's a shorter back panel \u2014 187 mm long. The tablet is 250 tall, so it would overhang the top by 65 mm at 65\u00b0. That's actually OK aesthetically but the support is less.\n\nAlternative: increase the angle toward vertical (steeper, e.g., 72\u00b0) to gain height per mm of panel? No, that increases height.\n\nHmm, the constraint is the print bed height of 210. The part must be printed with its base on the bed, so height \u2264 210 (minus margin). So the stand's max height is ~205.\n\nA 250 mm tablet at 65\u00b0 needs 226 mm vertical. Can't fit in a 210 bed if printed upright.\n\nOptions:\n1. Lower the angle to 55-60\u00b0? At 55\u00b0, a 200 mm panel gives 164 mm vertical. But the user wants a steep angle.\n2. Design the stand so it can be printed in a different orientation: e.g., print the back plate lying down. But it's one piece with the base...\n3. Accept a shorter panel (taller tablets overhang the top).\n\nLet me reconsider. The bed is 250 x 210 x 210. So the footprint in X,Y can be 250x210, and Z \u2264 210.\n\nBest: keep the steep 65\u00b0 angle, and make the back panel length ~190 mm with total height ~200. A 10.9\" iPad (250 mm tall) would overhang the top by about 60 mm of its length. Hmm, the support would only cover the lower 3/4. That's still fine functionally \u2014 most of the tablet's back is supported, and the bottom is held by the lip.\n\nActually, could I make the stand 250 wide and reduce height? Width isn't the constraint.\n\nAlternatively: tilt the design so the printed height \u2264 210 but the panel is longer \u2014 e.g., make the panel's top edge stop at 205 mm but start the incline lower? No, the incline starts at the base.\n\nLet's just target total height \u2248 202 mm. Compute L for that:\nz_top = dz + L/2*sa + PLATE_T*ca, dz = BASE_T - z_c = 6 + L/2*sa - PLATE_T*ca.\nSo z_top = 6 + L*sa - PLATE_T*ca + PLATE_T*ca = 6 + L*sa. \nSo height = BASE_T + L*sin(65\u00b0) = 6 + L*0.9063. For height 202: L = 216.3. Hmm wait let me recheck: with L=245, 6+245*0.9063 = 6+222.0 = 228.0. \u2713 matches.\n\nSo L = (202-6)/0.9063 = 216.2. Let's use L = 212 \u2192 height = 6+192.1 = 198.1. Good margin.\n\nSo the back panel is 212 mm along the slope. The rest surface length from the base corner: 212 mm. A 250 mm tablet overhangs by 38 mm... wait, the panel's *front face* starts at the base corner (26,6) and extends 212 mm up the slope, reaching height 6+212*0.9063 = 198. The tablet is 250 long, so its top 38 mm overhangs above the panel's top edge. Hmm, actually the panel length L=212 corresponds to the face length exactly (it's the box dimension), so the rest surface is 212 mm long. A 250 mm tablet overhangs 38 mm. That's acceptable \u2014 at 65\u00b0 the top of the tablet is at height 6+250*0.9063 = 232.6, sticking 34 mm above the stand.\n\nBetter: make the panel longer by making the whole thing a bit shorter in the other dimension? No, height is capped.\n\nAlternatively reduce the angle slightly to 60\u00b0 so a longer panel fits: height = 6 + L*sin60 = 6+0.866L \u2264 202 \u2192 L \u2264 226. And the horizontal reach = L*cos60 = 113 from y=26 \u2192 139 < 145 base \u2713. So at 60\u00b0 we could have L=226, covering 226 mm of the tablet (still 24 short of 250).\n\nAt 65\u00b0: L = 212, horizontal reach = 212*0.4226 = 89.6 \u2192 y_top_front = 26+89.6 = 115.6, plus the plate thickness offsets the top-back to ~125. Base 145 deep \u2192 we could shorten the base to 135. \n\nSteepness matters for drawing, so keep 65\u00b0. Actually let me keep 65\u00b0 and maybe reduce the base depth a bit and increase width? No, width is fine at 210; could go to 240 for better stability with a 250-wide tablet. Hmm, 250 wide tablets (iPad Pro 12.9 is 280 wide). Let's keep W=210.\n\nActually, let me reconsider the base depth: with the top of the panel at y=115.6 front face, the base at 145 deep has 30 mm sticking out behind the panel's top. That's unnecessary. Reduce D to 130. Then the plate's top-back corner: y = 115.6 + 6*0.9063... let me compute: the top-back corner = front top + PLATE_T in the back-normal direction = (115.6 + 6*0.9063, 198 - 6*0.4226) = (121.0, 195.5). So with D=130 there's 9 mm behind. Good. D=130 also keeps the footprint 210x130.\n\nHmm, but a deeper base = more stability. With the tablet at 65\u00b0, the CoM is well inside. Let's use D=132.\n\nLet me tighten: D = 132, L = 212, and verify the plate's bottom-back corner stays inside the base (y=31.44, z=3.47 \u2713).\n\nAlso the window positions: with L=212, the plate local Y \u2208 [-106, 106]. Windows at \u00b158 with length 88 \u2192 spans -102..-14 and 14..102. End border: 4 mm only! Too thin. Recompute: local y=\u00b1106 ends. Window edge at \u00b1102 \u2192 only 4 mm border at the ends. Need ~15 mm. So use windows of length 70 centered at \u00b150: spans -85..-15 and 15..85. End border 21, middle 30. Good.\n\nHmm, and the window's lower edge in global coords: local y=-85 \u2192 y' = -85*0.4226 - 6*0.9063 = -35.9-5.44 = -41.36; z' = -85*0.9063+6*0.4226 = -77.0+2.54 = -74.5. Translate: dz = 6 - z_c where z_c = -106*0.9063 + 6*0.4226 = -96.07+2.54 = -93.53 \u2192 dz = 99.53. dy = 26 - y_c, where y_c = -106*0.4226 - 6*0.9063 = -44.80-5.44 = -50.24 \u2192 dy = 76.24.\nWindow lower edge global: (76.24-41.36, 99.53-74.5) = (34.9, 25.0). Above the base \u2713.\n\nAlso the rib: RIB_END = 70 still fine.\n\nLet me also double check the bed: 210 x 132 x 198. Bed 250x210x210 \u2713.\n\nLet me update the parameters: D=132, L=212, window(170, 70, \u00b150).\n\nAlso the notch and lip stay.\n\nNew height = 6 + 212*0.9063 = 198.1. Good.\n\nLet me make the edits. I'll do multiple edits in one block? The edit tool replaces one exact passage. I need several changes: W/D/L params, window calls. Let me do them as separate calls \u2014 but they're independent (different passages), so I can call them in parallel... but each edit triggers a rebuild. Parallel edits on the same program might conflict. Safer: sequential. But that's multiple round trips. Alternatively, since I've already got a valid design, I could just rebuild the whole program via `build` with the new numbers. That's a single call and safest.\n\nLet me just call build with the full updated program."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

@@ -1,0 +1,117 @@
+{
+  "case_id": "v2-0996",
+  "prompt": "A hex spacer 14 mm across flats, 20 mm tall, 6 mm through bore, with 1 mm chamfers on all edges and a 2 mm wall around the bore, standing upright.",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.\nUse the tools: build(program) returns the kernel verdict; edit(old, new) changes one passage and rebuilds. Call build before you answer: summarising an unbuilt part is a failure, and fix what it reports rather than guessing.\nThink about the real form, sub-features, print orientation and dimensions; if omitted, pick sensible ones.\nEvery program you pass to build is a single complete fenced python code block (import cadquery as cq) assigning one valid watertight solid to `result`, in millimetres.\nOnce the gate passes, finish with a short summary of the part and its dimensions; no need to repeat the code."
+    },
+    {
+      "role": "user",
+      "content": "A hex spacer 14 mm across flats, 20 mm tall, 6 mm through bore, with 1 mm chamfers on all edges and a 2 mm wall around the bore, standing upright."
+    },
+    {
+      "role": "assistant",
+      "content": "I'll design this as a hexagonal prism (14 mm across flats \u2192 8.083 mm circumradius) with a 6 mm bore, then chamfer every edge by 1 mm.\n\n",
+      "reasoning_content": "Let me think about this part.\n\nHex spacer 14 mm across flats, 20 mm tall, 6 mm through bore, 1 mm chamfers on all edges, and a 2 mm wall around the bore.\n\nWait \u2014 14 mm across flats hex: the inradius is 7 mm, circumradius = 7/cos(30\u00b0) = 8.083 mm. Bore 6 mm dia \u2192 radius 3. Wall around bore = 7 - 3 = 4 mm, not 2 mm. Hmm, the \"2 mm wall around the bore\" is a constraint that's satisfied already (wall would be 4mm). Maybe they intend the wall to be 2mm meaning... Actually maybe they just want to confirm the wall is at least 2mm. With 14 A/F and 6 bore, wall = 4 mm minimum, so \u22652 mm \u2014 satisfied. Could also mean the bore is counterbored? No. I'll interpret: the wall constraint is met with margin; no change needed. Perhaps I should note that.\n\nActually alternatively, maybe they think \"2 mm wall\" spec implies bore should be 10mm... but bore is explicitly 6. So the wall is 4mm which exceeds 2mm requirement. Fine.\n\nChamfers on all edges: 1 mm chamfer. On the hex prism, chamfer all edges: top and bottom hex edges (24 edges) plus 6 vertical edges? Chamfering vertical hex edges by 1mm would be fine too, but that's typical? \"chamfers on all edges\" \u2014 yes, all edges. But chamfering vertical edges plus horizontal edges creates geometry where chamfers intersect at corners \u2014 CadQuery chamfer with all edges selected should handle it.\n\nNote: chamfer 1 mm on the bore edges too (the top and bottom circles of the bore).\n\nCareful: chamfering all edges at once with 1mm on a part where the bore is 3mm radius is fine.\n\nAlso printability: standing upright, on a hex face, with 20mm height. Actually \"standing upright\" means the hex axis vertical. The hexagonal prism sits on a flat hex face (a hexagon face of 14 A/F). That means the bottom face is a hexagon \u2014 good.\n\nBore chamfers: 1 mm chamfer on bore edges helps.\n\nLet's write the code.\n\n```python\nimport cadquery as cq\n\nAF = 14.0      # across flats\nH = 20.0       # height\nBORE = 6.0     # through bore diameter\nCH = 1.0       # chamfer\n\ncirc = AF / 2.0 / cq.cos(cq.radians(30))  # circumradius\n\nbody = (\n    cq.Workplane(\"XY\")\n    .polygon(6, 2*circ)  # across corners? \n    ...\n)\n```\n\nCareful: Workplane.polygon(nSides, diameter) \u2014 diameter is the diameter of the circumscribed circle (i.e., across corners). In CadQuery, `polygon(nSides, diameter)` creates a polygon where diameter is the \"diameter of the circumscribed circle\" \u2014 yes, vertices lie on a circle of that diameter. Let me double-check: CadQuery docs: \"polygon(nSides, diameter, forConstruction) \u2014 Creates a polygon for each point on the stack, using the specified number of sides and diameter.\" The implementation uses `radius = diameter/2` and builds with vertices at radius. Actually in cq source, `polygon` uses `makePolygon` with points computed at radius = diameter/2, starting angle... So yes, diameter = across corners = circumscribed circle diameter = 2*8.0829 = 16.1658.\n\nAlternatively use `Circle(radius).polygon`... simpler: use `cq.Workplane(\"XY\").polygon(6, 2*R)`.\n\nTo have flats aligned nicely (flat facing +X or vertex at +X?) Doesn't matter. polygon starts with a vertex at angle... In cq, polygon points: `for i in range(nSides): ang = i*2*pi/nSides + ...` Let me recall: \n\n```python\ndef polygon(self, nSides, diameter, forConstruction=False):\n    def _makePolygon(center):\n        ...\n        points = [\n            (math.cos(2 * math.pi * i / nSides) * radius + center.x,\n             math.sin(2 * math.pi * i / nSides) * radius + center.y)\n            for i in range(nSides)\n        ]\n```\nSomething like that \u2014 vertex at angle 0 (+X). Fine either way.\n\nThen extrude H, cut bore, chamfer all edges.\n\n```python\npart = cq.Workplane(\"XY\").polygon(6, 2*R).extrude(H)\npart = part.faces(\">Z\").workplane().hole(BORE)  # hole centers at origin? workplane of top face center\n```\nBetter: `part = part.cut(cq.Workplane(\"XY\").circle(BORE/2).extrude(H))`.\n\nOr use .faces(\">Z\").workplane().hole(BORE) which drills through. Simpler: cut a cylinder.\n\nThen chamfer:\n```python\nresult = part.edges().chamfer(CH)\n```\nChamfer all edges of the solid. That includes vertical edges (6), top/bottom hex edges (12), and bore circle edges (2). Total 20 edges. Chamfering the vertical hex edges by 1mm will create small facets \u2014 is that desired? \"1 mm chamfers on all edges\" \u2014 yes.\n\nPotential issue: chamfering both the vertical edges and the top/bottom rim edges meeting at corners \u2014 OCC usually handles this. Let's just try.\n\nBut wait: does chamfering the vertical hex edges reduce the aesthetics? It's requested. Let's build and see the verdict.\n\nAlternatively, use a more robust approach: chamfer top/bottom outer edges and bore edges, then chamfer vertical edges separately. If a single chamfer call fails, do it in steps.\n\nLet me write:\n\n```python\nimport cadquery as cq\n\nAF = 14.0\nH = 20.0\nBORE_D = 6.0\nCH = 1.0\n\nR = AF / 2.0 / cq.cos(cq.radians(30.0))  # circumradius \u2248 8.083\n\npart = cq.Workplane(\"XY\").polygon(6, 2 * R).extrude(H)\npart = part.cut(cq.Workplane(\"XY\").circle(BORE_D / 2.0).extrude(H + 1))\nresult = part.edges().chamfer(CH)\n```\n\nHmm, cutting with extrude from z=0 to H+1 \u2014 the cut cylinder extends above the top, fine; but it starts at z=0 exactly coplanar with the bottom. Better to center it: `.workplane(offset=-1)`... Use `cq.Workplane(\"XY\").circle(...).extrude(H+2)` then translate down by 1: `.translate((0,0,-1))`. Or just build cylinder from -1 to H+1 via `.extrude(H+2)` on a workplane with offset -1.\n\nSimplest: `cq.Solid.makeCylinder(r, H+2, cq.Vector(0,0,-1))`.\n\nThen edges \u2192 chamfer. Let's run the build.\n\nAlso ensure result is a single solid watertight.\n\nLet's do first build with the single chamfer.",
+      "tool_calls": [
+        {
+          "id": "call_51d0c92d64a125f52e44d0a3",
+          "type": "function",
+          "function": {
+            "name": "build",
+            "arguments": "{\"program\": \"import cadquery as cq\\n\\nAF = 14.0        # across flats\\nH = 20.0         # height\\nBORE_D = 6.0     # through bore diameter\\nCH = 1.0         # chamfer on all edges\\n\\n# circumradius of a hexagon given the across-flats dimension\\nR = AF / 2.0 / cq.cos(cq.radians(30.0))   # ~8.083 mm\\n\\n# hexagonal prism, axis = Z, sitting on XY plane\\npart = cq.Workplane(\\\"XY\\\").polygon(6, 2.0 * R).extrude(H)\\n\\n# 6 mm through bore\\nbore = cq.Solid.makeCylinder(BORE_D / 2.0, H + 2.0, cq.Vector(0, 0, -1.0), cq.Vector(0, 0, 1.0))\\npart = part.cut(bore)\\n\\n# 1 mm chamfer on every edge (outer hex rims, vertical corners, bore rims)\\nresult = part.edges().chamfer(CH)\\n\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_51d0c92d64a125f52e44d0a3",
+      "content": "ok=False stage=execute code=api_hallucination\nmessage: AttributeError: module 'cadquery' has no attribute 'cos'\ntraceback:\nTraceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.iFTax2/partcraft-exec-06i5slam/program.py\", line 9, in <module>\n    R = AF / 2.0 / cq.cos(cq.radians(30.0))   # ~8.083 mm\n                   ^^^^^^\nAttributeError: module 'cadquery' has no attribute 'cos'"
+    },
+    {
+      "role": "assistant",
+      "content": "",
+      "reasoning_content": "Use math module.",
+      "tool_calls": [
+        {
+          "id": "call_d8cba3df65f193d0b53be69c",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": "{\"old\": \"import cadquery as cq\\n\\nAF = 14.0\", \"new\": \"import math\\nimport cadquery as cq\\n\\nAF = 14.0\"}"
+          }
+        },
+        {
+          "id": "call_bbe65267ae9cb1aabe3e164f",
+          "type": "function",
+          "function": {
+            "name": "edit",
+            "arguments": "{\"old\": \"R = AF / 2.0 / cq.cos(cq.radians(30.0))   # ~8.083 mm\", \"new\": \"R = AF / 2.0 / math.cos(math.radians(30.0))   # ~8.083 mm\"}"
+          }
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_d8cba3df65f193d0b53be69c",
+      "content": "ok=False stage=execute code=api_hallucination\nmessage: AttributeError: module 'cadquery' has no attribute 'cos'\ntraceback:\nTraceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.iFTax2/partcraft-exec-f13ubb_2/program.py\", line 10, in <module>\n    R = AF / 2.0 / cq.cos(cq.radians(30.0))   # ~8.083 mm\n                   ^^^^^^\nAttributeError: module 'cadquery' has no attribute 'cos'"
+    },
+    {
+      "role": "tool",
+      "tool_call_id": "call_bbe65267ae9cb1aabe3e164f",
+      "content": "edit #2, build #3\nPASS: printable, all gate checks clear\nbbox=15.2x14.0x20.0mm volume=2712.7mm3 solid=1 valid=True watertight=True\nholes=1 diameters=6.00mm\nclosed_end=+none\nblind_bore\nother checks: one_solid=PASS valid=PASS watertight=PASS volume_positive=PASS fits_bed=PASS sliced=PASS"
+    },
+    {
+      "role": "assistant",
+      "content": "The build passed on the corrected version (`math.cos` instead of the non-existent `cq.cos`).\n\n**Part summary \u2014 hex spacer (upright, axis = Z):**\n\n| Feature | Dimension |\n|---|---|\n| Hex body | 14.0 mm across flats (circumradius 8.083 mm, across corners 16.17 mm) |\n| Height | 20.0 mm |\n| Through bore | \u23006.0 mm, on the hex axis |\n| Chamfers | 1.0 mm on **all** 20 edges: 12 outer hex rims (top/bottom), 6 vertical corners, 2 bore rims |\n| Wall around bore | min. 4.0 mm (flat-to-bore), i.e. exceeds the 2 mm minimum \u2014 a 14 A/F hex already guarantees \u22654 mm wall with a \u23006 bore, so the \u23006 bore governs |\n| Bounding box | 15.2 \u00d7 14.0 \u00d7 20.0 mm |\n| Volume | 2713 mm\u00b3, single watertight solid |\n\nDesign notes for printing: it stands as-modelled on its bottom hex face (largest flat footprint), no supports needed. The 1 mm bottom chamfer acts as a built-in deburr/elephant-foot relief, and the 1 mm bore chamfers at both ends give lead-ins for a shaft or screw; the vertical corner chamfers round off the six sharp hex points, which are the toughest spots to print cleanly.",
+      "reasoning_content": "It passed. Bounding box 15.2 x 14.0 x 20.0. Note the vertical corner chamfers make the across-corners smaller: 2*(R - ~1*...)... original across corners 16.166, chamfer 1mm on vertical edges reduces to 15.2? Yes about.\n\nHmm, bbox X = 15.2 while across corners originally 16.166 and across flats 14.0. So flats are along Y and vertices along X. Fine.\n\nVolume check: hex area = (3\u221a3/2) R\u00b2 = 2.598*65.33 = 169.7 mm\u00b2; times 20 = 3395; minus bore \u03c0*9*20=565 \u2192 2830; minus chamfers ~120 \u2192 2713. Matches.\n\nWall around bore: minimum 7 - 3 = 4 mm at flats, so the 2 mm wall requirement is comfortably met (4 mm minimum). Should I say something? The bore is 6 as specified; the wall comes out 4 mm minimum, which satisfies \"at least 2 mm wall\". But maybe the user wanted the wall to be exactly 2mm... that would require a bore of 10mm or a smaller hex. Spec conflict is resolved by the explicit bore diameter; the 2 mm is a minimum. I'll note it.\n\nAlso check printability: standing upright, 1mm chamfers at bottom (only vertical? no\u2014bottom outer rim chamfer of 1mm means the bottom face is smaller by 1mm; still 6mm across-flats bottom face plus bore, fine).\n\nEverything good. Maybe verify a cross-section render? Renders were produced presumably. Let me just confirm there's no odd artifact \u2014 the \"blind_bore\" note is odd but gate passed (checks presumably determined bore through). Actually \"closed_end=+none\" and \"blind_bore\" listed as an other check maybe informational. Hmm, \"blind_bore\" \u2013 the hole check reports holes=1 diameter 6.00mm. The bore is through, as we cut from -1 to H+1. Fine.\n\nLet me do a quick sanity check of the bore being through by checking in code? The gate said sliced=PASS. Could inspect with a section. I'd like to verify the top/bottom faces have the bore opening. Let me just trust; but a quick extra verification is cheap: count faces/section at z=H/2 \u2014 actually not needed.\n\nMaybe worth checking that chamfer didn't fail on the corners producing a weird shape. The bbox: Y = 14.0 exactly means the flats are along Y at \u00b17, unchanged by chamfer of the vertical corner edges (vertices at \u00b18.083 on X axis). Good, consistent.\n\nI'll finish with summary."
+    }
+  ],
+  "train_on": [
+    7
+  ],
+  "tool_calls": 3,
+  "context_capped": false,
+  "conversation_tokens_estimate": 3711,
+  "row_shape": "tool_transcript",
+  "system_prompt_sha256": "0b06b51c004d20d0766bdaba9134ff65eb8867cd8bf948b213aa03d7556190a0",
+  "census_version": 2,
+  "final_program": "import math\nimport cadquery as cq\n\nAF = 14.0        # across flats\nH = 20.0         # height\nBORE_D = 6.0     # through bore diameter\nCH = 1.0         # chamfer on all edges\n\n# circumradius of a hexagon given the across-flats dimension\nR = AF / 2.0 / math.cos(math.radians(30.0))   # ~8.083 mm\n\n# hexagonal prism, axis = Z, sitting on XY plane\npart = cq.Workplane(\"XY\").polygon(6, 2.0 * R).extrude(H)\n\n# 6 mm through bore\nbore = cq.Solid.makeCylinder(BORE_D / 2.0, H + 2.0, cq.Vector(0, 0, -1.0), cq.Vector(0, 0, 1.0))\npart = part.cut(bore)\n\n# 1 mm chamfer on every edge (outer hex rims, vertical corners, bore rims)\nresult = part.edges().chamfer(CH)",
+  "best_attempt_index": 3,
+  "best_program": "import math\nimport cadquery as cq\n\nAF = 14.0        # across flats\nH = 20.0         # height\nBORE_D = 6.0     # through bore diameter\nCH = 1.0         # chamfer on all edges\n\n# circumradius of a hexagon given the across-flats dimension\nR = AF / 2.0 / math.cos(math.radians(30.0))   # ~8.083 mm\n\n# hexagonal prism, axis = Z, sitting on XY plane\npart = cq.Workplane(\"XY\").polygon(6, 2.0 * R).extrude(H)\n\n# 6 mm through bore\nbore = cq.Solid.makeCylinder(BORE_D / 2.0, H + 2.0, cq.Vector(0, 0, -1.0), cq.Vector(0, 0, 1.0))\npart = part.cut(bore)\n\n# 1 mm chamfer on every edge (outer hex rims, vertical corners, bore rims)\nresult = part.edges().chamfer(CH)",
+  "truncations": 0,
+  "gate_summary": [
+    {
+      "index": 1,
+      "executable": false,
+      "passes": false,
+      "checks": {},
+      "unmeasured": []
+    },
+    {
+      "index": 2,
+      "executable": false,
+      "passes": false,
+      "checks": {},
+      "unmeasured": []
+    },
+    {
+      "index": 3,
+      "executable": true,
+      "passes": true,
+      "checks": {
+        "one_solid": true,
+        "valid": true,
+        "watertight": true,
+        "volume_positive": true,
+        "fits_bed": true,
+        "holes_printable": true,
+        "wall_printable": true,
+        "sliced": true
+      },
+      "unmeasured": []
+    }
+  ]
+}

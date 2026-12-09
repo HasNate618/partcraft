@@ -1,0 +1,1435 @@
+{
+  "case": {
+    "case_id": "v2-0781",
+    "prompt": "I'd like a bracket to hang a small shelf under my monitor.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 4.390822972003662,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nNECK_W  = 68.0   # clear width of the clamp channel (left-right, X)\nNECK_D  = 34.0   # clear depth of the clamp channel (front-back, Y)\nWALL    = 8.0    # clamp wall thickness\nCLAMP_H = 55.0   # clamp height (Z)\n\nOUT_W = NECK_W + 2 * WALL      # 84\nOUT_D = NECK_D + 2 * WALL      # 50\nYF    = OUT_D / 2.0            # +25 front face of the clamp\nYCH   = NECK_D / 2.0           # +17 inner face of the front wall\n\nARM_W    = 60.0                # arm width (X)\nARM_L    = 110.0               # reach in front of the clamp front face\nARM_T    = 8.0                 # arm thickness at the tip\nARM_ROOT = 18.0                # arm thickness where it meets the clamp\nTAPER_L  = 50.0                # length over which the arm tapers down\nLIP_T    = 6.0                 # front retaining lip thickness (Y)\nLIP_H    = 12.0                # lip height above the arm top\n\nSCREW_D  = 5.5                 # M5 clearance\nSCREW_Z  = (25.0, 46.0)        # clamp screw heights\n\nHOLE_D, CB_D, CB_DEPTH = 4.5, 8.0, 4.0\nSHELF_HOLES = [(x, y) for y in (95.0, 120.0) for x in (-22.0, 22.0)]\n\n# ---------------- clamp sleeve ----------------\nbody = cq.Workplane(\"XY\").box(OUT_W, OUT_D, CLAMP_H, centered=(True, True, False))\nbody = body.cut(\n    cq.Workplane(\"XY\")\n    .box(NECK_W, NECK_D, CLAMP_H + 2, centered=(True, True, False))\n    .translate((0, 0, -1))\n)\n\n# ---------------- cantilever arm (thick at root, thin at tip) ----------------\narm = (\n    cq.Workplane(\"YZ\")\n    .polyline([(YCH, 0), (YF + ARM_L, 0), (YF + ARM_L, ARM_T),\n               (YF + TAPER_L, ARM_T), (YCH, ARM_ROOT)])\n    .close()\n    .extrude(ARM_W / 2, both=True)\n)\nbody = body.union(arm)\n\n# ---------------- front retaining lip ----------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(ARM_W, LIP_T, LIP_H + ARM_T, centered=(True, True, False))\n    .translate((0, YF + ARM_L - LIP_T / 2.0, 0))\n)\nbody = body.union(lip)\n\n# ---------------- clamp screw holes (through the front wall) ----------------\nfor z in SCREW_Z:\n    body = body.cut(\n        cq.Workplane(cq.Plane(origin=(0, 0, z), xDir=(1, 0, 0), normal=(0, 1, 0)))\n        .circle(SCREW_D / 2.0)\n        .extrude(OUT_D)\n    )\n\n# ---------------- shelf fixing holes (counterbored from below) ----------------\nfor x, y in SHELF_HOLES:\n    body = body.cut(\n        cq.Workplane(\"XY\", origin=(x, y, -1.0)).circle(HOLE_D / 2.0).extrude(ARM_T + 3.0)\n    )\n    body = body.cut(\n        cq.Workplane(\"XY\", origin=(x, y, -0.5)).circle(CB_D / 2.0).extrude(CB_DEPTH + 0.5)\n    )\n\n# ---------------- soften the four outer clamp corners ----------------\nbody = (\n    body.edges(\"|Z\")\n    .filter(lambda e: abs(e.center().x) > NECK_W / 2 + 2 and abs(e.center().y) > NECK_D / 2 + 2)\n    .fillet(5.0)\n)\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Edge' object has no attribute 'center'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-6grazgj9/program.py\", line 74, in <module>\n    .filter(lambda e: abs(e.center().x) > NECK_W / 2 + 2 and abs(e.center().y) > NECK_D / 2 + 2)\n     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 4468, in filter\n    return self.newObject(filter(f, self.objects))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1328, in newObject\n    ns.objects = list(objlist)\n                 ^^^^^^^^^^^^^\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-6grazgj9/program.py\", line 74, in <lambda>\n    .filter(lambda e: abs(e.center().x) > NECK_W / 2 + 2 and abs(e.center().y) > NECK_D / 2 + 2)\n                          ^^^^^^^^\nAttributeError: 'Edge' object has no attribute 'center'. Did you mean: 'Center'?\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me call build with the program I designed."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 1.8548499579992495,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nNECK_W  = 68.0   # clear width of the clamp channel (left-right, X)\nNECK_D  = 34.0   # clear depth of the clamp channel (front-back, Y)\nWALL    = 8.0    # clamp wall thickness\nCLAMP_H = 55.0   # clamp height (Z)\n\nOUT_W = NECK_W + 2 * WALL      # 84\nOUT_D = NECK_D + 2 * WALL      # 50\nYF    = OUT_D / 2.0            # +25 front face of the clamp\nYCH   = NECK_D / 2.0           # +17 inner face of the front wall\n\nARM_W    = 60.0                # arm width (X)\nARM_L    = 110.0               # reach in front of the clamp front face\nARM_T    = 8.0                 # arm thickness at the tip\nARM_ROOT = 18.0                # arm thickness where it meets the clamp\nTAPER_L  = 50.0                # length over which the arm tapers down\nLIP_T    = 6.0                 # front retaining lip thickness (Y)\nLIP_H    = 12.0                # lip height above the arm top\n\nSCREW_D  = 5.5                 # M5 clearance\nSCREW_Z  = (25.0, 46.0)        # clamp screw heights\n\nHOLE_D, CB_D, CB_DEPTH = 4.5, 8.0, 4.0\nSHELF_HOLES = [(x, y) for y in (95.0, 120.0) for x in (-22.0, 22.0)]\n\n# ---------------- clamp sleeve ----------------\nbody = cq.Workplane(\"XY\").box(OUT_W, OUT_D, CLAMP_H, centered=(True, True, False))\nbody = body.cut(\n    cq.Workplane(\"XY\")\n    .box(NECK_W, NECK_D, CLAMP_H + 2, centered=(True, True, False))\n    .translate((0, 0, -1))\n)\n\n# ---------------- cantilever arm (thick at root, thin at tip) ----------------\narm = (\n    cq.Workplane(\"YZ\")\n    .polyline([(YCH, 0), (YF + ARM_L, 0), (YF + ARM_L, ARM_T),\n               (YF + TAPER_L, ARM_T), (YCH, ARM_ROOT)])\n    .close()\n    .extrude(ARM_W / 2, both=True)\n)\nbody = body.union(arm)\n\n# ---------------- front retaining lip ----------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(ARM_W, LIP_T, LIP_H + ARM_T, centered=(True, True, False))\n    .translate((0, YF + ARM_L - LIP_T / 2.0, 0))\n)\nbody = body.union(lip)\n\n# ---------------- clamp screw holes (through the front wall) ----------------\nfor z in SCREW_Z:\n    body = body.cut(\n        cq.Workplane(cq.Plane(origin=(0, 0, z), xDir=(1, 0, 0), normal=(0, 1, 0)))\n        .circle(SCREW_D / 2.0)\n        .extrude(OUT_D)\n    )\n\n# ---------------- shelf fixing holes (counterbored from below) ----------------\nfor x, y in SHELF_HOLES:\n    body = body.cut(\n        cq.Workplane(\"XY\", origin=(x, y, -1.0)).circle(HOLE_D / 2.0).extrude(ARM_T + 3.0)\n    )\n    body = body.cut(\n        cq.Workplane(\"XY\", origin=(x, y, -0.5)).circle(CB_D / 2.0).extrude(CB_DEPTH + 0.5)\n    )\n\n# ---------------- soften the four outer clamp corners ----------------\nbody = (\n    body.edges(\"|Z\")\n    .filter(lambda e: abs(e.Center().x) > NECK_W / 2 + 2 and abs(e.Center().y) > NECK_D / 2 + 2)\n    .fillet(5.0)\n)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 84.0,
+            "y": 160.0,
+            "z": 55.0,
+            "min": [
+              -42.0,
+              -25.0,
+              0.0
+            ],
+            "max": [
+              42.0,
+              135.0,
+              55.0
+            ]
+          },
+          "volume_mm3": 171271.87494610046,
+          "area_mm2": 46405.52293467639,
+          "face_count": 35,
+          "surface_types": {
+            "cylinder": 14,
+            "plane": 21
+          },
+          "cylinder_count": 14,
+          "cylinders": [
+            {
+              "center": [
+                -37.0,
+                -20.0,
+                27.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 55.0,
+              "area": 431.9689898685966,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -37.0,
+                20.0,
+                27.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 55.0,
+              "area": 431.9689898685966,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                37.0,
+                -20.0,
+                27.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 55.0,
+              "area": 431.9689898685966,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                37.0,
+                20.0,
+                27.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 55.0,
+              "area": 431.9689898685966,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -22.0,
+                95.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "area": 100.53096491487338,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -22.0,
+                120.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "area": 100.53096491487338,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                22.0,
+                95.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "area": 100.53096491487338,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                22.0,
+                120.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "area": 100.53096491487338,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                25.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.75,
+              "depth": 8.0,
+              "area": 138.23007675795088,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                46.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.75,
+              "depth": 8.0,
+              "area": 138.23007675795088,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                22.0,
+                120.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "area": 56.54866776461627,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                22.0,
+                95.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "area": 56.54866776461627,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -22.0,
+                120.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "area": 56.54866776461627,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -22.0,
+                95.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "area": 56.54866776461627,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 10,
+          "holes": [
+            {
+              "center": [
+                -22.0,
+                95.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -22.0,
+                95.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -22.0,
+                120.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -22.0,
+                120.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                25.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.75,
+              "depth": 8.0,
+              "drilled_depth": 8.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                46.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.75,
+              "depth": 8.0,
+              "drilled_depth": 8.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                22.0,
+                95.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                22.0,
+                95.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                22.0,
+                120.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                22.0,
+                120.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2317,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 8.0,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 13.75,
+              "outer_area_mm2": 5177.413,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 2312.0,
+              "min_wall_mm": 8.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 27.5,
+              "outer_area_mm2": 1848.162,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 41.25,
+              "outer_area_mm2": 4178.413,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 2312.0,
+              "min_wall_mm": 8.0
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": true,
+          "bore_depth_mm": 44.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.8179,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 5149.396,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 1827.408
+          },
+          "hole_count": 10,
+          "hole_diameters_mm": [
+            8.0,
+            4.5,
+            8.0,
+            4.5,
+            5.5,
+            5.5,
+            8.0,
+            4.5,
+            8.0,
+            4.5
+          ],
+          "surface_census": {
+            "cylinder": 14,
+            "plane": 21
+          },
+          "cross_section_mm2": [
+            [
+              2.75,
+              8273.317
+            ],
+            [
+              8.25,
+              5149.396
+            ],
+            [
+              13.75,
+              3234.758
+            ],
+            [
+              19.25,
+              2232.494
+            ],
+            [
+              24.75,
+              1827.408
+            ],
+            [
+              30.25,
+              1871.174
+            ],
+            [
+              35.75,
+              1871.174
+            ],
+            [
+              41.25,
+              1871.174
+            ],
+            [
+              46.75,
+              1828.903
+            ],
+            [
+              52.25,
+              1871.174
+            ]
+          ],
+          "notes": [
+            "end slice areas 8273.3 and 1871.2 mm2 at z=2.75 and z=52.25 give a ratio of 4.42",
+            "closed wall lies between 8.25 and 13.75 mm from the -Z end; 11.00 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 11.00 mm wall",
+            "the kernel measured a minimum wall of 8.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0781/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.0,
+            4.0
+          ],
+          "min_hole_diameter_mm": 4.5,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "The solid reads as a clamp-on bracket with an open socket, angled arm, and drilled mounting plate. Holes and lip support shelf attachment. Proportions are plausible for a small under-monitor shelf, though the large hollow box may be bulky. No requested form appears missing."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Use `e.Center()` instead. Actually in CadQuery 2.8, Edge has `Center()` method. Let me use `e.Center().x`. Alternatively use `cq.Vector(e.positionAt(0.5))`. I'll use `.Center()`."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 18.168745666000177,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nNECK_W  = 68.0   # clear width of the clamp channel (left-right, X)\nNECK_D  = 34.0   # clear depth of the clamp channel (front-back, Y)\nWALL    = 8.0    # clamp wall thickness\nCLAMP_H = 55.0   # clamp height (Z)\n\nOUT_W = NECK_W + 2 * WALL      # 84\nOUT_D = NECK_D + 2 * WALL      # 50\nYF    = OUT_D / 2.0            # +25 front face of the clamp\nYCH   = NECK_D / 2.0           # +17 inner face of the front wall\n\nARM_W    = 60.0                # arm width (X)\nARM_L    = 110.0               # reach in front of the clamp front face\nARM_T    = 8.0                 # arm thickness at the tip\nARM_ROOT = 18.0                # arm thickness where it meets the clamp\nTAPER_L  = 50.0                # length over which the arm tapers down\nLIP_T    = 6.0                 # front retaining lip thickness (Y)\nLIP_H    = 12.0                # lip height above the arm top\n\nSCREW_D  = 5.5                 # M5 clearance\nSCREW_Z  = (25.0, 46.0)        # clamp screw heights\n\nHOLE_D, CB_D, CB_DEPTH = 4.5, 8.0, 4.0\nSHELF_HOLES = [(x, y) for y in (95.0, 120.0) for x in (-22.0, 22.0)]\n\n# ---------------- clamp sleeve ----------------\nbody = cq.Workplane(\"XY\").box(OUT_W, OUT_D, CLAMP_H, centered=(True, True, False))\nbody = body.cut(\n    cq.Workplane(\"XY\")\n    .box(NECK_W, NECK_D, CLAMP_H + 2, centered=(True, True, False))\n    .translate((0, 0, -1))\n)\n\n# ---------------- cantilever arm (thick at root, thin at tip) ----------------\narm = (\n    cq.Workplane(\"YZ\")\n    .polyline([(YCH, 0), (YF + ARM_L, 0), (YF + ARM_L, ARM_T),\n               (YF + TAPER_L, ARM_T), (YCH, ARM_ROOT)])\n    .close()\n    .extrude(ARM_W / 2, both=True)\n)\nbody = body.union(arm)\n\n# ---------------- front retaining lip ----------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(ARM_W, LIP_T, LIP_H + ARM_T, centered=(True, True, False))\n    .translate((0, YF + ARM_L - LIP_T / 2.0, 0))\n)\nbody = body.union(lip)\n\n# ---------------- clamp screw holes (through the front wall) ----------------\nfor z in SCREW_Z:\n    body = body.cut(\n        cq.Workplane(cq.Plane(origin=(0, 0, z), xDir=(1, 0, 0), normal=(0, 1, 0)))\n        .circle(SCREW_D / 2.0)\n        .extrude(OUT_D)\n    )\n\n# ---------------- shelf fixing holes (counterbored from below) ----------------\nfor x, y in SHELF_HOLES:\n    body = body.cut(\n        cq.Workplane(\"XY\", origin=(x, y, -1.0)).circle(HOLE_D / 2.0).extrude(ARM_T + 3.0)\n    )\n    body = body.cut(\n        cq.Workplane(\"XY\", origin=(x, y, -0.5)).circle(CB_D / 2.0).extrude(CB_DEPTH + 0.5)\n    )\n\n# ---------------- soften the four outer clamp corners ----------------\nbody = (\n    body.edges(\"|Z\")\n    .filter(lambda e: abs(e.Center().x) > NECK_W / 2 + 2 and abs(e.Center().y) > NECK_D / 2 + 2)\n    .fillet(5.0)\n)\n\nbody = body.faces(\">Z\").edges().fillet(2.0)\nbody = (\n    body.edges()\n    .filter(lambda e: abs(e.Center().z - (ARM_T + LIP_H)) < 0.01)\n    .fillet(2.0)\n)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 84.0,
+            "y": 160.0,
+            "z": 55.0,
+            "min": [
+              -42.0,
+              -25.0,
+              0.0
+            ],
+            "max": [
+              42.0,
+              135.0,
+              55.0
+            ]
+          },
+          "volume_mm3": 170763.1750245027,
+          "area_mm2": 45892.63422342214,
+          "face_count": 51,
+          "surface_types": {
+            "cylinder": 26,
+            "plane": 21,
+            "torus": 4
+          },
+          "cylinder_count": 26,
+          "cylinders": [
+            {
+              "center": [
+                -28.0,
+                132.0,
+                18.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 6.000000000000031,
+              "area": 14.283185292156551,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                1.9539925233402755e-13,
+                133.0,
+                18.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 60.00000000000039,
+              "area": 183.9291885935182,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -3.552713678800501e-15,
+                131.0,
+                18.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 60.00000000000001,
+              "area": 183.9291885935447,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -37.0,
+                20.0,
+                26.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 53.0,
+              "area": 416.26102660064765,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -37.0,
+                -20.0,
+                26.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 53.0,
+              "area": 416.26102660064765,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                37.0,
+                -20.0,
+                26.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 53.0,
+              "area": 416.26102660064765,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                37.0,
+                20.0,
+                26.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 53.0,
+              "area": 416.26102660064765,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -22.0,
+                95.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "area": 100.53096491487338,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -22.0,
+                120.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "area": 100.53096491487338,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                22.0,
+                95.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "area": 100.53096491487338,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                22.0,
+                120.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "area": 100.53096491487338,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                23.0,
+                53.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 74.0,
+              "area": 232.4778563656447,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                25.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.75,
+              "depth": 8.0,
+              "area": 138.23007675795088,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                46.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.75,
+              "depth": 8.0,
+              "area": 138.23007675795088,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                22.0,
+                120.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "area": 56.54866776461627,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                22.0,
+                95.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "area": 56.54866776461627,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -22.0,
+                120.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "area": 56.54866776461627,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -22.0,
+                95.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "area": 56.54866776461627,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                28.0,
+                132.0,
+                18.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 6.000000000000005,
+              "area": 14.283185299656083,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -40.0,
+                0.0,
+                53.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 40.0,
+              "area": 125.66370614359172,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -23.0,
+                53.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 74.0,
+              "area": 232.4778563656447,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                40.0,
+                0.0,
+                53.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 40.0,
+              "area": 125.66370614359172,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -1.4210854715202004e-14,
+                19.0,
+                53.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 72.00000000000003,
+              "area": 218.19467107349172,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                36.0,
+                0.0,
+                53.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 38.0,
+              "area": 111.38052085144645,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -36.0,
+                0.0,
+                53.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 38.0,
+              "area": 111.38052084394462,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -19.0,
+                53.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 72.0,
+              "area": 218.19467107349007,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 10,
+          "holes": [
+            {
+              "center": [
+                -22.0,
+                95.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -22.0,
+                95.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -22.0,
+                120.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -22.0,
+                120.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                25.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.75,
+              "depth": 8.0,
+              "drilled_depth": 8.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                21.0,
+                46.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.75,
+              "depth": 8.0,
+              "drilled_depth": 8.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                22.0,
+                95.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                22.0,
+                95.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                22.0,
+                120.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                22.0,
+                120.0,
+                6.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.231,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 8.0,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 13.75,
+              "outer_area_mm2": 5177.414,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 2312.0,
+              "min_wall_mm": 8.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 27.5,
+              "outer_area_mm2": 1848.162,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 41.25,
+              "outer_area_mm2": 4178.414,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 2312.0,
+              "min_wall_mm": 8.0
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": true,
+          "bore_depth_mm": 44.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.8179,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 5149.396,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 1827.408
+          },
+          "hole_count": 10,
+          "hole_diameters_mm": [
+            8.0,
+            4.5,
+            8.0,
+            4.5,
+            5.5,
+            5.5,
+            8.0,
+            4.5,
+            8.0,
+            4.5
+          ],
+          "surface_census": {
+            "cylinder": 26,
+            "plane": 21,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              2.75,
+              8273.317
+            ],
+            [
+              8.25,
+              5149.396
+            ],
+            [
+              13.75,
+              3234.758
+            ],
+            [
+              19.25,
+              2175.668
+            ],
+            [
+              24.75,
+              1827.408
+            ],
+            [
+              30.25,
+              1871.174
+            ],
+            [
+              35.75,
+              1871.174
+            ],
+            [
+              41.25,
+              1871.174
+            ],
+            [
+              46.75,
+              1828.903
+            ],
+            [
+              52.25,
+              1871.174
+            ]
+          ],
+          "notes": [
+            "end slice areas 8273.3 and 1871.2 mm2 at z=2.75 and z=52.25 give a ratio of 4.42",
+            "closed wall lies between 8.25 and 13.75 mm from the -Z end; 11.00 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 11.00 mm wall",
+            "the kernel measured a minimum wall of 8.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0781/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.0,
+            4.0
+          ],
+          "min_hole_diameter_mm": 4.5,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a clamp-on shelf bracket: hollow block for monitor stand, arm with mounting holes, and end lip. Form is complete and proportions suit a small under-monitor shelf, though the attachment method could be clearer."
+        },
+        "judge_error": null,
+        "reply_content": "Build passed. Let me soften the top edges for a nicer, safer finish.\n\n",
+        "reply_reasoning": "The build passed. Bounding box 84 x 160 x 55. Y from -25 to 135 = 160. Good.\n\nLet me verify the render visually? I can't see the render, but the checks pass. Let me consider a few improvements:\n\n1. The \"blind_bore depth=44.00mm\" \u2014 that's the M5 hole? It says blind bore depth 44. Hmm, the screw hole goes through the front wall (8 mm). The check may be about the counterbores or the channel. Actually a \"blind bore depth 44mm\" might be flagged as a deep narrow hole (the channel is 68x34x57 \u2014 not a bore). Hmm, the 5.5mm hole through the front wall: it's a through hole from y=0 to y=50 cut region... wait, I extruded 50 from y=0 in +Y, which cuts the front wall from y=17 to 25 \u2192 that's a through hole in the wall, but the cut region from y=0 to 17 is in the channel (void). So geometrically, the hole exists only in the wall (8 mm long). But the checker might measure the \"bore\" from the channel inner face... Hmm, it says 44mm deep. That might be measuring something else \u2014 maybe the counterbore + hole combined? No, those are 4.5 and 8 dia.\n\nActually maybe it's considering the hole from the outer face at y=25 going to... no. Or maybe it's considering the M5 hole as a \"blind bore\" of depth 44 because it counts from the inner channel face? Hmm.\n\nActually wait \u2014 maybe the tool detects the counterbore at the arm bottom: from z=0 up to 4 mm (8 dia), then the 4.5 hole continues to z=9. Not 44.\n\nHmm, could it be that the screw hole at z=46... no.\n\nMaybe it's a generic check listing \"blind_bore depth\" for the deepest blind feature. Let me think: what feature is 44 mm deep and blind? Hmm \u2014 the 4.5mm shelf holes: from z=-1 to z=9, that's 10mm. The counterbores: 4mm.\n\nWait \u2014 maybe the two screw holes at different Z are considered... no.\n\nHmm, is there something 44 long? The M5 hole in the front wall: the cut cylinder spans y from 0 to 50. In the solid, the wall is at y 17..25. So the hole in the solid is 8mm long. Unless... the wall's inner face is at y=17 and the hole cut from y=0 passes through the channel. Right.\n\nHmm, but what if the cut also removed part of the arm? No, the arm is at z<18.\n\nWait \u2014 maybe the reported \"blind_bore depth=44mm\" comes from a different feature: could the channel be seen as a blind bore? It's 68x34 and 57 deep \u2014 that's a rectangular pocket, not a bore. But it says \"closed_end=+-Z\" which is about the bounding box being closed at top/bottom? That's a different check.\n\nI'm not sure. The important thing: PASS, printable, watertight, valid, fits bed. \n\nLet me now consider whether to improve the design. A few thoughts:\n\n1. The screw hole is a through-hole in the front wall \u2014 fine.\n2. Maybe I should add a chamfer to the top of the clamp and the lip for a nicer finish. Not necessary.\n3. The 10 holes reported: 4 shelf holes (4.5) + 4 counterbores (8) + 2 screw holes (5.5) = 10. \u2713.\n\nLet me double check the geometry visually via the render \u2014 I can't see it, but the numbers are consistent.\n\nOne thing I want to verify: is the front lip at the tip correct, and does the shelf sit properly? The top surface: from y=74 (taper end) to y=129 (lip start) it's flat at z=8 \u2192 55 mm deep flat area. The shelf sits on that. With two brackets, the shelf is supported at two spots. The lip retains the shelf front. Shelf holes at y=95 and y=120 \u2192 both on the flat area. \u2713\n\nHmm, one issue: the shelf fixing holes are at x=\u00b122 within a 60-wide arm. Fine.\n\nAnother consideration: the arm's flat top is only 55 mm deep, so a shelf resting on two brackets needs to be at least ~60 mm deep. Fine.\n\nI think there's one design weakness: the load path from the shelf to the monitor neck. The arm's root is 18 mm thick and tapers to 8 mm \u2014 good.\n\nLet me consider whether to add a fillet at the arm/clamp junction on the top side... The taper at 18 mm meets the front wall \u2014 that's already a substantial fillet-like transition.\n\nI could also add a small fillet on the arm's side edges to the front wall. Not necessary.\n\nLet me consider print orientation guidance: the part prints as-is with the flat bottom on the bed: the clamp ring bottom (rectangular annulus) + the arm bottom. No supports needed. \n\nOne more improvement to consider: the closed sleeve requires sliding the bracket down over the neck before attaching the monitor panel. That's a real usability limitation. Should I change the design to a two-screw clamp that opens? Can't \u2014 one solid.\n\nAlternative: Make the back wall a \"hook\" shape \u2014 i.e., open the channel at the top of the back? Hmm.\n\nAlternative that solves it: make the sleeve open on the top (a U-channel), so the neck rests in it, and the screws clamp it from the front against the back wall. Then it can be placed from the side/behind (a U open at the top means you can't get it around a continuous neck either... unless you approach from the side and rotate). Hmm: a U-channel open at the top with the channel running vertically \u2014 to install, you'd have to lift it over the top of the neck and slide down. Same problem.\n\nWhat if the channel is open at the top AND the sleeve is a \"cradle\" \u2014 no.\n\nTruly, to attach to a continuous vertical neck without disassembly, you need a C-clamp that opens in the horizontal plane: e.g., a C-shape open at the back-left, with the screw pressing the neck against the back... \n\nDesign: the clamp is a C in the horizontal (XY) plane: it wraps the front face and the right side, open at the left and back. The neck slides in from the left. The screw is in the right side wall pressing the neck to the left. That works for installation without disassembly! But it only clamps in one axis (X), which doesn't resist the forward tipping.\n\nCombine: a C-clamp in the XY plane open at the back-left corner, with two screws: one in the front wall pressing the neck backward (against... nothing at the back). Hmm.\n\nOK here's a thought: what if the sleeve is closed (a ring) but I add a vertical slot in the back wall \u2014 no, that doesn't help assembly.\n\nHonestly, most such aftermarket brackets are installed by removing the monitor from the stand briefly, or sliding over the top. Also many monitor stands' necks are removable (VESA quick-release). It's acceptable. I'll note it in the summary.\n\nActually, wait. Let me reconsider: many monitors' necks are wide at the base and narrow at the top, and the panel attaches at the top. Sliding a closed sleeve down the neck from the top works if the sleeve's channel is sized for the narrowest cross-section it must pass. If the channel is 68 wide and the neck near the top is, say, 40 wide, it slides down until it hits the flare. That limits how low it can go \u2014 which might actually be fine, since we want the shelf up off the desk anyway. Good.\n\nI'll also mention that the channel can be resized.\n\nI think the design is solid. But let me reconsider one more time whether to add a \"grip\" feature \u2014 e.g., the screws pressing directly on the monitor's plastic could mar it. I could add a small relief so the user can insert a rubber pad (a shallow pocket on the inner face of the back wall). That's a nice touch: a 1.5 mm deep pocket on the back wall's inner face, 60 x 26, to hold a piece of foam/tape. Hmm, but then the screw would press the neck against the pad. That's fine and actually good.\n\nShould I add it? It adds complexity but is a nice touch. Actually, it could compromise: the pocket is 1.5mm deep in the back wall (8 thick) \u2192 6.5 left. Fine. But it also reduces the contact area to the pocket rim. Hmm, that's actually worse for friction. Skip it. Instead, I'll mention using a rubber pad in the summary.\n\nLet me consider adding a chamfer to the top of the clamp sleeve so it doesn't look blocky and doesn't catch. And a chamfer on the outer top edges. Also, the lip's top edges could be rounded. These are cosmetic; the build passes and risk of fillet failure exists. Let me try adding a couple of safe fillets: fillet the top outer edges of the clamp (horizontal edges at z=55) and the lip's top edges. If it fails, revert.\n\nHmm, is it worth the risk? The render will look better. Let me try: select edges at z=55 (the clamp's top face boundary) \u2014 that includes the outer rectangle edges AND the inner channel edges. Filleting all of them with r=2 is fine and looks nice.\n\nAnd the lip's top edges at z=20: two horizontal edges along X at y=129 and y=135. Fillet r=2.\n\nLet me do it in one fillet call by selecting edges with a Z-filter. Actually, simpler: \n\ntop_edges = body.edges(\"%CIRCLE or ...\")... Let me just use:\n```\ne1 = body.edges(\"|Z\")  # no\n```\nHorizontal edges along X or Y at z=55: `body.faces(\">Z\")` \u2014 the top face of the clamp is at z=55 and the lip's top is at z=20, so \">Z\" gives the clamp's top face. `.edges()` on that face gives its boundary edges. Then fillet r=2.\n\nFor the lip: `body.faces(\">Z[1]\")`? Hmm, the second-highest Z face. Risky.\n\nLet me just do the clamp top fillet:\n```\ntop = body.faces(\">Z\").edges()\nbody = top.fillet(2.0)\n```\nThat fillets the outer top edges and the channel's top inner edges. Should be safe.\n\nAnd for the lip, I can select edges by their center Z \u2248 20 and |y| > 100:\n```\nlip_edges = body.edges().filter(lambda e: abs(e.Center().z - 20.0) < 0.01)\n```\nThat gives the lip's top face boundary: 4 edges (2 along X, 2 along Y at x=\u00b130). Filleting the two along Y at x=\u00b130 would round the lip's top corners. Filleting all 4 with r=2 \u2192 the vertical corner edges at (\u00b130, 129) and (\u00b130,135) would need to be handled; filleting a box's top face edges is standard and fine (OCC handles the corner blending).\n\nHmm, but the lip's top face at z=20 \u2014 are the side edges shared with the arm's side faces? Yes, the lip's side faces at x=\u00b130 are coplanar with the arm's side faces. The top face boundary edges at x=\u00b130 run from y=129 to 135. Filleting those would create a rounded transition down the side. Fine.\n\nLet me try. If it errors, I'll revert.\n\nActually, let me reconsider \u2014 do I want to risk it? The fillet is cosmetic. I'll try it; if it fails I revert with an edit.\n\nAlso, maybe I should add a slight chamfer on the bottom edges for print-bed adhesion? No \u2014 a chamfer at the bottom reduces bed adhesion. Keep flat.\n\nLet me do the fillets in one build attempt.\n\nAlso, one more functional consideration: should there be a small hole or slot to route a cable? Nice-to-have. Skip.\n\nLet me apply the edit."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

@@ -1,0 +1,1338 @@
+{
+  "case": {
+    "case_id": "v2-0786",
+    "prompt": "Can you make a guide that keeps a rope running straight along a wall?",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 6.218455939000705,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom cadquery import Vector, Solid\n\n# =====================================================================\n# Wall-mounted rope guide (\"fairlead\") that keeps a rope running\n# straight along a wall.\n#\n# Model axes = MOUNTED orientation:\n#   X = along the rope (horizontal, along the wall)\n#   Y = away from the wall  (wall face = plane Y=0)\n#   Z = up along the wall\n# The same axes are the PRINT orientation: the part is printed standing\n# with the plate's bottom edge, the arm and the cradle base on the bed\n# (print direction +Z) -> no supports needed.\n# =====================================================================\n\n# ---------------- plate (screws to the wall) ----------------\nPLATE_W, PLATE_T, PLATE_H = 42.0, 5.0, 22.0   # width, thickness, height\nPLATE_R  = 5.0                                 # corner radius\nHOLE_D, CSK_D = 4.4, 9.0                       # M4 clearance + 90deg csk\nHOLE_X, HOLE_Z = 14.0, 11.0                    # screw spacing / height\n\n# ---------------- arm (stand-off) ----------------\nARM_W, ARM_T = 11.0, 7.0\nARM_Y0, ARM_Y1 = 5.0, 16.0\n\n# ---------------- cradle pedestal ----------------\nPED_W = 11.0\nPED_Y0, PED_Y1 = 14.0, 34.0\nPED_H = 18.0\nTRO_Y, TRO_Z, TRO_R = 24.0, 12.0, 6.5          # rope channel axis / radius\n\n# ================= plate =================\nplate = (cq.Workplane(\"XY\")\n         .box(PLATE_W, PLATE_T, PLATE_H, centered=(True, False, False)))\nplate = plate.edges(\"|Y\").fillet(PLATE_R)\n\n# countersunk screw holes (cut with explicit solids for determinism)\ncsk_depth = (CSK_D - HOLE_D) / 2.0\nfor x in (-HOLE_X, HOLE_X):\n    plate = plate.cut(Solid.makeCylinder(HOLE_D / 2.0, PLATE_T + 2.0,\n                                         Vector(x, -1.0, HOLE_Z), Vector(0, 1, 0)))\n    plate = plate.cut(Solid.makeCone(CSK_D / 2.0, HOLE_D / 2.0, csk_depth,\n                                     Vector(x, PLATE_T, HOLE_Z), Vector(0, -1, 0)))\n\n# ================= arm =================\narm = (cq.Workplane(\"XY\")\n       .box(ARM_W, ARM_Y1 - ARM_Y0, ARM_T, centered=(True, False, False))\n       .translate((0, ARM_Y0, 0)))\n\n# ================= cradle pedestal =================\nped = (cq.Workplane(\"XY\")\n       .box(PED_W, PED_Y1 - PED_Y0, PED_H, centered=(True, False, False))\n       .translate((0, PED_Y0, 0)))\n# round the four vertical corners\nped = ped.edges(\"|Z\").fillet(2.5)\n\n# rope channel: half-round floor + straight vertical walls\ncyl  = Solid.makeCylinder(TRO_R, PED_Y1 - PED_Y0 + 20.0,\n                          Vector(-(PED_Y1 - PED_Y0 + 20.0) / 2.0, TRO_Y, TRO_Z),\n                          Vector(1, 0, 0))\nslot = (cq.Workplane(\"XY\")\n        .box(PED_W + 10.0, 2.0 * TRO_R, PED_H,\n             centered=(True, False, False))\n        .translate((0, TRO_Y - TRO_R, TRO_Z)))\nped = ped.cut(cyl).cut(slot)\n\n# round the outer top edges of the cradle\nped = (ped.edges(\"|X\")\n       .filter(lambda e: e.Center().z > PED_H - 0.1\n                and (abs(e.Center().y - PED_Y0) < 0.01\n                     or abs(e.Center().y - PED_Y1) < 0.01))\n       .fillet(2.0))\n\n# ================= assemble =================\nresult = plate.union(arm).union(ped)\n\n# soften the arm-to-plate root (concave blend, still printable)\nresult = (result.edges()\n          .filter(lambda e: abs(e.Center().y - ARM_Y0) < 0.01\n                   and e.Center().z < ARM_T + 0.5\n                   and abs(e.Center().x) < ARM_W / 2.0 + 0.5)\n          .fillet(3.0))\n\n# soften the channel rim so the rope is not chafed\nresult = (result.edges(\"|X\")\n          .filter(lambda e: abs(e.Center().z - PED_H) < 0.01\n                   and abs(abs(e.Center().y - TRO_Y) - TRO_R) < 0.01)\n          .fillet(0.8))",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 42.0,
+            "y": 34.0,
+            "z": 22.0,
+            "min": [
+              -21.0,
+              0.0,
+              -8.881784197001252e-16
+            ],
+            "max": [
+              21.0,
+              34.0,
+              22.0
+            ]
+          },
+          "volume_mm3": 7266.299634023215,
+          "area_mm2": 3953.252224019565,
+          "face_count": 57,
+          "surface_types": {
+            "cone": 2,
+            "cylinder": 26,
+            "plane": 19,
+            "torus": 10
+          },
+          "cylinder_count": 26,
+          "cylinders": [
+            {
+              "center": [
+                -3.5000000000000004,
+                16.6,
+                16.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 0.1999999999999993,
+              "area": 0.6283185307179564,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -4.7,
+                16.7,
+                14.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 0.8,
+              "depth": 4.0,
+              "area": 5.026548245743669,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -3.0000000000000004,
+                16.5,
+                8.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 16.0,
+              "area": 38.86668096671596,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -4.7,
+                31.3,
+                14.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 0.8,
+              "depth": 4.0,
+              "area": 5.026548245743669,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -3.0000000000000004,
+                31.5,
+                8.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 16.0,
+              "area": 62.83185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -3.5000000000000004,
+                31.4,
+                16.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 0.1999999999999993,
+              "area": 0.6283185307179564,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                24.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 6.5,
+              "depth": 9.399999999999999,
+              "area": 191.95131113433632,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.5,
+                8.0,
+                5.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.0,
+              "depth": 10.0,
+              "area": 38.123889822657155,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.0,
+                2.5,
+                4.999999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 5.0,
+              "depth": 5.0,
+              "area": 39.269908169872416,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                16.0,
+                2.5,
+                4.999999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 5.0,
+              "depth": 5.0,
+              "area": 39.269908169872416,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.5,
+                8.0,
+                5.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.0,
+              "depth": 10.0,
+              "area": 38.123889822657155,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                3.0000000000000004,
+                31.5,
+                8.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 16.0,
+              "area": 62.83185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                3.0000000000000004,
+                16.5,
+                8.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 16.0,
+              "area": 38.86668096671596,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                3.5000000000000004,
+                16.6,
+                16.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 0.1999999999999993,
+              "area": 0.6283185307179564,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                16.7,
+                17.2
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 0.8,
+              "depth": 7.0,
+              "area": 8.79645943005142,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -4.440892098500626e-16,
+                16.0,
+                16.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 6.0,
+              "area": 18.84955592153876,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                4.7,
+                16.7,
+                14.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 0.8,
+              "depth": 4.0,
+              "area": 5.026548245743669,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.881784197001252e-16,
+                8.0,
+                10.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 17.0,
+              "area": 62.110612704160964,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.0,
+                2.5,
+                17.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 5.0,
+              "depth": 5.0,
+              "area": 39.269908169872416,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                16.0,
+                2.5,
+                17.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 5.0,
+              "depth": 5.0,
+              "area": 39.269908169872416,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -14.0,
+                1.35,
+                11.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.2,
+              "depth": 2.7,
+              "area": 37.322120724646744,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                14.0,
+                1.35,
+                11.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.2,
+              "depth": 2.7,
+              "area": 37.322120724646744,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -4.440892098500626e-16,
+                32.0,
+                16.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 6.0,
+              "area": 18.84955592153876,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                4.7,
+                31.3,
+                14.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 0.8,
+              "depth": 4.0,
+              "area": 5.026548245743669,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                3.5000000000000004,
+                31.4,
+                16.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 0.1999999999999993,
+              "area": 0.6283185307179564,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                31.3,
+                17.2
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 0.8,
+              "depth": 7.0,
+              "area": 8.79645943005142,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                -14.0,
+                1.35,
+                11.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.2,
+              "depth": 2.7,
+              "drilled_depth": 2.7,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                14.0,
+                1.35,
+                11.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.2,
+              "depth": 2.7,
+              "drilled_depth": 2.7,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2313,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 5.5,
+              "outer_area_mm2": 526.22,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 11.0,
+              "outer_area_mm2": 39.528,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 16.5,
+              "outer_area_mm2": 210.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 2,
+            "interior_area_ratio": 1.5568,
+            "interior_slice_count": 6,
+            "interior_peak_slice": 3,
+            "interior_peak_mm2": 323.744,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 207.956
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            4.4,
+            4.4
+          ],
+          "surface_census": {
+            "cone": 2,
+            "cylinder": 26,
+            "plane": 19,
+            "torus": 10
+          },
+          "cross_section_mm2": [
+            [
+              1.1,
+              512.911
+            ],
+            [
+              3.3,
+              528.653
+            ],
+            [
+              5.5,
+              527.76
+            ],
+            [
+              7.7,
+              323.744
+            ],
+            [
+              9.9,
+              240.654
+            ],
+            [
+              12.1,
+              232.96
+            ],
+            [
+              14.3,
+              273.118
+            ],
+            [
+              16.5,
+              280.528
+            ],
+            [
+              18.7,
+              207.956
+            ],
+            [
+              20.9,
+              192.214
+            ]
+          ],
+          "notes": [
+            "end slice areas 512.9 and 192.2 mm2 at z=1.1 and z=20.9 give a ratio of 2.67"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0786/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.4075211478198852,
+            3.4474402510293745
+          ],
+          "min_hole_diameter_mm": 4.4,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "This reads as a wall-mounted rope guide: a rounded base plate with two screw holes and a standoff arm holding an open U-channel whose axis runs parallel to the wall. The proportions fit a rope guide, and all requested features are present. No missing or replaced form."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "je continue with the design I have settled on."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 20.715445118999924,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom cadquery import Vector, Solid\n\n# =====================================================================\n# Wall-mounted rope guide (\"fairlead\") that keeps a rope running\n# straight along a wall.\n#\n# Model axes = MOUNTED orientation:\n#   X = along the rope (horizontal, along the wall)\n#   Y = away from the wall  (wall face = plane Y=0)\n#   Z = up along the wall\n# The same axes are the PRINT orientation: the part is printed standing\n# with the plate's bottom edge, the arm and the cradle base on the bed\n# (print direction +Z) -> no supports needed.\n# =====================================================================\n\n# ---------------- plate (screws to the wall) ----------------\nPLATE_W, PLATE_T, PLATE_H = 42.0, 5.0, 22.0   # width, thickness, height\nPLATE_R  = 5.0                                 # corner radius\nHOLE_D, CSK_D = 4.4, 9.0                       # M4 clearance + 90deg csk\nHOLE_X, HOLE_Z = 14.0, 11.0                    # screw spacing / height\n\n# ---------------- arm (stand-off) ----------------\nARM_W, ARM_T = 11.0, 7.0\nARM_Y0, ARM_Y1 = 5.0, 16.0\n\n# ---------------- cradle pedestal ----------------\nPED_W = 11.0\nPED_Y0, PED_Y1 = 14.0, 34.0\nPED_H = 18.0\nTRO_Y, TRO_Z, TRO_R = 24.0, 12.0, 6.5          # rope channel axis / radius\n\n# ================= plate =================\nplate = (cq.Workplane(\"XY\")\n         .box(PLATE_W, PLATE_T, PLATE_H, centered=(True, False, False)))\nplate = plate.edges(\"|Y\").fillet(PLATE_R)\n\n# countersunk screw holes (cut with explicit solids for determinism)\ncsk_depth = (CSK_D - HOLE_D) / 2.0\nfor x in (-HOLE_X, HOLE_X):\n    plate = plate.cut(Solid.makeCylinder(HOLE_D / 2.0, PLATE_T + 2.0,\n                                         Vector(x, -1.0, HOLE_Z), Vector(0, 1, 0)))\n    plate = plate.cut(Solid.makeCone(CSK_D / 2.0, HOLE_D / 2.0, csk_depth,\n                                     Vector(x, PLATE_T, HOLE_Z), Vector(0, -1, 0)))\n\n# ================= arm =================\narm = (cq.Workplane(\"XY\")\n       .box(ARM_W, ARM_Y1 - ARM_Y0, ARM_T, centered=(True, False, False))\n       .translate((0, ARM_Y0, 0)))\n\n# ================= cradle pedestal =================\nped = (cq.Workplane(\"XY\")\n       .box(PED_W, PED_Y1 - PED_Y0, PED_H, centered=(True, False, False))\n       .translate((0, PED_Y0, 0)))\n# round the four vertical corners\nped = ped.edges(\"|Z\").fillet(2.5)\n\n# rope channel: half-round floor + straight vertical walls\ncyl  = Solid.makeCylinder(TRO_R, PED_Y1 - PED_Y0 + 20.0,\n                          Vector(-(PED_Y1 - PED_Y0 + 20.0) / 2.0, TRO_Y, TRO_Z),\n                          Vector(1, 0, 0))\nslot = (cq.Workplane(\"XY\")\n        .box(PED_W + 10.0, 2.0 * TRO_R, PED_H,\n             centered=(True, False, False))\n        .translate((0, TRO_Y - TRO_R, TRO_Z)))\nped = ped.cut(cyl).cut(slot)\n\n# round the outer top edges of the cradle\nped = (ped.edges(\"|X\")\n       .filter(lambda e: e.Center().z > PED_H - 0.1\n                and (abs(e.Center().y - PED_Y0) < 0.01\n                     or abs(e.Center().y - PED_Y1) < 0.01))\n       .fillet(2.0))\n\n# ================= assemble =================\nresult = plate.union(arm).union(ped)\n\n# soften the arm-to-plate root (concave blend, still printable)\nresult = (result.edges()\n          .filter(lambda e: abs(e.Center().y - ARM_Y0) < 0.01\n                   and e.Center().z < ARM_T + 0.5\n                   and abs(e.Center().x) < ARM_W / 2.0 + 0.5)\n          .fillet(3.0))\n\n# soften the channel rim so the rope is not chafed\nresult = (result.edges(\"|X\")\n          .filter(lambda e: abs(e.Center().z - PED_H) < 0.01\n                   and abs(abs(e.Center().y - TRO_Y) - TRO_R) < 0.01)\n          .fillet(0.8))\n\n# sanity report (printed in the kernel log)\nbb = result.val().BoundingBox()\nprint(\"bbox\", bb.xlen, bb.ylen, bb.zlen)\nprint(\"rope axis offset from wall: %.1f mm, channel radius %.1f mm\"\n      % (TRO_Y, TRO_R))",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 42.0,
+            "y": 34.0,
+            "z": 22.0,
+            "min": [
+              -21.0,
+              0.0,
+              -8.881784197001252e-16
+            ],
+            "max": [
+              21.0,
+              34.0,
+              22.0
+            ]
+          },
+          "volume_mm3": 7266.299634023215,
+          "area_mm2": 3953.252224019565,
+          "face_count": 57,
+          "surface_types": {
+            "cone": 2,
+            "cylinder": 26,
+            "plane": 19,
+            "torus": 10
+          },
+          "cylinder_count": 26,
+          "cylinders": [
+            {
+              "center": [
+                -3.5000000000000004,
+                16.6,
+                16.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 0.1999999999999993,
+              "area": 0.6283185307179564,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -4.7,
+                16.7,
+                14.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 0.8,
+              "depth": 4.0,
+              "area": 5.026548245743669,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -3.0000000000000004,
+                16.5,
+                8.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 16.0,
+              "area": 38.86668096671596,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -4.7,
+                31.3,
+                14.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 0.8,
+              "depth": 4.0,
+              "area": 5.026548245743669,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -3.0000000000000004,
+                31.5,
+                8.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 16.0,
+              "area": 62.83185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -3.5000000000000004,
+                31.4,
+                16.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 0.1999999999999993,
+              "area": 0.6283185307179564,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                24.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 6.5,
+              "depth": 9.399999999999999,
+              "area": 191.95131113433632,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.5,
+                8.0,
+                5.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.0,
+              "depth": 10.0,
+              "area": 38.123889822657155,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.0,
+                2.5,
+                4.999999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 5.0,
+              "depth": 5.0,
+              "area": 39.269908169872416,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                16.0,
+                2.5,
+                4.999999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 5.0,
+              "depth": 5.0,
+              "area": 39.269908169872416,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.5,
+                8.0,
+                5.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.0,
+              "depth": 10.0,
+              "area": 38.123889822657155,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                3.0000000000000004,
+                31.5,
+                8.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 16.0,
+              "area": 62.83185307179587,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                3.0000000000000004,
+                16.5,
+                8.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 16.0,
+              "area": 38.86668096671596,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                3.5000000000000004,
+                16.6,
+                16.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 0.1999999999999993,
+              "area": 0.6283185307179564,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                16.7,
+                17.2
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 0.8,
+              "depth": 7.0,
+              "area": 8.79645943005142,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -4.440892098500626e-16,
+                16.0,
+                16.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 6.0,
+              "area": 18.84955592153876,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                4.7,
+                16.7,
+                14.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 0.8,
+              "depth": 4.0,
+              "area": 5.026548245743669,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.881784197001252e-16,
+                8.0,
+                10.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 17.0,
+              "area": 62.110612704160964,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.0,
+                2.5,
+                17.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 5.0,
+              "depth": 5.0,
+              "area": 39.269908169872416,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                16.0,
+                2.5,
+                17.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 5.0,
+              "depth": 5.0,
+              "area": 39.269908169872416,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -14.0,
+                1.35,
+                11.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.2,
+              "depth": 2.7,
+              "area": 37.322120724646744,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                14.0,
+                1.35,
+                11.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.2,
+              "depth": 2.7,
+              "area": 37.322120724646744,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -4.440892098500626e-16,
+                32.0,
+                16.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 6.0,
+              "area": 18.84955592153876,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                4.7,
+                31.3,
+                14.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 0.8,
+              "depth": 4.0,
+              "area": 5.026548245743669,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                3.5000000000000004,
+                31.4,
+                16.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 0.1999999999999993,
+              "area": 0.6283185307179564,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                31.3,
+                17.2
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 0.8,
+              "depth": 7.0,
+              "area": 8.79645943005142,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                -14.0,
+                1.35,
+                11.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.2,
+              "depth": 2.7,
+              "drilled_depth": 2.7,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                14.0,
+                1.35,
+                11.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.2,
+              "depth": 2.7,
+              "drilled_depth": 2.7,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2313,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 5.5,
+              "outer_area_mm2": 526.22,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 11.0,
+              "outer_area_mm2": 39.528,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 16.5,
+              "outer_area_mm2": 210.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 2,
+            "interior_area_ratio": 1.5568,
+            "interior_slice_count": 6,
+            "interior_peak_slice": 3,
+            "interior_peak_mm2": 323.744,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 207.956
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            4.4,
+            4.4
+          ],
+          "surface_census": {
+            "cone": 2,
+            "cylinder": 26,
+            "plane": 19,
+            "torus": 10
+          },
+          "cross_section_mm2": [
+            [
+              1.1,
+              512.911
+            ],
+            [
+              3.3,
+              528.653
+            ],
+            [
+              5.5,
+              527.76
+            ],
+            [
+              7.7,
+              323.744
+            ],
+            [
+              9.9,
+              240.654
+            ],
+            [
+              12.1,
+              232.96
+            ],
+            [
+              14.3,
+              273.118
+            ],
+            [
+              16.5,
+              280.528
+            ],
+            [
+              18.7,
+              207.956
+            ],
+            [
+              20.9,
+              192.214
+            ]
+          ],
+          "notes": [
+            "end slice areas 512.9 and 192.2 mm2 at z=1.1 and z=20.9 give a ratio of 2.67"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0786/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.4075211478198852,
+            3.4474402510293745
+          ],
+          "min_hole_diameter_mm": 4.4,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Wall plate with two 4.4 mm screw holes, standoff arm and an upward-open U-cradle that holds the rope parallel to the wall - matches the requested guide. Proportions are plausible for a ~10 mm rope. The open cradle only cradles the rope rather than fully capturing it, and the cradle length along the rope axis is short, but nothing is missing or mis-modelled."
+        },
+        "judge_error": null,
+        "reply_content": "The build passed on the first try. Let me verify the key functional geometry once more before finalising.\n\n",
+        "reply_reasoning": "The build passed. Now let me look at the render... I don't have the render description, but the checks pass. Let me reconsider some details:\n\n1. Volume 7266 mm\u00b3 \u2014 reasonable (~9g PLA).\n2. Bounding box 42 \u00d7 34 \u00d7 22 \u2713.\n\nLet me double check a few functional points:\n- The rope channel: a semicircular trough of radius 6.5 whose axis is at (Y=24, Z=12) \u2014 takes ropes up to \u00d813 (comfortably \u00d812 or \u00d810).\n- The rope's center is 24mm off the wall, so a \u00d812 rope's surface is 18mm off the wall, i.e., 13mm clear of the plate's face \u2713.\n- The plate is 42\u00d722 with holes at \u00b114 (28mm apart) \u2713 fits a wall stud or anchors.\n- The trough opens upward \u2713 so the rope can be dropped in, and the walls (6mm above the rope's centerline... the walls rise from Z=12 to Z=18, i.e., 6mm above the channel's axis \u2014 so the walls come up to the rope's top (for a \u00d812 rope) \u2713 good lateral guidance.\n\nOne concern: the trough's floor at Z = 12 - 6.5 = 5.5, and the arm's top is at Z=7. The arm spans Y \u2208 [5,16] and the trough's Y range is [17.5, 30.5] \u2192 no overlap \u2713. But visually there's a step: the pedestal's inner face at Y=14, and the arm's top at Z=7 meets the pedestal at Y=14, Z=7, which is above the trough's floor (5.5). The material between... it's solid \u2713 fine.\n\nAnother consideration: the fillet on the arm's root \u2014 the filter selected edges at y\u22485 with z < 7.5 and |x| < 6. That would include the arm's top edge at (0,5,7) \u2713 and the two vertical edges at (\u00b15.5, 5, 0..7) \u2713. It also might have included the plate's bottom edges? Those are at y \u2208 [0,5], not y=5 \u2713 excluded. OK.\n\nHmm, one thing I should double check: does the fillet at the arm's root (R3) combined with the plate's corner fillets create issues? The gate says valid/watertight \u2713.\n\nNow let me review the render. I don't have direct access to the image, but the tool reported the checks. Let me consider whether to improve the design:\n\nPotential improvements:\n1. A chamfer/round on the trough's rim \u2713 done (R0.8).\n2. The arm is quite short (11mm) and the pedestal starts 9mm from the wall \u2014 the design looks like a compact bracket. Fine.\n3. Should I add a second screw hole pair or make the plate smaller? 42\u00d722 with 2 holes at 28mm spacing is good.\n4. Maybe add a small \"keeper\" tab at the top of the channel so the rope can't bounce out? Optional; the walls already rise to the rope's top.\n\nActually, one thing I want to verify: the trough's walls rise from Z=12 to Z=18 \u2014 a height of 6mm above the trough's axis. For a \u00d812 rope (r=6), the rope's top is at Z=18 = the wall's top \u2713 flush. Good.\n\nBut hmm \u2014 is the channel deep enough to \"keep the rope running straight\"? The rope's center at Z=12 with the walls to Z=18: the rope is cradled in a half-pipe (180\u00b0) \u2713 it can only leave by lifting straight up \u2713 good retention for a guide.\n\n5. Printability: everything on the bed at Z=0 \u2713. \n\nLet me now also double check the countersink: 90\u00b0 included, from \u00d89 to \u00d84.4, depth 2.3, in a 5mm plate \u2713 leaves 2.7mm of plate under the head \u2713. And the hole is \u00d84.4 for an M4 screw \u2713 (a bit tight but standard clearance).\n\nHmm, the build reported \"holes=2 diameters=4.40,4.40mm\" \u2713.\n\nOne more consideration: the \"closed_end=+-Z\" note \u2014 probably indicating the top/bottom faces. Fine.\n\nLet me consider whether to view the render to check the aesthetics. I can't see the image directly in this text interface, but the tool passes. Let me do a final sanity check on the geometry by computing a few things mentally:\n\n- The plate: 42 wide \u00d7 22 tall \u00d7 5 thick, corner R5, holes at X=\u00b114, Z=11 (centered vertically \u2713).\n- The arm: from the plate's face (Y=5) to Y=16, 11 wide, 7 tall, with an R3 root blend.\n- The pedestal: Y \u2208 [14,34], 11 wide, 18 tall, with R2.5 vertical corner rounds and R2 top-outer rounds.\n- The channel: r=6.5, axis along X at (Y=24, Z=12); the floor at Z=5.5; the walls from Z=12 to 18, 3.5 thick, with R0.8 rim rounds.\n\nEverything checks out. The rope passes through the channel along X, 24mm off the wall, held 5.5mm above the bracket's base.\n\nOne last thought: should the trough be a full half-pipe (180\u00b0) or should the walls be a bit taller for better retention? If the walls were taller, they'd need to curve inward (an overhang) to retain. Current design: the walls end flush with the top of a \u00d812 rope. That's the max for a straight wall \u2713 optimal.\n\nI'm reasonably happy. But let me reconsider one risk: the design has the pedestal \"hanging\" in front of the wall supported only by the short arm. Under a rope load, the arm's root sees bending. The arm is 11 wide \u00d7 7 tall with an R3 root blend \u2713 fine for a rope guide.\n\nActually, hmm, let me reconsider the overall proportion: the pedestal (20mm in Y) is bigger than the arm's length (11mm), so the part looks like a compact bracket. That's fine and strong.\n\nLet me consider adding a slight taper to the plate for a nicer look \u2014 no, keep it simple and robust.\n\nOne thing that might be worth checking: is the model's \"closed_end\" or any check flagging the countersink? No, it passed.\n\nLet me also confirm that the design would print without supports: the print direction is +Z in the model's coordinates. Features:\n- The plate (Z from 0 to 22): vertical walls \u2713.\n- The arm (Z from 0 to 7): flat, on the bed \u2713.\n- The pedestal (Z from 0 to 18): vertical \u2713.\n- The channel: cut from the top \u2713.\n- The screw holes: horizontal through the plate \u2192 the top of each hole is a small bridge (\u00d84.4) \u2713 acceptable; the csk cone at 45\u00b0 \u2713 acceptable.\n- The R3 arm root fillet: a concave blend, its underside... the fillet at the arm's top-plate junction (at Y=5, Z=7): the fillet's surface spans from the plate's face (Y=5) to the arm's top (Z=7). Hmm, the fillet is a concave quarter-round in the YZ plane. Its surface: the material is below/behind it. The surface's normal points up-and-out (+Z, -Y)... A quarter-circle from (Y=5, Z=7) curving to (Y=8, Z=4)?? No \u2014 the fillet at the junction of the plate's face (Y=5, a vertical plane) and the arm's top (Z=7, a horizontal plane): the fillet is tangent to both, so it's a quarter-round from (Y=8, Z=7) to (Y=5, Z=4) with center at (8,4)?? Let me think: the arm's top surface is Z=7 for Y > 5; the plate's face is Y=5 for Z > 7. The fillet blends them: it's tangent to the arm's top at (Y=8, Z=7) and tangent to the plate's face at (Y=5, Z=4) \u2014 no wait, that's not right either. The fillet has radius 3, its center is at (Y=8, Z=4)... the fillet's arc goes from (5,4) to (8,7) with the center at (5+3, 7-3) = (8,4)? Then the arc from (5,4) to (8,7) with center (8,4): the point (5,4) is at distance 3 \u2713 (tangent to the plane Y=5 there, vertical tangent \u2713) and the point (8,7) is at distance 3 from (8,4) \u2713 (tangent to the plane Z=7 there, horizontal tangent \u2713). So the fillet surface is a quarter-cylinder from (5,4) up to (8,7) \u2014 the material is on the concave side (inside the arc, i.e., toward (5,7) \u2014 hmm, no: the fillet ADDS material in the corner (the region between the arm's top and the plate's face), so the material fills the corner up to the arc. The region: for Z between 4 and 7, Y from 5 to the arc. So the surface's normal points away from (8,4)... The surface at the point (5,4): the normal points in -Y \u2713 (horizontal, fine). At (8,7): the normal points +Z \u2713 (up, fine). In between, the normals rotate from -Y to +Z \u2014 all have a non-negative Z component \u2713 no overhang \u2713.\n\nGreat \u2014 the whole part is support-free.\n\nNow, one more improvement thought: the countersink on the plate's face \u2014 for printing, the csk is at the 45\u00b0 limit. Some printers struggle with the bottom lip of a horizontal csk. It's a tiny feature; acceptable.\n\nI'm fairly confident in this design. Let me take one more look at whether the tool's render shows anything odd. I can't see it, but let me ask for a rebuild with a tiny tweak? No \u2014 better: let me verify the key functional dimension once more by reasoning, and maybe refine one thing: the trough's floor is at Z=5.5 and the pedestal's bottom is at Z=0 \u2014 5.5mm of material under the rope \u2713 strong enough.\n\nHmm, but hold on: the rope's center is at Z=12, which is 12mm above the pedestal's base. In the mounted orientation, the pedestal's bottom (Z=0) is level with the plate's bottom edge \u2713, so the rope runs 12mm above the bottom of the plate. Fine.\n\nI could also consider: does the user need the guide to keep the rope \"running straight along a wall\"? Yes: the rope passes through a cradle whose axis is parallel to the wall, 24mm off the wall \u2014 so the rope runs parallel to the wall, straight, held at a constant distance \u2713\u2713.\n\nI think the design is good. But let me reconsider one more time whether an open-top cradle is the best interpretation. \"A guide that keeps a rope running straight along a wall\" \u2014 yes, a fairlead/guide that holds the rope parallel to the wall at a fixed standoff. \u2713\n\nLet me do a final check of the model by rendering... I can't see images, but the gate passed. Let me do one small improvement: the R0.8 fillet on the channel's rim edges \u2014 did it apply to the right edges? The filter selected edges parallel to X at z \u2248 18 with |y-24| \u2248 6.5 \u2192 those are the two rim edges \u2713 (at y=17.5 and 30.5). Good.\n\nAlso: should I fillet the channel's inner bottom corners? There are none (tangent) \u2713.\n\nOne risk: the R0.8 rim fillet combined with the R2 top-outer fillet on a 3.5mm wall: the wall's top face is 3.5 wide; an R2 fillet on the outer edge and an R0.8 on the inner edge \u2192 the remaining flat top is 3.5 - 2 - 0.8 = 0.7mm \u2713 OK, it worked.\n\nEverything is consistent. Let me finalize and describe the part. Actually, let me make one refinement for a nicer look and slightly better function: widen the plate a bit? No. \n\nHmm, actually, let me reconsider the screw hole spacing: 28mm apart with a 42mm-wide plate \u2014 the holes are 7mm from the ends (14 to 21) \u2713 fine for the countersink (\u00d89 \u2192 the csk's edge is at 14+4.5 = 18.5, and the plate's edge at 21 with an R5 corner \u2713 no interference) \u2713.\n\nAnd the plate's height is 22 with the holes at Z=11 \u2713 centered \u2713.\n\nI'm done. Let me write the summary.\n\nActually, wait. Let me reconsider one functional aspect: with the rope dropping into the open channel from above, and the channel's axis parallel to the wall \u2014 the rope is held 24mm off the wall. If the rope is tensioned along X, it stays. \u2713 \n\nAlso, the user might want multiple guides along the run \u2014 that's their choice.\n\nLet me do a final verification build (the tool already passed, so no need). The instructions say: call build before answering \u2713 done. I'll summarize now.\n\nActually, since I have the opportunity, let me improve one small thing: the arm is only 11mm long, so the pedestal is 9mm off the wall \u2014 the rope is 24mm off the wall. Maybe increase the standoff slightly so the rope is further from the wall? 24mm is fine for a \u00d812 rope (18mm clearance from the plate's face is plenty). OK, finalize.\n\nLet me present the summary with the dimensions."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

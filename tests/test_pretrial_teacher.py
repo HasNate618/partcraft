@@ -665,6 +665,27 @@ def test_a_regressed_repair_still_records_the_program_the_gate_accepted(tmp_path
     assert written["best_attempt_index"] == 1
 
 
+def test_a_dead_endpoint_leaves_the_case_unmarked(tmp_path):
+    """No reply means no transcript: a case recorded as finished would never be retried."""
+    import scripts.pretrial_teacher as harness
+
+    class Dead:
+        model = "dead"
+
+        def chat(self, *args, **kwargs):
+            raise RuntimeError("HTTP 500 from the endpoint")
+
+    args = _args(agent=True, max_tool_calls=4, max_context_tokens=0, judge_model=None,
+                 judge_max_tokens=100, no_slice=True, effort=None, effort_repair=None,
+                 judge_effort=None, carry_context=True)
+
+    case = harness.one_case(teacher=Dead(), case=Case(case_id="c", prompt="p"),
+                            out_dir=tmp_path, args=args)
+
+    assert case.row_shape == "dead_endpoint"
+    assert not (tmp_path / "c" / "conversation.json").exists()
+
+
 def test_a_case_where_every_attempt_failed_carries_no_program(tmp_path, monkeypatch):
     """The best of four failures is still a failure, so the row must not claim a program.
 

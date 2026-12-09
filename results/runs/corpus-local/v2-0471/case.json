@@ -1,0 +1,383 @@
+{
+  "case": {
+    "case_id": "v2-0471",
+    "prompt": "Guitar stand as a floor cradle: 300 mm wide by 260 mm deep base 10 mm thick, 180 mm tall front legs with 40 mm radius U-cradle for the body, 120 mm tall rear support arm angled 25 degrees, 15 mm thick padded contact areas, 6 mm walls, 20 mm feet recesses, one connected piece.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 140.21335321300285,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nBASE_W, BASE_D, BASE_T = 300.0, 260.0, 10.0\nR_IN   = 40.0                 # cradle inner radius\nWALL   = 6.0                  # wall thickness\nR_OUT  = R_IN + WALL          # 46\nLEG_H  = 180.0                # front legs above base top\nTOP_Z  = BASE_T + LEG_H       # 190\nCR_Y0, CR_Y1 = -130.0, -55.0  # cradle trough depth (front-back)\nARC_CZ = 50.0                 # cradle arc centre height\nPAD    = 15.0                 # padded contact thickness\nPAD_TOP = 90.0                # pads stop here on the legs\n\n# ---------------- base ----------------\nbase = cq.Workplane(\"XY\").box(BASE_W, BASE_D, BASE_T, centered=(True, True, False))\n\n# ---------------- front cradle (U trough, 6 mm walls) ----------------\ncradle = (cq.Workplane(\"XY\")\n          .workplane(offset=4.0)\n          .center(0.0, (CR_Y0 + CR_Y1) / 2.0)\n          .rect(2.0 * R_OUT, CR_Y1 - CR_Y0)\n          .extrude(TOP_Z - 4.0))\n\n# rounded saddle cavity : cylinder r40 + straight walls above the arc centre\ncav_cyl = (cq.Workplane(\"XZ\", origin=(0.0, CR_Y1, ARC_CZ))\n           .circle(R_IN)\n           .extrude(CR_Y1 - CR_Y0))\ncav_box = (cq.Workplane(\"XY\")\n           .workplane(offset=ARC_CZ)\n           .center(0.0, (CR_Y0 + CR_Y1) / 2.0)\n           .rect(2.0 * R_IN, CR_Y1 - CR_Y0)\n           .extrude(TOP_Z + 20.0 - ARC_CZ))\ncradle = cradle.cut(cav_cyl).cut(cav_box)\n\n# ---------------- 15 mm pads lining the cradle ----------------\ncradle_pad = (cq.Workplane(\"XZ\", origin=(0.0, CR_Y1 - 5.0, 0.0))\n              .moveTo(-(R_IN - PAD), ARC_CZ)\n              .threePointArc((0.0, ARC_CZ - (R_IN - PAD)), (R_IN - PAD, ARC_CZ))\n              .lineTo(R_IN - PAD, PAD_TOP)\n              .lineTo(R_IN + 1.0, PAD_TOP)\n              .lineTo(R_IN + 1.0, ARC_CZ)\n              .threePointArc((0.0, ARC_CZ - (R_IN + 1.0)), (-(R_IN + 1.0), ARC_CZ))\n              .lineTo(-(R_IN + 1.0), PAD_TOP)\n              .lineTo(-(R_IN - PAD), PAD_TOP)\n              .close()\n              .extrude(65.0))\n\n# ---------------- rear support arm, 25 deg, 120 mm tall ----------------\ntilt = math.radians(25.0)\nh    = 120.0                      # vertical height\nrun  = h * math.tan(tilt)         # horizontal run\ndz   = WALL\ndhor = dz / math.cos(tilt)        # horizontal thickness for 6 mm wall\ny0   = 65.0                       # front face at base top\nzb   = 4.0                        # extend into base for a solid union\nyf_b = y0 - (BASE_T - zb) * math.tan(tilt)\nyb_b = yf_b + dhor\n\narm = (cq.Workplane(\"YZ\", origin=(-60.0, 0.0, 0.0))\n       .moveTo(yf_b, zb)\n       .lineTo(yb_b, zb)\n       .lineTo(y0 + dhor + run, BASE_T + h)\n       .lineTo(y0 + run, BASE_T + h)\n       .close()\n       .extrude(120.0))\n\n# ---------------- 15 mm pad on the front of the rear arm ----------------\ndx_, dzz = math.sin(tilt), math.cos(tilt)     # arm axis direction\nnx_, nzz = -math.cos(tilt), math.sin(tilt)    # outward normal of front face\nL = h / math.cos(tilt)\ns2 = L - 8.0\ns1 = s2 - 45.0\n\ndef face_pt(s):\n    return (y0 + s * dx_, BASE_T + s * dzz)\n\ndef pad_pt(s, o):\n    p = face_pt(s)\n    return (p[0] + o * nx_, p[1] + o * nzz)\n\nA1, B1 = pad_pt(s1, -1.0), pad_pt(s1, PAD)\nA2, B2 = pad_pt(s2, -1.0), pad_pt(s2, PAD)\n\narm_pad = (cq.Workplane(\"YZ\", origin=(-50.0, 0.0, 0.0))\n           .moveTo(*A1).lineTo(*A2).lineTo(*B2).lineTo(*B1)\n           .close()\n           .extrude(100.0))\n\n# ---------------- assemble ----------------\npart = base.union(cradle).union(cradle_pad).union(arm).union(arm_pad)\n\n# ---------------- 20 mm feet recesses in the base underside ----------------\nfor sx in (-1.0, 1.0):\n    for sy in (-1.0, 1.0):\n        part = part.cut(cq.Workplane(\"XY\")\n                        .center(sx * 120.0, sy * 100.0)\n                        .circle(10.0)\n                        .extrude(5.0))\n\nresult = part.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 300.0,
+            "y": 260.0,
+            "z": 190.0,
+            "min": [
+              -150.0,
+              -130.0,
+              0.0
+            ],
+            "max": [
+              150.0,
+              130.0,
+              190.0
+            ]
+          },
+          "volume_mm3": 1327602.3248864177,
+          "area_mm2": 267641.0150458875,
+          "face_count": 41,
+          "surface_types": {
+            "cylinder": 7,
+            "plane": 34
+          },
+          "cylinder_count": 7,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                -127.5,
+                50.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 40.0,
+              "depth": 5.0,
+              "area": 628.3185307179587,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -120.0,
+                -100.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 5.0,
+              "area": 314.1592653589793,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                120.0,
+                -100.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 5.0,
+              "area": 314.1592653589793,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -120.0,
+                100.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 5.0,
+              "area": 314.1592653589793,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                120.0,
+                100.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 5.0,
+              "area": 314.1592653589793,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                -57.5,
+                50.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 40.0,
+              "depth": 5.0,
+              "area": 628.3185307179587,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                2.6645352591003757e-15,
+                -92.5,
+                50.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 25.0,
+              "depth": 65.0,
+              "area": 5105.088062083413,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 4,
+          "holes": [
+            {
+              "center": [
+                -120.0,
+                -100.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -120.0,
+                100.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                120.0,
+                -100.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                120.0,
+                100.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.0896,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 47.5,
+              "outer_area_mm2": 1434.529,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 95.0,
+              "outer_area_mm2": 2449.494,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 142.5,
+              "outer_area_mm2": 450.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 5.945,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 5369.762,
+            "interior_trough_slice": 7,
+            "interior_trough_mm2": 903.24
+          },
+          "hole_count": 4,
+          "hole_diameters_mm": [
+            20.0,
+            20.0,
+            20.0,
+            20.0
+          ],
+          "surface_census": {
+            "cylinder": 7,
+            "plane": 34
+          },
+          "cross_section_mm2": [
+            [
+              9.5,
+              78011.2
+            ],
+            [
+              28.5,
+              5369.762
+            ],
+            [
+              47.5,
+              3668.92
+            ],
+            [
+              66.5,
+              3651.053
+            ],
+            [
+              85.5,
+              4575.244
+            ],
+            [
+              104.5,
+              3355.851
+            ],
+            [
+              123.5,
+              3163.349
+            ],
+            [
+              142.5,
+              903.24
+            ],
+            [
+              161.5,
+              903.24
+            ],
+            [
+              180.5,
+              903.24
+            ]
+          ],
+          "notes": [
+            "end slice areas 78011.2 and 903.2 mm2 at z=9.5 and z=180.5 give a ratio of 86.37"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0471/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": false,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": false
+          },
+          "passes": false,
+          "warnings": [
+            "part does not fit the 250 x 210 x 210 mm bed"
+          ],
+          "wall_readings_mm": [
+            5.0,
+            5.0
+          ],
+          "min_hole_diameter_mm": 20.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a one-piece floor guitar stand/cradle: base, U-cradle front uprights, and angled rear support match the brief, and the 300\u00d7260\u00d7190 envelope fits the requested 300\u00d7260\u00d710 base plus ~180-mm front legs. Padded contact thickness and feet recesses are not strongly delineated visually, but no requested part appears missing."
+        },
+        "judge_error": null,
+        "reply_content": "I'll build the guitar floor cradle as a single connected part with all the specified features.\n\n",
+        "reply_reasoning": "I need to build now with a program. Let me write a complete CadQuery program implementing my design.\n\nLet me carefully construct.\n\nBase: box 300 x 260 x 10, centered X and Y, z 0..10.\n\nFront cradle (trough) at y \u2208 [-130, -55], extruded along Y (75 deep).\nIn XZ: block = |x| \u2264 46, z \u2208 [4, 190]. Cutter = disk r40 centered (0,50, axis along Y) \u222a box(|x|\u226440, z \u2265 50, full depth).\nResult material: U shape.\n\nBuild with CadQuery: work on YZ? Easier: build the trough via extrusion along Y of a 2D profile. Build profile in XZ plane as a Face, then extrude along Y.\n\nApproach in CadQuery: \n- Use cq.Workplane(\"XZ\") \u2014 note the XZ plane in CadQuery has normal -Y. Extruding by 75 goes along -Y. Hmm, let's handle: Workplane(\"XZ\") with local coords (x, z) mapping to global (x, z) with normal -Y. So extrude(75) goes toward -Y from y=0. I want y from -130 to -55. So place origin at y=-55 and extrude -75? Actually extrude with negative distance works: extrude(-75) goes along +Y.\n\nHmm, careful: on \"XZ\" plane, local X = global X, local Y = global Z, normal = -Y global. So extruding by +75 goes to global y = -75 relative to plane origin. If I create the plane at global y = -55 (i.e., cq.Workplane(\"XZ\", origin=(0,-55,0))), extruding positive 75 gives y from -55 to -130 \u2713.\n\nSimplest and most robust: build everything with extrusions along Y or Z, union, then cut cylinder for the arc.\n\nLet me instead build the trough with a 2D profile sketch constructed via boolean of 2D shapes... In CadQuery, I can do: \nwp = cq.Workplane(\"XZ\", origin=(0,-55,0))\nprofile = ... hmm, making a U profile in 2D requires arcs \u2014 doable with moveTo/lineTo/threePointArc/close.\n\nProfile points (x, z):\nStart at (-46, 4) \u2192 (-46, 190) \u2192 (46, 190) \u2192 (46, 4) \u2192 close bottom. Then cut the cavity? Boolean in 2D... Easier: build the outer box solid, cut with the cylinder, cut with the box above. All in 3D:\n\ntrough = cq.Workplane(\"XY\").box(92, 75, 186, centered=False) positioned appropriately... Actually easier: \n\nfull = cq.Workplane(\"XY\").workplane(offset=4).center(0, ?) hmm.\n\nLet me write:\n\n```\nimport cadquery as cq\n\n# Base\nbase = (cq.Workplane(\"XY\")\n        .box(300, 260, 10, centered=(True, True, False)))  # z 0..10\n\n# Front cradle block: x -46..46, y -130..-55, z 4..190\nblk = (cq.Workplane(\"XY\")\n       .workplane(offset=4)\n       .center(0, -92.5)\n       .rect(92, 75)\n       .extrude(186))\n```\nWait, workplane(offset=4) sets plane at z=4 with normal +Z; rect centered at local (0,-92.5) \u2192 global center x=0, y=-92.5, spanning y -130..-55 \u2713. extrude(186) \u2192 z 4..190 \u2713.\n\nCavity cutter:\n- cylinder: radius 40, axis along Y, centered at (x=0, z=50), spanning y.\n```\ncyl = cq.Workplane(\"XZ\", origin=(0,-130,50)).circle(40).extrude(75)\n```\nHmm, \"XZ\" plane with origin (0,-130,50), local coords: local x \u2192 global x, local y \u2192 global z. Circle centered at local (0,0) \u2192 global (0, 50) \u2713 in the plane x=?, wait the plane is at global y = -130 with normal along -Y. Extruding by +75 \u2192 global y from -130 to -55? Normal is -Y, so extrude(75) moves along -Y \u2192 y from -130 to -205. Wrong direction. Use extrude(-75)? Or origin=(0,-55,50) with extrude(75) \u2192 y from -55 to -130 \u2713.\n\nLet me verify CadQuery \"XZ\" plane definition: Plane.named(\"XZ\") has origin (0,0,0), xDir = (1,0,0), normal = (0,-1,0). Yes, normal is -Y. So extrude positive \u2192 -Y direction. With origin y=-55, extrude(75) \u2192 y \u2208 [-130, -55] \u2713.\n\n- upper box cutter: |x| \u2264 40, z from 50 to 200, y range same.\n\nAlternatively, do the whole cavity cut using a single profile: I could also just cut with the cylinder and then a box.\n\nthen trough = blk.cut(cyl).cut(upperbox).\n\nActually simpler for the cutting: cut everything from a combined part at the end? No \u2014 the pads need the cavity shape too. Let's build the trough solid, then subtract it from pads etc. Plan:\n\n1. base\n2. trough_block (solid)\n3. cavity_cutter = cyl \u222a box\n4. trough = trough_block - cavity_cutter\n5. pad = (annulus lower + wall pads) extruded, restricted to y \u2208 [-125, -60]\n6. rear arm + rear pads\n7. part = base \u222a trough \u222a pad \u222a arm \u222a arm_pad\n8. cut feet recesses\n9. fillet/chamfer maybe (skip risky ones)\n\nFor the pad profile in the XZ plane, I'll build it as a 2D wire:\nPad profile (x,z) \u2014 going around: \n- Start at (0, 25) [top of inner offset at center]\n- Arc to (25, 50)? The inner offset arc: radius 25 centered (0,50): from (0,25) to (25,50).\n- Then line up the wall at x=25 to (25, 90)\n- Then line to (40, 90)\n- Then line down the wall at x=40 to (40, 50)\n- Then arc back along radius 40 from (40,50) to (0,10) [going down-left through the bottom]\n- Then line up x=0 from (0,10) to (0,25)? Wait no \u2014 after the arc from (40,50) through (0,10), we're at (0,10). Then we need to close to the start point (0,25): a line up along x=0 from (0,10) to (0,25). Yes! That closes the profile. The profile is symmetric-ish: it's the region between the two arcs and the walls \u2014 actually it's the right-half pad: annulus lower + wall pad. The region enclosed by this boundary: from (0,25) arc to (25,50), up to (25,90), right to (40,90), down to (40,50), arc down-left to (0,10), up to (0,25). This encloses the pad on the right side only. That's fine \u2014 asymmetric pad? Ideally pads on both sides. Let me make the full symmetric pad:\n\nFull pad profile boundary:\n- (0,25) \u2192 arc (center (0,50), r25) \u2192 (-25, 50) going left... \n\nLet's trace the full pad: it's the region between the inner offset surface (r25 arc + walls x=\u00b125) and the outer cavity surface (r40 arc + walls x=\u00b140), from the bottom up to z=90. Boundary (counterclockwise):\nStart at (-25, 25)?? Hmm. The inner offset surface bottom point is (0,25). So the pad's inner boundary: from (-25, 50) arc down through (0,25) to (25,50). Then up the wall x=25 from z=50 to 90. Then right to (40,90). Then down the wall x=40 to (40,50). Then arc (r40) down-left through (0,10) to (-40,50). Then up the wall x=-40 from 50 to 90? No wait \u2014 this traces the pad including both wall pads up to 90 and the full bottom layer.\n\nBoundary: \n(-25,50) --arc r25 through (0,25)--> (25,50) --line--> (25,90) --line--> (40,90) --line--> (40,50) --arc r40 through (0,10)--> (-40,50) --line--> (-40,90) --line--> (-25,90) --line--> (-25,50) close.\n\nYes! That's a valid closed profile (like a U-shaped band). Good.\n\nIn CadQuery 2D workplane (XZ plane): use moveTo/lineTo/radiusArc or threePointArc.\n\nThe arc r25 from (-25,50) through (0,25) to (25,50) \u2014 threePointArc((0,25)) after moveTo(-25,50) then threePointArc((0,25),(25,50))? CadQuery's threePointArc takes (pointOnArc, endPoint) after moveTo \u2014 actually signature: threePointArc(p1, p2) draws arc from current point through p1 to p2. Yes.\n\nBut careful with the XZ plane's local Y = global Z; and orientation \u2014 arcs might go the right way; threePointArc handles it.\n\nThen extrude along -Y from y=-60 to y=-125: origin=(0,-60,0)? The pad extrusion depth 65 mm, inset 5 mm from each trough face (trough spans -130..-55, pad -125..-60).\n\nThen rear arm. Build in the YZ plane? Workplane(\"YZ\") has xDir = (0,1,0), normal = (1,0,0)? Plane named \"YZ\": origin (0,0,0), xDir (0,1,0), normal (1,0,0). So local x \u2192 global Y, local y \u2192 global Z. Extruding positive goes +X. I'll build the arm profile in YZ at x=-60 and extrude 120 in X.\n\nArm profile polygon (y, z):\ny0 = 65 (front bottom), thickness horizontal 6.62 \u2192 back bottom at y=71.62.\nTop: front top = (y0 + 120\u00b7sin25, 10 + 120\u00b7cos25) = (65 + 50.71, 10 + 108.76) = (115.71, 118.76). Back top = (122.33, 118.76).\n\nPolygon: (65,10) \u2192 (71.62,10) \u2192 (122.33,118.76) \u2192 (115.71,118.76) \u2192 close.\n\nWait: order: (65,10) \u2192 (71.62,10) \u2192 (122.33,118.76) \u2192 (115.71,118.76) \u2192 back to (65,10). That's a valid parallelogram (trapezoid) \u2713.\n\nActually, \"120 mm tall rear support arm\" \u2014 vertical height 120 \u2192 top at z=130? I computed top at z=118.76 = 10 + 108.76 where 108.76 = 120 cos25. If instead I want the vertical height to be 120, then the axis length is 132.4. I'll use axis length 120 (arm is 120 long), giving height 118.76 above base top, top at z=118.76. Hmm. Let me choose height exactly 120 above base top (z=130) \u2192 axis length 132.4, sin25\u00b7132.4 = 55.95 \u2192 front top y = 120.95, back top y = 127.6. That fits within base (y \u2264 130) \u2713 \n\nHmm, which is better? \"120 mm tall rear support arm angled 25 degrees\" \u2014 I read \"tall\" as vertical height \u2192 120 mm vertically. Total 130 from floor. I'll do height 120: use L = 120/cos(25) = 132.4.\n\nActually let's simplify: compute in code with math.\n\n```\nimport math\ntilt = math.radians(25)\nh = 120.0\ny0 = 65.0\nt = 6.0\ndx = t / math.cos(tilt)  # horizontal offset for perpendicular thickness t\nrun = h * math.tan(tilt)  # horizontal run over height h\nprof = [(y0, 10), (y0+dx, 10), (y0+dx+run, 10+h), (y0+run, 10+h)]\n```\nrun = 120\u00b7tan25 = 55.96. front top y = 120.96; back top y = 127.58 \u2264 130 \u2713.\n\nArm pad: 15 mm thick perpendicular on the front face, height maybe 50 mm at the top region, width 100 (x \u2208 [-50,50]), extending forward. Pad profile in YZ: front face line from (y0,10) to (y0+run, 10+h) direction (sin25, cos25). Pad on the front: offset by 15 in the direction -(cos25, -sin25)? Perpendicular to the front face pointing forward-ish: the normal pointing forward = (cos25, -sin25) = (0.906, -0.423). So pad from the front face going in that direction by 15: offset vector (\u221215\u00b70.906, +15\u00b70.423) = (\u221213.6, +6.35). Wait direction forward is -Y direction... The front face faces -Y (toward the front). Normal n = (cos25\u00b7(-1)?) Let's compute: front face direction vector d = (sin25, cos25) = (0.4226, 0.9063). Normals: (-0.9063, 0.4226) and (0.9063, -0.4226). The one pointing toward -Y (forward) is (-0.9063, 0.4226) \u2014 hmm that has y<0 \u2713 and z>0. So the forward normal is n = (-0.9063, 0.4226).\n\nPad extends 15 mm in that direction from the front face: offset = 15\u00b7n = (-13.595, 6.339).\n\nPad region: covers the top portion of the front face, say the top 45 mm along the arm axis. Points along the face: top point A_top = (y0+run, 10+h) = (120.96, 130); a point 45 down the axis: A_mid = A_top \u2212 45\u00b7d = (120.96 \u2212 19.02, 130 \u2212 40.78) = (101.94, 89.22).\n\nPad quad corners: A_mid, A_top, A_top+off, A_mid+off:\n(101.94, 89.22), (120.96, 130), (107.36, 136.34), (88.35, 95.56).\n\nBut z up to 136 exceeds the arm top; that's fine (pad sticking above the arm a bit). Hmm, pad above the arm is odd. Let's make the pad span from mid to just below top: use top at 5 mm below A_top: A_hi = A_top \u2212 5\u00b7d = (118.85, 125.47). Then quad: A_lo=(101.94,89.22), A_hi=(118.85,125.47), A_hi+off=(105.26,131.81), A_lo+off=(88.35,95.56). Hmm z=131.8 slightly above 130, whatever, acceptable? It'd look like the pad protrudes above the arm top slightly. Let's instead put the pad top at A_top exactly and accept it being flush: A_hi = A_top = (120.96,130). Then +off gives (107.36, 136.34): the pad's top corner sticks up 6.3 mm above the arm top. That reads as a pad overhanging \u2014 slightly odd but acceptable? I'd rather have the pad not exceed the arm's top. Let's set pad top at A_top \u2212 8\u00b7d: (117.58, 122.75); +off \u2192 (103.99, 129.09) \u2264 130 \u2713. And pad bottom at A_top \u2212 8\u00b7d \u2212 45\u00b7d = A_top \u2212 53\u00b7d = (98.56, 81.97); +off \u2192 (84.96, 88.31).\n\nFine. Pad y range: from 84.96 to 117.58 (within base y \u2264 130 \u2713). Pad x width 100 (\u221250..50).\n\nHmm, is the pad perpendicular contact area 15 mm thick \u2014 yes.\n\nBut hold on: the pad should be attached to the arm \u2014 yes it shares the front face plane, union merges (they touch face-to-face). CadQuery unions touching solids fine? Coincident face contact \u2014 union should work but sometimes creates issues. To be safe, overlap slightly: extend the pad 1 mm into the arm (start the pad from a line 1 mm behind the front face). I'll offset the pad's back boundary by -1\u00b7n instead of 0. So use off_back = -1\u00b7n = (0.906, -0.4226) and off_front = 15\u00b7n.\n\nSimilarly for the cradle pads: they touch the trough inner surfaces face-to-face. Also risky. Better to extend pads 1 mm into the material. Constructive: rather than starting exactly at the cavity surface, start 1 mm outside (into material). So pad profile: inner offset surface as before, outer boundary = r41 arc + walls at x=\u00b141 (i.e., 1 mm into the material). That guarantees overlap. Good.\n\nHmm, but then the pad at the bottom overlaps the trough bottom (which is fine, union).\n\nAlso the base is below z=10 \u2014 the pad bottom is at z=10 (arc bottom of r40), and the outer boundary is at r41 \u2192 bottom at z=9 \u2192 merges into base. Fine.\n\nFeet recesses: cylinders r=10, depth 5, at (\u00b1120, \u00b1100) on the underside: cut cylinders from z=0 up to z=5. Wait \"20 mm feet recesses\" \u2014 20 mm diameter, 5 mm deep recesses in the bottom to fit rubber feet. Hmm, or recesses for the base to sit on 20mm feet? I'll do 20 mm diameter \u00d7 5 mm deep pockets at four corners.\n\nLet's also add: chamfer on base top edges? Skip risky operations. Maybe small fillet where legs meet base \u2014 risky with tangency to the arc. Skip.\n\nPrintability check: The part includes a deep U trough; the arc bottom region is inside the base \u2192 fine. Overhangs: the arm tilted 25\u00b0 \u2014 overhang angle 25\u00b0 from vertical, printable-ish. The pads: fine.\n\nOne concern: the trough block inner cavity above z=190? top of arms at z=190, flat.\n\nAlso the trough arms are 6 mm thick \u2014 good (4\u00d7 nozzle).\n\nNow let's double check the arm is connected: bottom face at z=10 (coincident with the base top) \u2014 union of coincident faces. Risky for watertightness. Better: extend the arm 6 mm below (z from 4 to top) so it overlaps the base. Then the arm's profile bottom at z=4 and the base is 0..10 \u2192 overlap 6 mm \u2713. The bottom face at z=4 inside the base \u2014 fine, but the arm's front bottom corner at (65,4) is inside the base footprint \u2713.\n\nSimilarly the trough block already starts at z=4 (inside base) \u2713.\n\nBut careful with the arms: the arm's front-bottom face extends from z=4 at y=65 \u2014 is it inside the base? base spans y \u2208 [-130,130], x \u2208 [-150,150] \u2713 so at (x\u2208[-60,60], y\u224865..71.6, z 4..10) the arm is inside the base \u2713.\n\nThe rear arm bottom: since the arm is only 6.62 wide horizontally at the bottom but wider at the top... at z=4 the arm is at y=65..71.6 \u2713 inside the base.\n\nGood.\n\nAlso I should double check that the pad regions don't produce non-manifold. The arm pad overlaps the arm by 1 mm and is separate otherwise \u2713.\n\nFor the cradle pad, its extrusion y \u2208 [-125,-60] while the trough spans -130..-55 \u2713 pad inside.\n\nThen, one issue: the cradle pad's outer boundary extends 1 mm into the material (r41, walls at \u00b141). At z=90 the pad's top face is horizontal \u2014 fine.\n\nNow let me write the CadQuery code.\n\n```python\nimport cadquery as cq\nimport math\n\n# ---- parameters\nBASE_W, BASE_D, BASE_T = 300.0, 260.0, 10.0\nR_IN = 40.0          # cradle inner radius\nWALL = 6.0           # wall thickness\nR_OUT = R_IN + WALL  # 46\nLEG_H = 180.0        # front legs above base top\nTOP_Z = BASE_T + LEG_H  # 190\nCR_Y0, CR_Y1 = -130.0, -55.0   # cradle trough y-range\nARC_CZ = 50.0        # arc center height (inner bottom at z=10)\nPAD = 15.0\nPAD_TOP = 90.0\n\nbase = cq.Workplane(\"XY\").box(BASE_W, BASE_D, BASE_T, centered=(True, True, False))\n\n# cradle block\ncradle = (cq.Workplane(\"XY\")\n          .workplane(offset=4.0)\n          .center(0, (CR_Y0 + CR_Y1) / 2)\n          .rect(2 * R_OUT, CR_Y1 - CR_Y0)\n          .extrude(TOP_Z - 4.0))\n```\nNote: center() on a workplane moves within the local plane; for \"XY\" workplane offset 4, local x\u2192global X, local y\u2192global Y \u2713.\n\nWait, .workplane(offset=4.0) \u2014 starting from XY plane at z=0 and offset 4 \u2192 plane at z=4 \u2713, then .center(0, -92.5) then .rect(92, 75) \u2192 x \u2208 [-46,46], y \u2208 [-130,-55] \u2713.\n\nCavity cutter:\n```\ncav = cq.Workplane(\"XZ\", origin=(0, CR_Y1, ARC_CZ)).circle(R_IN).extrude(CR_Y1 - CR_Y0)\n```\nHmm: extrude(75) from y=-55 along -Y \u2192 y \u2208 [-130,-55] \u2713 (since normal is -Y, positive extrude goes along normal = -Y). Let me double check CadQuery's extrude direction on \"XZ\": Workplane.extrude(d) extrudes along the plane normal. Plane \"XZ\": normal (0,-1,0). So yes, positive \u2192 -Y \u2713.\n\nHmm, but I should double-check the local coordinates: for Plane \"XZ\", xDir=(1,0,0), normal=(0,-1,0), so yDir = normal \u00d7 xDir? yDir = zDir \u00d7 xDir... In CadQuery, Plane(origin, xDir, normal): yDir = normal.cross(xDir) = (0,-1,0)\u00d7(1,0,0) = (-1*0-0*0, 0*1-0*0, 0*0-(-1)*1) = (0,0,1). So local y \u2192 global Z \u2713. So circle centered at local (0,0) = global (0, ARC_CZ) in the plane at origin (0, -55, 50) \u2713 \u2192 global point (0, ..., 50) with y=-55, extruding to y=-130 \u2713.\n\nThen upper box cutter:\n```\nupper = (cq.Workplane(\"XY\").workplane(offset=ARC_CZ).center(0,(CR_Y0+CR_Y1)/2)\n         .rect(2*R_IN, CR_Y1-CR_Y0).extrude(TOP_Z + 20 - ARC_CZ))\n```\nz from 50 to 210 \u2713.\n\ncradle = cradle.cut(cav).cut(upper)\n\nPads: build profile on XZ plane.\n\n```\npts: \nmoveTo(-(R_IN-PAD), ARC_CZ)  # (-25, 50)\nthreePointArc((0, ARC_CZ-(R_IN-PAD)), (R_IN-PAD, ARC_CZ))  # through (0,25) to (25,50)\nlineTo(R_IN-PAD, PAD_TOP)  # (25,90)\nlineTo(R_IN+1, PAD_TOP)    # (41,90)\nlineTo(R_IN+1, ARC_CZ)     # (41,50)\nthreePointArc((0, ARC_CZ-(R_IN+1)), (-(R_IN+1), ARC_CZ))  # through (0,9) to (-41,50)\nlineTo(-(R_IN+1), PAD_TOP)\nlineTo(-(R_IN-PAD), PAD_TOP)\nclose()\n```\nWait, careful with the arc directions on the XZ workplane. Since local y maps to global Z, and the local plane's handedness: local x = global X, local y = global Z, and the normal is -Y. This is a left-handed view? Doesn't matter for threePointArc since we give three points.\n\nHmm, but does the resulting face get inverted? The face is planar; extrude should handle. Let's just try.\n\nThen extrude from y=-60 toward -Y by 65: origin=(0,-60,0)? The origin needs to be the plane origin: cq.Workplane(\"XZ\", origin=(0, -60, 0)), then moveTo/... with z coordinates as local y values (z global) \u2713 and extrude(65) \u2192 y \u2208 [-125, -60] \u2713.\n\nRear arm: build in YZ plane. Plane \"YZ\": origin (0,0,0), xDir (0,1,0), normal (1,0,0). So local x \u2192 global Y, local y \u2192 global Z. Extrude positive \u2192 +X.\n\norigin=(-60, 0, 0), profile in (y,z), extrude(120) \u2192 x \u2208 [-60, 60] \u2713.\n\n```\ntilt = math.radians(25)\nh = 120.0\ny0 = 65.0\ndz = 6.0\ndxx = dz / math.cos(tilt)   # 6.62\nrun = h * math.tan(tilt)    # 55.96\narm = (cq.Workplane(\"YZ\", origin=(-60,0,0))\n       .moveTo(y0, 4.0)\n       .lineTo(y0+dxx, 4.0)\n       .lineTo(y0+dxx+run, 10.0+h)\n       .lineTo(y0+run, 10.0+h)\n       .close()\n       .extrude(120.0))\n```\nWait, the bottom at z=4 but the profile bottom edge from (65,4) to (71.62,4) \u2014 then the sides go up to z=130. But the trapezoid with horizontal bottom at z=4: points (65,4), (71.62,4), (122.9?..). Let me compute: (y0+dxx+run, 130) = (65+6.62+55.96, 130) = (127.58, 130) \u2713; (y0+run, 130) = (120.96, 130) \u2713.\n\nHmm, at the top: front top y=120.96 < back top 127.58; and at the bottom front is 65 and back 71.62. So the shape is a parallelogram-ish leaning: front face from (65,4) to (120.96,130) \u2014 slope: run over height 126 = 55.96/126 = 0.444 \u2192 23.9\u00b0 \u2014 slightly off 25\u00b0 because of the 6 mm extension below. Hmm, that changes the angle. Better: keep the geometry exact by making the bottom extension parallel: extend along the arm direction. So the front face line passes through (65,10) with direction (sin25, cos25), and the bottom cut at z=4.\n\nCompute the front face at z=4: y = 65 - 6\u00b7tan25 = 65 - 2.798 = 62.20. Back face at z=4: 62.20 + 6.62 = 68.82.\n\nSo profile: (62.20, 4), (68.82, 4), (127.58, 130)?? Wait the back face at z=130 = 71.62 + run... let me recompute: back bottom at z=10 is y0+dxx = 71.62, back top at z=130: 71.62 + run = 127.58 \u2713 (parallel to front). So profile: (62.20,4) \u2192 (68.82,4) \u2192 (127.58,130) \u2192 (120.96,130) \u2192 close \u2713. Both faces at exactly 25\u00b0 from vertical.\n\nArm pad: perpendicular thickness 15 on the front face, with 1 mm embed. Front face line through (65,10) with direction d=(sin25, cos25); outward normal n = (-cos25, sin25) = (-0.9063, 0.4226).\n\nPoints along the face: P(s) = (65,10) + s\u00b7d.\nPad spans s \u2208 [s1, s2] with s2 = L - 8 and s1 = s2 - 45 where L = h/cos25 = 132.4. So s2 = 124.4, s1 = 79.4.\n\nP(s1) = (65 + 79.4\u00b70.4226, 10 + 79.4\u00b70.9063) = (98.55, 81.96)\nP(s2) = (65 + 124.4\u00b70.4226, 10 + 124.4\u00b70.9063) = (117.57, 122.75)\n\nPad quad: P(s1) - 1\u00b7n... embed: start at P(s) - 1\u00b7n = P(s) + (0.9063, -0.4226) \u2192 (99.45, 81.53) and (118.48, 122.33). Then P(s) + 15\u00b7n = P(s) + (-13.59, 6.34) \u2192 (84.96, 88.30) and (103.98, 129.09).\n\nQuad order: A1=(99.45,81.53), A2=(118.48,122.33), B2=(103.98,129.09), B1=(84.96,88.30). Check convex/order: A1\u2192A2 (up the face), A2\u2192B2 (forward normal), B2\u2192B1 (down), B1\u2192A1 (backward normal). Valid \u2713.\n\nExtrude x \u2208 [-50, 50] (100 wide).\n\nFeet recesses: cut cylinders:\n```\nfor sx in (-1,1):\n  for sy in (-1,1):\n    part = part.cut(cq.Workplane(\"XY\").center(sx*120, sy*100).circle(10).extrude(5))\n```\nCareful: these are at z=0..5 from the bottom. But do they intersect anything? At (\u00b1120, \u00b1100), the base is solid \u2713. Depth 5.\n\nHmm, wait \u2014 feet recesses at y=+100: distance from base edge 130-100=30, and radius 10 \u2192 20 mm margin \u2713. x=120: margin 30-10=20 \u2713.\n\nAlso should the recesses be cut from below: cylinder z \u2208 [0,5] \u2713 cut removes 5 mm.\n\nNow the union: part = base.union(cradle).union(cradle_pad).union(arm).union(arm_pad) then cut feet.\n\nPotential issue: the cradle pad's outer boundary at r41 \u2192 it overlaps the trough by 1 mm, but also at the bottom the arc r41 bottom at z=9, which is inside the base (0..10) \u2713.\n\nBut careful: the pad's outer profile also includes walls at x=\u00b141 up to z=90 which are inside the wall material (walls span |x| 40..46) \u2713 good overlap.\n\nAnother concern: the pad's inner offset arc r25 vs. the trough: fine.\n\nAlso: does the pad fully sit in the cavity? The pad's outer boundary is at r41 which is 1 mm inside the material \u2713.\n\nLet's also double check the pad top: z=90 < 190 \u2713.\n\nNow, is there a concern that the union of coincident/tangent surfaces produces a non-manifold? The pad touches the base at z=10 region? The pad's bottom arc is at r41 \u2192 z=9 at x=0, which is inside the base \u2192 the pad region z \u2208 [9, 90] at |x| \u2264 41... The pad's lower part is inside the base for z<10 \u2014 overlapping volume \u2713 good.\n\nLet me also verify the trough: block from z=4, cut by cylinder disk (r40 centered at z=50): the cylinder spans z from 10 to 90 and |x| \u2264 40 and y \u2208 [-130,-55] \u2713. Also cut the upper box |x| \u226440, z \u2265 50. So trough material: at z=190, x from \u00b140 to \u00b146 (walls) \u2713; at z=60, x=0: removed (disk) \u2713; at z=60, x=45: not in disk (dist = sqrt(2025+100)=46.1>40) and not in upper box (|x|>40) \u2192 material \u2713.\n\nWait: at z=60, x=41: dist = sqrt(1681+100) = 42.2 > 40 \u2192 material. But per the design, the wall at z \u2265 50 should be |x| \u2208 [40,46] so x=41 at z=60 is material \u2713 correct. At z=60, x=39.5: dist = sqrt(1560+100) = 40.7 > 40 \u2192 material! But it should be cavity (|x| < 40 above z=50). Hmm! The disk doesn't remove it because dist > 40. But the upper box removes |x| \u2264 40 for z \u2265 50 \u2713. x=39.5 \u2264 40 \u2192 removed by the upper box \u2713. Good. And at z=49, x=39.5: dist = sqrt(1560+1)=39.5 <40 \u2192 in disk \u2192 removed \u2713. Good, since the arc at z=49 is at x = sqrt(1600 - 1) = 39.99, so x=39.5 is above the arc \u2713 cavity.\n\nGreat, the cavity cutter is consistent.\n\nNow let me also consider the arms' top: z=190 flat, 6 mm thick walls, 75 deep. Fine.\n\nOverall bounding box: 300 \u00d7 260 \u00d7 190.\n\nPrint orientation: as modeled, base on the bed.\n\nAdditional detail: maybe connect the two front arms at the bottom front? They already connect through the arc bottom and base.\n\nAlright, one more consideration: the trough outline \u2014 the arms are 75 mm deep in Y and 6 mm thick in X, forming a U. Good.\n\nLet me also add a small chamfer to the base top edges? Skip \u2014 but maybe add fillet on the base top outer edges (risk with the trough near the front edge? The trough at y=-130 starts exactly at the base front edge; the trough block starts at z=4 and spans y -130..-55; the base front edge at y=-130 with a fillet would cut into... the fillet along the top front edge would intersect the trough. Risky \u2192 skip fillets.\n\nWrite the code now.\n\nFor the pad profile on the XZ plane, local coordinates: (x, z). Using moveTo etc.\n\nLet me write:\n\n```\npad_wp = cq.Workplane(\"XZ\", origin=(0.0, CR_Y1 - 5.0, 0.0))\npad_profile = (pad_wp\n    .moveTo(-(R_IN - PAD), ARC_CZ)\n    .threePointArc((0.0, ARC_CZ - (R_IN - PAD)), (R_IN - PAD, ARC_CZ))\n    .lineTo(R_IN - PAD, PAD_TOP)\n    .lineTo(R_IN + 1.0, PAD_TOP)\n    .lineTo(R_IN + 1.0, ARC_CZ)\n    .threePointArc((0.0, ARC_CZ - (R_IN + 1.0)), (-(R_IN + 1.0), ARC_CZ))\n    .lineTo(-(R_IN + 1.0), PAD_TOP)\n    .lineTo(-(R_IN - PAD), PAD_TOP)\n    .close()\n    .extrude(65.0))\n```\nCR_Y1 - 5 = -60, extrude 65 \u2192 y from -60 to -125 \u2713.\n\nCareful: the arc center is at z=50 and the inner radius-25 arc bottom is at z=25; PAD_TOP=90 > 50 \u2713.\n\nHmm: is the region between (R_IN-PAD, ARC_CZ) = (25,50) going up to (25,90) then right to (41,90) then down to (41,50) then arc through (0,9) to (-41,50), then up to (-41,90), left to (-25,90), down to (-25,50)? Wait I wrote lineTo(-(R_IN-PAD), PAD_TOP) = (-25,90) then close() which draws a line from (-25,90) back to the start point (-25,50) \u2713. Good.\n\nThen the arm and its pad. Let me write with variables.\n\nAlso the final result assignment: result = part.\n\nLet's write the full program.\n\nOne more thing: use .clean() maybe to remove artifact faces. Not needed.\n\nPotential problem: `cq.Workplane(\"XZ\", origin=...)` \u2014 the signature is Workplane(plane, origin=(0,0,0), obj=None). Yes, `cq.Workplane(\"XZ\", origin=(0,-60,0))` works.\n\nAlso `cq.Workplane(\"XY\").workplane(offset=4.0)` then `.center(...)` then `.rect(...)`.\n\nLet me write it.\n\nAlso: after cutting feet, ensure the result is a single solid. Union all with `.combine()`? Use fuse then clean. I'll do part = base.union(cradle).union(pad).union(arm).union(arm_pad).\n\nLet me write the code and build."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

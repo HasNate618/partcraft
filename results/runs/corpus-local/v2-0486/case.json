@@ -1,0 +1,325 @@
+{
+  "case": {
+    "case_id": "v2-0486",
+    "prompt": "I need bookends that actually stay put on a slippery shelf.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 4.774311025998031,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nBASE_L   = 160.0   # base depth, goes under the books (X)\nBASE_W   = 110.0   # base / wall width (Y)\nBASE_T   = 7.0     # base thickness (Z)\nWALL_T   = 8.0     # back wall thickness (X)\nWALL_H   = 150.0   # wall height above base top\nTEN_R    = 10.0    # fillet radius wall<->base\nEDGE_R   = 3.0     # front top edge round\nTOP_R    = 2.0     # wall top rounds\n\n# anti-slip element: press-fit channel for a 3 mm O-ring / rubber band\nCH_W     = 4.0     # channel width\nCH_D     = 1.6     # channel depth (3 mm cord protrudes ~1.5 mm -> rubber feet)\nCH_INSET = 8.0     # channel centreline inset from base edge\n\n# ---------------- L-shaped body ----------------\n# profile drawn in the XZ plane: +X = towards the books, +Z = up\nprofile = [\n    (0.0, 0.0),\n    (BASE_L, 0.0),\n    (BASE_L, BASE_T),\n    (WALL_T, BASE_T),\n    (WALL_T, BASE_T + WALL_H),\n    (0.0, BASE_T + WALL_H),\n]\n\nbody = (\n    cq.Workplane(\"XZ\", origin=(0, BASE_W / 2.0, 0))\n    .polyline(profile)\n    .close()\n    .extrude(BASE_W)\n)\n\n# inner corner fillet (wall front face meets base top face)\ninner_edge = (\n    body.edges(\"|Y\")\n    .edges(cq.selectors.NearestToPointSelector((WALL_T, 0, BASE_T)))\n)\nbody = body.edges(\"|Y\").newObject([inner_edge.val()]) if False else body\n\n# select the junction edge and fillet it\njunction = body.edges(\"|Y\").edges(\n    cq.selectors.BoxSelector(\n        (WALL_T - 0.5, -BASE_W, BASE_T - 0.5),\n        (WALL_T + 0.5, BASE_W, BASE_T + 0.5),\n    )\n)\nbody = body.fillet(TEN_R, junction)\n\n# round the front top edge of the base\nfront_edge = body.edges(\"|Y\").edges(\n    cq.selectors.BoxSelector(\n        (BASE_L - 0.5, -BASE_W, BASE_T - 0.5),\n        (BASE_L + 0.5, BASE_W, BASE_T + 0.5),\n    )\n)\nbody = body.fillet(EDGE_R, front_edge)\n\n# round the whole top face of the wall\ntop_edges = body.faces(\">Z\").edges()\nbody = body.fillet(TOP_R, top_edges)\n\n# ---------------- rubber-band / O-ring channel ----------------\nz_top = BASE_T + WALL_H\nring_outer = cq.Workplane(\"XY\").box(\n    BASE_L - 2 * (CH_INSET - CH_W / 2), BASE_W - 2 * (CH_INSET - CH_W / 2),\n    2 * CH_D, centered=(True, True, False)\n)\nring_inner = cq.Workplane(\"XY\").box(\n    BASE_L - 2 * (CH_INSET + CH_W / 2), BASE_W - 2 * (CH_INSET + CH_W / 2),\n    2 * CH_D + 2, centered=(True, True, False)\n).translate((0, 0, -1))\n\nchannel = ring_outer.cut(ring_inner).translate(\n    (BASE_L / 2.0, 0, -CH_D / 2.0)\n)\nbody = body.cut(channel)\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "TypeError: Workplane.fillet() takes 2 positional arguments but 3 were given",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.TGc43B/partcraft-exec-82iq_zn_/program.py\", line 50, in <module>\n    body = body.fillet(TEN_R, junction)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: Workplane.fillet() takes 2 positional arguments but 3 were given\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": ""
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 8.216283250003471,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nBASE_L   = 160.0   # base depth, goes under the books (X)\nBASE_W   = 110.0   # base / wall width (Y)\nBASE_T   = 7.0     # base thickness (Z)\nWALL_T   = 8.0     # back wall thickness (X)\nWALL_H   = 150.0   # wall height above base top\nTEN_R    = 10.0    # fillet wall <-> base\nEDGE_R   = 3.0     # front top edge round\nTOP_R    = 2.0     # wall top rounds\n\n# anti-slip element: press-fit channel for a 3 mm O-ring / rubber band\nCH_W     = 4.0     # channel width\nCH_D     = 1.6     # channel depth  (3 mm cord protrudes ~1.5 mm -> rubber feet)\nCH_INSET = 8.0     # channel centreline inset from base edge\n\n# ---------------- L-shaped body ----------------\n# profile in the XZ plane: +X towards the books, +Z up\nprofile = [\n    (0.0, 0.0),\n    (BASE_L, 0.0),\n    (BASE_L, BASE_T),\n    (WALL_T, BASE_T),\n    (WALL_T, BASE_T + WALL_H),\n    (0.0, BASE_T + WALL_H),\n]\n\nbody = (\n    cq.Workplane(\"XZ\", origin=(0, BASE_W / 2.0, 0))\n    .polyline(profile)\n    .close()\n    .extrude(BASE_W)\n)\n\n# inner fillet where the wall front face meets the base top face\nbody = body.edges(\n    cq.selectors.BoxSelector(\n        (WALL_T - 0.5, -BASE_W, BASE_T - 0.5),\n        (WALL_T + 0.5, BASE_W, BASE_T + 0.5),\n    )\n).fillet(TEN_R)\n\n# round the front top edge of the base\nbody = body.edges(\n    cq.selectors.BoxSelector(\n        (BASE_L - 0.5, -BASE_W, BASE_T - 0.5),\n        (BASE_L + 0.5, BASE_W, BASE_T + 0.5),\n    )\n).fillet(EDGE_R)\n\n# round the wall top\nbody = body.faces(\">Z\").edges().fillet(TOP_R)\n\n# ---------------- O-ring / rubber-band grip channel ----------------\nouter = cq.Workplane(\"XY\").box(\n    BASE_L - 2 * (CH_INSET - CH_W / 2),\n    BASE_W - 2 * (CH_INSET - CH_W / 2),\n    2.0, centered=(True, True, False))\ninner = cq.Workplane(\"XY\").box(\n    BASE_L - 2 * (CH_INSET + CH_W / 2),\n    BASE_W - 2 * (CH_INSET + CH_W / 2),\n    4.0, centered=(True, True, False)).translate((0, 0, -1.0))\n\nchannel = outer.cut(inner).translate((BASE_L / 2.0, 0, CH_D - 2.0))\nbody = body.cut(channel)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 160.0,
+            "y": 110.0,
+            "z": 157.0,
+            "min": [
+              -4.440892098500626e-16,
+              -55.0,
+              0.0
+            ],
+            "max": [
+              160.0,
+              55.0,
+              157.0
+            ]
+          },
+          "volume_mm3": 254102.24810115676,
+          "area_mm2": 75123.64666532306,
+          "face_count": 24,
+          "surface_types": {
+            "cylinder": 6,
+            "plane": 18
+          },
+          "cylinder_count": 6,
+          "cylinders": [
+            {
+              "center": [
+                3.9999999999999982,
+                53.0,
+                155.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 8.000000000000004,
+              "area": 20.5663706068506,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                18.0,
+                0.0,
+                17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 10.0,
+              "depth": 110.0,
+              "area": 1727.8759594743865,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                157.0,
+                0.0,
+                4.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 3.0,
+              "depth": 110.0,
+              "area": 518.3627878423158,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                6.0,
+                -1.9184653865522705e-13,
+                155.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 110.00000000000041,
+              "area": 341.0088212654916,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                1.9999999999999996,
+                0.0,
+                155.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 110.0,
+              "area": 341.00882126550744,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                4.0,
+                -53.0,
+                155.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 8.0,
+              "area": 20.5663706068313,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.092,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -27.5,
+              "outer_area_mm2": 2325.118,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 0.0,
+              "outer_area_mm2": 2325.118,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 27.5,
+              "outer_area_mm2": 2325.118,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.0,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 882.36,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 882.36
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 6,
+            "plane": 18
+          },
+          "cross_section_mm2": [
+            [
+              7.85,
+              1540.315
+            ],
+            [
+              23.55,
+              882.36
+            ],
+            [
+              39.25,
+              882.36
+            ],
+            [
+              54.95,
+              882.36
+            ],
+            [
+              70.65,
+              882.36
+            ],
+            [
+              86.35,
+              882.36
+            ],
+            [
+              102.05,
+              882.36
+            ],
+            [
+              117.75,
+              882.36
+            ],
+            [
+              133.45,
+              882.36
+            ],
+            [
+              149.15,
+              882.36
+            ]
+          ],
+          "notes": [
+            "end slice areas 1540.3 and 882.4 mm2 at z=7.85 and z=149.15 give a ratio of 1.75"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0486/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            6.0,
+            6.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as an L-shaped bookend with a deep base that can use book weight to resist sliding. Proportions are plausible for a 3D-printed part. No dedicated high-friction pad or mounting holes are present, but no specific anti-slip feature was explicitly requested."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "fillet takes (radius, edgeList=None) as keyword. Use `body.fillet(TEN_R, edgeList=junction)` or select edges then fillet. Standard CadQuery: `body.edges(selector).fillet(r)`. Let's use the chained form.\n\nAlso I left junk lines. Let me clean up the program entirely.\n\nAlso note: `body.edges(\"|Y\").edges(BoxSelector(...))` \u2014 `edges()` with a selector applies to current edges; chaining .edges() twice should intersect. Let's just do `body.edges(cq.selectors.BoxSelector(...)).fillet(r)`. BoxSelector selects edges whose center is inside the box. The junction edge center is at (8, 0, 7) \u2014 inside the box. Good. But note after the previous fillet, other edges might be within the box? The box is 1mm around x=8, z=7, full y. After filleting, no other edge is there.\n\nWait, careful with the front edge box at x=160, z=7 spanning z 6.5..7.5: fine.\n\nFor the top face edges: `body.faces(\">Z\").edges()` then fillet. The top face at z=157 is 8\u00d7110. Filleting its 4 edges with R2 \u2014 but the corners where two filleted edges meet at the top face vertices: OCC handles that (creates a corner patch). Should be fine with R2.\n\nHmm, but there's a subtlety: the vertical side faces of the wall meet the top face at edges; filleting those 4 edges rounds only the top corners. Good.\n\nLet me rewrite the whole program cleanly.\n\nAlso the channel: ring_outer box(148-... let me recompute: CH_INSET=8, CH_W=4 \u2192 outer half-width contributions: BASE_L - 2*(8-2)=160-12=148 \u2713, BASE_W-2*6=110-12=98 \u2713. inner: 160-2*10=140, 110-20=90 \u2713. So channel ring: outer 148\u00d798, inner 140\u00d790 \u2192 wall thickness (148-140)/2 = 4 \u2713.\n\nz: ring_outer box from z=0 to 2*CH_D? I used height 2*CH_D = 3.2 then translated by -CH_D/2 = -0.8 \u2192 spans z=-0.8 to 2.4. That's wrong: I want the cut from z=-1 (below) to z=1.6 (depth). Let me just make ring_outer height CH_D + 1 = 2.6 starting at z=0, translated by -1 \u2192 spans -1..1.6 \u2713. And ring_inner must fully cover: height 2.6+2 from z=-1. Simpler: build the ring as a solid via `cq.Workplane(\"XY\").rect(...)` ... \n\nCleanest: ring = outer_box.cut(inner_box) where both boxes span z from 0 to something, then translate the ring down so its top is at CH_D.\n\nouter = box(148,98, 2.0, centered=(True,True,False)) \u2192 z 0..2\ninner = box(140,90, 4.0, centered=(True,True,False)).translate((0,0,-1)) \u2192 z -1..3\nring = outer.cut(inner) \u2192 z 0..2, ring 4mm wide\nring translated by (80, 0, CH_D - 2) \u2192 z from -0.4 to 1.6 \u2713 (depth 1.6 into the bottom face, and 0.4 above the bottom is still... wait, the cut region spans z from -0.4 to 1.6, so it removes material from z=0 to 1.6 \u2192 groove depth 1.6 \u2713.\n\nGood.\n\nAlso I should double-check that `body.cut(channel)` where channel is a Workplane works. Yes.\n\nOne more concern: the `.extrude(BASE_W)` from origin (0,55,0) along -Y. Should be fine.\n\nLet me also add corner rounding on the channel \u2014 skip for robustness.\n\nRewrite."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

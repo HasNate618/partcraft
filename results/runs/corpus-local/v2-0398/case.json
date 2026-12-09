@@ -1,0 +1,593 @@
+{
+  "case": {
+    "case_id": "v2-0398",
+    "prompt": "My cookbook keeps flopping shut while I'm cooking, want a stand to keep it open.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 113.10200469299889,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW        = 180.0   # overall width  (holds a wide cookbook open)\nD        = 95.0    # body depth behind the front lip\nH        = 150.0   # height of the back\nLIP_T    = 12.0    # front lip thickness (front-to-back)\nLIP_H    = 32.0    # front lip height -> catches the bottom of the covers\nSLOPE_Z0 = 20.0    # height at which the sloped book face starts\nT        = 5.0     # wall thickness of the shell\nDZ       = 10.0    # vertical offset of the sloped plate underside\n\nk = (H - SLOPE_Z0) / (D - LIP_T)          # slope rise per mm of depth\n\n# ---------------- outer wedge body ----------------\n# profile in XZ: bottom -> back -> sloped book face -> lip inner face -> lip top -> lip front\npts = [(0, 0), (D, 0), (D, H), (LIP_T, SLOPE_Z0), (LIP_T, LIP_H), (0, LIP_H)]\nbody = (cq.Workplane(\"XZ\")\n        .polyline(pts).close()\n        .extrude(W)\n        .translate((0, W / 2.0, 0)))\n\n# ---------------- hollow it from the back (A-frame shell) ----------------\ndef zu(x):\n    return SLOPE_Z0 + k * (x - LIP_T) - DZ\n\ncpts = [(LIP_T, T), (D + 10.0, T), (D + 10.0, zu(D + 10.0)), (LIP_T, zu(LIP_T))]\ncav = (cq.Workplane(\"XZ\")\n       .polyline(cpts).close()\n       .extrude(W - 2.0 * T)\n       .translate((0, (W - 2.0 * T) / 2.0, 0)))\n\nresult = body.cut(cav)\n\n# ---------------- page-holder clips on the sloped face ----------------\nL = ((D - LIP_T) ** 2 + (H - SLOPE_Z0) ** 2) ** 0.5\nux, uz = (D - LIP_T) / L, (H - SLOPE_Z0) / L     # up-slope direction\nnx, nz = -uz, ux                                  # outward slope normal\ns0 = 0.5 * L\nox, oz = LIP_T + s0 * ux, SLOPE_Z0 + s0 * uz      # point on the slope surface\n\ndef slab(x0, x1, y0, y1, z0, z1):\n    \"\"\"block built in a local frame lying on the sloped face\"\"\"\n    px, pz = ox + z0 * nx, oz + z0 * nz\n    pl = cq.Plane(origin=(px, 0.0, pz),\n                  xDir=(ux, 0.0, uz),\n                  normal=(nx, 0.0, nz))\n    return (cq.Workplane(pl)\n            .center((x0 + x1) / 2.0, (y0 + y1) / 2.0)\n            .rect(abs(x1 - x0), abs(y1 - y0))\n            .extrude(z1 - z0))\n\ny_out = W / 2.0 - T + 3.0      # pad outer edge, bites into the side wall\ny_in  = y_out - 18.0           # pad inner edge\npieces = []\nfor sgn in (1, -1):\n    # mounting pad sitting on the slope\n    ya, yb = sgn * y_out, sgn * y_in\n    pieces.append(slab(-19, 19, min(ya, yb), max(ya, yb), -4, 9))\n    # finger reaching in over the pages, 3 mm clear of the paper\n    fa, fb = sgn * (y_out - 15.0), sgn * (y_out - 44.0)\n    pieces.append(slab(-13, 13, min(fa, fb), max(fa, fb), 3, 8))\n\nsolid = result.val()\nfor p in pieces:\n    solid = solid.fuse(p.val())\n\nresult = cq.Workplane(obj=solid)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 95.0,
+            "y": 180.0,
+            "z": 150.0,
+            "min": [
+              0.0,
+              -90.0,
+              0.0
+            ],
+            "max": [
+              95.0,
+              90.0,
+              150.0
+            ]
+          },
+          "volume_mm3": 370392.0000000003,
+          "area_mm2": 131910.89080810698,
+          "face_count": 33,
+          "surface_types": {
+            "plane": 33
+          },
+          "cylinder_count": 0,
+          "cylinders": [],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1444,
+          "section_axis": "x",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 5.0,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": 23.75,
+              "outer_area_mm2": 6912.648,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 3978.612,
+              "min_wall_mm": 5.0
+            },
+            {
+              "axis": "x",
+              "at_mm": 47.5,
+              "outer_area_mm2": 14693.667,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 10302.408,
+              "min_wall_mm": 5.0
+            },
+            {
+              "axis": "x",
+              "at_mm": 71.25,
+              "outer_area_mm2": 20304.216,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 16626.204,
+              "min_wall_mm": 5.0
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.7968,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 2216.735,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 1233.738
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "plane": 33
+          },
+          "cross_section_mm2": [
+            [
+              7.5,
+              2997.16
+            ],
+            [
+              22.5,
+              4070.644
+            ],
+            [
+              37.5,
+              1810.652
+            ],
+            [
+              52.5,
+              1714.499
+            ],
+            [
+              67.5,
+              1618.347
+            ],
+            [
+              82.5,
+              2216.735
+            ],
+            [
+              97.5,
+              2120.583
+            ],
+            [
+              112.5,
+              1329.89
+            ],
+            [
+              127.5,
+              1233.738
+            ],
+            [
+              142.5,
+              865.954
+            ]
+          ],
+          "notes": [
+            "end slice areas 2997.2 and 866.0 mm2 at z=7.5 and z=142.5 give a ratio of 3.46",
+            "the kernel measured a minimum wall of 5.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0398/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.999999999999999,
+            4.999999999999183
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as an angled cookbook stand with a wedge support, bottom retaining lip, and two side page clips. Proportions are plausible, though the 180 mm width may be compact for large cookbooks. Hollow back is acceptable and no requested form is missing."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to call build now with the complete program. Let me write the full code carefully.\n\nLet me finalize parameters and write the code.\n\n```python\nimport cadquery as cq\nfrom math import atan, degrees, cos\n\nW = 180.0\nD = 95.0\nH = 150.0\nLIP_T = 12.0\nSLOPE_Z0 = 20.0\nLIP_H = 32.0\nT = 5.0\nDZ = 10.0\n\nk = (H - SLOPE_Z0) / (D - LIP_T)\n\n# outer profile in XZ\npts = [(0,0), (D,0), (D,H), (LIP_T, SLOPE_Z0), (LIP_T, LIP_H), (0, LIP_H)]\n\nbody = (cq.Workplane(\"XZ\")\n        .polyline(pts).close()\n        .extrude(W))\n```\n\nCareful: Workplane(\"XZ\") extrudes in the -Y direction by default? In CadQuery, workplane \"XZ\" has normal -Y? Let me recall: The \"XZ\" plane is defined with xDir = (1,0,0) and normal... In CadQuery, Plane.named(\"XZ\") = Plane(origin=(0,0,0), xDir=(1,0,0), normal=(0,-1,0)). Yes, XZ has normal (0,-1,0). So extruding positive goes toward -Y. I'll handle it by centering afterwards with .translate or by using .extrude(W) then .translate((0, W/2, 0)) to center. Actually simpler: define points in XZ and extrude, then center the whole result at the end using .translate based on bounding box? That complicates the finger placement.\n\nAlternative: use Workplane(\"XZ\") and extrude, then translate by (0, +W/2, 0) so it spans y in [-W/2, W/2]. Since extrusion goes toward -Y from 0 to -W, translating +W/2 gives -W/2..W/2. \n\nLet me just do that: body = body.translate((0, W/2, 0)).\n\nFor the cavity, likewise: extrude from the same plane, from y=-(W/2 - T) to +(W/2 - T)... Since extrusion goes -Y, I can create the cavity solid spanning -W..0 then translate. Easier: build the cavity as a solid spanning the full width plus margin (y from -W-10 to +W+10) and then intersect with a box that limits y to [-(W/2-T), (W/2-T)]? Simpler: create the cavity solid extruded with width W-2T, then translate to center: extrude(W-2T) gives y from 0 to -(W-2T); translate by (0, (W-2T)/2, 0) gives y from +(W-2T)/2 down to -(W-2T)/2. Centered. \n\nSo:\ncav = cq.Workplane(\"XZ\").polyline(cpts).close().extrude(W - 2*T).translate((0, (W-2*T)/2, 0))\nbody = body.cut(cav)\n\nNow the page clips. I need to place them on the slope surface. The slope plane: contains the line from (LIP_T, SLOPE_Z0) to (D, H) in XZ at any y. Direction upslope u = ((D-LIP_T), (H-SLOPE_Z0)) normalized. Outward normal n = (-(H-SLOPE_Z0), (D-LIP_T)) normalized? Let's compute: u = (83, 130)/154.2 = (0.538, 0.843). Outward normal points up-forward: n = (-0.843, 0.538). Check: dot(u,n)=0. Yes. n points -x (forward) and +z (up). Correct outward.\n\nI'll build a clip in local coordinates as a box-ish solid then rotate by the slope angle about the Y axis and translate. The slope angle from horizontal: theta = atan2(130, 83) = 57.4\u00b0.\n\nRotation: In local frame, x_local = upslope, y_local = width (Y world), z_local = normal. To map local to world: \nworld = x_local * u + y_local * (0,1,0) + z_local * n.\nu = (0.538, 0, 0.843), n = (-0.843, 0, 0.538).\n\nThis is a rotation about the Y axis by angle... A rotation about Y by angle -theta maps (1,0,0) \u2192 (cos theta, 0, sin theta)? Rotation about Y by angle a: x' = x cos a + z sin a, z' = -x sin a + z cos a. Applied to (1,0,0): (cos a, 0, -sin a). We want (0.538, 0, 0.843) \u2192 cos a = 0.538, -sin a = 0.843 \u2192 a = -57.4\u00b0. So rotate about Y by -theta... \n\nLet me just build the clip directly in world coordinates using a workplane placed on the slope. Easier: use cq.Plane with origin at a point on the slope, xDir = u, normal = n. Then Workplane(plane) and draw in 2D where local x = upslope, local y = ... the workplane's yDir = normal \u00d7 xDir = n \u00d7 u. n \u00d7 u = ((0.538,0,0.843) cross... let's compute n \u00d7 u: n=(-0.843,0,0.538), u=(0.538,0,0.843). Cross = (0*0.843 - 0.538*0, 0.538*0.538 - (-0.843)*0.843, 0 - 0) = (0, 0.289+0.711, 0) = (0,1,0). So yDir = +Y. \n\nSo a workplane with origin on the slope, xDir = u, yDir = (0,1,0), normal = n. Drawing a rectangle at (x, y) in that plane and extruding by +d goes along n (outward). \n\nSo: plane = cq.Plane(origin=(x0, y0, z0), xDir=u, normal=n).\n\nFor the clip, I want the pad at the outer edge, so at y = \u00b1(W/2 - T) going inward. Let me put the clip's outer edge at y = W/2 - T + 1 (slightly overlapping the side wall's inner face so it fuses). Actually the side wall's inner face is at y = W/2 - T = 85. The slope surface at y=85: the slope plate at the side wall region is solid up to the slope. So at y slightly less than 85, the surface is the slope. Put the pad's outer edge at y = 86 (overlapping the wall by 1mm to ensure fusion). Hmm, at y>85 the side wall is solid up to the slope too, so union is fine.\n\nActually the pad will sit ON the slope: local z from 0 to h. If the pad's outer edge extends into the side wall region, the pad's local z=0 sits exactly on the slope plane, and the side wall's top is also at the slope plane, so it's flush \u2014 union works (they share a face). To be safe, extend the pad down a bit (z from -3 to h) so it definitely overlaps the body. Since it sinks into the solid, fine.\n\nPad: x from -18 to 18, y from 0 (outer) to 14 (inward), z from -4 to 7.\nFinger: x from -12 to 12, y from 10 to 34, z from 3 to 7.\n\nHmm \u2014 the finger's inner end at y=34 from the outer edge, i.e., world y = 85-34 = 51 from center... wait, the pad's outer edge at local y=0 corresponds to world y=85. The finger extends to local y=34 \u2192 world y = 51. So the finger reaches 34mm in from the side wall. The book area is 160mm wide (between side walls at \u00b185). So fingers at each side reach to y=\u00b151, leaving 102mm between them. Fine.\n\nThe finger's z from 3 to 7 means it's 3mm above the slope surface with the pad rising to 7. Good: the page (up to ~3mm) slides under.\n\nLet me make the finger tapered for looks: use a polyline. Keep it simple with rounded corners via fillet maybe. I could add a fillet at the junction. Keep simple: use boxes and maybe fillet the finger tip edges. Rounding might fail; let's skip fillets or do a small chamfer.\n\nActually, let me make the finger a bit nicer: a rounded tip using a circle at the end. Simple approach: \nfinger = box + cylinder at the tip? Eh. Let's do a polyline with a rounded end approximated... Keep boxes; simple is robust.\n\nPosition along the slope: place the clip at a distance s along the slope from the slope start. Let's put s = 0.55 * slope_length. slope_length = 154.2. s = 85. Origin = (LIP_T, ?, SLOPE_Z0) + s*u = (12 + 85*0.538, 0, 20 + 85*0.843) = (12+45.7, 0, 20+71.7) = (57.7, 0, 91.7). Good, mid-height.\n\nHmm, page holders usually sit near the bottom third. Let's use s = 0.45*L = 69 \u2192 (12+37.1, 0, 20+58.2) = (49.1, 0, 78.2). Meh, either is fine. I'll use 0.5.\n\nNow, one thing to check: the finger plate at 3mm above the slope \u2014 but the slope plate's outer surface... fine.\n\nPrintability of the pad: the pad is a box from local z=-4 to 7 sitting on a 57\u00b0 slope. Its \"front\" (downhill) face at local x=-18 is perpendicular to the slope, i.e., its normal is -u = pointing downhill/down: normal (-0.538, 0, -0.843). That face is a downward-facing overhang? The pad's downhill end: the pad is a block on the slope; the region below local z=0 is inside the body. The downhill face from z=0 to 7 with outward normal -u... this face is not a horizontal overhang; it's a vertical-ish wall at 57\u00b0 from horizontal, tilted so it faces downhill. Printer-wise: the layer at height z, the face's position... For a face with normal n whose z-component is negative (-0.843), that's a downward-facing surface = overhang. Its angle from horizontal: the face plane's angle. The face contains direction n_perp... The face is a plane with normal -u; the plane's inclination: the steepest line in the plane is perpendicular to u and horizontal-ish. The angle between the face and the vertical: the normal -u makes an angle with the vertical of: u\u00b7(0,0,1)=0.843 \u2192 32.5\u00b0 from vertical. The angle between the plane and vertical = angle between the normal and horizontal = 90-32.5 = 57.5\u00b0. So the face is 57.5\u00b0... hmm, overhang is measured as the angle of the surface from vertical? Standard: a surface is self-supporting if its angle from the vertical (or from the bed?) \u2014 a wall at 45\u00b0 from vertical is printable. Here the face is at 32.5\u00b0 from... \n\nLet me redo: the plane's normal is u = (0.538, 0, 0.843), which is 57.5\u00b0 from horizontal (i.e., 32.5\u00b0 from vertical). A plane whose normal is 32.5\u00b0 from vertical is a plane that is 32.5\u00b0 from horizontal \u2192 i.e., a shallow overhang of 32.5\u00b0 from the bed plane. Wait I need to be careful.\n\nA horizontal plane has normal vertical \u2192 overhang 0\u00b0 (fully unsupported, 90\u00b0 overhang). A vertical wall has normal horizontal \u2192 no overhang. So the overhang angle (from vertical, the standard 45\u00b0 rule) is 90\u00b0 - (angle of normal from horizontal). Normal u is 57.5\u00b0 above horizontal. So the wall is 90-57.5 = 32.5\u00b0 from vertical \u2192 printable. Yes, matches the earlier analysis (this face is parallel to the slope... no, perpendicular to the slope). Hmm, whatever: 32.5\u00b0 from vertical, printable.\n\nActually wait, I should double check the sign: does this face face downward? Its normal is -u which has z-component -0.843, yes downward-facing. And it's 32.5\u00b0 from vertical \u2192 printable. Good.\n\nOK. And the finger's underside: the plane with normal -n_local_z... the underside has normal -n = (0.843, 0, -0.538): 32.5\u00b0 below horizontal \u2192 the plane is at 32.5\u00b0 from vertical? The normal is 32.5\u00b0 from horizontal, so the surface is 57.5\u00b0 from horizontal = 32.5\u00b0 from vertical \u2192 printable. Good.\n\nNow let's write it all. Also consider adding a small chamfer or rounding to the back top edge for looks. Skip.\n\nAlso: should I make the lip wider than the body? No, full width.\n\nAlso add: a small finger notch in the lip centre so you can grab a page? Could add a shallow recess in the lip's top for the cover's spine. Skip for robustness.\n\nLet me also verify the profile polygon orientation and validity for extrusion.\n\npts = [(0,0), (D,0), (D,H), (LIP_T, SLOPE_Z0), (LIP_T, LIP_H), (0, LIP_H)]\nwith D=95, H=150, LIP_T=12, SLOPE_Z0=20, LIP_H=32.\nPath: (0,0)\u2192(95,0)\u2192(95,150)\u2192(12,20)\u2192(12,32)\u2192(0,32)\u2192(0,0). Simple, non-self-intersecting. Good.\n\nCavity: cpts = [(LIP_T, T), (D+10, T), (D+10, z_u(D+10)), (LIP_T, z_u(LIP_T))]\nz_u(x) = SLOPE_Z0 + k*(x-LIP_T) - DZ, k = (150-20)/(95-12) = 130/83 = 1.5663.\nz_u(12) = 20 - 10 = 10. z_u(105) = 20 + 1.5663*93 - 10 = 20+145.7-10 = 155.7.\ncpts = [(12,5), (105,5), (105,155.7), (12,10)]. Simple polygon, fine.\n\nWait \u2014 does the cavity cut into the lip? The cavity's front face is at x=12, the same as the lip's inner face. So the lip block (x from 0 to 12) stays solid up to z=32 minus... the cavity at x=12 spans z from 5 to 10 only. So the lip is fully solid. But then behind the lip at x=12..: the cavity. And the base plate is 5mm thick. And the slope plate above. But: at x=12, between z=10 and z=20 (the slope start height), the material is solid (part of the lip block extends only to x=12). Hmm, at x slightly >12, z between z_u(x) and z_slope(x) is the slope plate; below z_u(x) is cavity void. At x=12+\u03b5, z_u = 10+1.566\u03b5. So there's a wedge of solid between z=10 and z=20 at x=12 narrowing to zero... it's just the front wall junction. Fine.\n\nBut is the front of the cavity properly closed? The cavity's front face at x=12 from z=5 to z=10 \u2014 but the lip is solid from z=0 to 32 at x=0..12. So the cavity is closed at the front by the lip. Good. And below, the base plate (0 to 5). Good. Above, the slope plate. And the sides are walls. Back open.\n\nThe result: a hollow A-frame. \n\nTotal volume estimate: outer 1.815 L? no. Outer profile area = trapezoid-ish: for x in [0,12]: height 32 (the lip block) \u2192 area 384. For x in [12,95]: height = slope = 20 + 1.5663(x-12) \u2192 average (20+150)/2 = 85 \u00d7 83 = 7055. Total \u2248 7439 mm\u00b2. \u00d7 W=180 = 1.34 L. Cavity area: for x in [12,105]: from 5 to z_u; at x=12 height 5, at x=95 height 140-5=135 \u2192 average 70 \u00d7 83 = 5810 (but extended to 105, cut off at 95) \u2192 \u00d7160 = 0.93 L. Net \u2248 0.41 L = 410 cm\u00b3. That's a lot but acceptable for a big parts; with infill, filament ~350g. Hmm. Could reduce by making walls 4mm and adding some lightening. It's fine.\n\nActually, I could reduce D and W a bit, but a cookbook stand needs to hold a 200mm-wide book. W=180 is a compromise; books can be 220 wide. Let's keep 180 and note that pages overhang. Actually let's do W=190. Hmm, I said 180. Keep 180 for print volume friendliness (most printers 220x220). 180 wide fits.\n\nHmm, D=95 + lip 12 = 107 total depth. Fits.\n\nLet me write the code.\n\nFor the clip, I'll build one and mirror.\n\n```python\nfrom math import atan2, degrees\nimport cadquery as cq\n\nL = ((D-LIP_T)**2 + (H-SLOPE_Z0)**2) ** 0.5\nux, uz = (D-LIP_T)/L, (H-SLOPE_Z0)/L\nnx, nz = -uz, ux\n\ns = 0.5 * L\no = (LIP_T + s*ux, 0.0, SLOPE_Z0 + s*uz)\n\nplane = cq.Plane(origin=o, xDir=(ux, 0, uz), normal=(nx, 0, nz))\n```\nCheck yDir = normal \u00d7 xDir? CadQuery's Plane computes yDir = normal.cross(xDir)... Let's verify: In CadQuery, Plane(origin, xDir, normal) sets yDir = normal \u00d7 xDir? For the standard XY plane: xDir=(1,0,0), normal=(0,0,1), yDir=(0,1,0). normal \u00d7 xDir = (0,0,1)\u00d7(1,0,0) = (0,1,0). \u2713. So yDir = normal \u00d7 xDir.\n\nnormal \u00d7 xDir with normal=(nx,0,nz)=(-0.843,0,0.538), xDir=(0.538,0,0.843):\n(-0.843,0,0.538) \u00d7 (0.538,0,0.843) = (0*0.843 - 0.538*0, 0.538*0.538 - (-0.843)*0.843, 0 - 0) = (0, 0.289+0.711, 0) = (0,1,0). \u2713 \n\nSo local y = +Y. Good.\n\nClip:\n```python\npad = (cq.Workplane(plane)\n       .center(0, -72)  # hmm, need to position in y\n       ...)\n```\nBetter to build in local coordinates using a single workplane and boxes. Workplane(plane).box(...) places a box centered at the current point with the workplane's orientation, extruding... `box(length, width, height)` in CadQuery creates a box centered at the origin, with length along local X, width along local Y, height along local Z, and centered in all three. Hmm \u2014 Workplane.box centers the box at the center of the local coords (centered=True by default). So the box spans -h/2..+h/2 in local z.\n\nThat's manageable but fiddly. Alternative: build the clip with rects on the plane and extrude:\n\n```python\npad2d = cq.Workplane(plane).center(0, -W/2 + T + 8).rect(36, 16).extrude(11)\n```\nWait, I want the pad to start below the surface. Let's do: create the pad by extruding upward from the plane by 7, then also extrude downward by 4 (a second rect extruded in -z, which is possible with extrude(-4)? `extrude` with negative distance works: extrude(-4) extrudes in -normal). Hmm, in CadQuery `.extrude(d)` extrudes along the workplane normal by d. Negative d should extrude backward. I think that works.\n\nSimpler: extrude from -4 to +7 \u2192 do two extrusions: one of 11 upwards after offsetting the workplane by -4 along the normal. Or: build the pad as a box using .box with center offset.\n\nEasiest: use workplane at the slope, then `.workplane(offset=-4)` to shift along the normal, then extrude 11.\n\nActually simplest: make one sketch on the slope plane: the pad rect extruded 0\u21927, and a second solid for the \"root\" 0\u2192-4. Or just use the box API:\n\n```python\nw = cq.Workplane(plane)\npad = w.center(cy, -W/2 + T + 8).box(36, 16, 11, centered=(True,True,False)).translate(...)\n```\nHmm, box with centered=(True,True,False) spans local z 0..11 along the workplane's normal. Yes! In CadQuery, `Workplane.box(length, width, height, centered)` \u2014 when centered=(True,True,False), the box's local z spans 0..height. And Workplane(...).center(x,y) moves the local origin. Then box is placed relative to that. I believe `.center()` shifts the workplane's origin. Then `.box()` creates the box at that origin. Yes, this works.\n\nBut then to get z from -4 to 7, I'd use height 11 and then translate by -4 along the normal. Or use centered=(True,True,False) at the origin then apply `.translate(-4*n)`.\n\nAlternatively just don't sink the pad: make the pad sit exactly on the slope (z 0..7). Since the mating surfaces are coincident (pad bottom on the slope plane), the union should still work \u2014 coincident faces in OCCT fuse generally OK but can be finicky. Safer to sink it.\n\nLet me instead do: pad z from -4 to 7 (height 11), and finger z from 3 to 7 (height 4). To do that with box(centered=(True,True,False)) and then translate along the local normal by -4 \u2014 since the normal is (nx,0,nz), translate by (-4*nx, 0, -4*nz).\n\nI'll construct with cq.Workplane(plane) then use `.pushPoints`/`.rect`/`.extrude`. Actually extrude on a workplane placed on the slope will extrude along the normal. Let's do:\n\n```python\ndef clip(sign):\n    cy = sign * (W/2 - T)   # outer edge at the side wall inner face\n    # pad: local x from -18..18, local y from cy .. cy+sign*? \n```\nHmm, the sign for y: I want the pad's outer edge at y = sign*(W/2 - T - 1) and extend inward. Local y = world y. So for sign=+1: pad spans y from 84-? Let's define pad outer = sign*(W/2 - T + 2) = sign*87 and inner = sign*71 \u2192 width 16, center at sign*79.\n\nFor sign=-1, mirrored: spans -87 to -71, center -79. Using rect(width=36, height=16) centered at (0, sign*79) \u2014 rect's \"width\" is along local X and \"height\" along local Y. Yes: rect(width, height) \u2192 x extent = width, y extent = height.\n\nSo:\npad = cq.Workplane(plane).center(0, sign*79).rect(36, 16).extrude(11) then translate down by 4 along normal. But translating after extrude is in world coords: translate((-4*nx, 0, -4*nz)).\n\nAlternatively: place the workplane offset by -4: cq.Workplane(plane, origin shifted). Simpler to just extrude 11 from the plane and accept z 0..11? Then the pad top is at 11 and the finger at z=5..9 maybe. Let's simplify:\n\npad: z from 0 to 10 (on the surface, extruded 10). Actually to guarantee fusion, I can just include the pad in the same union and rely on the shared planar face. OCCT fuse handles coplanar faces fine usually. But risk of a non-manifold? Fuse of two solids sharing a face gives a valid solid. It's fine.\n\nHmm, but to be safe I'll offset the workplane by -3 along the normal: \n\np2 = cq.Plane(origin=(o[0]-3*nx, 0, o[2]-3*nz), xDir=(ux,0,uz), normal=(nx,0,nz))\n\nThen extrude 3+... let's just do: pad extruded 13 from p2 (covers z_local -3..10), finger extruded from z_local 3..7 \u2192 from p2, extrude from 6 to 10 \u2192 I'd need another offset plane. \n\nSimplest: build the finger as a separate extrusion from the base plane: finger = plane_workplane.center(0, sign*?)... the finger must be at z 3..7, which needs its own offset plane.\n\nI'll write a helper that makes a box on the slope in local coords:\n\n```python\ndef slab(plane, x0,x1,y0,y1,z0,z1, ux,uz,nx,nz, ox,oz):\n    ox2 = ox + z0*nx; oz2 = oz + z0*nz\n    p = cq.Plane(origin=(ox2,0,oz2), xDir=(ux,0,uz), normal=(nx,0,nz))\n    return (cq.Workplane(p)\n            .center((x0+x1)/2, (y0+y1)/2)\n            .rect(x1-x0, y1-y0)\n            .extrude(z1-z0))\n```\n\nThat's clean. Where (ox, oz) is a point on the slope.\n\nThen:\npad = slab(..., -18, 18, sign*87, sign*69, -4, 10)  \u2014 careful with y ordering for sign=-1: rect needs positive dims; I'll use min/max.\n\nLet me define for each sign: ya = sign*87, yb = sign*69 \u2192 ymin=min(ya,yb), ymax=max(...). rect(x1-x0, ymax-ymin) centered at ((x0+x1)/2, (ymin+ymax)/2). Good.\n\nfinger = slab(x0=-13, x1=13, y from sign*73 to sign*45, z 3 to 7).\n\nHmm, the finger at z 3..7 and the pad at z -4..10 \u2014 they overlap in y from 73 to 69 (pad inner at 69, finger outer at 73) \u2192 overlap region y in [69,73], z in [3,7]. Good, they fuse.\n\nWait, pad spans y 69..87, finger spans 45..73. Overlap 69..73 (4mm). Good.\n\nNow, will the finger at z=3..7 be floating above the slope surface (which is at z=0 locally)? Yes, 3mm gap, connected only at the pad. That's the clip. Good.\n\nTip: 45 \u2192 the finger reaches 45 from center; the finger tip at y=45. Fine.\n\nLet me also round the finger tip and add a slight upward flare so it's easier to slide pages under. Skip for now; keep it robust. Actually, let me add a small chamfer at the tip's underside? Skip.\n\nOne more consideration: the finger's underside at z=3 creates a 3mm gap; it's a 4mm-thick plate. Should be fine.\n\nNow, are the clips going to survive printing attached only at the pad? The finger is a cantilever but it's printed with its underside self-supporting at 32.5\u00b0 from vertical, so yes.\n\nUnion: body.cut(cav).union(pad1, finger1, pad2, finger2). In CadQuery: \nresult = body.cut(cav).union(pad_plus).union(finger_plus).union(pad_minus).union(finger_minus)\n\nOr use .combine? union on a Workplane with multiple: .union(cq.Workplane...) \u2014 union accepts a Workplane or a Solid. If all the pieces are Workplanes, union should work. Safer to union Solids: .val() of each. Let's do result = body.cut(cav); then for s in [pad1, finger1, ...]: result = result.union(s.val())? Hmm, `union` on a Workplane with a Solid argument works.\n\nActually simpler: collect them into one compound? No \u2014 must be a single solid.\n\nI'll do:\nresult = body.cut(cav)\nsolid = result.val()\nfor piece in [p1,f1,p2,f2]:\n    solid = solid.fuse(piece.val())\nresult = cq.Workplane(obj=solid)\n\nThen maybe .clean() to remove redundant faces.\n\nAlso I should verify result is a single solid. The union of touching solids gives one solid.\n\nLet's also double check `cq.Workplane(\"XZ\")` polyline: `.polyline(pts)` where pts is a list of 2D tuples creates edges on the workplane. Then `.close()` closes the wire. Then `.extrude(W)` \u2014 extrudes along the normal (-Y) by W.\n\nThen translate: `.translate((0, W/2, 0))` \u2192 y from -W/2 to +W/2? Extruding from the XZ plane origin along -Y by 180 gives y \u2208 [-180, 0]. Translating +90 gives [-90, 90]. \u2713.\n\nCavity: extrude (W-2T)=170 along -Y \u2192 y \u2208 [-170,0], translate +85 \u2192 [-85,85]. \u2713 = \u00b1(W/2-T). \n\nNow the slope for the clips: o point uses LIP_T etc. But note the outer slope runs from (LIP_T, SLOPE_Z0) to (D, H) \u2014 correct.\n\nEverything consistent. Let me write the final code.\n\nOne concern: `cq.Workplane(plane)` where plane is a cq.Plane object \u2014 supported.\n\nAlso, `.rect(w, h)` on a workplane creates a rectangle centered at the current point in the local XY. Then `.extrude(d)`. \u2713\n\nLet me be careful about the \"center\" method: `.center(x, y)` moves the origin by (x,y) in the local coordinate system. \u2713\n\nFinal code:\n\n```python\nimport cadquery as cq\nfrom math import atan2, degrees\n\n# ---- parameters (mm) ----\nW       = 180.0   # overall width\nD       = 95.0    # depth of the body (behind the lip)\nH       = 150.0   # back height\nLIP_T   = 12.0    # lip thickness (front to back)\nLIP_H   = 32.0    # lip top height above table\nSLOPE_Z0= 20.0    # height where the sloped face starts\nT       = 5.0     # wall thickness\nDZ      = 10.0    # vertical offset of the slope plate underside\n\nk = (H - SLOPE_Z0)/(D - LIP_T)\n\n# ---- outer body ----\npts = [(0,0), (D,0), (D,H), (LIP_T, SLOPE_Z0), (LIP_T, LIP_H), (0, LIP_H)]\nbody = cq.Workplane(\"XZ\").polyline(pts).close().extrude(W).translate((0, W/2, 0))\n\n# ---- hollow it out from the back ----\nzu = lambda x: SLOPE_Z0 + k*(x - LIP_T) - DZ\ncpts = [(LIP_T, T), (D + 10, T), (D + 10, zu(D + 10)), (LIP_T, zu(LIP_T))]\ncav = (cq.Workplane(\"XZ\").polyline(cpts).close()\n       .extrude(W - 2*T).translate((0, (W - 2*T)/2, 0)))\nresult = body.cut(cav)\n```\n\nHmm wait: cpts ordering \u2014 (12,5) \u2192 (105,5) \u2192 (105,155.7) \u2192 (12,10) \u2192 close back to (12,5). The closing segment from (12,10) to (12,5) is vertical. Fine, non-self-intersecting.\n\nThen clips.\n\n```python\nL = ((D-LIP_T)**2 + (H-SLOPE_Z0)**2)**0.5\nux, uz = (D-LIP_T)/L, (H-SLOPE_Z0)/L\nnx, nz = -uz, ux\ns0 = 0.5*L\nox, oz = LIP_T + s0*ux, SLOPE_Z0 + s0*uz\n\ndef slab(x0, x1, y0, y1, z0, z1):\n    px, pz = ox + z0*nx, oz + z0*nz\n    p = cq.Plane(origin=(px, 0, pz), xDir=(ux, 0, uz), normal=(nx, 0, nz))\n    return (cq.Workplane(p)\n            .center((x0+x1)/2.0, (y0+y1)/2.0)\n            .rect(abs(x1-x0), abs(y1-y0))\n            .extrude(z1 - z0))\n\nyout = W/2 - T + 3.0   # 88  (overlaps the side wall)\nyin  = yout - 18.0     # 70\npieces = []\nfor sgn in (1, -1):\n    ya, yb = sgn*yout, sgn*yin\n    pieces.append(slab(-19, 19, min(ya,yb), max(ya,yb), -4, 9))\n    fa, fb = sgn*(yout-15), sgn*(yout-44)\n    pieces.append(slab(-13, 13, min(fa,fb), max(fa,fb), 3, 8))\n```\n\nyout = 90-5+3 = 88. yin = 70. finger from y=73 (yout-15) to 44 (yout-44). Overlap with the pad (70..88) in 70..73. \u2713 finger tip at 44.\n\nW/2 - T = 85 (side wall inner face). Pad outer edge at 88 > 85, so the pad pokes into the side wall by 3mm \u2014 that's fine, it fuses with the wall. But careful: at y=85..90, the side wall's top is the slope plane; the pad from local z=-4 to 9 sits on/into it. Union fine.\n\nNow, the pad's underside at local z=-4 sinks into the slope plate (which is ~5.4mm thick perpendicular). No risk of breaking through into the cavity since perpendicular thickness 5.4 > 4. Good. Actually the pad at y between 70 and 85 sits over the hollow cavity \u2014 the slope plate there is 5.4 thick, and the pad sinks 4 \u2192 OK.\n\nNow fuse all.\n\nLet me write the final assembly:\n\n```python\nsol = result.val()\nfor p in pieces:\n    sol = sol.fuse(p.val())\nresult = cq.Workplane(obj=sol).clean()\n```\n\nHmm, `cq.Workplane(obj=...)` \u2014 the parameter name: `Workplane(inPlane, origin, obj)`. Yes, `cq.Workplane(obj=solid)` works I believe. Actually the constructor signature: `Workplane(inPlane=\"XY\", origin=(0,0,0), obj=None)`. Yes.\n\nAnd `.clean()` removes redundant edges. Should be OK but might fail on complex shapes; use it carefully. I'll skip clean to be safe? Clean usually helps the render. I'll include it \u2014 risk is low. Actually .clean() can occasionally throw; let's skip it.\n\nLet me also add a fillet on the top back edge? Skip for robustness.\n\nNow double-check the bounding box: x from 0 to 95, y -90..90, z 0..150. Plus the pad doesn't exceed. Good, so the bounding box is 95 x 180 x 150.\n\nBut wait \u2014 the origin is at the front-bottom; the part extends in x 0..95. That's fine for the build (it will just report the bbox).\n\nOne more check: the cavity's back opening at x=95 spans z from 5 to zu(95) = 20+1.5663*83-10 = 20+130-10 = 140. So the back face of the part: solid only 0..5 (base) and 140..150 (slope plate). Plus the side walls. Good.\n\nHmm, thinking about it more: with the back open and only two 5mm side walls + the slope plate, is the part rigid? The slope plate connects the two side walls, and the base connects them too, and the lip at the front. It's a closed-ish box (open at the back) \u2014 plenty stiff. \u2713\n\nLet me also reconsider the print: the base plate at z 0..5 is the bed contact: 95 x 180 = 17100 mm\u00b2 \u2014 great adhesion, no warping... actually a large flat plate can warp, but fine.\n\nEverything seems good. Let me build.\n\nActually one thing: `polyline` with `.close()` \u2014 in CadQuery, `polyline(pts, close=False)`. I can pass close=True. `.polyline(pts).close()` also works since close() on a wire builder... Actually `.close()` works on a Workplane with edges to close the wire. Yes, `Workplane.close()` exists and closes the pending wire. Good.\n\nLet me write it out fully now."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 31.06869889399968,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW        = 180.0   # overall width  (holds a wide cookbook open)\nD        = 95.0    # body depth behind the front lip\nH        = 150.0   # height of the back\nLIP_T    = 12.0    # front lip thickness (front-to-back)\nLIP_H    = 32.0    # front lip height -> catches the bottom of the covers\nSLOPE_Z0 = 20.0    # height at which the sloped book face starts\nT        = 5.0     # wall thickness of the shell\nDZ       = 10.0    # vertical offset of the sloped plate underside\n\nk = (H - SLOPE_Z0) / (D - LIP_T)          # slope rise per mm of depth\n\n# ---------------- outer wedge body ----------------\n# profile in XZ: bottom -> back -> sloped book face -> lip inner face -> lip top -> lip front\npts = [(0, 0), (D, 0), (D, H), (LIP_T, SLOPE_Z0), (LIP_T, LIP_H), (0, LIP_H)]\nbody = (cq.Workplane(\"XZ\")\n        .polyline(pts).close()\n        .extrude(W)\n        .translate((0, W / 2.0, 0)))\n\n# ---------------- hollow it from the back (A-frame shell) ----------------\ndef zu(x):\n    return SLOPE_Z0 + k * (x - LIP_T) - DZ\n\ncpts = [(LIP_T, T), (D + 10.0, T), (D + 10.0, zu(D + 10.0)), (LIP_T, zu(LIP_T))]\ncav = (cq.Workplane(\"XZ\")\n       .polyline(cpts).close()\n       .extrude(W - 2.0 * T)\n       .translate((0, (W - 2.0 * T) / 2.0, 0)))\n\nresult = body.cut(cav)\n\n# ---------------- page-holder clips on the sloped face ----------------\nL = ((D - LIP_T) ** 2 + (H - SLOPE_Z0) ** 2) ** 0.5\nux, uz = (D - LIP_T) / L, (H - SLOPE_Z0) / L     # up-slope direction\nnx, nz = -uz, ux                                  # outward slope normal\ns0 = 0.5 * L\nox, oz = LIP_T + s0 * ux, SLOPE_Z0 + s0 * uz      # point on the slope surface\n\ndef local_plane(z0):\n    px, pz = ox + z0 * nx, oz + z0 * nz\n    return cq.Plane(origin=(px, 0.0, pz),\n                    xDir=(ux, 0.0, uz),\n                    normal=(nx, 0.0, nz))\n\ndef slab(x0, x1, y0, y1, z0, z1):\n    \"\"\"block built in a local frame lying on the sloped face\"\"\"\n    return (cq.Workplane(local_plane(z0))\n            .center((x0 + x1) / 2.0, (y0 + y1) / 2.0)\n            .rect(abs(x1 - x0), abs(y1 - y0))\n            .extrude(z1 - z0))\n\ndef disc(yc, r, z0, z1):\n    \"\"\"rounded finger tip, lying parallel to the sloped face\"\"\"\n    return (cq.Workplane(local_plane(z0))\n            .center(0.0, yc)\n            .circle(r)\n            .extrude(z1 - z0))\n\ny_out = W / 2.0 - T + 3.0      # pad outer edge, bites into the side wall\ny_in  = y_out - 18.0           # pad inner edge\npieces = []\nfor sgn in (1, -1):\n    # mounting pad sitting on the slope\n    ya, yb = sgn * y_out, sgn * y_in\n    pieces.append(slab(-19, 19, min(ya, yb), max(ya, yb), -4, 9))\n    # finger reaching in over the pages, 3 mm clear of the paper\n    fa, fb = sgn * (y_out - 15.0), sgn * (y_out - 44.0)\n    pieces.append(slab(-13, 13, min(fa, fb), max(fa, fb), 3, 8))\n\nsolid = result.val()\nfor p in pieces:\n    solid = solid.fuse(p.val())\n\nresult = cq.Workplane(obj=solid)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 95.0,
+            "y": 180.0,
+            "z": 150.0,
+            "min": [
+              0.0,
+              -90.0,
+              0.0
+            ],
+            "max": [
+              95.0,
+              90.0,
+              150.0
+            ]
+          },
+          "volume_mm3": 370392.0000000003,
+          "area_mm2": 131910.89080810698,
+          "face_count": 33,
+          "surface_types": {
+            "plane": 33
+          },
+          "cylinder_count": 0,
+          "cylinders": [],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1444,
+          "section_axis": "x",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 5.0,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": 23.75,
+              "outer_area_mm2": 6912.648,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 3978.612,
+              "min_wall_mm": 5.0
+            },
+            {
+              "axis": "x",
+              "at_mm": 47.5,
+              "outer_area_mm2": 14693.667,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 10302.408,
+              "min_wall_mm": 5.0
+            },
+            {
+              "axis": "x",
+              "at_mm": 71.25,
+              "outer_area_mm2": 20304.216,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 16626.204,
+              "min_wall_mm": 5.0
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.7968,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 2216.735,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 1233.738
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "plane": 33
+          },
+          "cross_section_mm2": [
+            [
+              7.5,
+              2997.16
+            ],
+            [
+              22.5,
+              4070.644
+            ],
+            [
+              37.5,
+              1810.652
+            ],
+            [
+              52.5,
+              1714.499
+            ],
+            [
+              67.5,
+              1618.347
+            ],
+            [
+              82.5,
+              2216.735
+            ],
+            [
+              97.5,
+              2120.583
+            ],
+            [
+              112.5,
+              1329.89
+            ],
+            [
+              127.5,
+              1233.738
+            ],
+            [
+              142.5,
+              865.954
+            ]
+          ],
+          "notes": [
+            "end slice areas 2997.2 and 866.0 mm2 at z=7.5 and z=142.5 give a ratio of 3.46",
+            "the kernel measured a minimum wall of 5.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0398/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.999999999999999,
+            4.999999999999183
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "A sloped wedge stand with a bottom lip and two page-retention tabs; it reads clearly as a cookbook stand. Proportions are usable, though the slope is steep and the page tabs are minimal. No requested component appears missing."
+        },
+        "judge_error": null,
+        "reply_content": "Gate passed on the first build. Let me refine the page-holder fingers with a rounded lead-in tip so pages slide under them easily.\n\n",
+        "reply_reasoning": "It passed. Volume 370 cm\u00b3 \u2014 that's heavy for a 3D print (~450g of plastic). Let me consider reducing material a bit. Also, let me check the render to make sure the form looks right.\n\nI can't see the render directly, but I can reason. Let me maybe reduce material: increase DZ? Or add lightening holes in the base and lip. Volume 370cm\u00b3 solid \u2014 with slicer infill (say 15%) the actual filament would be much less. But the user prints it; a solid-model volume isn't the print volume. Still, it's a big part.\n\nLet me consider improvements:\n1. Add a lightening cutout through the base plate or the slope plate (e.g., a couple of oval holes) \u2014 reduces material and looks good, and adds a place to hook a finger. Holes in the slope plate would cut through where the book rests \u2014 fine if they're not where the page sits? A hole would show through. Maybe skip.\n2. Reduce wall thickness to 4mm.\n\nActually, the volume of the model is 370cm\u00b3 which is fine; slicers will use ~15% infill. But wall thickness 5mm means 5mm of solid perimeter \u2014 with 3 perimeters of 0.45 = 1.35mm and infill, effectively it's more like 40% of the volume in solid shells. Total filament maybe 150-200g. Acceptable.\n\nLet me improve the design a bit though: check whether there are weak spots, and whether the clips are sensible. I think adding a page-holder notch and rounding edges would help. Let me look at the render... I can't literally see it, but the tool returns a render. I didn't get a description. Let's just make a refinement pass focusing on robustness of the tips (chamfer the finger tips so pages slide in easily) and a slightly lighter body.\n\nActually risk/reward: the gate passed. I'd rather make one small, safe improvement: chamfer/fillet on the outer edges for a nicer look, plus taper the finger tips downward (rounded lead-in). Fillets can fail; let's do a modest chamfer on the top back edge and the lip's top front edge? Chamfering the lip top front edge makes it nicer.\n\nHmm, \"fix what it reports rather than guessing\" \u2014 it reports nothing wrong. I could finalize now. But a good engineer would refine the form. Let me do one careful edit: add a lead-in chamfer to the fingers so pages slide under, made by making the finger's tip thinner (z from 5..8 instead of 3..8 at the tip) \u2014 I can build the finger as two slabs: main (z 3..8, y to 44) plus a tip flare. Simpler: make the finger's inner end rise slightly using a separate small slab... that adds complexity.\n\nAlternative simpler improvement: give the finger tips a rounded, thicker look by using a circle at the tip. Let's use .circle on the local plane at the tip, extruded. That gives a rounded tip \u2014 nicer and pages deflect off it.\n\nLet me do that: replace the finger slab with a slab plus a cylindrical cap at the tip.\n\nfinger body: x -13..13, y from (y_out-15) to (y_out-40), z 3..8\ntip cap: circle at x=0, y=(y_out-40), r=13?? The finger is 26mm in x and 5mm thick. A circle of r=13 in the local XY plane extruded 5mm thick would create a disc 26mm diameter \u2014 that's a big rounded tip. That matches the width. OK: cap = circle(13) at (0, y_out-40) extruded z 3..8. But the circle sits in the plane z=constant, and its normal is the slope normal; extruding 5mm gives a disc. The disc's edge is a rounded-ish (cylindrical) tip. Combined with the slab ending at y_out-40, the disc adds a semicircular tip of radius 13. Nice.\n\nBut the disc revolves around the slope normal, and the transition between the disc and the plate is smooth. Good.\n\nHmm, but the disc's underside is at z=3, and it's a 5mm thick disc held at its outer part \u2014 printable at 32.5\u00b0 from vertical.\n\nThat's a nice cosmetic improvement. But does it add risk? Low. Let's also reduce the finger plate thickness to z 3..7.5 and make the disc 3..7.5.\n\nActually, let me weigh: does the improvement matter? The tip is 26mm wide and 5mm thick, blunt. Rounded is nicer but functionally identical. I'll do it \u2014 small and safe.\n\nAlso consider adding a thumb notch in the lip top center for easier page flipping? Skip.\n\nLet me do the tip cap edit.\n\nActually, another thought \u2014 maybe I should verify the visual form is good. The render output was given as an image but I can't inspect it. Given the geometry math is carefully reasoned, I'm fairly confident.\n\nLet me make the finger nicer: taper it. I'll keep it simple with the disc tip.\n\nEdit: replace the finger slab line with slab + disc.\n\nI need a helper for the disc:\n\n```python\ndef disc(yc, r, z0, z1):\n    px, pz = ox + z0 * nx, oz + z0 * nz\n    pl = cq.Plane(origin=(px, 0.0, pz), xDir=(ux, 0.0, uz), normal=(nx, 0.0, nz))\n    return (cq.Workplane(pl).center(0, yc).circle(r).extrude(z1 - z0))\n```\n\nThen in the loop:\npieces.append(slab(-13, 13, min(fa,fb), max(fa,fb), 3, 8))  where fb = y_out-40\npieces.append(disc(sgn*(y_out-40), 13, 3, 8))\n\nWait the disc radius 13 must match the slab half-width 13 \u2192 yes, the slab is x from -13 to 13 (26 wide), and the disc radius 13 centered at x=0. So the disc's circle is tangent to the slab's sides. \n\nOne caution: the disc center at y = y_out-40 = 48, radius 13 \u2192 extends to y=35 and y=61. The slab spans y 48..73. Good.\n\nLet me apply the edit."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 3.2002961699981824,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW        = 180.0   # overall width  (holds a wide cookbook open)\nD        = 95.0    # body depth behind the front lip\nH        = 150.0   # height of the back\nLIP_T    = 12.0    # front lip thickness (front-to-back)\nLIP_H    = 32.0    # front lip height -> catches the bottom of the covers\nSLOPE_Z0 = 20.0    # height at which the sloped book face starts\nT        = 5.0     # wall thickness of the shell\nDZ       = 10.0    # vertical offset of the sloped plate underside\n\nk = (H - SLOPE_Z0) / (D - LIP_T)          # slope rise per mm of depth\n\n# ---------------- outer wedge body ----------------\n# profile in XZ: bottom -> back -> sloped book face -> lip inner face -> lip top -> lip front\npts = [(0, 0), (D, 0), (D, H), (LIP_T, SLOPE_Z0), (LIP_T, LIP_H), (0, LIP_H)]\nbody = (cq.Workplane(\"XZ\")\n        .polyline(pts).close()\n        .extrude(W)\n        .translate((0, W / 2.0, 0)))\n\n# ---------------- hollow it from the back (A-frame shell) ----------------\ndef zu(x):\n    return SLOPE_Z0 + k * (x - LIP_T) - DZ\n\ncpts = [(LIP_T, T), (D + 10.0, T), (D + 10.0, zu(D + 10.0)), (LIP_T, zu(LIP_T))]\ncav = (cq.Workplane(\"XZ\")\n       .polyline(cpts).close()\n       .extrude(W - 2.0 * T)\n       .translate((0, (W - 2.0 * T) / 2.0, 0)))\n\nresult = body.cut(cav)\n\n# ---------------- page-holder clips on the sloped face ----------------\nL = ((D - LIP_T) ** 2 + (H - SLOPE_Z0) ** 2) ** 0.5\nux, uz = (D - LIP_T) / L, (H - SLOPE_Z0) / L     # up-slope direction\nnx, nz = -uz, ux                                  # outward slope normal\ns0 = 0.5 * L\nox, oz = LIP_T + s0 * ux, SLOPE_Z0 + s0 * uz      # point on the slope surface\n\ndef local_plane(z0):\n    px, pz = ox + z0 * nx, oz + z0 * nz\n    return cq.Plane(origin=(px, 0.0, pz),\n                    xDir=(ux, 0.0, uz),\n                    normal=(nx, 0.0, nz))\n\ndef slab(x0, x1, y0, y1, z0, z1):\n    \"\"\"block built in a local frame lying on the sloped face\"\"\"\n    return (cq.Workplane(local_plane(z0))\n            .center((x0 + x1) / 2.0, (y0 + y1) / 2.0)\n            .rect(abs(x1 - x0), abs(y1 - y0))\n            .extrude(z1 - z0))\n\ndef disc(yc, r, z0, z1):\n    \"\"\"rounded finger tip, lying parallel to the sloped face\"\"\"\n    return (cq.Workplane(local_plane(z0))\n            .center(0.0, yc)\n            .circle(r)\n            .extrude(z1 - z0))\n\ny_out = W / 2.0 - T + 3.0      # pad outer edge, bites into the side wall\ny_in  = y_out - 18.0           # pad inner edge\npieces = []\nfor sgn in (1, -1):\n    # mounting pad sitting on the slope\n    ya, yb = sgn * y_out, sgn * y_in\n    pieces.append(slab(-19, 19, min(ya, yb), max(ya, yb), -4, 9))\n    # finger reaching in over the pages, 3 mm clear of the paper\n    fa, fb = sgn * (y_out - 15.0), sgn * (y_out - 40.0)\n    pieces.append(slab(-13, 13, min(fa, fb), max(fa, fb), 3, 8))\n    pieces.append(disc(sgn * (y_out - 40.0), 13.0, 3, 8))\n\nsolid = result.val()\nfor p in pieces:\n    solid = solid.fuse(p.val())\n\nresult = cq.Workplane(obj=solid)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 95.0,
+            "y": 180.0,
+            "z": 150.0,
+            "min": [
+              0.0,
+              -90.0,
+              0.0
+            ],
+            "max": [
+              95.0,
+              90.0,
+              150.0
+            ]
+          },
+          "volume_mm3": 372006.64579228335,
+          "area_mm2": 132625.156169987,
+          "face_count": 41,
+          "surface_types": {
+            "cylinder": 2,
+            "plane": 39
+          },
+          "cylinder_count": 2,
+          "cylinders": [
+            {
+              "center": [
+                48.86427197110352,
+                -48.0,
+                87.95973404921854
+              ],
+              "axis": [
+                0.8428596416175431,
+                -0.0,
+                -0.5381334634942776
+              ],
+              "radius": 13.0,
+              "depth": 5.000000000000001,
+              "area": 204.20352248333657,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                48.86427197110352,
+                48.0,
+                87.95973404921854
+              ],
+              "axis": [
+                0.8428596416175431,
+                -0.0,
+                -0.5381334634942776
+              ],
+              "radius": 13.0,
+              "depth": 5.000000000000001,
+              "area": 204.20352248333666,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.145,
+          "section_axis": "x",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 5.0,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": 23.75,
+              "outer_area_mm2": 6912.648,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 3978.612,
+              "min_wall_mm": 5.0
+            },
+            {
+              "axis": "x",
+              "at_mm": 47.5,
+              "outer_area_mm2": 14852.137,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 10302.408,
+              "min_wall_mm": 5.0
+            },
+            {
+              "axis": "x",
+              "at_mm": 71.25,
+              "outer_area_mm2": 20304.216,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 16626.204,
+              "min_wall_mm": 5.0
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.8665,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 2302.761,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 1233.738
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 2,
+            "plane": 39
+          },
+          "cross_section_mm2": [
+            [
+              7.5,
+              2997.16
+            ],
+            [
+              22.5,
+              4070.644
+            ],
+            [
+              37.5,
+              1810.652
+            ],
+            [
+              52.5,
+              1714.499
+            ],
+            [
+              67.5,
+              1618.347
+            ],
+            [
+              82.5,
+              2302.761
+            ],
+            [
+              97.5,
+              2145.091
+            ],
+            [
+              112.5,
+              1329.89
+            ],
+            [
+              127.5,
+              1233.738
+            ],
+            [
+              142.5,
+              865.954
+            ]
+          ],
+          "notes": [
+            "end slice areas 2997.2 and 866.0 mm2 at z=7.5 and z=142.5 give a ratio of 3.46",
+            "the kernel measured a minimum wall of 5.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0398/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.999999999999999,
+            4.999999999999183
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a wedge-style cookbook stand with an inclined rest, lower retaining lip, vertical back, and two page-holding clips. Dimensions are plausible for a compact cookbook; 180 mm width is modest but usable. No major requested form elements are missing and no fatal defects are evident."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Now add the disc to the pieces list. The volume didn't change since the disc isn't used yet."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

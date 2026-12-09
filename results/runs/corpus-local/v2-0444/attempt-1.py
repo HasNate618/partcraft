@@ -1,0 +1,49 @@
+import cadquery as cq
+
+def box(x0, x1, y0, y1, z0, z1):
+    return (cq.Workplane("XY")
+            .box(x1 - x0, y1 - y0, z1 - z0, centered=False)
+            .translate((x0, y0, z0)))
+
+# ---------------- parameters (mm) ----------------
+W        = 200.0   # overall width / footprint
+BASE_D   = 95.0    # base depth
+BASE_H   = 30.0    # base height
+WALL     = 5.0     # wall thickness
+FLOOR    = 3.0     # base floor thickness
+LIP_H    = 10.0    # retaining lip height above base top
+PLATE_T  = 5.0     # back plate thickness
+PLATE_L  = 140.0   # back plate length along its slope
+ANG      = 65.0    # back plate angle from horizontal
+TAB_T    = 8.0     # tablet thickness (nominal slot width)
+ROT      = -(90.0 - ANG)   # -25 deg about X
+
+# ---------------- outer body: base + front retaining lip ----------------
+body = box(-W/2, W/2, 0.0, BASE_D, 0.0, BASE_H)
+body = body.union(box(-W/2, W/2, 0.0, WALL, BASE_H, BASE_H + LIP_H))
+
+# soften the four outer vertical corners
+body = body.edges("|Z").fillet(10.0)
+
+# ---------------- angled back plate ----------------
+# local slab: Y 0..5 (thickness), Z -10..140 (length), rotated so the long
+# axis runs up-and-back at 65 deg from horizontal, front face through
+# (Y = 5 + tablet thickness, Z = base top)
+plate = (cq.Workplane("XY")
+         .box(W, PLATE_T, PLATE_L + 10.0, centered=False)
+         .translate((-W/2, 0.0, -10.0))
+         .rotate((0, 0, 0), (1, 0, 0), ROT)
+         .translate((0.0, WALL + TAB_T + 0.4, BASE_H)))
+body = body.union(plate)
+
+# ---------------- hollow, weighted base (open top, 3 mm floor) ----------------
+cavity = box(-W/2 + WALL, W/2 - WALL, 20.0, BASE_D - WALL, FLOOR, BASE_H)
+body = body.cut(cavity)
+
+# ---------------- two 6 mm cable slots at the rear ----------------
+for xc in (-40.0, 40.0):
+    body = body.cut(box(xc - 3.0, xc + 3.0,
+                        BASE_D - WALL - 1.0, BASE_D + 1.0,
+                        17.0 - 7.5, 17.0 + 7.5))
+
+result = body

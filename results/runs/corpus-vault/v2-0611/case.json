@@ -1,0 +1,232 @@
+{
+  "case": {
+    "case_id": "v2-0611",
+    "prompt": "I want a holder that keeps my phone cable on the desk edge.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 6.5844958660018165,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# =====================================================================\n#  Desk-edge phone-cable holder\n#  Orientation below = PRINT orientation (+Z is the build direction,\n#  the part sits flat on the bed, no supports needed).\n#  In use the part is rotated 90 deg about Y:  use_x = print_z, use_z = -print_x\n# =====================================================================\n\nGAP      = 19.0     # desk thickness the clamp grips\nWALL_T   = 3.2      # jaw plate thickness\nWIDTH    = 26.0     # width along the desk edge (Y)\nBASE_T   = 3.0      # spine / base plate thickness\n\nTOP_LEN  = 27.0     # top jaw reach over the desk\nBOT_LEN  = 17.0     # bottom jaw reach under the desk\n\nCLIP_X0  = -14.2    # clip block outer face\nCLIP_X1  = -3.2     # clip block face against the top jaw\nCLIP_HW  = 5.0      # clip block half width (Y)\nCLIP_Z1  = 14.0     # clip block height (along the cable)\n\nBORE_R   = 2.5      # cable bore radius (5.0 dia)\nBORE_CX  = -8.7     # bore centre\nNECK_HW  = 2.1      # snap-neck half width (4.2 slot)\n\n\ndef blk(x0, x1, y0, y1, z0, z1):\n    return (cq.Workplane(\"XY\")\n            .box(x1 - x0, y1 - y0, z1 - z0, centered=False)\n            .translate((x0, y0, z0)))\n\n\nbase_x1 = GAP + WALL_T          # 22.2\nhw      = WIDTH / 2.0\n\nbase  = blk(-WALL_T, base_x1, -hw, hw, 0.0, BASE_T)\njaw_t = blk(-WALL_T, 0.0,     -hw, hw, BASE_T, BASE_T + TOP_LEN)\njaw_b = blk(GAP,     base_x1, -hw, hw, BASE_T, BASE_T + BOT_LEN)\nclip  = blk(CLIP_X0, CLIP_X1, -CLIP_HW, CLIP_HW, 0.0, CLIP_Z1)\n\nbody = base.union(jaw_t).union(jaw_b).union(clip)\n\n# ---- lead-in chamfers so the clamp slides onto the desk ----\nzt = BASE_T + TOP_LEN\nbody = body.edges(cq.selectors.BoxSelector(\n    (-0.6, -hw - 1, zt - 0.6), (0.6, hw + 1, zt + 0.6))).chamfer(1.4)\n\nzb = BASE_T + BOT_LEN\nbody = body.edges(cq.selectors.BoxSelector(\n    (GAP - 0.6, -hw - 1, zb - 0.6), (GAP + 0.6, hw + 1, zb + 0.6))).chamfer(1.4)\n\n# ---- cable channel: vertical bore + snap-in neck ----\nbore = (cq.Workplane(\"XY\").circle(BORE_R).extrude(CLIP_Z1 + 6)\n        .translate((BORE_CX, 0, -3)))\nneck = blk(CLIP_X0 - 2.0, BORE_CX, -NECK_HW, NECK_HW, -3, CLIP_Z1 + 3)\nbody = body.cut(bore).cut(neck)\n\n# ---- soften the clip mouth ----\nbody = body.edges(cq.selectors.BoxSelector(\n    (CLIP_X0 - 0.6, -NECK_HW - 0.6, -0.6), (CLIP_X0 + 0.6, NECK_HW + 0.6, 0.6))\n    ).chamfer(0.8)\n\nresult = body.clean()\n\nprint(result.val().isValid())\nprint(result.val().Volume())",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "ValueError: Chamfer requires that edges be selected",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-e7lqkr0c/program.py\", line 62, in <module>\n    ).chamfer(0.8)\n      ^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1277, in chamfer\n    raise ValueError(\"Chamfer requires that edges be selected\")\nValueError: Chamfer requires that edges be selected\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me build now with the program I designed.\n\nNote: after the neck cut, the edge at (0, y, 30) on wall A still exists. Let me select edges carefully. Actually, let me do the chamfers BEFORE the cuts to keep edge selection simpler, or just do the chamfers with BoxSelector.\n\nLet me just write it and build.\n\nOne concern: chamfer on the edge at the top of wall A \u2014 after union, the edge at X=0, Z=30 is the boundary between wall A's top face and its +X face. BoxSelector from (-0.5,-14,29.5) to (0.5,14,30.5) catches it.\n\nSimilarly for wall B: the edge at X=19, Z=20. BoxSelector from (18.5,-14,19.5) to (19.5,14,20.5).\n\nLet me do chamfers first, then cuts. Order: union \u2192 chamfer \u2192 cut. That's cleaner.\n\nActually chamfering after union: the edges exist. Let me try.\n\nLet me write the full program."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 4.148632045995328,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# =====================================================================\n#  Desk-edge phone-cable holder\n#  Orientation below = PRINT orientation (+Z is the build direction,\n#  the part sits flat on the bed, no supports needed).\n#  In use the part is rotated 90 deg about Y:  use_x = print_z, use_z = -print_x\n# =====================================================================\n\nGAP      = 19.0     # desk thickness the clamp grips\nWALL_T   = 3.2      # jaw plate thickness\nWIDTH    = 26.0     # width along the desk edge (Y)\nBASE_T   = 3.0      # spine / base plate thickness\n\nTOP_LEN  = 27.0     # top jaw reach over the desk\nBOT_LEN  = 17.0     # bottom jaw reach under the desk\n\nCLIP_X0  = -14.2    # clip block outer face\nCLIP_X1  = -3.2     # clip block face against the top jaw\nCLIP_HW  = 5.0      # clip block half width (Y)\nCLIP_Z1  = 14.0     # clip block height (along the cable)\n\nBORE_R   = 2.5      # cable bore radius (5.0 dia)\nBORE_CX  = -8.7     # bore centre\nNECK_HW  = 2.1      # snap-neck half width (4.2 slot)\n\n\ndef blk(x0, x1, y0, y1, z0, z1):\n    return (cq.Workplane(\"XY\")\n            .box(x1 - x0, y1 - y0, z1 - z0, centered=False)\n            .translate((x0, y0, z0)))\n\n\nbase_x1 = GAP + WALL_T          # 22.2\nhw      = WIDTH / 2.0\n\nbase  = blk(-WALL_T, base_x1, -hw, hw, 0.0, BASE_T)\njaw_t = blk(-WALL_T, 0.0,     -hw, hw, BASE_T, BASE_T + TOP_LEN)\njaw_b = blk(GAP,     base_x1, -hw, hw, BASE_T, BASE_T + BOT_LEN)\nclip  = blk(CLIP_X0, CLIP_X1, -CLIP_HW, CLIP_HW, 0.0, CLIP_Z1)\n\nbody = base.union(jaw_t).union(jaw_b).union(clip)\n\n# ---- lead-in chamfers so the clamp slides onto the desk ----\nzt = BASE_T + TOP_LEN\nbody = body.edges(cq.selectors.BoxSelector(\n    (-0.6, -hw - 1, zt - 0.6), (0.6, hw + 1, zt + 0.6))).chamfer(1.4)\n\nzb = BASE_T + BOT_LEN\nbody = body.edges(cq.selectors.BoxSelector(\n    (GAP - 0.6, -hw - 1, zb - 0.6), (GAP + 0.6, hw + 1, zb + 0.6))).chamfer(1.4)\n\n# ---- cable channel: vertical bore + snap-in neck ----\nbore = (cq.Workplane(\"XY\").circle(BORE_R).extrude(CLIP_Z1 + 6)\n        .translate((BORE_CX, 0, -3)))\nneck = blk(CLIP_X0 - 2.0, BORE_CX, -NECK_HW, NECK_HW, -3, CLIP_Z1 + 3)\nbody = body.cut(bore).cut(neck)\n\n# ---- soften the two clip-mouth lips (vertical edges at the outer face) ----\nbody = body.edges(cq.selectors.BoxSelector(\n    (CLIP_X0 - 0.6, NECK_HW - 0.6, CLIP_Z1 - 0.6),\n    (CLIP_X0 + 0.6, CLIP_HW + 1.0, CLIP_Z1 + 0.6))).chamfer(1.0)\nbody = body.edges(cq.selectors.BoxSelector(\n    (CLIP_X0 - 0.6, -CLIP_HW - 1.0, CLIP_Z1 - 0.6),\n    (CLIP_X0 + 0.6, -NECK_HW + 0.6, CLIP_Z1 + 0.6))).chamfer(1.0)\n\nresult = body.clean()\n\nprint(result.val().isValid())\nprint(result.val().Volume())",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 36.4,
+            "y": 26.000000000000004,
+            "z": 30.000000000000004,
+            "min": [
+              -14.2,
+              -13.0,
+              0.0
+            ],
+            "max": [
+              22.2,
+              13.000000000000004,
+              30.000000000000004
+            ]
+          },
+          "volume_mm3": 6656.9930250692005,
+          "area_mm2": 4814.851087577884,
+          "face_count": 22,
+          "surface_types": {
+            "cylinder": 1,
+            "plane": 21
+          },
+          "cylinder_count": 1,
+          "cylinders": [
+            {
+              "center": [
+                -8.7,
+                0.0,
+                7.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 14.0,
+              "area": 150.10166018525962,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2345,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -6.5,
+              "outer_area_mm2": 215.04,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 0.0,
+              "outer_area_mm2": 257.083,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 6.5,
+              "outer_area_mm2": 215.04,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.9156,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 244.283,
+            "interior_trough_slice": 7,
+            "interior_trough_mm2": 83.784
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 1,
+            "plane": 21
+          },
+          "cross_section_mm2": [
+            [
+              1.5,
+              738.143
+            ],
+            [
+              4.5,
+              244.283
+            ],
+            [
+              7.5,
+              244.283
+            ],
+            [
+              10.5,
+              244.283
+            ],
+            [
+              13.5,
+              241.387
+            ],
+            [
+              16.5,
+              167.568
+            ],
+            [
+              19.5,
+              144.258
+            ],
+            [
+              22.5,
+              83.784
+            ],
+            [
+              25.5,
+              83.784
+            ],
+            [
+              28.5,
+              83.784
+            ]
+          ],
+          "notes": [
+            "end slice areas 738.1 and 83.8 mm2 at z=1.5 and z=28.5 give a ratio of 8.81"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0611/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.819134841512163,
+            2.6620387360451705
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "",
+        "reply_reasoning": "The last chamfer (clip mouth) selected no edges \u2014 the chamfer on the bottom mouth of the clip. Actually, the clip's bottom at Z=0 is on the bed... the edges at Z=0. Hmm, the BoxSelector from (-14.8, -2.7, -0.6) to (-13.6, 2.7, 0.6) \u2014 this should catch the edges at X=-14.2, Y=\u00b12.1, Z=0 and X=\u00b1... hmm. Actually after the neck cut, the edges at the clip mouth at Z=0: the mouth corners at (X=-14.2, Y=\u00b12.1, Z=0). The BoxSelector's center check \u2014 the edge center for a vertical edge at (X=-14.2, Y=2.1) spanning Z from 0 to 14 has center (X=-14.2, Y=2.1, Z=7) \u2014 not in the box. The horizontal edges at Z=0 spanning Y from 2.1 to 5 at X=-14.2 have center (-14.2, 3.55, 0) \u2014 Y=3.55 not in [-2.7, 2.7]. The edge at Z=0 spanning X from -14.2 to -8.7 at Y=2.1: center (-11.45, 2.1, 0) \u2014 X not in range.\n\nSo nothing selected. Let me just remove that last chamfer, or select differently. Let me just drop it \u2014 it's cosmetic.\n\nActually, better: replace it with a small chamfer on the mouth's vertical edges. Not important. Let me remove.\n\nActually, I could add a chamfer on the clip block's outer top edges instead. Let me just remove that block for robustness and instead add a small fillet/chamfer on the clip block's top outer edges (Z=14, X=-14.2). Those are on the top face, printable.\n\nLet me just remove the last chamfer step."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

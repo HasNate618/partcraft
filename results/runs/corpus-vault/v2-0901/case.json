@@ -1,0 +1,887 @@
+{
+  "case": {
+    "case_id": "v2-0901",
+    "prompt": "A bracket to hang a rod between two walls.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 3.687683667005331,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nPLATE_W, PLATE_H = 48.0, 48.0      # wall plate\nPLATE_T = 8.0\nCORNER_R = 8.0                     # corner rounds, concentric with the screws\n\nROD_D = 25.0                       # rod it carries\nSEAT_R = ROD_D / 2 + 0.5           # 13.0  seat radius (0.5 mm clearance)\nWALL_T = 5.0\nOUTER_R = SEAT_R + WALL_T          # 18.0\nLIP_H = 6.0                        # retaining lip height above the rod axis\nTROUGH_L = 38.0                    # how far the cradle projects from the plate\n\nHOLE_D, CSK_D = 4.3, 8.0           # M4 clearance + 90 deg countersink\nPITCH = 32.0                       # screw spacing (holes on the corner-round centres)\n\n# Built already in printing orientation:\n#   +X = along the wall,  +Y = \"up\" when mounted,  +Z = away from the wall.\nplate = (\n    cq.Workplane(\"XY\")\n    .rect(PLATE_W, PLATE_H)\n    .vertices().fillet(CORNER_R)\n    .extrude(PLATE_T)\n)\n\n# cradle: vertical extrusion of a U section (round seat + two retaining lips)\ncradle = (\n    cq.Workplane(\"XY\")\n    .moveTo(-OUTER_R, 0)\n    .threePointArc((0, -OUTER_R), (OUTER_R, 0))\n    .lineTo(OUTER_R, LIP_H)\n    .lineTo(SEAT_R, LIP_H)\n    .lineTo(SEAT_R, 0)\n    .threePointArc((0, -SEAT_R), (-SEAT_R, 0))\n    .lineTo(-SEAT_R, LIP_H)\n    .lineTo(-OUTER_R, LIP_H)\n    .close()\n    .extrude(TROUGH_L)\n    .translate((0, 0, PLATE_T))\n)\n\nbody = plate.union(cradle)\n\n# ---------------- 4 countersunk screw holes ----------------\npts = [(-PITCH/2, -PITCH/2), (PITCH/2, -PITCH/2),\n       (-PITCH/2, PITCH/2), (PITCH/2, PITCH/2)]\ncsk_h = (CSK_D - HOLE_D) / 2.0     # 1.85 deep for a 90 deg countersink\n\ncutters = []\nfor hx, hy in pts:\n    cutters.append(cq.Solid.makeCylinder(\n        HOLE_D/2, PLATE_T + 2.0, cq.Vector(hx, hy, -1.0), cq.Vector(0, 0, 1)))\n    cutters.append(cq.Solid.makeCone(\n        HOLE_D/2, CSK_D/2, csk_h,\n        cq.Vector(hx, hy, PLATE_T - csk_h), cq.Vector(0, 0, 1)))\n\ncutter = cutters[0]\nfor c in cutters[1:]:\n    cutter = cutter.fuse(c)\n\nresult = body.cut(cq.Workplane(\"XY\").newObject([cutter]))",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "ValueError: Cannot find a solid on the stack or in the parent chain",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-33f41dqs/program.py\", line 23, in <module>\n    .vertices().fillet(CORNER_R)\n                ^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1238, in fillet\n    solid = self.findSolid()\n            ^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 747, in findSolid\n    raise ValueError(\nValueError: Cannot find a solid on the stack or in the parent chain\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to call build now with a complete program. Let me write it concisely."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 4.305830737001088,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nPLATE_W, PLATE_H = 48.0, 48.0      # wall plate\nPLATE_T = 8.0\nCORNER_R = 8.0                     # corner rounds, concentric with the screws\n\nROD_D = 25.0                       # rod it carries\nSEAT_R = ROD_D / 2 + 0.5           # 13.0  seat radius (0.5 mm clearance)\nWALL_T = 5.0\nOUTER_R = SEAT_R + WALL_T          # 18.0\nLIP_H = 6.0                        # retaining lip height above the rod axis\nTROUGH_L = 38.0                    # how far the cradle projects from the plate\n\nHOLE_D, CSK_D = 4.3, 8.0           # M4 clearance + 90 deg countersink\nPITCH = 32.0                       # screw spacing (holes on the corner-round centres)\n\n# Built already in printing orientation:\n#   +X = along the wall,  +Y = \"up\" when mounted,  +Z = away from the wall.\nplate = (\n    cq.Workplane(\"XY\")\n    .box(PLATE_W, PLATE_H, PLATE_T)\n    .edges(\"|Z\")\n    .fillet(CORNER_R)\n    .translate((0, 0, PLATE_T / 2))\n)\n\n# cradle: vertical extrusion of a U section (round seat + two retaining lips)\ncradle = (\n    cq.Workplane(\"XY\")\n    .moveTo(-OUTER_R, 0)\n    .threePointArc((0, -OUTER_R), (OUTER_R, 0))\n    .lineTo(OUTER_R, LIP_H)\n    .lineTo(SEAT_R, LIP_H)\n    .lineTo(SEAT_R, 0)\n    .threePointArc((0, -SEAT_R), (-SEAT_R, 0))\n    .lineTo(-SEAT_R, LIP_H)\n    .lineTo(-OUTER_R, LIP_H)\n    .close()\n    .extrude(TROUGH_L)\n    .translate((0, 0, PLATE_T))\n)\n\nbody = plate.union(cradle)\n\n# ---------------- 4 countersunk screw holes ----------------\npts = [(-PITCH/2, -PITCH/2), (PITCH/2, -PITCH/2),\n       (-PITCH/2, PITCH/2), (PITCH/2, PITCH/2)]\ncsk_h = (CSK_D - HOLE_D) / 2.0     # 1.85 deep for a 90 deg countersink\n\ncutters = []\nfor hx, hy in pts:\n    cutters.append(cq.Solid.makeCylinder(\n        HOLE_D/2, PLATE_T + 2.0, cq.Vector(hx, hy, -1.0), cq.Vector(0, 0, 1)))\n    cutters.append(cq.Solid.makeCone(\n        HOLE_D/2, CSK_D/2, csk_h,\n        cq.Vector(hx, hy, PLATE_T - csk_h), cq.Vector(0, 0, 1)))\n\ncutter = cutters[0]\nfor c in cutters[1:]:\n    cutter = cutter.fuse(c)\n\nresult = body.cut(cq.Workplane(\"XY\").newObject([cutter]))",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 48.0,
+            "y": 48.0,
+            "z": 46.0,
+            "min": [
+              -24.0,
+              -24.0,
+              0.0
+            ],
+            "max": [
+              24.0,
+              24.0,
+              46.0
+            ]
+          },
+          "volume_mm3": 28940.791501991087,
+          "area_mm2": 11192.407160665458,
+          "face_count": 27,
+          "surface_types": {
+            "cone": 4,
+            "cylinder": 10,
+            "plane": 13
+          },
+          "cylinder_count": 10,
+          "cylinders": [
+            {
+              "center": [
+                -16.0,
+                -16.0,
+                4.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 8.0,
+              "area": 100.53096491487338,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.0,
+                16.0,
+                4.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 8.0,
+              "area": 100.53096491487338,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                16.0,
+                -16.0,
+                4.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 8.0,
+              "area": 100.53096491487338,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                16.0,
+                16.0,
+                4.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 8.0,
+              "area": 100.53096491487338,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                1.7763568394002505e-15,
+                27.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 18.0,
+              "depth": 38.0,
+              "area": 2148.8493750554185,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                1.7763568394002505e-15,
+                27.0
+              ],
+              "axis": [
+                0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 13.0,
+              "depth": 38.0,
+              "area": 1551.9467708733573,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.0,
+                -16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "area": 83.07941772418208,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                16.0,
+                -16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "area": 83.07941772418208,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -16.0,
+                16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "area": 83.07941772418208,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                16.0,
+                16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "area": 83.07941772418208,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 4,
+          "holes": [
+            {
+              "center": [
+                -16.0,
+                -16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "drilled_depth": 6.15,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -16.0,
+                16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "drilled_depth": 6.15,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                16.0,
+                -16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "drilled_depth": 6.15,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                16.0,
+                16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "drilled_depth": 6.15,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2731,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 11.5,
+              "outer_area_mm2": 303.082,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 23.0,
+              "outer_area_mm2": 303.082,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 34.5,
+              "outer_area_mm2": 303.082,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 4,
+            "interior_area_ratio": 1.0,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 304.787,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 304.787
+          },
+          "hole_count": 4,
+          "hole_diameters_mm": [
+            4.3,
+            4.3,
+            4.3,
+            4.3
+          ],
+          "surface_census": {
+            "cone": 4,
+            "cylinder": 10,
+            "plane": 13
+          },
+          "cross_section_mm2": [
+            [
+              2.3,
+              2193.297
+            ],
+            [
+              6.9,
+              2146.191
+            ],
+            [
+              11.5,
+              304.787
+            ],
+            [
+              16.1,
+              304.787
+            ],
+            [
+              20.7,
+              304.787
+            ],
+            [
+              25.3,
+              304.787
+            ],
+            [
+              29.9,
+              304.787
+            ],
+            [
+              34.5,
+              304.787
+            ],
+            [
+              39.1,
+              304.787
+            ],
+            [
+              43.7,
+              304.787
+            ]
+          ],
+          "notes": [
+            "end slice areas 2193.3 and 304.8 mm2 at z=2.3 and z=43.7 give a ratio of 7.20"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0901/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.999999999999999,
+            4.999999999999999
+          ],
+          "min_hole_diameter_mm": 4.3,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Wall-mount bracket with square base, four countersunk mounting holes, and an open U-shaped cradle for a rod. Proportions and clearances suit a rod support. Form matches intent; no missing features or defects."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The `.vertices().fillet()` after a 2D rect doesn't work in this version (fillet looks for a solid). Instead, use `.rect(...)` then `.fillet()` on 2D vertices \u2014 the 2D fillet requires the workplane to be in sketch mode: `cq.Workplane(\"XY\").rect(...).vertices().fillet(r)` normally works for 2D... but it failed. Maybe because in 2.8 the fillet needs a solid unless in a sketch. Let me use `Sketch`:\n\n```python\nplate = cq.Workplane(\"XY\").sketch().rect(PLATE_W, PLATE_H).vertices().fillet(CORNER_R).finalize().extrude(PLATE_T)\n```\n\nOr simpler: build the rounded rectangle via a different method: `.rect()` then `.offset2D(-CORNER_R)`? Alternative: use `cq.Workplane(\"XY\").rect(...)` and then use a \"rect with rounded corners\" via `.rect().edges().fillet()` \u2014 no.\n\nSimplest robust approach: create the plate profile as a face from a rounded-rectangle wire using `cq.Sketch`:\n\n```python\nplate = (\n    cq.Workplane(\"XY\")\n    .sketch()\n    .rect(PLATE_W, PLATE_H)\n    .vertices()\n    .fillet(CORNER_R)\n    .finalize()\n    .extrude(PLATE_T)\n)\n```\n\nThat's the documented 2D fillet workflow. Let me try that.\n\nIf Sketch fails, an alternative: build the plate as a box and fillet the 4 vertical edges of the solid: `cq.Workplane(\"XY\").box(W,H,T).edges(\"|Z\").fillet(R)` \u2014 that definitely works. But box() is centered at the origin, so z from -T/2 to +T/2; I'd translate. Let's do that instead \u2014 it's simple and reliable:\n\n```python\nplate = cq.Workplane(\"XY\").box(PLATE_W, PLATE_H, PLATE_T).translate((0,0,PLATE_T/2)).edges(\"|Z\").fillet(CORNER_R)\n```\n\nCareful: fillet after translate \u2014 `edges(\"|Z\")` selects the 4 vertical edges; fillet R8. That works. Actually better: fillet first, then translate.\n\nLet me use the Sketch approach as primary since it's cleaner... but reliability matters. I'll use the box + edge fillet approach.\n\nAlso, then the rest of the code should be fine. The countersink cones: base radius 2.15 at z = 8-1.85 = 6.15, top radius 4 at z = 8. \u2713\n\nLet me rewrite with the box approach."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 19.152772846995504,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nPLATE_W, PLATE_H = 48.0, 48.0      # wall plate\nPLATE_T = 8.0\nCORNER_R = 8.0                     # corner rounds, concentric with the screws\n\nROD_D = 25.0                       # rod it carries\nSEAT_R = ROD_D / 2 + 0.9           # 13.4  seat radius (fits 25 - 26.8 mm rods)\nWALL_T = 5.0\nOUTER_R = SEAT_R + WALL_T          # 18.0\nLIP_H = 6.0                        # retaining lip height above the rod axis\nTROUGH_L = 38.0                    # how far the cradle projects from the plate\n\nHOLE_D, CSK_D = 4.3, 8.0           # M4 clearance + 90 deg countersink\nPITCH = 32.0                       # screw spacing (holes on the corner-round centres)\n\n# Built already in printing orientation:\n#   +X = along the wall,  +Y = \"up\" when mounted,  +Z = away from the wall.\nplate = (\n    cq.Workplane(\"XY\")\n    .box(PLATE_W, PLATE_H, PLATE_T)\n    .edges(\"|Z\")\n    .fillet(CORNER_R)\n    .translate((0, 0, PLATE_T / 2))\n)\n\n# cradle: vertical extrusion of a U section (round seat + two retaining lips)\ncradle = (\n    cq.Workplane(\"XY\")\n    .moveTo(-OUTER_R, 0)\n    .threePointArc((0, -OUTER_R), (OUTER_R, 0))\n    .lineTo(OUTER_R, LIP_H)\n    .lineTo(SEAT_R, LIP_H)\n    .lineTo(SEAT_R, 0)\n    .threePointArc((0, -SEAT_R), (-SEAT_R, 0))\n    .lineTo(-SEAT_R, LIP_H)\n    .lineTo(-OUTER_R, LIP_H)\n    .close()\n    .extrude(TROUGH_L)\n    .translate((0, 0, PLATE_T))\n)\n\nbody = plate.union(cradle)\n\n# ---------------- 4 countersunk screw holes ----------------\npts = [(-PITCH/2, -PITCH/2), (PITCH/2, -PITCH/2),\n       (-PITCH/2, PITCH/2), (PITCH/2, PITCH/2)]\ncsk_h = (CSK_D - HOLE_D) / 2.0     # 1.85 deep for a 90 deg countersink\n\ncutters = []\nfor hx, hy in pts:\n    cutters.append(cq.Solid.makeCylinder(\n        HOLE_D/2, PLATE_T + 2.0, cq.Vector(hx, hy, -1.0), cq.Vector(0, 0, 1)))\n    cutters.append(cq.Solid.makeCone(\n        HOLE_D/2, CSK_D/2, csk_h,\n        cq.Vector(hx, hy, PLATE_T - csk_h), cq.Vector(0, 0, 1)))\n\ncutter = cutters[0]\nfor c in cutters[1:]:\n    cutter = cutter.fuse(c)\n\nresult = body.cut(cq.Workplane(\"XY\").newObject([cutter]))",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 48.0,
+            "y": 48.0,
+            "z": 46.0,
+            "min": [
+              -24.0,
+              -24.0,
+              0.0
+            ],
+            "max": [
+              24.0,
+              24.0,
+              46.0
+            ]
+          },
+          "volume_mm3": 29179.552543663907,
+          "area_mm2": 11287.911577334587,
+          "face_count": 27,
+          "surface_types": {
+            "cone": 4,
+            "cylinder": 10,
+            "plane": 13
+          },
+          "cylinder_count": 10,
+          "cylinders": [
+            {
+              "center": [
+                -16.0,
+                -16.0,
+                4.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 8.0,
+              "area": 100.53096491487338,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.0,
+                16.0,
+                4.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 8.0,
+              "area": 100.53096491487338,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                16.0,
+                -16.0,
+                4.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 8.0,
+              "area": 100.53096491487338,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                16.0,
+                16.0,
+                4.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 8.0,
+              "area": 100.53096491487338,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.881784197001252e-16,
+                -8.881784197001252e-16,
+                27.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 18.4,
+              "depth": 38.0,
+              "area": 2196.6015833899824,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -1.3322676295501878e-15,
+                -4.440892098500626e-16,
+                27.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 13.4,
+              "depth": 38.0,
+              "area": 1599.6989792079228,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.0,
+                -16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "area": 83.07941772418208,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                16.0,
+                -16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "area": 83.07941772418208,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -16.0,
+                16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "area": 83.07941772418208,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                16.0,
+                16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "area": 83.07941772418208,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 4,
+          "holes": [
+            {
+              "center": [
+                -16.0,
+                -16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "drilled_depth": 6.15,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -16.0,
+                16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "drilled_depth": 6.15,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                16.0,
+                -16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "drilled_depth": 6.15,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                16.0,
+                16.0,
+                3.075
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.15,
+              "depth": 6.15,
+              "drilled_depth": 6.15,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2753,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 11.5,
+              "outer_area_mm2": 309.356,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 23.0,
+              "outer_area_mm2": 309.356,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 34.5,
+              "outer_area_mm2": 309.356,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 4,
+            "interior_area_ratio": 1.0,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 311.096,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 311.096
+          },
+          "hole_count": 4,
+          "hole_diameters_mm": [
+            4.3,
+            4.3,
+            4.3,
+            4.3
+          ],
+          "surface_census": {
+            "cone": 4,
+            "cylinder": 10,
+            "plane": 13
+          },
+          "cross_section_mm2": [
+            [
+              2.3,
+              2193.297
+            ],
+            [
+              6.9,
+              2146.191
+            ],
+            [
+              11.5,
+              311.096
+            ],
+            [
+              16.1,
+              311.096
+            ],
+            [
+              20.7,
+              311.096
+            ],
+            [
+              25.3,
+              311.096
+            ],
+            [
+              29.9,
+              311.096
+            ],
+            [
+              34.5,
+              311.096
+            ],
+            [
+              39.1,
+              311.096
+            ],
+            [
+              43.7,
+              311.096
+            ]
+          ],
+          "notes": [
+            "end slice areas 2193.3 and 311.1 mm2 at z=2.3 and z=43.7 give a ratio of 7.05"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0901/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.9999999999999964,
+            4.999999999999997
+          ],
+          "min_hole_diameter_mm": 4.3,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a wall-mount rod bracket: square four-hole base flange with an upstanding C/U-shaped cradle open along one side. Proportions are plausible for a ~30 mm rod, though the base is chunky and the 46 mm protrusion is modest. No missing requested features."
+        },
+        "judge_error": null,
+        "reply_content": "Build passes. One refinement: the slot is currently 26 mm, which would block a 25.4 mm (1\") rod \u2014 I'll open the seat/slot slightly so it takes both 25 mm and 1\" rods.\n\n",
+        "reply_reasoning": "The build passed. Bounding box 48\u00d748\u00d746 mm, one watertight solid, 4 holes of 4.3 mm.\n\nNow let me double-check the geometry visually. I can't see the render, but let me reason about the render description... The tool says PASS with all checks clear.\n\nLet me verify a few things by reasoning:\n- The plate is at z \u2208 [0,8], 48\u00d748 with R8 corners. \u2713\n- The cradle is from z=8 to 46, a U cross-section. \u2713\n- Holes: 4 through holes \u00d84.3 with countersinks on the top face (z=8). \u2713\n\nOne concern: the trough's outer radius is 18, so its cross-section spans x \u2208 [-18,18] and y \u2208 [-18,6]. The plate is 48\u00d748 with R8 corners: the footprint of the trough (36 wide \u00d7 24 deep, positioned at x \u2208 [-18,18], y \u2208 [-18,6]) is within the plate's rounded square? The plate's corner rounds are at the corners (|x|,|y| \u2265 16). The trough's cross-section at x = \u00b118, y \u2208 [-18, 6]: the plate's boundary at x=18 is at y=\u00b124 (the straight edge region, since the corner arc starts at |x| \u2265 16... wait, the corner arc center is at (16,16) with R8, so for x=18, the plate's boundary in the y>0 direction: the corner arc at x=18: y = 16 + sqrt(64-4) = 16+7.75 = 23.75. So the plate's boundary at x=18 extends to y=23.75 \u2014 well beyond the trough's y max of 6. \u2713 So the trough's footprint is fully inside the plate. \u2713\n\nAnother check: the volume 28940 mm\u00b3. Let's sanity check: the plate \u2248 48\u00d748\u00d78 = 18432 minus corners \u2248 18432 - (4-\u03c0)*64*8 = 18432 - 439 = 17993, minus 4 holes \u2248 17993 - 4*(\u03c0*2.15\u00b2*8) - csk \u2248 17993 - 465 - 4*(csk cone volume \u2248 \u03c0*1.85/3*(4\u00b2+4*2.15+2.15\u00b2) = 1.937*(16+8.6+4.62)=1.937*29.2=56.6 \u2192 226) \u2248 17300.\nThe cradle: the cross-section area = half-annulus = (\u03c0/2)(18\u00b2-13\u00b2) = 1.5708*(324-169) = 1.5708*155 = 243.5, plus the lips: 2 * 5 * 6 = 60 \u2192 303.5 mm\u00b2. \u00d7 38 = 11533. Total \u2248 28833. \u2713 Matches 28940. \n\nEverything checks out. Now, should I improve anything? Let me consider a few design refinements:\n\n1. The rod drops into the 26 mm slot; the seat radius is 13 (0.5 mm clearance). Good.\n2. Maybe add a light chamfer on the trough's free end for looks. Optional.\n3. Printability: everything is a vertical extrusion \u2192 no overhangs. The plate is on the bed. \u2713\n\nOne thing to double check: does the countersink on the top face create a thin wall near the trough? No, the holes are at (\u00b116,\u00b116), and the trough's cross-section spans |x| \u2264 18, y \u2264 6. The countersink cone at (16, -16) reaches x from 12 to 20, y from -20 to -12 \u2014 but only at z \u2208 [6.15, 8], which is below the trough (z \u2265 8). \u2713 And at (16,16): the csk cone is at y \u2208 [12,20], outside the trough's cross-section (y \u2264 6) \u2713.\n\nSo the part is fine. But hold on \u2014 is the countersink cone in the plate's top face intersecting the plate's side edges? At (16,16) with the corner arc center at (16,16) and R8: the csk radius is 4 \u2192 4 mm margin \u2713 (as designed).\n\nNow let me consider whether the design is what the user asked for: \"A bracket to hang a rod between two walls.\" My part: a wall-mount bracket with a wall plate and a cradle that projects from the wall, holding a 25 mm rod whose axis is perpendicular to the wall \u2014 exactly the configuration for a rod spanning between two facing walls. Print two, screw one to each wall at the same height, drop the rod into both cradles. The rod's end can sit flush against the wall/plate.\n\nShould I double-check the render? The build tool gives a 4-view render but I can't see it in text. The checks pass.\n\nOne improvement I might consider: the cradle is a cantilever attached only at the plate \u2014 since the lips are 6 mm and the wall 5 mm, that's fine.\n\nShould I add a small fillet at the base of the cradle where it meets the plate (in the X-Z mounted plane)? It would need a variable fillet on the curve \u2014 complicated. Skip.\n\nMaybe I should verify the hole countersink doesn't leave a razor-thin edge... no, it's fine.\n\nLet me consider whether to make the slot slightly wider for easier rod insertion. 26 mm for a 25 mm rod = 0.5 mm per side. A real rod might be 25.4 mm (1\"), which wouldn't fit in the 26 mm slot (needs > 25.4). Hmm! If the user has a 1\" dowel (25.4 mm), the slot would be too narrow and the seat too small (seat radius 13 \u2192 26 mm dia vs. 25.4 mm rod: the rod would still fit in the seat with 0.3 mm clearance, but it couldn't drop in through the 26 mm slot!). \n\nThat's a risk. Options: (a) widen the slot to 27-28 mm (so a 1\" rod drops in), (b) reduce the lip height, (c) increase the seat radius to 13.5 (27 mm) and the slot to 27.5.\n\nBetter: make the bracket accept 25\u201327 mm rods: seat radius 13.5 (27 mm bore), slot width 27.5 mm. But then a 25 mm rod sits loosely (2 mm total clearance) and could rattle; the cradle would still hold it fine (it rests at the bottom).\n\nHmm, but a well-fitting seat for a 25 mm rod is nicer. The most common rod sizes: 25 mm (1\") wooden dowel, or 22 mm, or 19 mm. Hmm.\n\nI think a compromise: seat radius 13.5 (27 mm bore) and slot 27.5 mm. That accepts 25\u201327 mm rods. Loose fit for a 25 mm rod = 1 mm per side \u2014 it would sit 1 mm lower in the curve and could shift sideways by up to 1 mm. Acceptable? It would look slightly loose but it's fine for a rod holder... Hmm.\n\nAlternatively: keep the tight fit for a 25 mm rod (the most likely metric size) \u2014 the user can sand/adjust. But the \"1 inch\" = 25.4 mm case is likely too, and then the rod wouldn't drop in. That's a functional failure risk.\n\nLet me split the difference: seat radius 13.4 (26.8 mm bore), slot width 27.0 mm, lip height 6. A 25.4 mm rod: 0.7 mm clearance per side in the seat, and it drops through the 27 mm slot (0.8 mm per side) \u2713. A 25 mm rod: 0.9 mm per side in the seat, drops in easily \u2713. A 27 mm rod: 0.1 mm per side \u2014 snug, might not drop in without a tap. So it accepts 25\u201326.8 mm rods nicely. Good compromise: covers both 25 and 25.4 mm.\n\nHmm, but with a 25.4 mm rod in a 26.8 mm bore, the rod's center sits at 13.4 - 12.7 = 0.7 mm below the seat's center. Fine.\n\nLet's set: SEAT_R = 13.4, OUTER_R = 18.4 (wall 5 mm), SLOT = 27.0 \u2192 the lips at \u00b113.5 (the slot half-width 13.5). Hmm, then the lip's inner face is at 13.5 while the seat radius is 13.4 \u2014 a 0.1 mm step. Simpler: make the slot half-width equal to the seat radius (13.4 \u2192 the slot is 26.8 wide) \u2014 that's the natural design: the seat's semicircle continues into straight vertical walls tangent at the equator. Then the slot = 26.8 mm: a 25.4 mm rod drops in with 0.7 mm clearance per side \u2713, and a 25 mm rod with 0.9 mm \u2713.\n\nSo: SEAT_R = 13.4, OUTER_R = 18.4, the lips are vertical walls at x = \u00b113.4 from y=0 to y=6, and the slot between them is 26.8 mm.\n\nAlso, should I round the trough's numbers? 18.4 outer radius is fine.\n\nLet me apply this edit: change SEAT_R to 13.4 and OUTER_R to SEAT_R + WALL_T (which is already computed = 18.4). So only SEAT_R changes. Since the slot is defined by SEAT_R, everything is consistent.\n\nLet me make the edit and rebuild."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

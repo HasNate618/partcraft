@@ -1,0 +1,429 @@
+{
+  "case": {
+    "case_id": "v2-0801",
+    "prompt": "I want a little gusseted corner to stiffen a wooden frame.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 17.314389448001748,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nT = 5.0        # plate thickness\nL = 65.0       # arm length\nW = 28.0       # arm width\nRIB_T = 6.0    # gusset rib thickness\nRIB_H = 15.0   # gusset rib height above plate\nRIB_U0 = 5.0   # rib start, measured along the diagonal from the outer corner\nRIB_U1 = 33.0  # rib end\nHOLE_D = 4.5   # clearance hole for a #8 / M4 wood screw\nCSK_D = 9.5    # countersink head diameter (90 deg)\n\n# ---------------- flat L-shaped plate ----------------\nplate = (\n    cq.Workplane(\"XY\")\n    .polyline([(0, 0), (L, 0), (L, W), (W, W), (W, L), (0, L)])\n    .close()\n    .extrude(T)\n)\n\n# round off the four outer corners of the arms (the 90 deg corner at the\n# origin stays sharp so it nests tightly into the frame's inside corner)\ndef is_tip(e):\n    c = e.center()\n    return ((abs(c.x - L) < 1e-6 and abs(c.y - W) < 1e-6)\n            or (abs(c.x - W) < 1e-6 and abs(c.y - L) < 1e-6)\n            or (abs(c.x - L) < 1e-6 and abs(c.y) < 1e-6)\n            or (abs(c.x) < 1e-6 and abs(c.y - L) < 1e-6))\n\nplate = plate.edges(\"|Z\").filter(is_tip).fillet(6.0)\n\n# ---------------- diagonal gusset rib ----------------\n# workplane sitting on top of the plate, x along the 45 deg diagonal,\n# y vertical (+Z), normal across the rib\nrib_plane = cq.Plane(origin=(0, 0, T), xDir=(1, 1, 0), normal=(1, -1, 0))\nrib = (\n    cq.Workplane(rib_plane)\n    .moveTo(RIB_U0, -1.0)          # sunk 1 mm into the plate\n    .lineTo(RIB_U0, RIB_H)\n    .lineTo(RIB_U1, -1.0)\n    .close()\n    .extrude(RIB_T / 2.0, both=True)\n)\n\npart = plate.union(rib)\n\n# ---------------- countersunk screw holes ----------------\ndef screw_cutter(x, y):\n    thru = (\n        cq.Workplane(\"XY\", origin=(x, y, -1.0))\n        .circle(HOLE_D / 2.0)\n        .extrude(T + 2.0)\n    )\n    z0 = T - (CSK_D - HOLE_D) / 2.0        # bottom of the countersink\n    z1 = T + 1.0                           # top of the cutter\n    csk = (\n        cq.Workplane(\"XY\", origin=(x, y, z0))\n        .circle(HOLE_D / 2.0)\n        .workplane(offset=z1 - z0)\n        .circle(CSK_D / 2.0 + (z1 - T))\n        .loft(ruled=True)\n    )\n    return thru.union(csk)\n\nfor (hx, hy) in [(43, 14), (54, 14), (14, 43), (14, 54)]:\n    part = part.cut(screw_cutter(hx, hy))\n\nresult = part",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Edge' object has no attribute 'center'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-nqcfrr5x/program.py\", line 31, in <module>\n    plate = plate.edges(\"|Z\").filter(is_tip).fillet(6.0)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 4468, in filter\n    return self.newObject(filter(f, self.objects))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1328, in newObject\n    ns.objects = list(objlist)\n                 ^^^^^^^^^^^^^\n  File \"/tmp/nix-shell.3QVAnT/partcraft-exec-nqcfrr5x/program.py\", line 25, in is_tip\n    c = e.center()\n        ^^^^^^^^\nAttributeError: 'Edge' object has no attribute 'center'. Did you mean: 'Center'?\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me write the full program and build it.\n\nWait \u2014 one issue: I need to double check the rib triangle. Vertices: (RIB_U0, -1), (RIB_U0, RIB_H), (RIB_U1, -1). With RIB_U0=5, RIB_U1=33, RIB_H=15.\n\nHmm, but the rib's base at v=-1 from u=5 to u=33 \u2014 that's a flat bottom. And the vertical edge at u=5 from v=-1 to v=15. And the hypotenuse from (5,15) to (33,-1). Good.\n\nHmm, one thing: at u=5 the vertical face is at world (3.54, 3.54) \u2014 close to the corner. The corner of the plate is at origin. The rib's vertical face is 5mm (along diagonal) from the corner. OK.\n\nLet me also reconsider: is the rib too close to the frame's inner corner? It's fine.\n\nNow let me write the code.\n\n```python\nimport cadquery as cq\n\nT = 5.0\nL = 65.0\nW = 28.0\nRIB_T = 6.0\nRIB_H = 15.0\nRIB_U0 = 5.0\nRIB_U1 = 33.0\nHOLE_D = 4.5\nCSK_D = 9.5\n\n# ---- flat L plate ----\nplate = (\n    cq.Workplane(\"XY\")\n    .polyline([(0, 0), (L, 0), (L, W), (W, W), (W, L), (0, L)])\n    .close()\n    .extrude(T)\n)\n\n# fillet the four outer corners of the arms\ntip_edges = (\n    plate.edges(\"|Z\")\n    .filter(lambda e: (abs(e.center().x - L) < 0.01 and abs(e.center().y - W) < 0.01)\n                   or (abs(e.center().x - W) < 0.01 and abs(e.center().y - L) < 0.01)\n                   or (abs(e.center().x - L) < 0.01 and abs(e.center().y) < 0.01)\n                   or (abs(e.center().x) < 0.01 and abs(e.center().y - L) < 0.01))\n)\nplate = plate.edges(tip_edges.vals()).fillet(6.0)\n```\n\nHmm, `plate.edges(...)` with a list of edges \u2014 `Workplane.edges(edgeList)` accepts an Edge or list of Edges. Yes: \"edges(edgeList) \u2013 a list of edges\". Then `.fillet(radius)` applies to all. \n\nActually simpler: `plate.edges(\"|Z\").filter(f).fillet(6.0)` \u2014 filter returns a Workplane with the filtered edges as `vals()`. Hmm, does `.fillet()` use `self.objects`? `Workplane.fillet(radius)` calls `self._getFilletEdges` ... it uses `self.objects` if they're edges. Actually `fillet` does:\n\n```python\ndef fillet(self, radius):\n    if self.objects:\n        ...\n        return self._lib_Solid_makeFillet(...)\n```\nHmm. The standard pattern is:\n```python\nresult = result.edges(\"|Z\").fillet(2)\n```\nSo `edges(...).fillet(...)` works. And `edges(...).filter(...)` returns a Workplane whose objects are the filtered edges (filter is a `_selectObjects`-based method returning a new Workplane). Hmm, actually `filter` calls `_filter` which returns `self.newObject(...)`. So the returned Workplane has objects = filtered edges. Then `.fillet()` should work.\n\nHmm, but there's a subtlety: `fillet` needs the edges to belong to the parent solid. `self.objects` holds Edge objects and `fillet` does:\n\n```python\ndef fillet(self, radius):\n    if self.objects:\n        solid = self.objects[0].geomType()... \n```\nHmm, actually I think it's:\n```python\n    def fillet(self, radius):\n        \"\"\"\n        Fillets a planar edge...\n        \"\"\"\n        if self.objects:\n            ...\n            return self._lib_Solid_makeFillet(self.objects, radius)\n```\nHmm, not exactly. Let me recall the actual source:\n\n```python\n    def fillet(self, radius):\n        \"\"\"\n        Fillets the edges of a 2D or 3D object.\n        ...\n        \"\"\"\n        if self.objects:\n            if self.obj is None:\n                raise ValueError(...)\n            ...\n```\n\nHmm. I recall that CadQuery's fillet requires `self.obj` to be the solid and `self.objects` to be the edges. When you do `solid.edges(...)`, the new workplane keeps `self.obj` = the solid and `self.objects` = the edges. And `filter` also preserves `self.obj`. So `.fillet()` works. \u2713\n\nTo be safe, I'll use `.edges(selector).filter(f).fillet(r)`.\n\nHmm, `e.center()` \u2014 for an Edge, `center()` returns a Vector (center of mass of the edge). For a vertical line edge from (L,0,0) to (L,0,T), center = (L, 0, T/2). \u2713\n\nNow the rib:\n\n```python\nrib_plane = cq.Plane(origin=(0, 0, T), xDir=(1, 1, 0), normal=(1, -1, 0))\nrib = (\n    cq.Workplane(rib_plane)\n    .moveTo(RIB_U0, -1.0)\n    .lineTo(RIB_U0, RIB_H)\n    .lineTo(RIB_U1, -1.0)\n    .close()\n    .extrude(RIB_T / 2.0, both=True)\n)\n```\n\nThen `part = plate.union(rib)`.\n\nHoles:\n\n```python\ndef screw_cutter(x, y):\n    thru = cq.Workplane(\"XY\", origin=(x, y, -1.0)).circle(HOLE_D/2).extrude(T + 2.0)\n    z0 = T - (CSK_D - HOLE_D) / 2.0     # 5 - 2.5 = 2.5\n    top_z = T + 1.0\n    csk = (\n        cq.Workplane(\"XY\", origin=(x, y, z0))\n        .circle(HOLE_D/2)\n        .workplane(offset=top_z - z0)\n        .circle(CSK_D/2 + (top_z - T))   # r at top_z\n        .loft(ruled=True)\n    )\n    return thru.union(csk)\n```\n\nAt z = T = 5, radius should be CSK_D/2 = 4.75. At top_z = 6, radius = 5.75 = CSK_D/2 + (top_z - T). \u2713\n\nWait, `cq.Workplane(\"XY\", origin=(x,y,-1.0))` \u2014 the Workplane constructor signature is `Workplane(inPlane=\"XY\", origin=(0,0,0), obj=None)`. So `cq.Workplane(\"XY\", origin=(x,y,-1.0))` works. \u2713\n\nThen `.circle(r)` creates the circle at the plane origin. `.extrude(T+2)` extrudes along +Z by 7 \u2192 z from -1 to 6. \u2713\n\nFor the csk: `cq.Workplane(\"XY\", origin=(x,y,z0))` \u2192 plane at z=2.5. `.circle(2.25)` at z=2.5. `.workplane(offset=3.5)` \u2192 new plane at z=6.0 (offset along current normal +Z from current plane origin). \u2713 Then `.circle(5.75)`. Then `.loft(ruled=True)`.\n\nHmm, does `loft` work with the workplane stack containing two wires from different planes? Yes, that's the standard loft usage: `cq.Workplane(\"XY\").circle(1).workplane(offset=2).circle(2).loft()`. \u2713\n\nThen union thru + csk \u2192 a single cutter solid. Hmm, `union` of two solids that overlap \u2192 fine. They overlap between z=2.5 and z=6 (the cylinder r=2.25 is inside the cone). \u2713 Actually is the cylinder inside the cone in that range? At z=2.5, cone r=2.25 = cylinder r. At z=6, cone r=5.75 > 2.25. So yes, the cylinder is inside/on the cone boundary in that range. Union gives a clean solid. \u2713\n\nThen `part = part.cut(screw_cutter(x,y))` for each hole.\n\nHole positions: [(43, 14), (54, 14), (14, 43), (14, 54)].\n\nWait \u2014 need to check the hole at (54, 14) doesn't hit the rib. Rib spans perpendicular \u00b13 from the diagonal. Distance from (54,14) to line x=y is |54-14|/\u221a2 = 28.3. \u2713 Fine.\n\nAlso check the hole doesn't intersect the tip fillet R6 at (L,0)=(65,0): hole at (54,14) with csk radius 4.75 \u2192 extends to x=58.75, y=9.25..18.75. The fillet at (65,0) has radius 6, affecting x>59, y<6. No overlap. \u2713\n\nAnd hole at (43,14): csk extends x=38.25..47.75, y=9.25..18.75. Fine.\n\nDistance from the arm's side edges: arm A is y \u2208 [0,28]. Hole center y=14, csk radius 4.75 \u2192 9.25 to 18.75. \u2713 9.25mm edge distance. Good.\n\nNow, will the part be watertight? Union of plate + rib, then cuts. Should be fine.\n\nLet me also double check `polyline` + `close`. `cq.Workplane(\"XY\").polyline([(0,0),(L,0),(L,W),(W,W),(W,L),(0,L)]).close()` \u2014 `polyline` starts at the first point and draws lines. Then `.close()` connects back to (0,0). \u2713 Then `.extrude(T)`. \u2713\n\nNote: `polyline` in CadQuery: \"Create a polyline from a list of points\" \u2014 it moves to the first point and creates edges. The resulting wire needs `.close()` to be closed. \u2713\n\nAlright. Also `result = part`. And maybe validate: `result = part.clean()`? Not needed.\n\nLet me also consider: does the part need to be a single solid? After union, yes.\n\nLet me write it out.\n\nOne more thought on the print orientation and the design: the bracket lies flat on the bed (z=0 face), rib up. No supports needed. \u2713\n\nLet me write and build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 2.0413560189990676,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nT = 5.0        # plate thickness\nL = 65.0       # arm length\nW = 28.0       # arm width\nRIB_T = 6.0    # gusset rib thickness\nRIB_H = 15.0   # gusset rib height above plate\nRIB_U0 = 5.0   # rib start, measured along the diagonal from the outer corner\nRIB_U1 = 33.0  # rib end\nHOLE_D = 4.5   # clearance hole for a #8 / M4 wood screw\nCSK_D = 9.5    # countersink head diameter (90 deg)\n\n# ---------------- flat L-shaped plate ----------------\nplate = (\n    cq.Workplane(\"XY\")\n    .polyline([(0, 0), (L, 0), (L, W), (W, W), (W, L), (0, L)])\n    .close()\n    .extrude(T)\n)\n\n# round off the four outer corners of the arms (the 90 deg corner at the\n# origin stays sharp so it nests tightly into the frame's inside corner)\ndef is_tip(e):\n    c = e.Center()\n    return ((abs(c.x - L) < 1e-6 and abs(c.y - W) < 1e-6)\n            or (abs(c.x - W) < 1e-6 and abs(c.y - L) < 1e-6)\n            or (abs(c.x - L) < 1e-6 and abs(c.y) < 1e-6)\n            or (abs(c.x) < 1e-6 and abs(c.y - L) < 1e-6))\n\nplate = plate.edges(\"|Z\").filter(is_tip).fillet(6.0)\n\n# ---------------- diagonal gusset rib ----------------\n# workplane sitting on top of the plate, x along the 45 deg diagonal,\n# y vertical (+Z), normal across the rib\nrib_plane = cq.Plane(origin=(0, 0, T), xDir=(1, 1, 0), normal=(1, -1, 0))\nrib = (\n    cq.Workplane(rib_plane)\n    .moveTo(RIB_U0, -1.0)          # sunk 1 mm into the plate\n    .lineTo(RIB_U0, RIB_H)\n    .lineTo(RIB_U1, -1.0)\n    .close()\n    .extrude(RIB_T / 2.0, both=True)\n)\n\npart = plate.union(rib)\n\n# ---------------- countersunk screw holes ----------------\ndef screw_cutter(x, y):\n    thru = (\n        cq.Workplane(\"XY\", origin=(x, y, -1.0))\n        .circle(HOLE_D / 2.0)\n        .extrude(T + 2.0)\n    )\n    z0 = T - (CSK_D - HOLE_D) / 2.0        # bottom of the countersink\n    z1 = T + 1.0                           # top of the cutter\n    csk = (\n        cq.Workplane(\"XY\", origin=(x, y, z0))\n        .circle(HOLE_D / 2.0)\n        .workplane(offset=z1 - z0)\n        .circle(CSK_D / 2.0 + (z1 - T))\n        .loft(ruled=True)\n    )\n    return thru.union(csk)\n\nfor (hx, hy) in [(43, 14), (54, 14), (14, 43), (14, 54)]:\n    part = part.cut(screw_cutter(hx, hy))\n\nresult = part",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 65.0,
+            "y": 65.0,
+            "z": 20.0,
+            "min": [
+              -8.881784197001252e-16,
+              -8.881784197001252e-16,
+              0.0
+            ],
+            "max": [
+              65.0,
+              65.0,
+              20.0
+            ]
+          },
+          "volume_mm3": 14746.485987755981,
+          "area_mm2": 7511.568516471526,
+          "face_count": 24,
+          "surface_types": {
+            "cone": 4,
+            "cylinder": 8,
+            "plane": 12
+          },
+          "cylinder_count": 8,
+          "cylinders": [
+            {
+              "center": [
+                59.0,
+                5.999999999999999,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 5.0,
+              "area": 47.12388980384689,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                5.999999999999999,
+                59.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 5.0,
+              "area": 47.12388980384689,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                59.0,
+                22.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 5.0,
+              "area": 47.12388980384689,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                22.0,
+                59.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 5.0,
+              "area": 47.12388980384689,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                43.0,
+                14.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 2.5,
+              "area": 35.342917352885166,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                54.0,
+                14.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 2.5,
+              "area": 35.342917352885166,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                14.0,
+                43.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 2.5,
+              "area": 35.342917352885166,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                14.0,
+                54.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 2.5,
+              "area": 35.342917352885166,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 4,
+          "holes": [
+            {
+              "center": [
+                14.0,
+                43.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 2.5,
+              "drilled_depth": 2.5,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                14.0,
+                54.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 2.5,
+              "drilled_depth": 2.5,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                43.0,
+                14.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 2.5,
+              "drilled_depth": 2.5,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                54.0,
+                14.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.25,
+              "depth": 2.5,
+              "drilled_depth": 2.5,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1745,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 5.0,
+              "outer_area_mm2": 0.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 10.0,
+              "outer_area_mm2": 105.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 15.0,
+              "outer_area_mm2": 52.5,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 4,
+            "interior_area_ratio": 4.3144,
+            "interior_slice_count": 6,
+            "interior_peak_slice": 3,
+            "interior_peak_mm2": 137.136,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 31.786
+          },
+          "hole_count": 4,
+          "hole_diameters_mm": [
+            4.5,
+            4.5,
+            4.5,
+            4.5
+          ],
+          "surface_census": {
+            "cone": 4,
+            "cylinder": 8,
+            "plane": 12
+          },
+          "cross_section_mm2": [
+            [
+              1.0,
+              2764.543
+            ],
+            [
+              3.0,
+              2733.537
+            ],
+            [
+              5.0,
+              2544.557
+            ],
+            [
+              7.0,
+              137.136
+            ],
+            [
+              9.0,
+              116.066
+            ],
+            [
+              11.0,
+              94.996
+            ],
+            [
+              13.0,
+              73.926
+            ],
+            [
+              15.0,
+              52.856
+            ],
+            [
+              17.0,
+              31.786
+            ],
+            [
+              19.0,
+              10.716
+            ]
+          ],
+          "notes": [
+            "end slice areas 2764.5 and 10.7 mm2 at z=1 and z=19 give a ratio of 257.98"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0801/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.124789556921528,
+            4.215444272460154
+          ],
+          "min_hole_diameter_mm": 4.5,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "L-shaped corner brace with a diagonal gusset rib and four countersunk 4.5 mm screw holes, solid and watertight at 65x65x20 mm. The rib sits in the corner square, clear of the holes. Proportions suit a small frame corner; only minor caveat is the flat single-face plate with a fairly low rib."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "In CadQuery 2.8, Edge has `Center()` (capital C) for center of mass. Let me use `e.Center()`. Actually, `Edge.Center()` exists. There's also `e.positionAt(0.5)` for the midpoint. Let me use `e.Center()`.\n\nActually, safer: use `e.positionAt(0.5)` which returns the midpoint of the edge. Both should exist. Let me use `Center()`.\n\nHmm, but for a straight line edge, `Center()` = center of mass = midpoint. Fine.\n\nLet me use a more robust approach: compute the midpoint via `e.positionAt(0.5)`. Hmm, `Edge.positionAt(d)` \u2014 yes, that exists in CadQuery's Mixin1D. Let me use that to be safe. Actually `Center()` is the standard CadQuery method on shapes. Let me use `Center()`.\n\nHmm, I'll use `e.positionAt(0.5)` \u2014 wait, does `positionAt` return a Vector? Yes, `Edge.positionAt(d)` returns a Vector. It's part of Mixin1D.\n\nLet me use `Center()` since it's clearly reported as available."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

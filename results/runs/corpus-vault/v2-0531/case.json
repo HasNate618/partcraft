@@ -1,0 +1,322 @@
+{
+  "case": {
+    "case_id": "v2-0531",
+    "prompt": "A tablet stand for a 250 by 180 mm tablet in landscape: 120 mm wide base, 90 mm deep, 75 degree back angle, 8 mm thick back panel, 15 mm front lip, 2.5 mm walls, weighted feel.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 59.89787772600539,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\nfrom cadquery import selectors\n\n# ---------------- parameters (mm) ----------------\nW         = 120.0    # stand width (X)\nD         = 90.0     # base depth (Y)\nBASE_H    = 16.0     # base thickness (Z)\nWALL      = 2.5      # shell wall thickness\nLIP_H     = 15.0     # front lip height above the base top\nLIP_T     = 8.0      # front lip thickness\nPANEL_T   = 8.0      # back panel thickness\nANG       = 75.0     # back panel angle from the horizontal\nPANEL_LEN = 145.0    # panel length measured along its face\nTAB_T     = 9.0      # assumed tablet thickness (for the fit)\n\na  = math.radians(ANG)\nca, sa = math.cos(a), math.sin(a)\nta = 1.0 / math.tan(a)                    # horizontal run per unit height\n\n# Y where the tablet back plane meets the base top (1.2 mm clearance at the lip)\nY_BACK = LIP_T + TAB_T / sa + 1.2\n\ndef box(l, w, h, x, y, z):\n    return cq.Workplane(\"XY\").box(l, w, h, centered=False).translate((x, y, z))\n\n# ---------------- base: 2.5 mm shell, open bottom, ribbed ----------------\nbase   = box(W, D, BASE_H, 0, 0, 0)\ncavity = box(W - 2*WALL, D - 2*WALL, BASE_H - WALL + 1.0, WALL, WALL, -1.0)\n\nbays = (W - 2*WALL - 3*WALL) / 4.0\nribs = box(W - 2*WALL, WALL, BASE_H - WALL, WALL, D/2 - WALL/2, 0)\nfor i in range(3):\n    xc = WALL + (bays + WALL) * i + bays + WALL/2.0\n    ribs = ribs.union(box(WALL, D - 2*WALL, BASE_H - WALL, xc - WALL/2.0, WALL, 0))\n\nbase = base.cut(cavity).union(ribs)\n\n# ---------------- back panel, 8 mm, leaning 75 deg from horizontal ----------------\nP5 = (Y_BACK - ta*BASE_H, 0.0)                                  # front face at bed\nP2 = (Y_BACK + PANEL_LEN*ca, BASE_H + PANEL_LEN*sa)             # top front\nP3 = (P2[0] + PANEL_T*sa, P2[1] - PANEL_T*ca)                   # top rear\nP4 = (Y_BACK + PANEL_T*sa - ta*(BASE_H - PANEL_T*ca), 0.0)      # rear face at bed\n\npanel = cq.Workplane(\"YZ\").polyline([P5, P2, P3, P4]).close().extrude(W)\n\n# ---------------- front lip ----------------\nlip = box(W, LIP_T, LIP_H, 0, 0, BASE_H)\n\n# ---------------- join ----------------\nresult = base.union(panel).union(lip)\n\n# ---------------- soften the joints and edges ----------------\n# panel front face into base top\nresult = result.edges(selectors.BoxSelector((-1, Y_BACK-0.6, BASE_H-0.6),\n                                            (W+1, Y_BACK+0.6, BASE_H+0.6))).fillet(3.0)\n# lip rear face into base top\nresult = result.edges(selectors.BoxSelector((-1, LIP_T-0.6, BASE_H-0.6),\n                                            (W+1, LIP_T+0.6, BASE_H+0.6))).fillet(2.0)\n# rounded lip top\nresult = result.edges(selectors.BoxSelector((-1, -1, BASE_H+LIP_H-0.6),\n                                            (W+1, LIP_T+1, BASE_H+LIP_H+0.6))).fillet(2.0)\n# rounded panel top\nresult = result.edges(selectors.BoxSelector((-1, P3[0]-1, P3[1]-1.5),\n                                            (W+1, P2[0]+1, P2[1]+1.5))).fillet(3.0)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 120.00000000000001,
+            "y": 90.0,
+            "z": 156.0592448119149,
+            "min": [
+              -4.440892098500626e-16,
+              -4.440892098500626e-16,
+              0.0
+            ],
+            "max": [
+              120.00000000000001,
+              90.0,
+              156.0592448119149
+            ]
+          },
+          "volume_mm3": 217639.78314239337,
+          "area_mm2": 85366.32249505757,
+          "face_count": 80,
+          "surface_types": {
+            "cylinder": 8,
+            "plane": 72
+          },
+          "cylinder_count": 8,
+          "cylinders": [
+            {
+              "center": [
+                2.9999999999999996,
+                59.133493333404964,
+                152.12619115263763
+              ],
+              "axis": [
+                0.0,
+                0.9659258262890686,
+                -0.25881904510251985
+              ],
+              "radius": 3.0,
+              "depth": 8.000000000000009,
+              "area": 37.699111843077524,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                60.0,
+                16.215504659753865,
+                19.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                -0.0
+              ],
+              "radius": 3.0,
+              "depth": 120.0,
+              "area": 471.238898038469,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                60.0,
+                10.0,
+                18.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 120.0,
+              "area": 376.99111843077515,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                1.9999999999999996,
+                4.000000000000005,
+                29.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 8.000000000000025,
+              "area": 20.56637059933732,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                117.00000000000001,
+                59.133493333404964,
+                152.12619115263763
+              ],
+              "axis": [
+                0.0,
+                0.9659258262890686,
+                -0.25881904510251985
+              ],
+              "radius": 3.0,
+              "depth": 8.000000000000009,
+              "area": 37.699111843077546,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                60.00000000000044,
+                6.0,
+                29.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 120.00000000000088,
+              "area": 372.4247478089089,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                60.0,
+                1.9999999999999996,
+                29.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 120.00000000000003,
+              "area": 372.4247478014069,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                118.0,
+                3.999999999999997,
+                29.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 8.000000000000005,
+              "area": 20.566370606847965,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1291,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 22.5,
+              "outer_area_mm2": 3703.548,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 45.0,
+              "outer_area_mm2": 3709.152,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 67.5,
+              "outer_area_mm2": 468.75,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.9659,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 1959.075,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 996.515
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 8,
+            "plane": 72
+          },
+          "cross_section_mm2": [
+            [
+              7.803,
+              2838.251
+            ],
+            [
+              23.409,
+              1959.075
+            ],
+            [
+              39.015,
+              996.515
+            ],
+            [
+              54.621,
+              996.515
+            ],
+            [
+              70.227,
+              996.515
+            ],
+            [
+              85.833,
+              996.515
+            ],
+            [
+              101.439,
+              996.515
+            ],
+            [
+              117.044,
+              996.515
+            ],
+            [
+              132.65,
+              996.515
+            ],
+            [
+              148.256,
+              996.515
+            ]
+          ],
+          "notes": [
+            "end slice areas 2838.3 and 996.5 mm2 at z=7.803 and z=148.256 give a ratio of 2.85"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault/v2-0531/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.5,
+            2.5
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "I've worked out the geometry (75\u00b0 panel, tablet fit, hollow ribbed base). Let me build it.\n\n",
+        "reply_reasoning": "Let me write the final program now.\n\nPanel polygon in Y-Z plane, extruded in X.\n\nLet me finalize the code.\n\n```python\nimport cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nW        = 120.0    # stand width (X)\nD        = 90.0     # base depth (Y)\nBASE_H   = 16.0     # base thickness (Z)\nWALL     = 2.5      # shell wall thickness\nLIP_H    = 15.0     # front lip height above base top\nLIP_T    = 8.0      # front lip thickness\nPANEL_T  = 8.0      # back panel thickness\nANG      = 75.0     # back panel angle from the horizontal\nPANEL_LEN= 145.0    # panel length measured along its face\nTAB_T    = 9.0      # assumed tablet thickness (for the fit)\n\na  = math.radians(ANG)\nca = math.cos(a)          # 0.2588\nsa = math.sin(a)          # 0.9659\nta = 1.0/math.tan(a)      # 0.2679  (horizontal run per unit height)\n\n# tablet back face meets the base top at this Y\nY_BACK = LIP_T + TAB_T/math.sin(a) + 1.2     # 8 + 9.32 + 1.2 = 18.52\n```\n\nHmm, let me define Y_BACK from the fit: the lip's rear face at Y=LIP_T=8; the tablet's front face at base-top level must be \u2265 LIP_T + clearance. The tablet's front face at base-top level = Y_BACK - TAB_T/sin(a). So Y_BACK = LIP_T + TAB_T/sin(a) + clearance = 8 + 9.317 + 1.2 = 18.52.\n\nPanel front face: starts at (Y_BACK, BASE_H), direction (ca, sa).\nNormal (front\u2192rear): (sa, -ca).\n\nP1 = (Y_BACK, BASE_H)\nP2 = P1 + PANEL_LEN*(ca, sa)\nP3 = P2 + PANEL_T*(sa, -ca)\nP4 = rear face at Z=0: P1 + PANEL_T*(sa,-ca) = (Y_BACK + PANEL_T*sa, BASE_H - PANEL_T*ca); then down to Z=0: \u0394Z = -(BASE_H - PANEL_T*ca) \u2192 \u0394Y = -ta*(BASE_H - PANEL_T*ca).\n   = Y_BACK + PANEL_T*sa - ta*(BASE_H - PANEL_T*ca)\nP5 = front face at Z=0: (Y_BACK - BASE_H*ta, 0)\n\nThen polygon in the YZ plane, extruded along X.\n\nIn CadQuery, I'd build on the XZ plane? Simplest: build a workplane \"YZ\"? Let's use `cq.Workplane(\"YZ\")` \u2014 hmm, the YZ plane has its normal along X, with local X = global Y and local Y = global Z. Actually, `cq.Workplane(\"YZ\")` gives a plane where local x-axis = global Y and local y-axis = global Z. Let me double check CadQuery's plane definitions:\n\n- \"XY\": xDir = (1,0,0), normal = (0,0,1). Local x = global X, local y = global Y.\n- \"YZ\": normal = (1,0,0), xDir = (0,1,0) \u2192 local x = global Y, local y = global Z. Yes.\n- \"XZ\": normal = (0,-1,0), xDir = (1,0,0).\n\nSo on \"YZ\", a point (u,v) maps to global (0, u, v) \u2014 wait, the plane's origin is at global origin, so local (u,v) \u2192 global (0+u*Ydir, v*Zdir) = (0, u, v) in (X,Y,Z). Yes.\n\nSo `.polyline([...]).close().extrude(120)` on the YZ workplane: extrude goes along the plane normal = +X. Good, that gives the panel from X=0 to X=120. \n\nBase: box centered? Let's use cq.Workplane(\"XY\").box(W, D, BASE_H, centered=(True, True, False)) then translate. Or simpler: build everything in a coordinate system where Y goes from 0 to 90 and X from 0 to 120, then the part is in the +X+Y+Z octant. That's fine.\n\nLet me use `.box(..., centered=False)` to get boxes in the +octant: box(W,D,H, centered=False) creates a box from (0,0,0) to (W,D,H)? In CadQuery, `box(length, width, height, centered=(True,True,True))`. With centered=False, it's from (0,0,0) to (l,w,h). Yes.\n\nBase outer: cq.Workplane(\"XY\").box(W, D, BASE_H, centered=(True,True,False)) \u2192 centered in X and Y, from z=0 to z=16. I'd rather use centered=False and then translate... Let's just use centered=False for everything: box(W, D, BASE_H, centered=False) \u2192 occupies (0..120, 0..90, 0..16). \n\nCavity: from (WALL, WALL, -1) to (W-WALL, D-WALL, BASE_H-WALL) \u2192 box(W-2*WALL, D-2*WALL, BASE_H-WALL+1, centered=False).translate((WALL, WALL, -1)).\n\nRibs: \n- 3 ribs along Y: x centers at 30.625, 60, 89.375; each box(2.5, D-2*WALL, BASE_H-WALL, centered=False).translate((xc-1.25, WALL, 0)).\n- 1 cross rib along X: box(W-2*WALL, 2.5, BASE_H-WALL).translate((WALL, 45-1.25, 0)).\n\nBase = outer - (cavity - ribs).\n\nLip: box(W, LIP_T, LIP_H, centered=False).translate((0,0,BASE_H)).\n\nPanel: as described.\n\nresult = base.union(panel).union(lip)\n\nThen fillets. Let's try to fillet:\n1. The lip's top edges (the two long edges at the top of the lip: front-top and rear-top, at z=BASE_H+LIP_H, running along X, at Y=0 and Y=8). Fillet r=2.\n2. The panel's top edges: the edges at z\u2248156: the top face's two long edges. r=3.\n3. The concave junctions: panel front face \u2229 base top (line along X at (Y_BACK, BASE_H)) and lip rear face \u2229 base top (at (LIP_T, BASE_H)). Fillet r=3 and r=2 respectively. These are concave fillets \u2014 nice for print strength and appearance.\n\nFillet selection by position: after the union, use `.edges(\"|X\")` and filter by Z or Y position. Let me use a selector with a lambda... CadQuery supports `.edges(lambda e: ...)`? There's `cq.selectors` \u2014 you can pass a callable as a selector: `.edges(lambda e: abs(e.Center().z - 31) < 1e-3)`. Hmm, in CadQuery, `Workplane.edges(selector)` accepts a string, a Selector object, or a callable? Actually `.edges()` accepts a selector, and there's support for a lambda via `cq.selectors`... Let me recall: `Workplane.edges(self, selector=None, tag=None)`. The selector can be a string (\"|X\", \">Z\"), a Selector instance, or... In CadQuery 2.x, you can pass a function? There's `ShapeList.filter_by` with a lambda, and `.edges()` returns a ShapeList if no selector... Actually the standard idiom is:\n\n```python\nresult = result.edges(cq.selectors.BoxSelector(...)).fillet(2)\n```\n\nHmm. Alternatively:\n```python\ntop_edges = result.edges(\"|X\").filter_by(lambda e: abs(e.Center().z - 31) < 0.01)\nresult = top_edges.fillet(2)\n```\nHmm, `ShapeList.filter_by` accepts a callable: yes, `filter_by(filter: Union[Callable, str])`. And fillet on a ShapeList works? `fillet` is a Workplane method, but ShapeList... Actually in CadQuery, `.edges(...)` returns a Workplane (with the selected edges) \u2014 no wait. Let's recall: `Workplane.edges(selector)` returns a new Workplane whose \"objects\" are the selected edges (a `ShapeList` stored in the workplane). Then `.fillet(radius)` on that workplane applies to those edges. But if I do `.edges(\"|X\").filter_by(...)` \u2014 filter_by is a ShapeList method, not a Workplane method. Hmm. Actually CadQuery's Workplane has `.edges()` which internally does `self.newObject(self.objects[0].Edges(selector))`... Let me just avoid the complexity:\n\nUse `cq.selectors.BoxSelector` \u2014 no, simpler: use `.edges(\"|X\")` and then filter by using a string selector combined? CadQuery string selectors support things like \">Z\" (max Z) and \"|X\". Combining: `\">Z and |X\"`? The string selector syntax supports \"+\" for union and combinations with \"and\"? In CadQuery 2.x, the selector string syntax supports things like `\">Z\"`, `\"|X\"`, and combos like `\">Z and |X\"`? I believe CadQuery supports the \"and\"/\"or\" grammar: e.g., `\"|X and >Z\"`. Hmm, there's `parse_selector`... I'm not 100% sure.\n\nSafest approach: skip the tricky fillets, or use a simple approach: fillet only the lip's top edges using a BoxSelector, which I know exists in cq.selectors:\n\n```python\nfrom cadquery import selectors\nlip_top = result.edges(selectors.BoxSelector((0, 0, BASE_H+LIP_H-0.1), (W, LIP_T, BASE_H+LIP_H+0.1)))\n```\n\nHmm, BoxSelector selects edges whose center is inside the box. The lip's top edges: at z=31, y=0 and y=8, spanning x=0..120. Their centers are at (60, 0, 31) and (60, 8, 31). A BoxSelector from (-1,-1,30.9) to (121, 9, 31.1) would catch both. \n\nBut wait: at y=0, z=31 \u2014 is there another edge? The lip's front face (y=0) and top face (z=31) meet at that edge. Yes, only one edge there. And the lip's rear-top edge at (y=8, z=31). Both get filleted r=2. But the side edges of the lip at x=0 and x=120 (vertical, along Z) would not be caught since their centers are at z=23.5, y=0 or 8. Good. But the corner vertices where the fillet ends at x=0 and x=120 will be fine (fillet ends at the side faces).\n\nHmm, actually filleting both top edges of a 8 mm wide lip with r=2 leaves a 4 mm flat top. Fine.\n\nSimilarly, the panel's top edges: the panel's top face is a 8.28-wide (horizontal) strip at z\u2248155 (the top face spans from (56.03,156.06) to (63.76,153.99) \u2014 its center is at (59.9, 155.0)). The two long edges along X at those two points. I can use a BoxSelector covering y from 55 to 65, z from 152 to 157.5, x from -1 to 121 \u2192 catches both edges (centers at (60, 56.03, 156.06) and (60, 63.76, 153.99)). Any other edge in that box? The panel's side faces (x=0 and x=120) have edges along the panel's incline whose centers are around z\u224886 \u2014 no. So it's safe.\n\nConcave fillets at the panel/base junction and lip/base junction: these are nice-to-have. The panel/base junction edge: a line along X at (Y=18.52, Z=16). Its center is at (60, 18.52, 16). A BoxSelector around that: (x -1..121, y 18..19, z 15.5..16.5). Would that catch other edges? The lip's rear-bottom junction is at y=8, z=16 \u2014 outside the box. The cavity's ceiling edges at z=13.5 \u2014 outside. OK.\n\nBut there's a risk: the panel/base junction line \u2014 after the union, the edge at that location is the intersection of the panel's front face and the base's top face, which exists as a straight edge along X. Also, the panel's front face below z=16 is inside the cavity... The union produces a single edge line. Should be OK.\n\nConcave fillet r=3 there.\n\nSimilarly the lip's rear-bottom junction at (y=8, z=16): fillet r=2.\n\nHmm, but here's a catch: filleting the lip's rear-bottom edge and the lip's rear-top edge \u2014 the lip's rear face is only 15 tall; with r=2 at the bottom and r=2 at the top, the flat remains 11. Fine.\n\nBut there's another catch: the panel/base junction fillet (r=3) \u2014 the tablet rests exactly in that corner. With a fillet, the tablet's corner would rest on the fillet, shifting it forward by ~ 3*(1-cos... ) small amount. Fine, actually better (no sharp corner digging into the tablet).\n\nAlso potential issue: the fillet at the panel/base junction may fail because the edge is adjacent to the panel's side faces at x=0 and 120, and the base's side faces \u2014 they're coplanar (both at x=0 and x=120)! Since the panel is 120 wide and the base is 120 wide, the panel's side faces are coplanar with the base's side faces. When two coplanar faces from different solids are unioned, the result may have a single merged face or a seam. The junction edge at (y=18.52, z=16) would then end at the side face, and the fillet would terminate there. Filleting an edge that ends on a smooth (coplanar) boundary can create issues in OCC, but usually works \u2014 it creates a fillet that just stops. It might fail though.\n\nRisk mitigation: if a fillet fails, the whole build fails. Let me do fillets in a try/except? No \u2014 better to just apply them one at a time, and if the build fails, I can remove them via edit. Let's include the fillets but be ready to simplify.\n\nActually, let me reduce risk: apply the concave fillets only (panel/base junction, lip/base junction), plus the lip top edges. And the panel top edges. All four operations. If something fails, I'll remove that one.\n\nHmm, one more thought on the panel top: a 8 mm thick panel with a rounded top edge \u2014 fine.\n\nActually, let me reconsider: to minimize risk, maybe just do the two concave junction fillets and the lip's top edges. The panel's top edges are less critical. But rounded top edges look better and it's a small risk. I'll include them all but in a single chain; if the build fails, I'll simplify.\n\nLet me now also double check the cavity vs the panel wedge: the panel's front face at z=0 is at y=14.21, at z=13.5: y = 14.21 + 13.5*0.2679 = 17.83. The rear face at z=0: 22.5, at z=13.5: 26.1. So the panel's wedge in the cavity occupies y from ~14.2 to ~26 at the bottom. The cavity is y 2.5..87.5. So the wedge splits the cavity's front part (y 2.5..14.2) from the rest. Fine, it's all one cavity connected around the wedge? The wedge spans the full width X from 0 to 120, so it divides the cavity into a front portion (y 2.5..~14) and a rear portion (y ~26..87.5). Both open at the bottom (z=0). Both are open to the bed. Fine \u2014 no enclosed voids. \n\nHmm, wait: is the front portion of the cavity (y 2.5 to 14) actually open at the bottom? The cavity's bottom is at z=-1 (I extend the cavity box below z=0 to ensure a clean cut). The base's bottom face is at z=0. So the cavity opening is at z=0 for the whole footprint minus the panel wedge. Yes, both portions are open at the bottom. Good, no trapped voids.\n\nBut hold on \u2014 the panel wedge reaching z=0 means the panel's front face crosses the cavity's ceiling (z=13.5) and continues to the bed. Fine.\n\nNow let's also double check the ribs: the cross rib at y=45 runs the full cavity width (x 2.5..117.5) \u2014 it's in the rear portion of the cavity. Fine.\n\nAnd the 3 Y-direction ribs at x=30.625, 60, 89.375 run from y=2.5 to 87.5 \u2014 they pass through the panel wedge region. Fine.\n\nNow the union order: base + panel + lip. \n\nLet me write it.\n\n```python\nimport cadquery as cq\nimport math\nfrom cadquery import selectors\n\n# ---------------- parameters (mm) ----------------\nW         = 120.0\nD         = 90.0\nBASE_H    = 16.0\nWALL      = 2.5\nLIP_H     = 15.0\nLIP_T     = 8.0\nPANEL_T   = 8.0\nANG       = 75.0\nPANEL_LEN = 145.0\nTAB_T     = 9.0\n\na  = math.radians(ANG)\nca, sa = math.cos(a), math.sin(a)\nta = 1.0/math.tan(a)\n\nY_BACK = LIP_T + TAB_T/sa + 1.2      # 18.52 -> tablet back rests on the panel here\n\n# ---------- base shell ----------\nbase = cq.Workplane(\"XY\").box(W, D, BASE_H, centered=False)\n\ncav = (cq.Workplane(\"XY\")\n       .box(W-2*WALL, D-2*WALL, BASE_H-WALL+1.0, centered=False)\n       .translate((WALL, WALL, -1.0)))\n\nribs = cq.Workplane(\"XY\")\nbays = (W - 2*WALL - 3*WALL) / 4.0\nfor i in range(3):\n    xc = WALL + bays*(i+1) + WALL*i + WALL/2.0\n    ribs = ribs.union(cq.Workplane(\"XY\").box(WALL, D-2*WALL, BASE_H-WALL, centered=False).translate((xc-WALL/2, WALL, 0)))\nribs = ribs.union(cq.Workplane(\"XY\").box(W-2*WALL, WALL, BASE_H-WALL, centered=False).translate((WALL, D/2-WALL/2, 0)))\n```\n\nHmm, `cq.Workplane(\"XY\")` empty then union boxes \u2014 that works but let me instead just build a list and union them, or use a single workplane with multiple boxes and combine. Simpler: create the ribs as a compound union:\n\n```python\nrib_solids = []\nfor i in range(3):\n    ...\n    rib_solids.append(box)\nrib_solids.append(cross)\nribs = rib_solids[0]\nfor r in rib_solids[1:]:\n    ribs = ribs.union(r)\n```\nUsing raw `cq.Solid.makeBox` might be easier. Let me use `cq.Workplane(\"XY\").box(...)` for each and union them via `.union()`. That works: `wp1.union(wp2)` returns a Workplane.\n\nActually simpler: build all boxes as solids with `cq.Solid.makeBox(length, width, height, pnt)` where pnt is the min corner. Then `cq.Workplane(obj=solid)`. Hmm, let me just use Workplane boxes and union.\n\nLet me restructure to be clean:\n\n```python\ndef box(l, w, h, x, y, z):\n    return cq.Workplane(\"XY\").box(l, w, h, centered=False).translate((x, y, z))\n```\n\nThat's clean.\n\nThen:\n```python\nbase = box(W, D, BASE_H, 0, 0, 0)\ncavity = box(W-2*WALL, D-2*WALL, BASE_H-WALL+1, WALL, WALL, -1)\nribs = box(WALL, D-2*WALL, BASE_H-WALL, xc1-WALL/2, WALL, 0) ... \nfor each rib: ribs = ribs.union(...)\nbase = base.cut(cavity.cut(ribs))\n```\n\nHmm: `cavity.cut(ribs)` \u2014 cutting ribs from the cavity. Then `base.cut(that)`. Alternatively: `base = base.cut(cavity).union(ribs)` \u2014 but then the ribs would stick into the cut region only... Actually `base.cut(cavity)` removes the whole cavity including where ribs are; then unioning ribs adds them back. Same result. That's simpler and avoids nested workplanes:\n\n```python\nshell = base.cut(cavity)\nshell = shell.union(ribs)\n```\nYes, cleaner.\n\nPanel:\n```python\nP1 = (Y_BACK, BASE_H)\nP2 = (Y_BACK + PANEL_LEN*ca, BASE_H + PANEL_LEN*sa)\nP3 = (P2[0] + PANEL_T*sa, P2[1] - PANEL_T*ca)\nP4 = (Y_BACK + PANEL_T*sa - ta*(BASE_H - PANEL_T*ca), 0.0)\nP5 = (Y_BACK - ta*BASE_H, 0.0)\n\npanel = (cq.Workplane(\"YZ\")\n         .polyline([P1, P2, P3, P4, P5]).close()\n         .extrude(W))\n```\n\nCareful: on the \"YZ\" workplane, local coordinates (u,v) map to global (0, u, v)? Let me double-check CadQuery's plane: `Plane(origin=(0,0,0), xDir=(0,1,0), normal=(1,0,0))`. Its yDir = normal \u00d7 xDir = (1,0,0)\u00d7(0,1,0) = (0,0,1). So local x \u2192 global Y, local y \u2192 global Z. Yes. So `.polyline` points (u,v) \u2192 global (0, u, v). Extruding along the normal (+X) by W gives x from 0 to 120. \n\nLip:\n```python\nlip = box(W, LIP_T, LIP_H, 0, 0, BASE_H)\n```\n\nUnion:\n```python\nresult = shell.union(panel).union(lip)\n```\n\nFillets \u2014 apply on the workplane:\n```python\nr1 = result.edges(selectors.BoxSelector((-1, Y_BACK-0.5, BASE_H-0.5), (W+1, Y_BACK+0.5, BASE_H+0.5))).fillet(3.0)\n```\nHmm, BoxSelector takes two points (min, max) as tuples. Let me check the signature: `BoxSelector(point0, point1, boundingbox=False)`. Yes, in CadQuery 2.x: `class BoxSelector(Selector): def __init__(self, point0, point1, boundingbox=False)`. OK.\n\nCareful: the box for the panel junction: y from 18.0 to 19.0, z from 15.5 to 16.5, x from -1 to 121. The edge's center is at (60, 18.52, 16). \u2713.\n\nBut wait \u2014 after the union, is there really an edge there? The panel's front face (a plane) meets the base's top face (a plane) at that line. Yes, unless they're merged... they're different planes (75\u00b0 and 0\u00b0), so there's an edge. \u2713\n\nBut careful #2: the base's top face at y=18.52 \u2014 the base's top face is at z=16 spanning y 0..90. The panel sits on it from y=18.52 back. The edge is where they meet. \u2713\n\nThen the lip junction: edges near (60, 8, 16): BoxSelector((-1, 7.5, 15.5), (121, 8.5, 16.5)). fillet(2).\n\nThen the lip's top edges: at z=31, y=0 and y=8: BoxSelector((-1,-1,30.5),(121,9,31.5)). fillet(2).\n\nThen the panel's top edges: BoxSelector((-1, 55, 152),(121, 66, 157.5)). fillet(3).\n\nHmm, careful with the panel top edges: the top face is a strip 8.28 wide horizontally, from (56.03,156.06) to (63.76,153.99). With r=3 fillets on both edges, the remaining flat is 8.28 - 2*~3 = 2.28 wide. OK, works (the fillet consumes along the top face a distance related to the angle). Fine.\n\nBut: after filleting the panel/base junction (r=3) and the lip junction (r=2), then doing the panel top fillets \u2014 the order matters little.\n\nAlso: should I fillet the lip's top-front edge? Yes, both edges (front-top at y=0 and rear-top at y=8) \u2014 the BoxSelector catches both.\n\nOne concern: the fillet at the lip's top-front edge (y=0, z=31) \u2014 the lip's front face is coplanar with the base's front face (both at y=0). Coplanar faces again \u2014 the fillet terminates at the side faces (x=0, 120) where the base's side face continues down. The fillet would create a small shelf at the ends. Should be OK for OCC.\n\nHmm, these coplanar-face situations are where fillets sometimes fail. Let me consider risk. Alternatively, I could inset the lip: make the lip's front face at y=0 (flush) \u2014 it's the natural design. The coplanar seam might already exist from the union.\n\nTo reduce risk, maybe I should apply fillets in a try/except and fall back to the unfilleted solid:\n\n```python\ntry:\n    result = ...\nexcept:\n    pass\n```\nBut a try/except around CadQuery operations inside the script: if a fillet raises, we keep the previous result. That's a reasonable safety net. But the instructions say to fix what the build reports. A try/except fallback might mask errors, but it produces a valid part. I'll include a guarded fillet helper:\n\n```python\ndef safe_fillet(wp, selector, r):\n    try:\n        return wp.edges(selector).fillet(r)\n    except Exception:\n        return wp\n```\n\nHmm, but the OCC fillet failure might not raise a Python exception but produce an invalid shape. Then the watertightness check would fail. Risky. Let me just do the fillets straightforwardly and see what the build says. If it fails, I'll drop them. I'll start with a modest set: the two concave junction fillets + lip top edges. Actually, let me include all four and see.\n\nActually, let me be pragmatic: start with the essential ones (lip top edges r=2 and the panel/base junction r=3). Then if it builds, add more. Actually, I'd rather submit one build with everything and then fix. But each build call costs time. Let me include all four but with a guard that catches exceptions and returns the unfilleted shape \u2014 no, invalid-shape risk.\n\nI'll include all four without guards, and check the verdict. If it complains about watertightness, I'll remove fillets.\n\nHmm, one thing to double check: `result.edges(selector).fillet(r)` \u2014 `edges()` with a Selector instance. In CadQuery 2.8, `Workplane.edges(selector=None, tag=None)` where selector can be a str or Selector. Yes, `cq.selectors.BoxSelector` works there.\n\nAlso note: after `.fillet()`, the workplane's objects become the filleted solid. Then chaining `.edges(...).fillet(...)` on the result works because fillet returns a Workplane with the new solid.\n\nLet me write the final code.\n\nOne more check on the tablet fit and overall proportions:\n- Stand width 120, base depth 90, base height 16.\n- Lip: 8 thick, 15 tall (top at z=31).\n- Panel: 8 thick, 75\u00b0, top at z\u2248156, rear top at y=63.76.\n- Tablet (250\u00d7180\u00d79) landscape: bottom edge sits between the lip and the panel; back against the panel; top at z\u2248190, y\u224865.\n\nStability: the tablet's CM is at about z = 16 + 90*0.9659 = 103, y = 18.5 + 90*0.2588 = 41.8. Well within the base footprint (y 0..90). \n\nPrint orientation: as modeled, sitting on its base. Overhangs: the panel's 15\u00b0 from vertical, the cavity ceiling (bridged between ribs, \u226426.9 mm spans), the fillets. All good.\n\nAlso should I add a small chamfer on the base's bottom edges? Not needed.\n\nLet me finalize the numbers:\n\na = 75\u00b0, ca = 0.258819, sa = 0.965926, ta = 0.267949.\nY_BACK = 8 + 9/0.965926 + 1.2 = 8 + 9.3175 + 1.2 = 18.5175.\n\nP1 = (18.5175, 16)\nP2 = (18.5175 + 145*0.258819, 16 + 145*0.965926) = (18.5175+37.529, 16+140.059) = (56.046, 156.059)\nP3 = (56.046 + 8*0.965926, 156.059 - 8*0.258819) = (56.046+7.727, 156.059-2.071) = (63.773, 153.988)\nP4 = (18.5175 + 7.727 - 0.267949*(16-2.071), 0) = (18.5175+7.727-3.732, 0) = (22.512, 0)\nP5 = (18.5175 - 0.267949*16, 0) = (18.5175-4.287, 0) = (14.230, 0)\n\nPolygon: P1 \u2192 P2 \u2192 P3 \u2192 P4 \u2192 P5 \u2192 close. Check the shape is a simple polygon:\n(18.52,16) \u2192 (56.05,156.06) \u2192 (63.77,153.99) \u2192 (22.51,0) \u2192 (14.23,0) \u2192 close.\n\nGoing around: from P5(14.23,0) back to P1(18.52,16): the front face. \u2713 Simple and non-convex? Let's check the cross products:\n- P1\u2192P2 = (37.53, 140.06); P2\u2192P3 = (7.727, -2.071). Cross = 37.53*(-2.071) - 140.06*7.727 = -77.7 - 1082.2 = -1160 \u2192 negative.\n- P2\u2192P3 = (7.727,-2.071); P3\u2192P4 = (-41.26, -153.99). Cross = 7.727*(-153.99) - (-2.071)(-41.26) = -1189.8 - 85.4 = -1275 \u2192 negative.\n- P3\u2192P4 = (-41.26,-153.99); P4\u2192P5 = (-8.28, 0). Cross = (-41.26)(0) - (-153.99)(-8.28) = -1275 \u2192 negative.\n- P4\u2192P5 = (-8.28,0); P5\u2192P1 = (4.287,16). Cross = (-8.28)(16) - 0*4.287 = -132.5 \u2192 negative.\n- P5\u2192P1 = (4.287,16); P1\u2192P2 = (37.53,140.06). Cross = 4.287*140.06 - 16*37.53 = 600.4 - 600.5 = -0.1 \u2248 0 \u2192 collinear! \n\nIndeed P5\u2192P1 is along the front face and P1\u2192P2 is along the front face \u2014 same line. So it's a 4-sided polygon (P1 is a collinear point on the front face). That's fine for a polyline (no self-intersection), though the collinear vertex may create a degenerate edge. Better to remove P1 and use only P5 \u2192 P2 for the front face:\n\nPolygon: P5(14.230, 0) \u2192 P2(56.046, 156.059) \u2192 P3(63.773, 153.988) \u2192 P4(22.512, 0) \u2192 close.\n\nThat's a clean quadrilateral. Let me verify P5\u2192P2 direction: \u0394 = (41.816, 156.059), slope = 0.268 = ta \u2713. And it passes through (18.52, 16) \u2713 (14.230 + 16*0.2679 = 18.52 \u2713).\n\nSo the panel polygon = [(14.230, 0), (56.046, 156.059), (63.773, 153.988), (22.512, 0)].\n\nGood, a simple trapezoid. \n\nNow the code. Also note: `polyline` with `.close()` then `.extrude(W)`.\n\nLet me write it all out.\n\n```python\nimport cadquery as cq\nimport math\nfrom cadquery import selectors\n\n# ---------------- parameters (mm) ----------------\nW         = 120.0    # stand width\nD         = 90.0     # base depth\nBASE_H    = 16.0     # base thickness\nWALL      = 2.5      # shell wall\nLIP_H     = 15.0     # front lip height above the base top\nLIP_T     = 8.0      # front lip thickness\nPANEL_T   = 8.0      # back panel thickness\nANG       = 75.0     # back panel angle from horizontal\nPANEL_LEN = 145.0    # panel length along its face\nTAB_T     = 9.0      # assumed tablet thickness\n\na  = math.radians(ANG)\nca, sa = math.cos(a), math.sin(a)\nta = 1.0 / math.tan(a)\n\nY_BACK = LIP_T + TAB_T / sa + 1.2   # tablet back plane meets base top here\n\ndef box(l, w, h, x, y, z):\n    return cq.Workplane(\"XY\").box(l, w, h, centered=False).translate((x, y, z))\n\n# ---------------- base shell (hollow, ribbed) ----------------\nbase   = box(W, D, BASE_H, 0, 0, 0)\ncavity = box(W-2*WALL, D-2*WALL, BASE_H-WALL+1.0, WALL, WALL, -1.0)\n\nbays = (W - 2*WALL - 3*WALL) / 4.0\nribs = box(W-2*WALL, WALL, BASE_H-WALL, WALL, D/2 - WALL/2, 0)\nfor i in range(3):\n    xc = WALL + (bays + WALL) * i + bays + WALL/2.0\n    ribs = ribs.union(box(WALL, D-2*WALL, BASE_H-WALL, xc-WALL/2.0, WALL, 0))\n\nbase = base.cut(cavity).union(ribs)\n```\n\nWait: `base.cut(cavity)` then `.union(ribs)` \u2014 but ribs is a Workplane that may contain multiple solids after unions. `union` should handle it. Actually, CadQuery's `union` with multiple solids in the tool: `.union(other)` where other has several solids \u2014 it should fuse all. Let me be safe and fuse the ribs into one solid first... they're all connected? The 3 Y-ribs and the cross rib intersect each other, so they form one connected solid. `union` in CadQuery does a fuse of all objects. It should work. To be safer, I could do `.union(ribs, clean=True)`... hmm, `clean()` is applied by default in newer versions? `Workplane.union(self, toUnion=None, clean=True)`. OK.\n\nHmm, careful with `.cut()`: `Workplane.cut(toCut=None, clean=True)`.\n\nLet me continue:\n\n```python\n# ---------------- back panel (75 deg) ----------------\nP5 = (Y_BACK - ta*BASE_H, 0.0)\nP2 = (Y_BACK + PANEL_LEN*ca, BASE_H + PANEL_LEN*sa)\nP3 = (P2[0] + PANEL_T*sa, P2[1] - PANEL_T*ca)\nP4 = (Y_BACK + PANEL_T*sa - ta*(BASE_H - PANEL_T*ca), 0.0)\n\npanel = (cq.Workplane(\"YZ\")\n         .polyline([P5, P2, P3, P4]).close()\n         .extrude(W))\n\n# ---------------- front lip ----------------\nlip = box(W, LIP_T, LIP_H, 0, 0, BASE_H)\n\n# ---------------- join ----------------\nresult = base.union(panel).union(lip)\n```\n\nThen fillets.\n\nHmm, one concern about the union: `base.union(panel)` \u2014 base is on the XY workplane, panel on YZ. Union should work regardless.\n\nFillets:\n\n```python\n# concave fillets where the panel and the lip meet the base top\nresult = result.edges(selectors.BoxSelector((-1, Y_BACK-0.6, BASE_H-0.6),\n                                            (W+1, Y_BACK+0.6, BASE_H+0.6))).fillet(3.0)\nresult = result.edges(selectors.BoxSelector((-1, LIP_T-0.6, BASE_H-0.6),\n                                            (W+1, LIP_T+0.6, BASE_H+0.6))).fillet(2.0)\n# rounded lip top\nresult = result.edges(selectors.BoxSelector((-1, -1, BASE_H+LIP_H-0.6),\n                                            (W+1, LIP_T+1, BASE_H+LIP_H+0.6))).fillet(2.0)\n# rounded panel top\nresult = result.edges(selectors.BoxSelector((-1, P3[0]-1, P3[1]-1.5),\n                                            (W+1, P2[0]+1, P2[1]+1.5))).fillet(3.0)\n```\n\nCareful with the panel top selector: P2 = (56.046, 156.059), P3 = (63.773, 153.988). Box from y=62.77 to 57.05, z=152.49 to 157.56. The two top edges have centers at (60, 56.05, 156.06) and (60, 63.77, 153.99). Both inside \u2713.\n\nBut wait \u2014 the panel's top-front edge at (56.046, 156.059): is there also the front face of the panel meeting the top face there? Yes. Any other edges in that box? The panel's front face has no other edges. \u2713\n\nHmm, but there's a subtlety: after the panel/base junction fillet (r=3), the panel's front face now ends at the fillet, but the top region is unaffected. \u2713\n\nAlso, the lip top selector box: z from 30.4 to 31.6, y from -1 to 9. This catches the two horizontal edges at the lip's top. But careful \u2014 the lip's top face is at z=31; its edges along X at y=0 and y=8 \u2713. Are there other edges with centers in that box? The vertical edges at the lip's corners (x=0 and x=120) run from z=16 to 31, center at z=23.5 \u2014 outside \u2713.\n\nNow, one risk: filleting the lip's top-rear edge (y=8, z=31) with r=2 while the lip's bottom-rear edge has a fillet r=2 \u2014 no interaction (15 mm apart).\n\nAnother risk: the concave fillet at the lip/base junction (r=2) \u2014 the edge runs along X from x=0 to 120. At the ends, the base's side faces (x=0, 120) are coplanar with the lip's side faces. The fillet would end there. OCC usually handles this fine.\n\nI'm somewhat worried about the coplanar-face fillet terminations. Let me think about which is riskiest: the lip's top edges at x=0/120 ends \u2014 the lip's side face is coplanar with the base's side face (a single merged face after union, or two faces with a seam). Filleting the top edge which ends at a face boundary... OCC's BRepFilletAPI usually handles this by extending the fillet to the edge's end vertex and building a corner. Since the adjacent face continues (the base's side face), the fillet just terminates with a small triangular face. It's a common operation and generally works.\n\nI'll go with it. If the build fails or the solid isn't watertight, I'll remove the fillets.\n\nLet me also double check `centered=False` for `box()`: `Workplane.box(length, width, height, centered=(True, True, True), combine=True)`. With centered=False, the box spans from (0,0,0) to (l,w,h) in the local plane coordinates. \u2713\n\nAnd `.translate((x,y,z))` \u2014 the box workplane is on the XY plane at the global origin, so translating works in global coords. \u2713\n\nOne more: `cq.Workplane(\"YZ\").polyline([...]).close().extrude(W)` \u2014 the polyline points are 2D tuples in the plane's local coords \u2192 (u,v) \u2192 global (0, u, v). \u2713 And extrude(W) extrudes along the plane normal (global +X) by W=120 \u2713.\n\nAlso, will `polyline` + `close` + `extrude` produce a valid solid? Yes, standard.\n\nVolume/printability: fine.\n\nLet me also add a check: the cavity's ceiling is 2.5 mm thick (BASE_H - WALL = 13.5 top of cavity, base top at 16). \u2713\n\nRib positions: bays = (120 - 5 - 7.5)/4 = 107.5/4 = 26.875. \n- Rib 1 center: xc = 2.5 + 26.875 + 1.25 = 30.625 \u2192 box from 29.375 to 31.875 \u2713\n- Rib 2: xc = 2.5 + (26.875+2.5)*1 + 26.875 + 1.25 = 2.5 + 29.375 + 28.125 = 60.0 \u2713\n- Rib 3: xc = 2.5 + 2*29.375 + 26.875 + 1.25 = 2.5 + 58.75 + 28.125 = 89.375 \u2713\nSymmetric about 60 \u2713.\n\nCross rib at y = 45 - 1.25 = 43.75 to 46.25 \u2713.\n\nEverything checks out. Let me write the final program and build.\n\nActually, one more consideration on \"weighted feel\": with the open-bottom cavity, the stand weighs ~275 g. That's a solid, weighted feel. I'll mention the cavity can be filled with ballast if desired.\n\nLet me write it."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

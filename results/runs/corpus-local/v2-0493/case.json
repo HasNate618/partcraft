@@ -1,0 +1,1176 @@
+{
+  "case": {
+    "case_id": "v2-0493",
+    "prompt": "My desk has no room for a second monitor, I want a stand that lifts my laptop screen up to eye level.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 107.96408289000101,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nW       = 260.0                 # overall width\nTH      = math.radians(47.0)    # deck incline from horizontal\ntn, cs, sn = math.tan(TH), math.cos(TH), math.sin(TH)\n\nlip_y   = 14.0                  # front wall thickness (also the lip depth)\nlip_h   = 48.0                  # front wall total height above desk\ndeck_z0 = 34.0                  # deck top surface height at the lip inner face\nLs      = 235.0                 # deck length measured along the slope\nt_wall  = 6.0                   # side / back wall thickness\nt_deck  = 6.0                   # deck thickness\n\nYb = lip_y + Ls * cs            # back top edge Y  (~174.2)\nZb = deck_z0 + Ls * sn          # back top edge Z  (~205.9)\nYi = Yb - t_wall                # inside face of back wall\nvz = t_deck / cs                # vertical offset of the deck underside\nZsf = deck_z0 - vz              # deck underside at the lip\nZcb = Zsf + (Yi - lip_y) * tn   # deck underside at the inside back face\n\n# outer silhouette in the Y-Z plane\nouter_pts = [(0.0, 0.0), (Yb, 0.0), (Yb, Zb),\n             (lip_y, deck_z0), (lip_y, lip_h), (0.0, lip_h)]\n# hollow interior (open at the bottom)\ninner_pts = [(lip_y, -2.0), (Yi, -2.0), (Yi, Zcb), (lip_y, Zsf)]\n\n\ndef extrude_profile(pts):\n    return cq.Workplane(\"YZ\").polyline(pts).close().extrude(W).translate((-W / 2.0, 0, 0))\n\n\nresult = extrude_profile(outer_pts).cut(extrude_profile(inner_pts))\n\n# ---------------- ventilation slots through the deck ----------------\nfor x in (-102, -68, -34, 0, 34, 68, 102):\n    cutter = (cq.Workplane(\"XY\")\n              .box(12, 70, 200, centered=(True, True, False))\n              .translate((x, 100.0, 20.0)))\n    result = result.cut(cutter)\n\n# ---------------- rear cable pass-through ----------------\ncable = (cq.Workplane(\"XZ\", origin=(0, Yi + t_wall / 2.0, 0))\n         .center(0, 140.0)\n         .slot2D(80, 26)\n         .extrude(20, both=True))\nresult = result.cut(cable)\n\n# ---------------- soften the front vertical corners ----------------\ntry:\n    result = result.edges(cq.selectors.BoxSelector((-W / 2 - 1, -1, -1),\n                                                   (-W / 2 + 1, lip_y + 0.5, lip_h + 1))).fillet(4)\n    result = result.edges(cq.selectors.BoxSelector((W / 2 - 1, -1, -1),\n                                                   (W / 2 + 1, lip_y + 0.5, lip_h + 1))).fillet(4)\nexcept Exception as e:\n    pass",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 260.0,
+            "y": 174.26961461468713,
+            "z": 205.86811988050505,
+            "min": [
+              -130.0,
+              -8.881784197001252e-16,
+              -8.881784197001252e-16
+            ],
+            "max": [
+              130.0,
+              174.26961461468713,
+              205.86811988050505
+            ]
+          },
+          "volume_mm3": 779649.2650910461,
+          "area_mm2": 250737.55125919436,
+          "face_count": 54,
+          "surface_types": {
+            "cylinder": 12,
+            "plane": 42
+          },
+          "cylinder_count": 12,
+          "cylinders": [
+            {
+              "center": [
+                -126.0,
+                3.999999999999999,
+                24.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 48.0,
+              "area": 283.3274122871851,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                27.0,
+                171.26961461468713,
+                140.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 13.0,
+              "depth": 6.0,
+              "area": 245.04422698000383,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -27.0,
+                171.26961461468713,
+                140.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 13.0,
+              "depth": 6.0,
+              "area": 245.04422698000383,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                126.0,
+                10.0,
+                12.601162443081124
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 25.20232488616225,
+              "area": 139.424470965464,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                126.0,
+                7.0,
+                44.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.0,
+              "area": 69.69911184303659,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                126.0,
+                10.0,
+                38.85526257995063
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 18.289474840098737,
+              "area": 88.62551830903334,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -126.0,
+                10.0,
+                12.601162443081124
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 25.20232488616225,
+              "area": 139.42447096539738,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -126.0,
+                10.0,
+                38.85526257995063
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 18.289474840098737,
+              "area": 88.62551830904836,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -126.0,
+                7.0,
+                44.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.0,
+              "area": 69.69911184303437,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                126.0,
+                3.999999999999999,
+                24.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 48.0,
+              "area": 283.3274122869854,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -126.0,
+                6.999999999999999,
+                3.999999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.000000000000002,
+              "area": 69.69911184301037,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                126.0,
+                7.0,
+                3.999999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.0,
+              "area": 69.69911184305718,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.0836,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 43.567,
+              "outer_area_mm2": 2287.402,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 87.135,
+              "outer_area_mm2": 193.549,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 130.702,
+              "outer_area_mm2": 193.549,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.4516,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 3705.625,
+            "interior_trough_slice": 6,
+            "interior_trough_mm2": 2552.736
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 12,
+            "plane": 42
+          },
+          "cross_section_mm2": [
+            [
+              10.293,
+              5196.997
+            ],
+            [
+              30.88,
+              6581.429
+            ],
+            [
+              51.467,
+              3705.625
+            ],
+            [
+              72.054,
+              3705.625
+            ],
+            [
+              92.641,
+              3015.343
+            ],
+            [
+              113.227,
+              3015.343
+            ],
+            [
+              133.814,
+              2552.736
+            ],
+            [
+              154.401,
+              3015.343
+            ],
+            [
+              174.988,
+              3705.625
+            ],
+            [
+              195.575,
+              2501.954
+            ]
+          ],
+          "notes": [
+            "end slice areas 5197.0 and 2502.0 mm2 at z=10.293 and z=195.575 give a ratio of 2.08"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0493/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": false,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": false
+          },
+          "passes": false,
+          "warnings": [
+            "part does not fit the 250 x 210 x 210 mm bed"
+          ],
+          "wall_readings_mm": [
+            1.367327461098595,
+            0.9466113192316216
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 3,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "The form reads as an inclined laptop/easel stand with a front retaining lip, slotted platform, and rear support. It clearly serves to raise a laptop screen. However, the 260 mm width and steep incline may be marginal for typical laptops and comfortable use; no requested feature is missing."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to now write the actual program and call build. Let me finalize the parameters.\n\nParameters:\n- W = 260\n- \u03b8 = 47\u00b0 \u2192 tan\u03b8 = 1.07237, sin = 0.73135, cos = 0.68199\n- Front lip: front face Y=0, lip inner face Y=14, lip top Z=48, deck low edge at (Y=14, Z=34).\n- Deck slope length Ls = 235 \u2192 back top at Y = 14 + 235*0.682 = 14+160.2 = 174.2, Z = 34 + 235*0.7314 = 34+171.9 = 205.9.\n\nLet me just compute the outer polygon:\nouter pts (Y,Z): (0,0), (174.2, 0), (174.2, 205.9), (14, 34), (14, 48), (0, 48)\n\nHmm wait, does the top edge from (174.2,205.9) to (14,34) have the right slope? dz/dy = (205.9-34)/(174.2-14) = 171.9/160.2 = 1.073 \u2713 = tan47.\n\nInner cavity polygon (offset inward by 6): \n- Left/right: x from -124 to 124 (side walls 6mm each: -130..-124 and 124..130).\n- Back wall: from Y = 174.2 - 6 = 168.2.\n- Front: from Y = 14.\n- Deck underside: 6mm perpendicular below the deck top plane: vertical offset = 6/cos47 = 8.798. So the underside line: Z = (34 - 8.798) + (Y-14)*1.073 = 25.2 + (Y-14)*1.073.\n  At Y=14: 25.2. At Y=168.2: 25.2 + 165.4 = 190.6.\n- Bottom: Z = -1.\ninner pts: (14,-1), (168.2,-1), (168.2,190.6), (14,25.2)\n\nAlso need to consider: does the cavity extend to the front correctly? The front wall from Y=0..14 remains solid from Z=0 to 48. But the region above the deck's low edge (Z=34) at Y=14..? no, the front wall is only Y 0..14. Good.\n\nHmm, but one issue: at Y=14, the deck's underside is at Z=25.2, and the front wall's back face at Y=14 goes from Z=0 to Z=48. So the wall face at Y=14 above Z=25.2 is exposed to the cavity \u2014 that's fine (it's the front wall's inner face).\n\nWait, but there's an issue with the lip: the lip is the front wall portion above Z=34 (the deck plane at Y=14) up to 48. Since the outer profile has the notch (14,34)\u2192(14,48)\u2192(0,48), the outer solid at Y between 0 and 14 has full height up to Z=48. And the cavity doesn't touch it. Good \u2014 the lip is 14mm thick horizontally, 14mm tall above the deck surface. Good.\n\nNow the deck: from Y=14 to Y=174.2 with thickness 6. Good.\n\nFeatures to cut:\n1. Ventilation slots through the deck: cut in the slope frame. Easier: cut using a workplane whose normal is the deck's normal, positioned at the deck's surface, and cut boxes (length along the slope, width in X).\n\nTo keep it simple and robust, I can create the slot cutters as boxes in the slope-aligned plane:\n\npl = cq.Plane(origin=(0, 14, 34), xDir=(0, cos47, sin47), normal=(0, -sin47, cos47))\nWait \u2014 for a plane, xDir and normal define it. origin = the deck's low edge point on the deck's top surface: (0, 14, 34) but in world coords with X=0 at the centre. xDir = the slope direction = (0, cos47, sin47) = (0, 0.682, 0.731). normal = the deck's up-normal = (0, -0.731, 0.682) (pointing up and forward). Then a box on this plane: local x = slope dir, local y = normal dir, extruded along the normal... When you do workplane.box(l, w, h) it's centered. I'd rather use a rectangle sketch and extrude.\n\nSimplest: make each slot via `cq.Workplane(pl).center(u,0).rect(slot_len, slot_w).extrude(-8)` \u2014 extrude in -normal direction? extrude goes along the normal. Using bothDir or extrude(8) then extrude(-8)... Let's extrude with a negative amount to go into the deck, or just extrude 10 both directions? CadQuery: `.extrude(amount, both=True)` exists? There's `both` param in `extrude`. In CadQuery 2.x, `extrude(distance, both=False, taper=0)`. So both=True doubles it. Use `.extrude(20, both=True)` to be safe \u2014 but that would cut through everything above the deck plane too (nothing above except air). Fine.\n\nHmm, but careful: the slot cut at the deck's low end might cut the lip. Position slots from u=40 to u=170 to keep clear of the lip and the back edge.\n\nSlots: 7 slots: width in x = 9, spacing = 34mm? For W=260 interior 248: 7 slots at x = -102, -68, -34, 0, 34, 68, 102 with width 9. That leaves 25mm between the slots. Fine. Slot length along the slope = 110, centered at u = 105 (from 50 to 160). Good.\n\n2. Cable hole through the back wall: a rounded rect through Y from 168 to 175, centered X=0, Z ~ 160? The back wall spans Z from 0 to ~200. Put a hole: width 70, height 24, centered at Z=140, rounded corners R8. Cut through the back wall (Y 165..177).\n\nHmm, but the region behind the back wall at Z=140: is it inside the back wall? The back wall goes from Z=0 up to the deck's underside at that Y (Z\u2248 25.2+ (168.2-14)*1.073 = 190.6) \u2014 plus the deck to 198.6. So Z=140 is within the back wall. Good.\n\n3. Maybe a notch in the deck's top edge for the cable \u2014 skip, or add a small semicircular notch at the top-centre back edge of the deck. Could complicate. Add a slot cut at the top of the deck centre? Skip.\n\n4. Feet: add small pads? Skip.\n\n5. Fillet the outer vertical edges? Let's try small fillets on the front face vertical edges... Risk. Instead, chamfer the top back edge? Skip filleting entirely to keep robustness. Actually a small chamfer/fillet on the side wall top edges would look nicer but risky. Skip.\n\nMaybe add a nice touch: round the back-top corner (the deck's high edge) \u2014 fillet that edge. Let's try filleting edges with a small radius via `edges(...).fillet()`. Risky. Skip for the first build; can add later if it passes.\n\nPrint orientation note: it'll be built in the natural orientation.\n\nOne more consideration: the front lip is 14mm tall above the deck at Z=48; the total front face is 48mm tall, 14mm thick \u2014 a wall. That's fine.\n\nLet me also double check the bottom rim: the side walls at x \u2208 [-130,-124] and [124,130] from Y=14..168.2? No \u2014 the side walls come from the outer solid minus the cavity: at x outside \u00b1124, the full profile remains, so the side walls extend from Y=0 to 174.2 (including joining the front and back walls). Good, contiguous.\n\nThe bottom contact area: side strips 6x174 each, the front 260x14, the back 260x6. That's fine.\n\nLet me now write the code.\n\n```python\nimport cadquery as cq\nimport math\n\nW = 260.0\nth = math.radians(47)\ntn = math.tan(th)\ncs = math.cos(th)\nsn = math.sin(th)\n\nlip_y = 14.0        # front wall thickness (Y)\nlip_h = 48.0        # front wall total height\ndeck_z0 = 34.0      # deck top surface height at lip inner face\nLs = 235.0          # deck length along slope\nt_wall = 6.0\nt_deck = 6.0\n\nYb = lip_y + Ls*cs          # back top edge Y\nZb = deck_z0 + Ls*sn        # back top edge Z\nYi = Yb - t_wall            # cavity back\nvz = t_deck/cs              # vertical offset of underside\nZs_front = deck_z0 - vz\nZc_back = Zs_front + (Yi - lip_y)*tn\n\nouter_pts = [(0,0),(Yb,0),(Yb,Zb),(lip_y,deck_z0),(lip_y,lip_h),(0,lip_h)]\ninner_pts = [(lip_y,-1),(Yi,-1),(Yi,Zc_back),(lip_y,Zs_front)]\n\nbody = cq.Workplane(\"YZ\").polyline(outer_pts).close().extrude(W)\nbody = body.translate((-W/2,0,0))\ncav = cq.Workplane(\"YZ\").polyline(inner_pts).close().extrude(W)\ncav = cav.translate((-W/2,0,0))\nbody = body.cut(cav)\n```\n\nWait: the YZ workplane's local x maps to world Y and local y to world Z, and the normal is +X. So the points (y,z) go correctly. Extrude along +X from 0 to W, then translate -W/2. Good.\n\nHmm, but is the polygon winding an issue? CadQuery's polyline+close creates a wire; if it's CW, the face normal flips but the solid is still created correctly (extrude handles it). Should be fine.\n\nNow the slots:\n\n```python\npl = cq.Plane(origin=(0, lip_y, deck_z0),\n              xDir=(0, cs, sn),\n              normal=(0, -sn, cs))\n```\nCheck: xDir must be perpendicular to normal: (0,cs,sn)\u00b7(0,-sn,cs) = -cs*sn + sn*cs = 0 \u2713.\n\nThen slots:\n```python\nu0, u1 = 55.0, 165.0\nslot_len = u1-u0\nxs = [-102,-68,-34,0,34,68,102]\nfor x in xs:\n    s = cq.Workplane(pl).center(x, (u0+u1)/2).rect(9, slot_len).extrude(14, both=True)\n    body = body.cut(s)\n```\nHmm, `.center(x, u_mid)` \u2014 the plane's local coords: local x along the slope, local y = normal \u00d7 xDir... In a cq.Plane, the local y axis = normal.cross(xDir)? Actually plane.yDir = zDir.cross(xDir). With zDir=(0,-sn,cs) and xDir=(0,cs,sn): yDir = zDir \u00d7 xDir = |i j k; 0 -sn cs; 0 cs sn| = i((-sn)(sn) - cs*cs) - j(0 - 0) + k(0-0) = (-1, 0, 0). So local y = -X. Then `.rect(9, slot_len)` would put 9 along the slope and slot_len along -X. I need to swap: rect(slot_len, 9) with the centre offset in local y = -x_world.\n\nTo avoid confusion, better: build the slot cutters in world coordinates by constructing each box in a rotated workplane and translating. Alternative simpler approach: define the slot cutter using a rotated box:\n\n```python\ndef slot(w, l, cx):\n    b = cq.Workplane(\"XY\").box(l, w, 20)  # l along X... \n```\nHmm, boxes aligned with the slope need rotation about the X axis: take a box centered at the deck's mid-point, rotate about X by -\u03b8... Let me think: a box aligned with the world axes: length along Y = slot_len, width along X = 9, height along Z = 20 (thick enough to pierce). Then rotate about the X axis through the deck mid-point by the angle that aligns the box's Y axis with the slope. The slope direction is (0, cs, sn) \u2192 rotate about +X by +\u03b8 (rotation about X takes +Y toward +Z: R_x(\u03b8)\u00b7(0,1,0) = (0, cos\u03b8, sin\u03b8) \u2713). So rotate by +\u03b8 = +47\u00b0 about X.\n\nSo: create the box at the deck's mid-point (x=cx, y = y_mid, z = z_mid) where mid-point of the deck surface at u=(u0+u1)/2:\ny_mid = lip_y + u_mid*cs, z_mid = deck_z0 + u_mid*sn. Then rotate the box about the X axis through that point by \u03b8. The box's centre should be at the mid-surface, and the box's Z extent \u00b110 so it cuts through the 6mm deck.\n\nFor rotation about an arbitrary axis in CadQuery: `cq.Workplane(...).rotate(axisStart, axisEnd, angle)`. That rotates about the axis. Use axisStart=(cx,0,0)... no, the axis must pass through the point (y_mid, z_mid) at that x. Rotation about X means the axis is a line parallel to X through (0, y_mid, z_mid). Use rotate(axisStart=(0,y_mid,z_mid), axisEnd=(1,y_mid,z_mid), angle=47).\n\nBut careful: `.rotate()` on a Workplane applies the transform to the objects in the workplane's context... In CadQuery, `Workplane.rotate(axisStart, axisEnd, angleDegrees)` rotates the objects in the current stack about the given axis (the axis is in global coordinates if the workplane is centered? Actually the docs say: \"rotate(axisStart, axisEnd, angleDegrees): Rotates the object about the specified axis. axisStart and axisEnd are in global coordinates\" \u2014 hmm, in some versions they're relative to the workplane's origin. Let me use a safer approach: build the shape in a plain \"XY\" workplane centered at the origin, then apply a cq.Matrix rotation and translate.\n\nSafer approach: construct each cutter as a solid using `.box()` then `.rotate()` then `.translate()`. Since Workplane.rotate with a global axis... In CadQuery 2.x, `Workplane.rotate(axisStart, axisEnd, angleDegrees)` \u2014 the implementation does `self.plane... ` hmm. Let me recall: it calls `Solid.rotate(axisStart, axisEnd, angleDegrees)` which does rotation about the axis in global coords. I believe the docs say the axis is specified in global coordinates for the Shape.rotate. Actually Shape.rotate: \"axisStart \u2013 the start point of the axis of rotation; axisEnd \u2013 the end point\". And Workplane.rotate: \"rotate(axisStart, axisEnd, angleDegrees)\" with the note \"the axis is in the workplane's coordinate system\"? Hmm, I recall the Workplane version transforms the axis into local coords... Let me avoid risk by using the plane-based approach with careful axis mapping, or just do the rotation math myself with a matrix.\n\nAlternative pragmatic approach: avoid needing slope-aligned slots. Instead, cut the ventilation holes as vertical prisms! Since the deck is inclined, a vertical prism (extruded along Z) through the deck would make an elliptical/oblong hole in the deck \u2014 and the hole walls would be vertical, which is actually fine (and prints nicely). The hole in the deck top surface would be an elongated slot in Y of length slot_len*cos... Simply: cut vertical boxes (extruded along Z) through the deck. The resulting openings on the deck surface are foreshortened in Y by cos47 = 0.68 but that's fine and it prints well (no overhang issue at all since the walls are vertical).\n\nThat's much simpler and more printable. So: ventilation slots = vertical rectangular prisms through the deck, width 9 in X, length 60 in Y, positioned along the deck's Y range 60..150, at various x. And they cut through the deck (Z from bottom up). Since the deck is inclined, a vertical prism of length 60 in Y cuts through the deck with the opening spanning Y from y to y+60 with the deck surfaces... but careful not to cut into the side walls (x limit \u00b1124) or beyond the deck.\n\nLet's place them: for the deck region Y \u2208 [60, 150], the deck top is at Z = 34 + (Y-14)*1.073. At Y=60: 83.3; at Y=150: 179.9. The prism must extend from Z=0 to above the deck top to cut through. Use Z from 0 to 200. But wait \u2014 that would also cut through... nothing else (below the deck is the open cavity). Good. But at Y near 150, the deck top is at 180, so the box must go up to 190. Use Z from 20 to 190 \u2014 careful at the low end: at Y=60, the deck underside is at 83.3-8.8 = 74.5, so the box's bottom at 20 is inside the cavity, fine.\n\nHmm, but if the prism's Y range is 60..150 and the top of the prism at Z=190, does it interfere with anything else? The back wall is at Y \u2265 168.2 \u2014 no. OK.\n\nActually the slots look better along the slope. But vertical prisms are simpler and printable. Let's do 2 rows? No \u2014 one set of 6 slots: at x = \u00b1105, \u00b163, \u00b121 with a width of 14 and a Y length of 70 (Y from 70 to 140). Hmm, 6 slots of 14 wide = 84 of the 248 width. Let's do 7 slots width 12, spacing 34: x = -102..102 as before; Y length 70 from Y=65 to 135.\n\nAlso I could add a couple of slots near the top for airflow near the hinge vents. Keep it simple.\n\nActually, let me reconsider: long slots along the slope look more \"designed\". But vertical prisms are the same visually on the surface apart from the foreshortening. Fine.\n\n2. Cable hole through the back wall: a vertical rounded rect? A through-hole in the back wall (Y direction) \u2014 cut with a prism extruded along Y: a rounded rect in the XZ plane, width 70, height 26, centred at Z=140. Rounded corners: use `.rect(...)` with `.extrude()` \u2014 rounding can be done with a slot shape or just use a rect with fillets applied to the sketch. Easier: use two overlapping shapes: a rect plus circles at the ends? Simplest: a rounded rect via `cq.Workplane(\"XZ\").slot2D(...)`? Let's do: a rect 60x24 plus two circles r=12 at x=\u00b130 to make a \"stadium\" shape. Or just use a plain rectangle with a small chamfer. Let's do a stadium: slot2D(length=60, diameter=24)? `slot2D(length, diameter)` creates a slot with overall length and the given diameter... In CadQuery, `slot2D(length, diameter, angle=0)` creates a slot centred at the origin with the given length (overall) and diameter. Use length=80, diameter=26 \u2192 a stadium 80 long, 26 tall. Nice.\n\nBut the back wall is inclined at the top; at Z=140 the back wall spans Y from 168.2 to 174.2 fine. But the hole at Z=140 \u2014 the cavity's ceiling at Y=168.2 is Z=190.6, so at Z=140 we're in the wall region. \u2713. And the hole should be positioned at the back wall's mid-plane: Y = 171.2.\n\nLet's cut it: `cq.Workplane(\"XZ\").workplane(offset=...)`. The XZ plane in CadQuery has normal -Y (or +Y?). \"XZ\" plane: xDir=(1,0,0), normal=(0,-1,0)? In CadQuery, cq.Plane.named(\"XZ\") has origin (0,0,0), xDir (1,0,0), normal (0,-1,0). Extruding goes along -Y. To be safe, I'll build the shape in the \"XY\" plane and rotate, or use a workplane on \"XZ\" with `extrude(amount, both=True)`.\n\nLet me use: `cq.Workplane(\"XZ\").center(0, 140).slot2D(80, 26).extrude(20, both=True)` \u2014 hmm, center(0,140) on the XZ plane places local y = 140 which maps to world Z (for the XZ plane, local y is +Z). Yes, for the XZ plane: xDir=(1,0,0), normal=(0,-1,0), so yDir = normal \u00d7 xDir = (0,-1,0)\u00d7(1,0,0) = (0*0-0*0, 0*1-0*0, 0-(-1)) = (0,0,1) = +Z \u2713. So center(0,140) \u2192 world (0, 0, 140). Then extrude(20, both=True) cuts Y from -20 to +20 \u2014 that's at the front, not the back. I need the shape at Y = 171. So translate the workplane: `cq.Workplane(\"XZ\", origin=(0,171.2,0))`. Workplane's constructor accepts origin. Yes: `cq.Workplane(\"XZ\", origin=(0, 171.2, 0))`. Then center(0,140) gives world (0,171.2,140) \u2713. Extrude both=True by 20 \u2192 Y from 151 to 191: it will cut through the back wall (168.2..174.2) \u2713.\n\nHmm, but wait: is the stadium's top at Z=140+13 = 153 \u2014 is that inside the back wall's material at Y=171? Yes, the back wall extends up to ~200.\n\nAlso add a nice detail: two small cable notches at the top edge? Skip.\n\n3. Feet: add 4 small recesses or small pads? Let's skip, but maybe add rubber-foot dimples. Skip.\n\n4. Add a chamfer on the outer vertical corner edges to soften. Let's leave for later.\n\nOne more feature to consider: an anti-slip pad recess on the deck? Skip. Maybe add small raised ridges? No.\n\nLet me also double check the front lip won't be too tall: the laptop's front edge sits at Z=34 on the deck, lip top at 48 \u2192 14mm of lip above the deck surface. Good.\n\nAlso \u2014 hmm, one problem: the deck's low edge at Y=14, Z=34 and the deck's underside at Y=14 is Z=25.2, but the front wall's back face at Y=14 spans Z 0..48. So the deck's low edge butts into the front wall. \u2713.\n\nNow the top back edge: at Y=174.2, Z=205.9. The laptop's hinge rests there.\n\nPotential issue: the laptop's base at the top back edge \u2014 the deck's top edge is a sharp corner at 47\u00b0/vertical. Fine.\n\nLet's write the final code and build it.\n\nMin wall thickness: 6mm everywhere \u2713.\n\nTotal bounding box: 260 x 174.2 x 205.9.\n\nLet me write it.\n\n```python\nimport cadquery as cq\nimport math\n\nW = 260.0\nth = math.radians(47.0)\ntn, cs, sn = math.tan(th), math.cos(th), math.sin(th)\n\nlip_y = 14.0\nlip_h = 48.0\ndeck_z0 = 34.0\nLs = 235.0\nt_wall = 6.0\nt_deck = 6.0\n\nYb = lip_y + Ls*cs\nZb = deck_z0 + Ls*sn\nYi = Yb - t_wall\nvz = t_deck/cs\nZsf = deck_z0 - vz\nZcb = Zsf + (Yi - lip_y)*tn\n\nouter_pts = [(0.0,0.0),(Yb,0.0),(Yb,Zb),(lip_y,deck_z0),(lip_y,lip_h),(0.0,lip_h)]\ninner_pts = [(lip_y,-2.0),(Yi,-2.0),(Yi,Zcb),(lip_y,Zsf)]\n\ndef extrude_profile(pts):\n    return cq.Workplane(\"YZ\").polyline(pts).close().extrude(W).translate((-W/2,0,0))\n\nresult = extrude_profile(outer_pts).cut(extrude_profile(inner_pts))\n\n# ventilation slots\nfor x in [-102,-68,-34,0,34,68,102]:\n    cutter = cq.Workplane(\"XY\").box(12, 70, 200, centered=(True,True,False)).translate((x, 100, 20))\n    result = result.cut(cutter)\n```\n\nCareful: box with centered=(True,True,False) means the box goes from z=0 to 200 in local; then translate to z=20 \u2192 20..220. And y centred at 100 \u2192 65..135. \u2713 The bottom at Z=20: is that inside the cavity everywhere in Y 65..135? The deck underside at Y=65: 25.2+(65-14)*1.073 = 25.2+54.7 = 79.9. At Y=135: 25.2+129.8 = 155. So the deck's underside is above Z=79 within the slot region; the box's bottom at Z=20 is below the deck everywhere \u2713 so it fully pierces the deck. And it doesn't hit the bottom (the part's bottom is at Z=0 but there's no material below the deck inside the cavity) \u2713.\n\nWait, at Z=20 and Y from 65..135 the material only exists above the deck. But hold on \u2014 the cavity's floor is open, so nothing there. \u2713.\n\nBut careful: the box's top at 220 \u2014 does it hit anything above? The deck at Y=135 is at 155. The box's top is 220, above the deck top surface, fine (air). \u2713\n\nCable hole:\n```python\ncable = cq.Workplane(\"XZ\", origin=(0, 171.2, 0)).center(0,140).slot2D(80,26).extrude(20, both=True)\nresult = result.cut(cable)\n```\nHmm \u2014 `cq.Workplane(\"XZ\", origin=(0,171.2,0))`: the signature is Workplane(inPlane=\"XY\", origin=(0,0,0), obj=None). If inPlane is a string it looks up the named plane and then translates to origin. \u2713\n\nslot2D: `slot2D(length, diameter, angle=0)`. Need the sketch to be on the workplane: `cq.Workplane(...).center(0,140).slot2D(80,26)` \u2014 slot2D creates the slot centred at the current point? I believe slot2D draws a slot centred at the local origin (with the pending center applied). Yes, `.center()` sets the pending center point, and slot2D uses it. Then `.extrude(20, both=True)` \u2014 note that after a 2D operation, extrude works on the pending wires \u2713.\n\nHmm, one concern: extrude with both=True requires the wire to be a face; slot2D creates a face \u2713.\n\nAlso, should the cable hole be at Z=140? The laptop's power cable would come from the hinge area at the top. A hole at Z=140 in the back wall lets the cable route under the stand. Reasonable. But actually more useful: a notch/slot in the deck at the very top edge so a cable can pass from the laptop's hinge. Let's also add a small cable slot at the top centre of the deck? The deck's top edge at the back wall \u2014 hmm, a slot cutting through the deck near the top: Y from 150 to 174.2, x width 24, cut vertically. But wait, that would cut into the back wall's top region too. Actually a slot at Y 150..174 at x \u00b112 would cut the deck and the top of the back wall, creating a channel from the deck's top edge down through... no, cutting vertically only removes material in that Y range; the back wall would be cut from Z=0 up? No, the cutter is only in Y 150..174, and the back wall is at Y 168.2..174.2, so cutting vertically over the full Z range would cut a full slot through the back wall down to Z=0. That could be nice (a cable channel through the back wall top). But it would look like a notch. Let's keep it simple: skip; the round hole is enough.\n\nAlright, also consider adding fillets to the outer vertical edges and the top edges for a nicer look. Let's first build, then if it's fine, add a chamfer to the front vertical corner edges.\n\nLet me build now. Also need to name `result`.\n\nOne thing: `.translate((-W/2,0,0))` \u2014 Workplane.translate takes a tuple \u2713.\n\nLet me write it."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 4.7751015669928165,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nW       = 240.0                 # overall width\nTH      = math.radians(47.0)    # deck incline from horizontal\ntn, cs, sn = math.tan(TH), math.cos(TH), math.sin(TH)\n\nlip_y   = 14.0                  # front wall thickness (also the lip depth)\nlip_h   = 48.0                  # front wall total height above desk\ndeck_z0 = 34.0                  # deck top surface height at the lip inner face\nLs      = 235.0                 # deck length measured along the slope\nt_wall  = 6.0                   # side / back wall thickness\nt_deck  = 6.0                   # deck thickness\n\nYb = lip_y + Ls * cs            # back top edge Y  (~174.2)\nZb = deck_z0 + Ls * sn          # back top edge Z  (~205.9)\nYi = Yb - t_wall                # inside face of back wall\nvz = t_deck / cs                # vertical offset of the deck underside\nZsf = deck_z0 - vz              # deck underside at the lip\nZcb = Zsf + (Yi - lip_y) * tn   # deck underside at the inside back face\n\n# outer silhouette in the Y-Z plane\nouter_pts = [(0.0, 0.0), (Yb, 0.0), (Yb, Zb),\n             (lip_y, deck_z0), (lip_y, lip_h), (0.0, lip_h)]\n# hollow interior (open at the bottom)\ninner_pts = [(lip_y, -2.0), (Yi, -2.0), (Yi, Zcb), (lip_y, Zsf)]\n\n\ndef extrude_profile(pts):\n    return cq.Workplane(\"YZ\").polyline(pts).close().extrude(W).translate((-W / 2.0, 0, 0))\n\n\nresult = extrude_profile(outer_pts).cut(extrude_profile(inner_pts))\n\n# ---------------- ventilation slots through the deck ----------------\nfor x in (-102, -68, -34, 0, 34, 68, 102):\n    cutter = (cq.Workplane(\"XY\")\n              .box(12, 70, 200, centered=(True, True, False))\n              .translate((x, 100.0, 20.0)))\n    result = result.cut(cutter)\n\n# ---------------- rear cable pass-through ----------------\ncable = (cq.Workplane(\"XZ\", origin=(0, Yi + t_wall / 2.0, 0))\n         .center(0, 140.0)\n         .slot2D(80, 26)\n         .extrude(20, both=True))\nresult = result.cut(cable)\n\n# ---------------- soften the front vertical corners ----------------\ntry:\n    result = result.edges(cq.selectors.BoxSelector((-W / 2 - 1, -1, -1),\n                                                   (-W / 2 + 1, lip_y + 0.5, lip_h + 1))).fillet(4)\n    result = result.edges(cq.selectors.BoxSelector((W / 2 - 1, -1, -1),\n                                                   (W / 2 + 1, lip_y + 0.5, lip_h + 1))).fillet(4)\nexcept Exception as e:\n    pass",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 240.0,
+            "y": 174.26961461468713,
+            "z": 205.86811988050505,
+            "min": [
+              -120.0,
+              -8.881784197001252e-16,
+              -8.881784197001252e-16
+            ],
+            "max": [
+              120.0,
+              174.26961461468713,
+              205.86811988050505
+            ]
+          },
+          "volume_mm3": 714746.8644546432,
+          "area_mm2": 231159.3712160073,
+          "face_count": 54,
+          "surface_types": {
+            "cylinder": 12,
+            "plane": 42
+          },
+          "cylinder_count": 12,
+          "cylinders": [
+            {
+              "center": [
+                -116.0,
+                3.999999999999999,
+                24.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 48.0,
+              "area": 283.3274122871802,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                27.0,
+                171.26961461468713,
+                140.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 13.0,
+              "depth": 6.0,
+              "area": 245.04422698000383,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -27.0,
+                171.26961461468713,
+                140.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 13.0,
+              "depth": 6.0,
+              "area": 245.04422698000383,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                116.0,
+                10.0,
+                12.601162443081124
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 25.20232488616225,
+              "area": 139.42447096546897,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                116.0,
+                7.0,
+                44.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.0,
+              "area": 69.699111843032,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                116.0,
+                10.0,
+                38.85526257995063
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 18.289474840098737,
+              "area": 88.6255183090307,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -116.0,
+                10.0,
+                12.601162443081124
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 25.20232488616225,
+              "area": 139.4244709653864,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -116.0,
+                10.0,
+                38.85526257995063
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 18.289474840098737,
+              "area": 88.62551830904702,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -116.0,
+                7.0,
+                44.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.0,
+              "area": 69.69911184302316,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                116.0,
+                3.999999999999999,
+                24.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 48.0,
+              "area": 283.327412286959,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -116.0,
+                6.999999999999999,
+                3.999999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.000000000000002,
+              "area": 69.69911184301769,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                116.0,
+                7.0,
+                3.999999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.0,
+              "area": 69.69911184303304,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.083,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 43.567,
+              "outer_area_mm2": 2111.448,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 87.135,
+              "outer_area_mm2": 193.549,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 130.702,
+              "outer_area_mm2": 193.549,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.5084,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 3420.599,
+            "interior_trough_slice": 6,
+            "interior_trough_mm2": 2267.71
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 12,
+            "plane": 42
+          },
+          "cross_section_mm2": [
+            [
+              10.293,
+              4796.197
+            ],
+            [
+              30.88,
+              6074.665
+            ],
+            [
+              51.467,
+              3420.599
+            ],
+            [
+              72.054,
+              3420.599
+            ],
+            [
+              92.641,
+              2730.317
+            ],
+            [
+              113.227,
+              2730.317
+            ],
+            [
+              133.814,
+              2267.71
+            ],
+            [
+              154.401,
+              2730.317
+            ],
+            [
+              174.988,
+              3420.599
+            ],
+            [
+              195.575,
+              2309.511
+            ]
+          ],
+          "notes": [
+            "end slice areas 4796.2 and 2309.5 mm2 at z=10.293 and z=195.575 give a ratio of 2.08"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0493/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.367327461098595,
+            0.9466113192316216
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 5,
+          "proportions_and_dimensions": 3,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as an inclined laptop stand with front retaining lip, rear support, and ventilation slots. Width is narrow for many laptops and the steep incline may suit display use with an external keyboard, but no requested form element is missing."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Good: watertight, one solid, valid. But it doesn't fit the 250x210x210 bed. Height 205.9 > 210? no, 205.9 < 210. Width 260 > 250. So it fails on width. Need to reduce W to \u2264 250 (say 246) and keep the other dims \u2264210.\n\nAlso \"sliced\" failed \u2014 hmm, \"FAIL fits_bed, sliced\" \u2014 two failures: fits_bed and sliced? Possibly the slice failed because it doesn't fit the bed. Let's fix the size first.\n\nReduce W to 240, depth 174.3 \u2192 reduce a bit to \u2264210 fine, height 205.9 < 210 \u2713.\n\nActually if it doesn't fit the bed, they may rotate it. Better to make everything comfortably inside 250x210x210: W=240, depth 174, height 206. Good.\n\nLet's set W = 240. Then slot x positions: \u00b1102 would exceed the interior (\u00b1114). Use x = -96,-64,-32,0,32,64,96 with width 12: outermost slot edge at 102 < 114 \u2713.\n\nAlso the fillet attempt: did it apply? Probably the BoxSelector matched edges. Let's keep it but check.\n\nAlso \"sliced\" failure \u2014 maybe due to the bed fit. After fixing, re-check."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 4.7751015669928165,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nW       = 240.0                 # overall width\nTH      = math.radians(47.0)    # deck incline from horizontal\ntn, cs, sn = math.tan(TH), math.cos(TH), math.sin(TH)\n\nlip_y   = 14.0                  # front wall thickness (also the lip depth)\nlip_h   = 48.0                  # front wall total height above desk\ndeck_z0 = 34.0                  # deck top surface height at the lip inner face\nLs      = 235.0                 # deck length measured along the slope\nt_wall  = 6.0                   # side / back wall thickness\nt_deck  = 6.0                   # deck thickness\n\nYb = lip_y + Ls * cs            # back top edge Y  (~174.2)\nZb = deck_z0 + Ls * sn          # back top edge Z  (~205.9)\nYi = Yb - t_wall                # inside face of back wall\nvz = t_deck / cs                # vertical offset of the deck underside\nZsf = deck_z0 - vz              # deck underside at the lip\nZcb = Zsf + (Yi - lip_y) * tn   # deck underside at the inside back face\n\n# outer silhouette in the Y-Z plane\nouter_pts = [(0.0, 0.0), (Yb, 0.0), (Yb, Zb),\n             (lip_y, deck_z0), (lip_y, lip_h), (0.0, lip_h)]\n# hollow interior (open at the bottom)\ninner_pts = [(lip_y, -2.0), (Yi, -2.0), (Yi, Zcb), (lip_y, Zsf)]\n\n\ndef extrude_profile(pts):\n    return cq.Workplane(\"YZ\").polyline(pts).close().extrude(W).translate((-W / 2.0, 0, 0))\n\n\nresult = extrude_profile(outer_pts).cut(extrude_profile(inner_pts))\n\n# ---------------- ventilation slots through the deck ----------------\nfor x in (-96, -64, -32, 0, 32, 64, 96):\n    cutter = (cq.Workplane(\"XY\")\n              .box(12, 70, 200, centered=(True, True, False))\n              .translate((x, 100.0, 20.0)))\n    result = result.cut(cutter)\n\n# ---------------- rear cable pass-through ----------------\ncable = (cq.Workplane(\"XZ\", origin=(0, Yi + t_wall / 2.0, 0))\n         .center(0, 140.0)\n         .slot2D(80, 26)\n         .extrude(20, both=True))\nresult = result.cut(cable)\n\n# ---------------- soften the front vertical corners ----------------\ntry:\n    result = result.edges(cq.selectors.BoxSelector((-W / 2 - 1, -1, -1),\n                                                   (-W / 2 + 1, lip_y + 0.5, lip_h + 1))).fillet(4)\n    result = result.edges(cq.selectors.BoxSelector((W / 2 - 1, -1, -1),\n                                                   (W / 2 + 1, lip_y + 0.5, lip_h + 1))).fillet(4)\nexcept Exception as e:\n    pass",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 240.0,
+            "y": 174.26961461468713,
+            "z": 205.86811988050505,
+            "min": [
+              -120.0,
+              -8.881784197001252e-16,
+              -8.881784197001252e-16
+            ],
+            "max": [
+              120.0,
+              174.26961461468713,
+              205.86811988050505
+            ]
+          },
+          "volume_mm3": 714746.8644546432,
+          "area_mm2": 231159.3712160073,
+          "face_count": 54,
+          "surface_types": {
+            "cylinder": 12,
+            "plane": 42
+          },
+          "cylinder_count": 12,
+          "cylinders": [
+            {
+              "center": [
+                -116.0,
+                3.999999999999999,
+                24.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 48.0,
+              "area": 283.3274122871802,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                27.0,
+                171.26961461468713,
+                140.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 13.0,
+              "depth": 6.0,
+              "area": 245.04422698000383,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -27.0,
+                171.26961461468713,
+                140.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 13.0,
+              "depth": 6.0,
+              "area": 245.04422698000383,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                116.0,
+                10.0,
+                12.601162443081124
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 25.20232488616225,
+              "area": 139.42447096546897,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                116.0,
+                7.0,
+                44.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.0,
+              "area": 69.699111843032,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                116.0,
+                10.0,
+                38.85526257995063
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 18.289474840098737,
+              "area": 88.6255183090307,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -116.0,
+                10.0,
+                12.601162443081124
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 25.20232488616225,
+              "area": 139.4244709653864,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -116.0,
+                10.0,
+                38.85526257995063
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 18.289474840098737,
+              "area": 88.62551830904702,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -116.0,
+                7.0,
+                44.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.0,
+              "area": 69.69911184302316,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                116.0,
+                3.999999999999999,
+                24.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 48.0,
+              "area": 283.327412286959,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -116.0,
+                6.999999999999999,
+                3.999999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.000000000000002,
+              "area": 69.69911184301769,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                116.0,
+                7.0,
+                3.999999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0,
+              "depth": 14.0,
+              "area": 69.69911184303304,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.083,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 43.567,
+              "outer_area_mm2": 2111.448,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 87.135,
+              "outer_area_mm2": 175.954,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 130.702,
+              "outer_area_mm2": 175.954,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.5084,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 3420.599,
+            "interior_trough_slice": 6,
+            "interior_trough_mm2": 2267.71
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 12,
+            "plane": 42
+          },
+          "cross_section_mm2": [
+            [
+              10.293,
+              4796.197
+            ],
+            [
+              30.88,
+              6074.665
+            ],
+            [
+              51.467,
+              3420.599
+            ],
+            [
+              72.054,
+              3420.599
+            ],
+            [
+              92.641,
+              2730.317
+            ],
+            [
+              113.227,
+              2730.317
+            ],
+            [
+              133.814,
+              2267.71
+            ],
+            [
+              154.401,
+              2730.317
+            ],
+            [
+              174.988,
+              3420.599
+            ],
+            [
+              195.575,
+              2309.511
+            ]
+          ],
+          "notes": [
+            "end slice areas 4796.2 and 2309.5 mm2 at z=10.293 and z=195.575 give a ratio of 2.08"
+          ]
+        },
+        "montage_png": "results/runs/corpus-local/v2-0493/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.367327461098595,
+            0.9466113192316216
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as an inclined laptop stand/riser with front retaining lip, ventilation slots, and rear support. Form and intended function are clear. Proportions are plausible though the 240 mm width is compact for larger laptops, so it may suit smaller machines better."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Good: watertight, one solid, valid. But it doesn't fit the 250x210x210 bed. Height 205.9 > 210? no, 205.9 < 210. Width 260 > 250. So it fails on width. Need to reduce W to \u2264 250 (say 246) and keep the other dims \u2264210.\n\nAlso \"sliced\" failed \u2014 hmm, \"FAIL fits_bed, sliced\" \u2014 two failures: fits_bed and sliced? Possibly the slice failed because it doesn't fit the bed. Let's fix the size first.\n\nReduce W to 240, depth 174.3 \u2192 reduce a bit to \u2264210 fine, height 205.9 < 210 \u2713.\n\nActually if it doesn't fit the bed, they may rotate it. Better to make everything comfortably inside 250x210x210: W=240, depth 174, height 206. Good.\n\nLet's set W = 240. Then slot x positions: \u00b1102 would exceed the interior (\u00b1114). Use x = -96,-64,-32,0,32,64,96 with width 12: outermost slot edge at 102 < 114 \u2713.\n\nAlso the fillet attempt: did it apply? Probably the BoxSelector matched edges. Let's keep it but check.\n\nAlso \"sliced\" failure \u2014 maybe due to the bed fit. After fixing, re-check."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}
