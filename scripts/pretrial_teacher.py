@@ -502,7 +502,17 @@ def _gate(
             checks["sliced"] = None
             attempt.judge_error = attempt.judge_error or f"slicer unavailable: {error}"
 
-    decided = {name: value for name, value in checks.items() if value is not None}
+    # Wall and hole size are advisory. Both are sampled measurements of features that make a part
+    # look credible -- chamfers, knurling, thread crests, small drain holes -- and a rejection here
+    # removes exactly those from the corpus, at the price the reviewer measured: a flat 5 mm plate
+    # reported as 0.04 mm thick, and the model thickening it to satisfy a wrong number. They stay in
+    # the census so the student sees them, and the four checks that are exact decide the row.
+    advisory = {"wall_printable", "holes_printable"}
+    decided = {
+        name: value
+        for name, value in checks.items()
+        if value is not None and name not in advisory
+    }
     warnings = list(dfam.get("hard_warnings") or [])
     if wall_disagreed:
         warnings.append(
