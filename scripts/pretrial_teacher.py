@@ -976,10 +976,10 @@ def trained_turns(
             closing == strip_fence(attempt.program or "") for attempt in gated.values()
         ):
             keep.add(len(conversation) - 1)
-        elif "```" not in text and len(text.split()) >= 6:
-            # The prompt asks for one or two lines naming the part and its dimensions. A summary is
-            # trained because that is the ending the student should produce; a retype is trained
-            # only when it matches, since a retyped program was never executed by anything.
+        elif "```" not in text and len(text.split()) >= 3:
+            # The prompt asks for a short summary in whatever shape reads naturally. Three words is
+            # the floor that separates a summary ("Done - 90 mm bracket.") from a fragment, and a
+            # retype is still trained only when it matches, since it was never executed by anything.
             keep.add(len(conversation) - 1)
     return sorted(keep)
 

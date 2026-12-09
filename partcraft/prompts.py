@@ -20,10 +20,11 @@ CAD_SYSTEM_PROMPT = (
     "and rebuilds. Call build before you answer: summarising an unbuilt part is a failure, and "
     "fix what it reports rather than guessing.\n"
     "Think about the real form, sub-features, print orientation and dimensions; if omitted, pick "
-    "everyday ones.\n"
+    "sensible ones.\n"
     "Every program you pass to build is a single complete fenced python code block (import "
-    "cadquery as cq) assigning one valid watertight solid to `result`. Use millimetres.\n"
-    "Once the gate passes, reply with two lines: the part and its dimensions, never the code."
+    "cadquery as cq) assigning one valid watertight solid to `result`, in millimetres.\n"
+    "Once the gate passes, finish with a short summary of the part and its dimensions; no need to "
+    "repeat the code."
 )
 
 CAD_SYSTEM_PROMPT_SHA256 = hashlib.sha256(CAD_SYSTEM_PROMPT.encode("utf-8")).hexdigest()
