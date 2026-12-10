@@ -12,6 +12,7 @@ around it that can only pass the wrong arguments, not invent a different mask.
 
 from __future__ import annotations
 
+import bisect
 import json
 import re
 from collections.abc import Sequence
@@ -302,6 +303,32 @@ def _marker_offsets(full_text: str, messages: Sequence[dict]) -> list[tuple[int,
     return list(zip(starts, ends, strict=True))
 
 
+def _token_bounds(
+    tokenizer: Tokenizer, full_text: str, boundaries: Sequence[int]
+) -> list[int] | None:
+    """Token index of each character boundary, in one pass over the text.
+
+    Encoding ``full_text[:offset]`` once per boundary is correct and quadratic: a 20-message
+    transcript re-encodes most of its own text twenty times, and the corpus does that for every row
+    on both ranks at startup. The tokenizer already reports where each token starts and ends, so
+    one encode answers every boundary at once.
+
+    Returns ``None`` when the tokenizer has no offsets to give, which is the signal to fall back.
+    """
+    try:
+        encoded = tokenizer(full_text, add_special_tokens=False, return_offsets_mapping=True)
+    except (TypeError, ValueError, NotImplementedError):
+        return None
+    offsets = getattr(encoded, "offset_mapping", None)
+    if offsets is None and isinstance(encoded, dict):
+        offsets = encoded.get("offset_mapping")
+    if not offsets:
+        return None
+    ends = [end for _, end in offsets]
+    # A token that ends at or before the boundary is entirely inside the prefix.
+    return [bisect.bisect_right(ends, boundary) for boundary in boundaries]
+
+
 def _turn_spans(
     tokenizer: Tokenizer,
     messages: Sequence[dict],
@@ -333,13 +360,13 @@ def _turn_spans(
             "this template rewrites earlier turns according to later ones and has no turn markers"
             " to place them; refusing to guess where the trainable turn begins"
         )
-    spans: list[tuple[int, int]] = []
     beyond = [index for index in train_on if not -len(offsets) <= index < len(offsets)]
     if beyond:
         raise ValueError(
             f"turn {beyond[0]} is a training target but this conversation has {len(offsets)} "
             "messages; refusing to train on a turn that does not exist"
         )
+    spans: list[tuple[int, int]] = []
     for index, (start, end) in enumerate(offsets):
         if start is None or end is None:
             if index in train_on:
@@ -349,13 +376,19 @@ def _turn_spans(
                 )
             spans.append((0, 0))
             continue
-        spans.append(
+        spans.append((start, end))
+
+    boundaries = [position for span in spans for position in span]
+    bounds = _token_bounds(tokenizer, full_text, boundaries)
+    if bounds is None:
+        return [
             (
                 len(tokenizer.encode(full_text[:start], add_special_tokens=False)),
                 len(tokenizer.encode(full_text[:end], add_special_tokens=False)),
             )
-        )
-    return spans
+            for start, end in spans
+        ]
+    return [(bounds[index], bounds[index + 1]) for index in range(0, len(bounds), 2)]
 
 
 def build_example(

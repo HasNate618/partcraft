@@ -7,6 +7,7 @@ import pytest
 from partcraft.training import (
     IGNORE_INDEX,
     _marker_offsets,
+    _turn_spans,
     build_example,
     build_examples,
     load_rows,
@@ -510,3 +511,36 @@ def test_no_span_contains_a_marker_except_the_first():
     for index, (start, end) in enumerate(spans):
         assert "<|im_start|>" not in text[start:end], f"turn {index} swallowed a marker"
     assert [text[s:e] for s, e in spans][2].strip() == "A<|im_end|>"
+
+
+class OffsettingTokenizer(StubTokenizer):
+    """Reports token offsets, the way a fast tokenizer does, and counts its encodes."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, text, *, add_special_tokens=False, return_offsets_mapping=False):
+        self.calls += 1
+        offsets = [(index, index + 1) for index in range(len(text))]
+        return {"input_ids": [ord(c) for c in text], "offset_mapping": offsets}
+
+
+def test_spans_are_placed_with_one_pass_over_the_text():
+    """Encoding a prefix per boundary is quadratic, and startup pays it for every row."""
+    tokenizer = OffsettingTokenizer()
+    messages = conversation()
+
+    spans = _turn_spans(tokenizer, messages, [4], enable_thinking=False)
+
+    assert tokenizer.calls == 1, f"encoded {tokenizer.calls} times, expected one pass"
+    assert spans == _turn_spans(StubTokenizer(), messages, [4], enable_thinking=False)
+
+
+def test_a_tokenizer_without_offsets_still_produces_the_same_spans():
+    """The fallback must agree, or the optimisation silently changes the mask."""
+    messages = conversation()
+
+    with_offsets = _turn_spans(OffsettingTokenizer(), messages, [2, 4], enable_thinking=False)
+    without = _turn_spans(StubTokenizer(), messages, [2, 4], enable_thinking=False)
+
+    assert with_offsets == without
