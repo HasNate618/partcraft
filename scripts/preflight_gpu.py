@@ -611,6 +611,7 @@ def smoke_run(
     rank: int,
     device_index: int,
     offload: bool = False,
+    park_checkpoints: bool = False,
     offload_min_mb: int = 8,
 ) -> dict[str, Any]:
     """A real 20-step QLoRA update at ``max_length``, shaped like training.
@@ -627,7 +628,7 @@ def smoke_run(
     )
 
     from partcraft.loss import chunked_lm_loss  # noqa: PLC0415
-    from partcraft.offload import offload_activations  # noqa: PLC0415
+    from partcraft.offload import offload_activations, offload_checkpoints  # noqa: PLC0415
     from partcraft.training import build_examples  # noqa: PLC0415
 
     device = f"cuda:{device_index}"
@@ -676,6 +677,8 @@ def smoke_run(
     # and reentrant checkpointing then discards the graph: loss.backward() raises or silently
     # produces none. train_lora.py does the same thing for the same reason.
     model.enable_input_require_grads()
+    if park_checkpoints:
+        offload_checkpoints(model, min_bytes=offload_min_mb * 1024**2)
     model.train()
 
     base_model = model.get_base_model()
@@ -763,6 +766,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="run every smoke step with activations on the host, to see how far that reaches",
     )
     parser.add_argument(
+        "--park-checkpoints",
+        action="store_true",
+        help="park each checkpointed layer's input in host memory; this is what makes 32768 fit",
+    )
+    parser.add_argument(
         "--no-offload-retry",
         action="store_true",
         help="do not retry an out-of-memory length with offload; the control runs are kept",
@@ -833,6 +841,7 @@ def main(argv: list[str] | None = None) -> int:
                     rank=rank,
                     device_index=device_index,
                     offload=arguments.offload,
+                    park_checkpoints=arguments.park_checkpoints,
                 )
             except Exception as error:  # noqa: BLE001 - one length failing is data
                 run = {
@@ -862,6 +871,7 @@ def main(argv: list[str] | None = None) -> int:
                         rank=rank,
                         device_index=device_index,
                         offload=True,
+                    park_checkpoints=True,
                     )
                     retry["note"] = (
                         f"offload after the plain run OOMed at {run['peak_gib']:.2f} GiB"

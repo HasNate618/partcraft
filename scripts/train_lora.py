@@ -24,7 +24,7 @@ import os
 import types
 from pathlib import Path
 
-from partcraft.offload import offload_activations
+from partcraft.offload import offload_activations, offload_checkpoints
 from partcraft.training import (
     build_examples,
     load_rows,
@@ -186,6 +186,16 @@ def keep_head_in_bf16(model, *, load_4bit: bool) -> bool:
     return True
 
 
+def _unwrap(model):
+    """The model inside its DistributedDataParallel wrapper, if there is one.
+
+    DDP proxies ``forward()`` and nothing else: no ``get_base_model``, no ``.model``, no
+    ``.lm_head``. The chunked loss needs the backbone and the head themselves, so the wrapper has to
+    come off first -- which single-process runs never revealed, because there is no wrapper.
+    """
+    return model.module if hasattr(model, "module") else model
+
+
 def _backbone_and_head(model):
     """Split a (possibly PEFT-wrapped, possibly 4-bit) causal LM into backbone and vocabulary head.
 
@@ -193,7 +203,8 @@ def _backbone_and_head(model):
     head is projected directly: ``all-linear`` deliberately leaves the output layer alone, so the
     head holds no adapter and needs no unwrapping.
     """
-    target = model.get_base_model() if hasattr(model, "get_base_model") else model
+    core = _unwrap(model)
+    target = core.get_base_model() if hasattr(core, "get_base_model") else core
     backbone = getattr(target, "model", None)
     head = getattr(target, "lm_head", None)
     if backbone is None or head is None:
@@ -317,7 +328,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--offload-activations",
         action="store_true",
-        help="keep checkpointed layer inputs in host memory; how 64k fits on a 16 GiB card",
+        help="park saved tensors in host memory; reaches almost nothing while checkpointing is on",
+    )
+    parser.add_argument(
+        "--offload-checkpoints",
+        action="store_true",
+        help="park each checkpointed layer's input in host memory: ~5 GiB at 32768",
     )
     parser.add_argument(
         "--offload-min-mb",
@@ -489,6 +505,12 @@ def main(argv: list[str] | None = None) -> int:
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": True})
     model.config.use_cache = False  # a batch of KV cache buys nothing during training
     model.enable_input_require_grads()
+    if arguments.offload_checkpoints:
+        # Checkpointing stores every layer's input and that is where the memory goes: 32 layers x
+        # length x 2560 x 2 bytes is 5.0 GiB at 32768. Rewiring the checkpoint function moves those
+        # to the host, which is what makes 32768 fit on a 14.6 GiB card.
+        rewired = offload_checkpoints(model, min_bytes=arguments.offload_min_mb * 1024**2)
+        print(f"checkpoint offload: rewired {rewired} layers")
     model.print_trainable_parameters()
     index = _device_index()
     used = torch.cuda.memory_allocated(index) / 2**30

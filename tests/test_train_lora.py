@@ -420,3 +420,22 @@ def test_a_complete_merge_is_accepted():
 def test_an_unreadable_adapter_does_not_claim_a_shortfall():
     """expected=0 means the count was unavailable, not that nothing should change."""
     assert train_lora.merge_shortfall(changed=3, expected=0) is None
+
+
+def test_the_backbone_is_reachable_through_a_ddp_wrapper():
+    """torchrun wraps the model in DistributedDataParallel, which proxies forward() only.
+
+    No torch needed: the unwrap is a plain attribute check, which is why it lives in its own
+    function instead of being buried in the torch-dependent one.
+    """
+
+    class Core:
+        model = "backbone"
+        lm_head = "head"
+
+    class Wrapper:
+        module = Core()
+
+    assert train_lora._unwrap(Wrapper()) is Wrapper.module
+    assert train_lora._unwrap(Core()) is not None
+    assert not hasattr(train_lora._unwrap(Core()), "module")

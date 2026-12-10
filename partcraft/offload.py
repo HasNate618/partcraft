@@ -110,3 +110,85 @@ def offload_activations(
 
     with torch.autograd.graph.saved_tensors_hooks(pack, unpack):
         yield stats
+
+
+def offload_checkpoints(model, *, min_bytes: int = DEFAULT_MIN_BYTES) -> int:
+    """Keep each checkpointed layer's input on the host instead of on the card.
+
+    Gradient checkpointing stores the *input* to every layer and recomputes the rest, so those
+    inputs are where the memory goes: 32 layers x length x 2560 x 2 bytes, which is 5.0 GiB at
+    32768. They are stored by ``ctx.save_for_backward`` inside the checkpoint Function, and
+    ``torch.autograd.graph.saved_tensors_hooks`` does not see those -- which is why
+    ``offload_activations`` recovered 0.7 GiB of a 5 GiB problem and 32768 stayed out of reach.
+
+    Rewiring the layer's own checkpoint function reaches them directly. transformers 5.x calls
+    ``self._gradient_checkpointing_func(partial(forward, self, **kwargs), *args)``, and the only
+    positional argument a decoder layer takes is ``hidden_states``, so that tensor is the whole
+    offload. Everything else (position embeddings, masks) is small and shared.
+
+    Returns how many layers were rewired, so a caller can tell a working offload from a silent
+    no-op rather than trusting a flag.
+    """
+    torch = _torch()
+
+    class OffloadedCheckpoint(torch.autograd.Function):
+        """Recompute one layer in backward, from an input that was parked on the host."""
+
+        @staticmethod
+        def forward(ctx, run_fn, hidden_states, *rest):
+            ctx.run_fn = run_fn
+            ctx.rest = rest
+            ctx.device = hidden_states.device
+            ctx.parked = None
+            nbytes = hidden_states.numel() * hidden_states.element_size()
+            if should_offload(
+                is_cuda=hidden_states.is_cuda, nbytes=nbytes, min_bytes=min_bytes
+            ):
+                parked = torch.empty(
+                    hidden_states.shape, dtype=hidden_states.dtype, pin_memory=True
+                )
+                parked.copy_(hidden_states.detach(), non_blocking=False)
+                ctx.parked = parked
+            else:
+                # Too small to be worth the round trip; keep the reference instead.
+                ctx.parked = hidden_states.detach()
+                ctx.stays_on_device = True
+            ctx.cpu_rng = torch.get_rng_state()
+            ctx.cuda_rng = (
+                torch.cuda.get_rng_state(hidden_states.device)
+                if hidden_states.is_cuda
+                else None
+            )
+            with torch.no_grad():
+                return run_fn(hidden_states, *rest)
+
+        @staticmethod
+        def backward(ctx, *grad_outputs):
+            if getattr(ctx, "stays_on_device", False):
+                hidden = ctx.parked.to(ctx.device).detach().requires_grad_(True)
+            else:
+                # The round trip: one layer's input comes back for its recompute, then goes away.
+                hidden = ctx.parked.to(ctx.device, non_blocking=False).detach()
+                hidden.requires_grad_(True)
+            ctx.parked = None
+            devices = [ctx.device.index or 0] if ctx.cuda_rng is not None else []
+            with torch.random.fork_rng(devices=devices):
+                torch.set_rng_state(ctx.cpu_rng)
+                if ctx.cuda_rng is not None:
+                    torch.cuda.set_rng_state(ctx.cuda_rng, ctx.device)
+                with torch.enable_grad():
+                    recomputed = ctx.run_fn(hidden, *ctx.rest)
+            if not isinstance(recomputed, tuple):
+                recomputed = (recomputed,)
+            torch.autograd.backward(recomputed, grad_outputs)
+            return (None, hidden.grad) + (None,) * len(ctx.rest)
+
+    rewired = 0
+    for module in model.modules():
+        if getattr(module, "_gradient_checkpointing_func", None) is None:
+            continue
+        module._gradient_checkpointing_func = (
+            lambda run_fn, *args: OffloadedCheckpoint.apply(run_fn, *args)
+        )
+        rewired += 1
+    return rewired

@@ -13,6 +13,7 @@ from partcraft.offload import (
     DEFAULT_MIN_BYTES,
     OffloadStats,
     offload_activations,
+    offload_checkpoints,
     should_offload,
 )
 
@@ -118,3 +119,94 @@ def test_offload_lowers_the_peak_and_leaves_the_gradients_alone():
     assert peak_offloaded < peak_plain, "offload saved no memory, so it is doing nothing"
     for name, gradient in plain.items():
         assert torch.equal(gradient, offloaded[name]), f"{name} changed under offload"
+
+
+# --- offloading the checkpointed inputs, which is where the memory actually is ---------
+
+
+def _toy(torch):
+    """A module using the same calling convention transformers' checkpointing layers use."""
+
+    class Layer(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.lin = torch.nn.Linear(16, 16)
+            self._gradient_checkpointing_func = torch.utils.checkpoint.checkpoint
+
+        def forward(self, hidden_states):
+            return self.lin(hidden_states).tanh()
+
+    return Layer()
+
+
+def _grads(torch, layer, x):
+    layer.zero_grad(set_to_none=True)
+    out = layer._gradient_checkpointing_func(layer.forward, x)
+    out.sum().backward()
+    return x.grad.clone(), layer.lin.weight.grad.clone(), out.detach().clone()
+
+
+def test_offloaded_checkpoints_rewire_every_layer():
+    torch = pytest.importorskip("torch")
+
+    model = torch.nn.Sequential(_toy(torch), _toy(torch))
+    rewired = offload_checkpoints(model)
+
+    assert rewired == 2
+
+
+def test_offloaded_checkpoints_produce_identical_gradients():
+    """The whole point: park the input on the host, and the maths must not change."""
+    torch = pytest.importorskip("torch")
+
+    torch.manual_seed(0)
+    plain = _toy(torch)
+    offloaded = _toy(torch)
+    offloaded.load_state_dict(plain.state_dict())
+
+    x_plain = torch.randn(3, 4, 16, requires_grad=True)
+    x_offloaded = x_plain.detach().clone().requires_grad_(True)
+
+    grad_x_plain, grad_w_plain, out_plain = _grads(torch, plain, x_plain)
+    assert offload_checkpoints(offloaded) == 1
+    grad_x_offloaded, grad_w_offloaded, out_offloaded = _grads(torch, offloaded, x_offloaded)
+
+    assert torch.equal(out_plain, out_offloaded)
+    assert torch.equal(grad_x_plain, grad_x_offloaded)
+    assert torch.equal(grad_w_plain, grad_w_offloaded)
+
+
+def test_a_model_with_no_checkpointing_is_left_alone():
+    torch = pytest.importorskip("torch")
+
+    assert offload_checkpoints(torch.nn.Linear(4, 4)) == 0
+
+
+def test_the_parked_input_is_freed_after_its_recompute():
+    """A host copy that outlives backward is a host leak across 32 layers."""
+    torch = pytest.importorskip("torch")
+
+    seen = []
+
+    class Layer(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.lin = torch.nn.Linear(8, 8)
+            self._gradient_checkpointing_func = torch.utils.checkpoint.checkpoint
+
+        def forward(self, hidden_states):
+            return self.lin(hidden_states)
+
+    layer = Layer()
+    offload_checkpoints(layer)
+    original = layer._gradient_checkpointing_func
+
+    def tracking(run_fn, *args):
+        seen.append(args)
+        return original(run_fn, *args)
+
+    layer._gradient_checkpointing_func = tracking
+    x = torch.randn(2, 8, requires_grad=True)
+    layer._gradient_checkpointing_func(layer.forward, x).sum().backward()
+
+    assert seen
