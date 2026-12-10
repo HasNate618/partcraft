@@ -12,60 +12,76 @@ ceiling.
 
 ## 0. What the second card buys
 
-| | 1×A16 | 2×A16 |
+| | 1xA16 | 2xA16 |
 |---|---|---|
-| Throughput | ~237 tok/s/card measured (run 1; 948,800 tokens in 7,992 s over 2 epochs) | ~2× that, via DDP |
-| Context | 32768 fits 93.4% of rows, 49152 fits 98.9% | **identical** |
-| Weights per card | 4-bit 4B, ~2.5 GiB | **identical** |
+| Throughput | ~237 tok/s/card measured (run 1); 267.5 measured on the v2 stack | ~2x that, via DDP -- measured at 260 tok/s/card |
+| Context | 24,576 is the measured ceiling | **identical** |
+| Weights per card | 4-bit 4B, 3.1 GiB allocated | **identical** |
 
 DDP gives each rank a full replica and a different batch. It splits neither the model nor the
-sequence, so a plain run's `max_length` is the same number whether one card is plugged in or two.
+sequence, so `max_length` is the same number whether one card is plugged in or two. DDP buys
+throughput, never context.
 
-### The 4k-to-64k ceiling, and the one switch that moves it
+### The context ceiling, as measured on the box
 
-The memory that limits `max_length` is the checkpointed layer inputs — one `[seq, 2560]` bf16
-tensor per layer, `seq × 2560 × 2 × 32` bytes:
+These are measurements from `vcg-a16-12c-120g-32vram` (15.36 GB per card, 14.6 GiB usable), not
+estimates. Every row was a fresh process, because an OOM in one length leaves memory behind and
+poisons the next:
 
-The cleaned corpus (`data/sft/corpus-v2-clean.jsonl`, 2,578 rows, 37.60M tokens) fits **98.9% at
-49,152** and 93.4% at 32,768. Use 32768 as the default and 49152 if a row must not be dropped; 64k
-and above is no longer needed. The corpus is generated, not tracked: `scripts/clean_corpus.py`
-rebuilds it and writes `corpus-v2-clean.manifest.json`, which pins the sha256 a run should quote.
-The table below is the general memory budget if a future corpus grows again.
+| max_length | flag | result |
+|---|---|---|
+| 32,768 | none | OOM, peak 13.75 GiB |
+| 28,672 | none | OOM, peak 14.18 GiB |
+| 24,576 | none | OOM |
+| 32,768 | `--park-checkpoints` | OOM in backward |
+| **24,576** | **`--park-checkpoints`** | **fits: 11.21 GiB peak, 267.5 tok/s** |
 
-| max_length | checkpointed inputs | one layer's recompute | weights + ctx | total |
-|---|---|---|---|---|
-| 8192 | 1.3 GiB | ~0.5 | 3.3 | ~5.1 GiB |
-| 16384 | 2.7 GiB | ~0.9 | 3.3 | ~6.9 GiB |
-| 24576 | 4.0 GiB | ~1.4 | 3.3 | ~8.7 GiB |
-| 32768 | 5.4 GiB | ~1.8 | 3.3 | ~10.5 GiB |
-| 65536 | **10.7 GiB** | ~5 | 3.3 | **~19 GiB — does not fit** |
+Two different things consume memory, and only one of them can be moved off the card.
 
-`--offload-activations` moves those inputs to host memory until the backward pass needs each one.
-That removes almost the whole first column, so 64k lands at roughly **8.3 GiB and fits on one
-card** — which also means the second card stays a throughput card instead of being spent on
-context. The trade is a pass over PCIe: about 0.9 s per step at 64k against a step measured in
-minutes. Verify it rather than trust it:
+**The checkpointed layer inputs** are one `[seq, 2560]` bf16 tensor per layer, `seq x 2560 x 2 x 32`
+bytes -- 5.0 GiB at 32768. They are stored by `ctx.save_for_backward` inside the checkpoint
+function, which **`torch.autograd.graph.saved_tensors_hooks` does not see**. That is why
+`--offload-activations` recovered 0.7 GiB of a 5 GiB problem: measured, it does almost nothing while
+checkpointing is on. `--offload-checkpoints` rewires each layer's `_gradient_checkpointing_func`
+instead, reaches the inputs directly, and drops the forward peak from 13.75 to **7.49 GiB**.
+
+**One layer's recompute** is what is left, and it cannot be moved: the MLP at 32768 needs
+`gate` + `up` + `silu(gate) * up`, about 1.8 GiB, plus their gradients, all at once inside the
+backward pass. That is the allocation that fails at 32768 with parking on. Chunking the MLP along
+the token axis would cut it to ~0.45 GiB and is the only route to 32768 without sequence
+parallelism.
 
 ```bash
-python scripts/preflight_gpu.py --base models/Qwen3.5-4B --lengths 32768,49152 --offload
+python scripts/preflight_gpu.py --base models/Qwen3.5-4B --rows data/sft/corpus-v2-clean.jsonl \
+  --steps 3 --lengths 24576 --park-checkpoints --skip-model-parity --no-offload-retry
 ```
 
-Anything that still does not fit is retried with offload and both rows are kept, so the table shows
-the plain OOM point and the offloaded ceiling side by side.
+`--skip-model-parity` matters: the parity check loads a bf16 4B model (8.6 GiB) to compare fla
+against the reference, and on a 14.6 GiB card that OOMs and leaves the block allocated. Any length
+measured after it inherits the damage. Run parity on its own, in its own process.
 
 **The other route is context parallelism**, and it is not a flag. fla implements GDN context
 parallelism (`fla/ops/cp/`, alias KCP) that partitions the sequence across ranks and all-gathers
-`(S_ext, M)` affine state summaries to reconstruct each rank's true initial state. It requires
-Ampere or newer and uses TF32x3 there, so an A16 (sm_86) qualifies, and at 64k it would land near
-11.2 GiB per rank. What it lacks is wiring: `transformers`' Qwen3.5 class threads no `cp_context`
-into its 24 Gated Delta Net layers or its causal conv, so using it means patching the modeling code
-and building a custom loop, plus a CP-versus-single-card gradient check to prove the boundary-state
-exchange. Offload reaches the same 64k with none of that and keeps DDP. Prefer offload; reach for
-KCP only if the second card must buy context rather than throughput.
+`(S_ext, M)` affine state summaries. It requires Ampere or newer and uses TF32x3 there, so an A16
+qualifies. What it lacks is wiring: transformers' Qwen3.5 class threads no `cp_context` into its 24
+Gated Delta Net layers or its causal conv, so using it means patching the modeling code, building a
+custom loop, and proving the boundary-state exchange with a CP-versus-single-card gradient check --
+while giving up the 2x DDP throughput. Reach for it only if 24,576 is genuinely not enough.
 
-Neither matters for the corpus in hand: its longest row is ~51.6k tokens and 98.9% fit at 49152, so
-65536 buys the last 28 rows for a large amount of padding. Use it if a future corpus has rows that
-long — the dry run in step 5 is what tells you.
+### What the corpus gives up at each length
+
+| max_length | rows kept | share | trained tokens |
+|---|---|---|---|
+| 16,384 | 1,555 | 60.3% | 10.62M |
+| 20,480 | 1,900 | 73.7% | 14.52M |
+| **24,576** | **2,204** | **85.5%** | **17.17M** |
+| 28,672 | 2,326 | 90.2% | 18.66M |
+| 32,768 | 2,408 | 93.4% | 20.04M |
+
+At 24,576, **14.5% of rows are dropped**, which is above `check_drops`' 10% refusal threshold, so
+the run needs `--allow-drops` -- deliberately, knowing the number, not as a way round the check.
+The dropped rows are the ones carrying aborted-turn pairs at the 15% sample rate; lowering that
+rate would recover them if more rows were ever needed.
 
 ## 1. Provision
 
@@ -131,8 +147,12 @@ tokenizer and chat template under test are the exact files that were measured.
 
 ## 4. Preflight — the gate
 
-Cheap half first: card, sm_86, fla version, and both Gated Delta Net parity checks. About three
-minutes and no training.
+Cheap half first: card, sm_86, fla version, and both Gated Delta Net parity checks. No training.
+
+**Run parity in its own process.** It loads a bf16 4B model (8.6 GiB) to compare fla against the
+reference implementation, and on a 14.6 GiB card that can OOM. The OOM path does not free the model,
+so every length measured afterwards in the same process is measured against a poisoned card. This
+is not hypothetical: it produced two false "does not fit" rows before it was found.
 
 ```bash
 python scripts/preflight_gpu.py \
@@ -148,14 +168,27 @@ Then the QLoRA steps, at the lengths this run will actually use:
 python scripts/preflight_gpu.py \
   --base models/Qwen3.5-4B \
   --rows data/sft/corpus-v2-clean.jsonl \
-  --steps 3 --lengths 32768,49152 \
+  --steps 3 --lengths 24576 \
+  --park-checkpoints --skip-model-parity --no-offload-retry \
   --json results/preflight.json
 ```
 
 The defaults are `--steps 20 --lengths 8192,16384,24576,32768,65536`, which is about 3.5 hours and
-$3.30 — measuring 8192/16384/24576, which this run never trains at, and 65536, which buys the last 28
-rows for a large amount of padding. Three steps at the two lengths that matter give the same peak
-VRAM and tok/s in about ten minutes.
+$3.30, and measures lengths this run never trains at. Three steps at the one length that matters give
+the same peak VRAM and tok/s in about ten minutes.
+
+`--park-checkpoints` is required for a truthful number above ~16k: without it the checkpointed
+inputs sit on the card and the result is an OOM that says nothing about whether training fits.
+`--no-offload-retry` keeps one row per length instead of two, and `--skip-model-parity` keeps the
+parity model out of the measurement (step 4 covers parity).
+
+Note that transformers 5.x does not import fla. It decorates its own `torch_chunk_gated_delta_rule`
+with `use_kernel_func_from_hub_with_fallback`, which picks the kernel at call time and **falls back
+to the reference PyTorch implementation silently** when the package is missing, unsupported on the
+device, or has an unexpected signature. So the risk on a current stack is not wrong gradients, it is
+a 3x-slower run that looks fine. `gdn_bindings()` therefore includes `torch_`-prefixed names -- the
+decorated function is the only binding there is -- and throughput is the check that matters: the
+measured 267.5 tok/s on this box is above the 237 tok/s reference anchor, so the fast path is live.
 
 Under two ranks, the same gate measures what training will actually do to each card — two
 processes, two 4-bit models, two sets of activations, one NCCL pair:
@@ -164,7 +197,7 @@ processes, two 4-bit models, two sets of activations, one NCCL pair:
 torchrun --nproc_per_node=2 scripts/preflight_gpu.py \
   --base models/Qwen3.5-4B \
   --rows data/sft/corpus-v2-clean.jsonl \
-  --lengths 32768,49152 \
+  --lengths 24576 --park-checkpoints --skip-model-parity --no-offload-retry \
   --json results/preflight-ddp.json
 ```
 
@@ -203,32 +236,23 @@ python scripts/train_lora.py \
   --rows data/sft/corpus-v2-clean.jsonl \
   --base models/Qwen3.5-4B \
   --out /tmp/dry \
-  --dry-run --max-length 32768
+  --dry-run --max-length 24576
 ```
 
 Prints `rows`, `dropped`, `tokens`, `longest` and `retained_fraction` for each budget from 8192 to
 24576. A row longer than the budget is **dropped whole**, never truncated — truncation is what
 amputated the system prompt in run 1. Pick the smallest budget with `dropped` at or near zero.
 
-The corpus as it stands: 2,578 rows, 37.60M tokens, longest ~51.6k — 93.4% retained at 32768 and
-98.9% at 49152. Re-run this the moment the corpus is rebuilt; the numbers move every time.
+The corpus as it stands: 2,578 rows, 37.60M tokens, longest ~51.6k. At the measured ceiling of
+24,576 that is **2,204 rows (85.5%), 17.17M trained tokens**, and 374 rows dropped. Re-run this the
+moment the corpus is rebuilt; the numbers move every time.
+
+The dry run tells you what a length costs in rows. Step 0 tells you whether the card can run it.
+Those are different questions and only the second one needs a GPU.
 
 ## 6. Train
 
-One card:
-
-```bash
-python scripts/train_lora.py \
-  --rows data/sft/corpus-v2-clean.jsonl \
-  --base models/Qwen3.5-4B \
-  --out adapters/r32 \
-  --load-4bit --loss-chunk 256 \
-  --max-length 32768 \
-  --rank 32 --alpha 64 \
-  --epochs 2 --grad-accum 8
-```
-
-Two cards, same command under `torchrun`. Each rank takes its own card from `LOCAL_RANK`:
+This is the command that was measured running on the box, not a projection:
 
 ```bash
 torchrun --nproc_per_node=2 scripts/train_lora.py \
@@ -236,20 +260,36 @@ torchrun --nproc_per_node=2 scripts/train_lora.py \
   --base models/Qwen3.5-4B \
   --out adapters/r32 \
   --load-4bit --loss-chunk 256 \
-  --max-length 32768 \
+  --max-length 24576 \
   --rank 32 --alpha 64 \
-  --epochs 2 --grad-accum 8
+  --epochs 2 --grad-accum 8 \
+  --offload-checkpoints --allow-drops
 ```
 
-Above 32768, add `--offload-activations`. It prints what it moved after the first step; a line that
-says it moved nothing means the hooks never fired and the memory is not being saved.
+What it prints in the first minute, and what those lines mean:
 
-`--load-4bit` and `--loss-chunk` are not optional on 16 GB: the vocabulary is 248,320 tokens, so a
-full-length fp32 logits tensor at 4096 positions is ~12 GB on its own. Do **not** pass `--merged`
-to a `torchrun` invocation — both ranks would merge into the same directory.
+| line | expected |
+|---|---|
+| `checkpoint offload: rewired 33 layers` | 32 decoder layers plus the backbone; if this says 0 the flag did nothing |
+| `gpu allocated after load` | ~3.1 GiB |
+| `optimizer steps: 274, warmup: 8` | 2 epochs x 137 steps; warmup is 3% and is divided by `WORLD_SIZE` |
+| `peak vram after step 1` | **6.6 GiB** allocated; `nvidia-smi` will read ~13.5 GiB reserved |
 
-Watch the line `peak vram after step 1` in the first minute. If it is within ~1 GiB of the card,
-lower `--max-length` now rather than at hour four.
+`--offload-checkpoints` is not optional on 16 GB, and neither is `--load-4bit` or `--loss-chunk`:
+the vocabulary is 248,320 tokens, so a full-length fp32 logits tensor is ~12 GB at 4096 positions
+before any model state. Do **not** pass `--merged` to a `torchrun` invocation -- both ranks would
+merge into the same directory.
+
+`--allow-drops` is deliberate: 14.5% of rows exceed 24,576, and the alternative is not training on
+them silently. If the refusal fires, read the count it prints and decide, rather than adding the flag
+to make it quiet.
+
+At 260 tok/s/card measured, one epoch of 17.17M tokens is ~8.9 h and two epochs is ~17.8 h, about
+$17 on this plan. Checkpoints are written at each epoch end, so stopping after epoch 1 costs nothing
+but the second epoch.
+
+Watch `peak vram after step 1`. If it is within ~1 GiB of the card, lower `--max-length` before hour
+four rather than after.
 
 ## 7. Merge, on one card
 
@@ -318,13 +358,13 @@ Two servers, one per card — the box is billed for both:
 ../llama.cpp/build/bin/llama-server \
   -m out/model-q8_0.gguf \
   --mmproj out/*mmproj*.gguf \
-  -c 32768 -ngl 99 --jinja --parallel 2 \
+  -c 24576 -ngl 99 --jinja --parallel 2 \
   --host 0.0.0.0 --port 8080
 
 CUDA_VISIBLE_DEVICES=1 ../llama.cpp/build/bin/llama-server \
   -m out/model-q8_0.gguf \
   --mmproj out/*mmproj*.gguf \
-  -c 32768 -ngl 99 --jinja --parallel 2 \
+  -c 24576 -ngl 99 --jinja --parallel 2 \
   --host 0.0.0.0 --port 8081
 ```
 
@@ -340,7 +380,8 @@ python scripts/export_gguf.py --merged models/Qwen3.5-4B --out-dir out-base \
   --llama-cpp ../llama.cpp --mmproj ../models/mmproj/*mmproj*.gguf
 ```
 
-`-c 32768` matches the `max_length` trained at. `--jinja` is what makes llama-server use the
+`-c 24576` matches the `max_length` trained at -- serving at a larger window than the model was
+trained on invites the model into territory it has never seen. `--jinja` is what makes llama-server use the
 checkpoint's own chat template, which is the same one the mask was verified against. `--mmproj`
 points at the **stock** Qwen3.5 projector, copied into the export directory by step 8; the merged
 checkpoint is text-only by design, and the vision tower rides in beside it rather than inside it.
@@ -371,8 +412,10 @@ below assumes it.
 
 ## 11. Eval: the split follows the measurement
 
-Eval budget is whatever training left — about **$17** after 2 epochs ($42), the preflight ($0.50) and
-the pilot ($0.20). Per-case cost is `tokens x $0.942 / (3600 x tok/s x 2 cards)`, so at the measured
+Eval budget is whatever training left. At the measured 260 tok/s/card, two epochs at 24,576 costs
+about **$17**, not the $42 an earlier estimate assumed, so roughly **$35-40 remains** for eval. That
+is enough for the full 363-case bank on all four arms if the pilot measures ~22 tok/s, and more if
+it measures better. Per-case cost is `tokens x $0.942 / (3600 x tok/s x 2 cards)`, so at the measured
 `T` tok/s:
 
 | measured bf16 tok/s | $/case | 4 arms x N cases | eval cost |
@@ -401,7 +444,7 @@ python scripts/run_arm.py \
 Add `--limit N` for the subset the table gives you. `--endpoint` needs the `/v1` suffix: the client
 appends `/chat/completions` itself.
 
-`--max-tokens` defaults to 65536. llama-server with `-c 32768` accepts it, vLLM answers HTTP 400
+`--max-tokens` defaults to 65536. llama-server with `-c 24576` accepts it, vLLM answers HTTP 400
 because prompt plus completion exceeds the window — pass `--max-tokens 16384` if you point this at
 vLLM.
 
@@ -446,6 +489,7 @@ them anywhere.
 | new corpus | step 5 (dry run) before anything paid |
 | `transformers` or `fla` upgrade | step 4, parity half only |
 | different card or provider | step 4 in full, with `--expect-sm` |
-| `max_length` increase | step 4 with a smoke run at that length |
+| `max_length` increase | step 4 with `--park-checkpoints` at that length, in a fresh process |
+| `transformers` upgrade | step 4 parity alone, then check `peak vram after step 1` -- the checkpoint API this offload hooks has already changed once |
 | merge or export change | steps 7–9, then one eval case to confirm the projector attaches |
 | more cases, same model | step 11 alone, at home if the merged weights are downloaded |
