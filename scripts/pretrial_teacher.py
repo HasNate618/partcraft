@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 import threading
 import time
@@ -403,6 +404,7 @@ def evaluate_program(
     slice_part: bool,
     judge: Teacher | None,
     judge_effort: str | None,
+    skip_montage: bool = False,
 ) -> Attempt:
     """Execute one program, gate it, render it, and optionally ask the judge.
 
@@ -450,8 +452,12 @@ def evaluate_program(
         # Features are measured, never inferred from the picture: blind bore, closed end and a
         # helical ridge are predicates here so the judge is not asked to confirm them.
         attempt.features = analyse_features(shape, attempt.measurement).to_dict()
-        render_views_png(shape, attempt.measurement, montage)
-        attempt.montage_png = str(montage)
+        # The montage is for a human reading a failure, not for the row, and PIL rendering holds the
+        # GIL: with a wide pool the renders serialise onto one core, which stalls every worker's
+        # next request and leaves the deployment idle between bursts.
+        if not skip_montage:
+            render_views_png(shape, attempt.measurement, montage)
+            attempt.montage_png = str(montage)
     except Exception as error:
         attempt.execution_error = {"stage": "render", "message": str(error)}
         attempt.executable = False
@@ -905,6 +911,7 @@ def run_agent_case(
                 slice_part=not args.no_slice,
                 judge=judge,
                 judge_effort=args.judge_effort,
+                skip_montage=getattr(args, "no_montage", False),
             )
             case.attempts.append(attempt)
             attempt_turns.append((attempt, reply_turn))
@@ -1251,7 +1258,19 @@ class AbortRun(RuntimeError):
     """The teacher stopped answering, so the run stops instead of burning the queue."""
 
 
+def _install_stack_dump() -> None:
+    """`kill -USR1` dumps every thread's stack, which is how a pool that looks idle is diagnosed."""
+    try:
+        import faulthandler
+        import signal
+
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
+    except (ImportError, AttributeError, ValueError):
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _install_stack_dump()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://bifrost.home.lab/v1")
     parser.add_argument("--model", required=True)
@@ -1288,6 +1307,23 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--max-visual-repairs", type=int, default=1)
     parser.add_argument("--timeout-s", type=int, default=1200)
+    parser.add_argument(
+        "--no-montage",
+        action="store_true",
+        help=(
+            "skip the per-attempt render montage; PIL rendering holds the GIL and serialises a "
+            "wide pool onto one core, which shows up as the deployment idling between bursts"
+        ),
+    )
+    parser.add_argument(
+        "--jitter-s",
+        type=float,
+        default=0.0,
+        help=(
+            "spread case starts over up to this many seconds; a synchronised pool alternates "
+            "between a generation burst and an idle build phase"
+        ),
+    )
     parser.add_argument(
         "--abort-after-dead",
         type=int,
@@ -1377,6 +1413,12 @@ def main(argv: list[str] | None = None) -> int:
     def guarded(case: Case) -> Case:
         if dead_streak["stop"]:
             return case
+        if args.jitter_s:
+            # Without this the pool runs in lockstep: every worker sends its request at the same
+            # moment, the deployment answers in one burst, and then every worker is building at the
+            # same time with the deployment idle. The average is the same work at a lower, steadier
+            # rate instead of a sawtooth between the burst limit and nothing.
+            time.sleep(random.uniform(0.0, args.jitter_s))
         try:
             result = one_case(teacher, case, args.out, args)
         except Exception as error:  # noqa: BLE001 - one bad case must not lose the other 2591

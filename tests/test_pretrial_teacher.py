@@ -452,7 +452,8 @@ def test_the_agent_loop_builds_edits_and_finishes(tmp_path, monkeypatch):
     """The whole protocol once: build, edit the passage, answer. No kernel, no network."""
     import scripts.pretrial_teacher as harness
 
-    def fake_evaluate(attempt, program, case, case_dir, *, index, slice_part, judge, judge_effort):
+    def fake_evaluate(attempt, program, case, case_dir, *, index, slice_part, judge, judge_effort,
+                      skip_montage=False):
         attempt.executable = True
         attempt.measurement = {"solid_count": 1, "valid": True, "watertight": True,
                                "volume_mm3": 1.0, "bbox_mm": {"x": 1.0, "y": 1.0, "z": 1.0}}

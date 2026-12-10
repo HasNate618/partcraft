@@ -208,6 +208,11 @@ def slice_stl(stl_path: Path, output_gcode: Path, *, timeout_s: int = 120) -> di
         config_home = Path(directory)
         command = [
             executable,
+            # One thread per slicer: with several slicing at once the default "use every core"
+            # behaviour puts every instance on the same CPUs and turns slicing into the bottleneck
+            # for the whole pool.
+            "--threads",
+            "1",
             "--load",
             str(PROFILE_PATH),
             "--export-gcode",

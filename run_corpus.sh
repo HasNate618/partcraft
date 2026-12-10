@@ -22,11 +22,14 @@ case "$TEACHER" in
     MODEL="deepseek-v4-1-flash"
     BASE_URL="https://api.partcraft-6atuog.cloud.cohere.com/v1"
     export PARTCRAFT_MODEL_API_KEY="${COHERE_API_KEY}"
-    CONC="${CONC:-24}"; RPM_ARGS=() ;;
+    # Spacing request starts breaks the convoy: without it every worker finishes its reply at the
+    # same moment, they all build at once, and the deployment idles at zero requests.
+    CONC="${CONC:-24}"; RPM_ARGS=(--rpm "${RPM:-90}") ;;
 esac
 exec uv run python scripts/pretrial_teacher.py --agent --concurrency "$CONC" "${RPM_ARGS[@]}" \
   --prompts "${PROMPTS:-$DEFAULT_PROMPTS}" \
   --base-url "$BASE_URL" --model "$MODEL" \
   --max-tokens "${MAXTOK:-16000}" --max-context-tokens "${MAXCTX:-64000}" \
-  --thinking-budget-words "${BUDGET:-0}" \
+  --thinking-budget-words "${BUDGET:-0}" --timeout-s "${TIMEOUT:-240}" \
+  --jitter-s "${JITTER:-45}" ${MONTAGE:+} ${MONTAGE_OFF:---no-montage} \
   --out "${OUT:-results/runs/corpus-local}"
