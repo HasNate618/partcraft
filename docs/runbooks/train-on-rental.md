@@ -303,6 +303,7 @@ python scripts/run_arm.py \
           data/cases/eval-v2/sampled-template.jsonl data/cases/eval-v2/sampled-human.jsonl \
           data/cases/eval-v2/refusal.jsonl \
   --name partcraft-q8_0-agent \
+  --agent-loop --max-calls 4 \
   --endpoint http://127.0.0.1:8080 \
   --model partcraft \
   --workers 2
@@ -312,6 +313,11 @@ Score on `data/cases/eval-v2/`, the 363-case five-slice bank. It is the only set
 disjoint from the training corpus: `data/cases/v2_strat60.jsonl` is **56 of 56 inside
 `corpus-v2-clean.jsonl`**, so scoring on it measures memorisation, and `data/cases/eval.jsonl` is
 Run 1's bank from a different id namespace — its overlap check proves nothing either way.
+
+`--agent-loop` is what makes the score mean anything: the v2 corpus trains a two-tool agent, and
+the single-turn runner asks for one fenced program under a different system prompt, so a v2 model
+scored without it fails on a contract it never saw. Run every arm — base, bf16, Q8_0, Q4_K_M — with
+the flag and the same `--max-calls`, or the comparison is between two different questions.
 
 Run the base model as a separate arm over the same cases — the pair is the only comparison that
 means anything, and `scripts/compare_arms.py` is what prices it.
