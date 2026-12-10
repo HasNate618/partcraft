@@ -256,6 +256,29 @@ def rendered_roles(messages: Sequence[dict]) -> list[str]:
     return roles
 
 
+def rendered_turns(messages: Sequence[dict]) -> list[int]:
+    """The rendered turn each message lands in, so a collapsed run keeps its message indices.
+
+    :func:`rendered_roles` says which turns the template emits; this says which of those turns each
+    message ended up inside. They are built the same way on purpose -- one ``user`` turn per run of
+    tool messages, everything else one to one -- because a mask is applied by message index while
+    the marker route measures rendered turns. Without this, the two index spaces drift apart the
+    moment a run collapses, and the drift points at a neighbouring turn rather than raising.
+    """
+    turns: list[int] = []
+    turn = -1
+    previous_was_tool = False
+    for message in messages:
+        role = str(message.get("role"))
+        if role == "tool" and previous_was_tool:
+            turns.append(turn)
+            continue
+        turn += 1
+        turns.append(turn)
+        previous_was_tool = role == "tool"
+    return turns
+
+
 def _marker_offsets(full_text: str, messages: Sequence[dict]) -> list[tuple[int, int]] | None:
     """Character span of every message, found from the turn markers in the rendered text.
 
@@ -296,13 +319,24 @@ def _turn_spans(
         raise ValueError("the chat template refused the full conversation")
     offsets = _prefix_offsets(tokenizer, messages, full_text, enable_thinking=enable_thinking)
     if offsets is None:
-        offsets = _marker_offsets(full_text, messages)
+        rendered = _marker_offsets(full_text, messages)
+        if rendered is not None:
+            # The marker route counts rendered turns; the mask counts messages. Expanding here is
+            # what keeps both routes in one index space, so a run of tool messages that renders as
+            # a single turn cannot shift which turn a message index names.
+            offsets = [rendered[turn] for turn in rendered_turns(messages)]
     if offsets is None:
         raise ValueError(
             "this template rewrites earlier turns according to later ones and has no turn markers"
             " to place them; refusing to guess where the trainable turn begins"
         )
     spans: list[tuple[int, int]] = []
+    beyond = [index for index in train_on if not -len(offsets) <= index < len(offsets)]
+    if beyond:
+        raise ValueError(
+            f"turn {beyond[0]} is a training target but this conversation has {len(offsets)} "
+            "messages; refusing to train on a turn that does not exist"
+        )
     for index, (start, end) in enumerate(offsets):
         if start is None or end is None:
             if index in train_on:

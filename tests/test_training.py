@@ -11,6 +11,8 @@ from partcraft.training import (
     build_examples,
     load_rows,
     packing_summary,
+    rendered_roles,
+    rendered_turns,
 )
 
 
@@ -346,3 +348,107 @@ def test_the_mask_lines_up_with_the_real_qwen_template():
     assert "The bracket needs 4 mm walls." not in trained
     assert "You are an expert CAD engineer." not in trained
     assert not trained.lstrip().startswith("<|im_start|>assistant")
+
+
+class CollapsedToolTokenizer(StubTokenizer):
+    """Qwen's two relevant habits together, which is the only way this bug shows up.
+
+    It renders a run of `tool` messages as one `<|im_start|>user` turn, the way the real template
+    wraps them in `<tool_response>`. And when thinking is on it strips the think block from an
+    earlier assistant turn once a later user turn arrives, which is what makes the rendered text not
+    a concatenation of its prefixes -- so the mask has to be placed by the turn markers.
+    """
+
+    def apply_chat_template(self, messages, *, tokenize=False, add_generation_prompt=False,
+                            enable_thinking=True):
+        parts: list[str] = []
+        previous_was_tool = False
+        for index, message in enumerate(messages):
+            role = message["role"]
+            if role == "tool":
+                if not previous_was_tool:
+                    parts.append(f"<|im_start|>user\n{message['content']}")
+                else:
+                    parts.append(f"\n{message['content']}")
+                previous_was_tool = True
+                continue
+            previous_was_tool = False
+            body = message["content"]
+            if enable_thinking and role == "assistant" and "reasoning_content" in message:
+                later_query = any(m["role"] == "user" for m in messages[index + 1 :])
+                if not later_query:
+                    body = f"<|think|>{message['reasoning_content']}<|/think|>{body}"
+            parts.append(f"<|im_start|>{role}\n{body}<|im_end|>\n")
+        return "".join(parts)
+
+
+def tool_run_conversation():
+    """Two tool observations in a row, which the template renders as a single user turn."""
+    return [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "make a knob"},
+        {"role": "assistant", "content": "", "reasoning_content": "start with a box",
+         "tool_calls": [{"id": "c1", "type": "function",
+                         "function": {"name": "build", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "c1", "content": "ok=True solid=1"},
+        {"role": "tool", "tool_call_id": "c2", "content": "LEAKED_OBSERVATION"},
+        {"role": "assistant", "content": "FIXED"},
+    ]
+
+
+def collapsed_conversation():
+    """Eight messages that render as seven turns: two tool observations share one user turn.
+
+    A later user turn is what makes the earlier assistant's think block disappear from the full
+    render, so the prefixes are no longer prefixes and the mask has to be placed by turn markers.
+    """
+    return tool_run_conversation() + [
+        {"role": "user", "content": "NOW_MAKE_IT_BLUE"},
+        {"role": "assistant", "content": "NEXT_ANSWER"},
+    ]
+
+
+def test_a_run_of_tool_messages_does_not_shift_which_turn_is_trained():
+    """`train_on` indexes messages; the marker route returns one span per rendered turn.
+
+    A run of tool messages collapses to one turn, so indexing spans by message index lands on the
+    neighbouring turn and trains the student on the user's next question instead of the answer.
+    Nothing raises: the mask is simply wrong, which is the failure this code exists to prevent.
+    """
+    example = build_example(
+        CollapsedToolTokenizer(), collapsed_conversation(), [5], enable_thinking=True
+    )
+
+    trained = decode([token for token in example.labels if token != IGNORE_INDEX])
+    assert "FIXED" in trained
+    assert "NOW_MAKE_IT_BLUE" not in trained
+    assert "LEAKED_OBSERVATION" not in trained
+
+
+def test_a_target_past_the_last_message_is_refused_by_name_not_by_traceback():
+    """An index that addresses no message should say which turn, not raise IndexError."""
+    with pytest.raises(ValueError, match="turn 8"):
+        build_example(
+            CollapsedToolTokenizer(), collapsed_conversation(), [8], enable_thinking=True
+        )
+
+
+def test_both_routes_place_the_same_turn_when_thinking_is_off():
+    """With thinking off the prefixes are prefixes, and both routes must agree about message 5."""
+    thinking_off = build_example(CollapsedToolTokenizer(), collapsed_conversation(), [5])
+    on = build_example(
+        CollapsedToolTokenizer(), collapsed_conversation(), [5], enable_thinking=True
+    )
+
+    off_text = decode([token for token in thinking_off.labels if token != IGNORE_INDEX])
+    on_text = decode([token for token in on.labels if token != IGNORE_INDEX])
+    assert "FIXED" in off_text
+    assert "FIXED" in on_text
+
+
+def test_the_turn_map_and_the_rendered_roles_cannot_drift_apart():
+    """Two functions describe the same rendering; if either changes alone, this catches it."""
+    messages = collapsed_conversation()
+
+    assert rendered_turns(messages)[-1] + 1 == len(rendered_roles(messages))
+    assert len(rendered_turns(messages)) == len(messages)
