@@ -255,6 +255,14 @@ def _server_body(arm: Arm) -> dict | None:
     return body
 
 
+def _last_content(messages: list[dict]) -> str:
+    """The model's final words, so a refusal is scored as a refusal rather than as silence."""
+    for message in reversed(messages):
+        if message.get("role") == "assistant" and str(message.get("content") or "").strip():
+            return str(message["content"])
+    return ""
+
+
 def generate_with_agent(teacher, *, max_calls: int = 4) -> Generate:
     """A generator that runs the tool-calling loop and hands back its final program.
 
@@ -271,11 +279,21 @@ def generate_with_agent(teacher, *, max_calls: int = 4) -> Generate:
             prompt,
             max_calls=max_calls,
         )
+        # The program left ``resolve`` unfenced, and everything downstream expects one fenced block:
+        # ``extract_program`` rejects raw Python, so handing it back as-is scores every case as a
+        # contract violation. A case with no program keeps the model's own words, because a refusal
+        # is a reply and an empty string is not.
+        if result.program:
+            content = f"```python\n{result.program}\n```"
+            reason = "stop"
+        else:
+            content = _last_content(result.messages)
+            reason = "agent_no_program"
         return TeacherResponse(
-            content=result.program or "",
+            content=content,
             usage={"total_tokens": result.tool_tokens},
             latency_s=0.0,
-            finish_reason="stop" if result.program else "agent_no_program",
+            finish_reason=reason,
             seed_sent=False,
         )
 

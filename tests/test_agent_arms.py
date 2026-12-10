@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 from partcraft.agent_arms import AGENT_SYSTEM, run_conversation
 
@@ -172,7 +173,9 @@ def test_the_arm_generator_returns_the_loop_program_as_one_response():
 
     response = generate_with_agent(Teacher(), max_calls=3)("make a clip")
 
-    assert response.content == "result = 7"
+    # Fenced, because everything downstream expects one fenced block: raw Python is rejected as a
+    # contract violation, which would score every agent case as 0%.
+    assert response.content == "```python\nresult = 7\n```"
     assert response.finish_reason == "stop"
 
 
@@ -187,3 +190,57 @@ def test_a_case_that_never_builds_is_reported_rather_than_scored_as_empty_code()
 
     assert response.content == ""
     assert response.finish_reason == "agent_no_program"
+
+
+def test_a_refusal_is_scored_as_a_refusal_not_as_silence():
+    """refusal.jsonl needs the model's words; an empty string reads as a crash."""
+    from partcraft.arms import generate_with_agent
+
+    class Teacher:
+        def chat(self, messages, *, tools=None):
+            return Reply(content="I cannot model a working thread without a pitch.")
+
+    response = generate_with_agent(Teacher())("make a threaded cap")
+
+    assert "cannot model" in response.content
+    assert response.finish_reason == "agent_no_program"
+
+
+def test_the_arm_scores_the_last_program_that_passed_not_the_last_one_written():
+    """A model trained to keep iterating must not be punished for its final edit."""
+    from partcraft.arms import generate_with_agent
+
+    class Teacher:
+        def __init__(self):
+            self.replies = [
+                Reply(tool_calls=[build("result = good")]),
+                Reply(tool_calls=[call("c2", "edit", '{"old": "good", "new": "worse"}')]),
+                Reply(content="done"),
+            ]
+
+        def chat(self, messages, *, tools=None):
+            return self.replies.pop(0)
+
+    class Judge:
+        def __call__(self, program):
+            passing = "good" in program
+            return SimpleNamespace(
+                ok=True,
+                error=None,
+                measurement={"bbox_mm": {"x": 1, "y": 1, "z": 1}},
+                dfam={"dfam_pass": passing, "fits_bed": True, "min_wall_mm": 1.2},
+            )
+
+    import partcraft.agent_arms as agent_arms
+
+    original = agent_arms.run_conversation
+    try:
+        agent_arms.run_conversation = lambda chat, prompt, **kw: original(
+            chat, prompt, execute=Judge(), **kw
+        )
+        response = generate_with_agent(Teacher(), max_calls=4)("make a clip")
+    finally:
+        agent_arms.run_conversation = original
+
+    assert "good" in response.content
+    assert "worse" not in response.content

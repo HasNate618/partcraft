@@ -33,10 +33,16 @@ from partcraft.agent_loop import (
 # The system prompt the corpus was built with. Kept here as a constant so an eval cannot quietly
 # drift from training: a different prompt measures a different model.
 AGENT_SYSTEM = (
-    "You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.\n"
-    "Use the tools: build(program) returns the kernel verdict; edit(old, new) changes one passage"
-    " and rebuilds. Call build before you answer: summarising an unbuilt part is a failure, and fix"
-    " what it reports rather than guess."
+    'You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.\n'
+    'Use the tools: build(program) returns the kernel verdict; edit(old, new) changes one '
+    'passage and rebuilds. Call build before you answer: summarising an unbuilt part is a '
+    'failure, and fix what it reports rather than guessing.\n'
+    'Think about the real form, sub-features, print orientation and dimensions; if omitted, '
+    'pick sensible ones.\n'
+    'Every program you pass to build is a single complete fenced python code block (import '
+    'cadquery as cq) assigning one valid watertight solid to `result`, in millimetres.\n'
+    'Once the gate passes, finish with a short summary of the part and its dimensions; no '
+    'need to repeat the code.'
 )
 
 DEFAULT_MAX_CALLS = 4
@@ -48,6 +54,9 @@ class AgentResult:
 
     program: str | None
     messages: list[dict] = field(default_factory=list)
+    # "passing" when a build that cleared the checks is the one being scored, "last" when nothing
+    # passed and the final program is all there is.
+    scored: str = "last"
     calls: int = 0
     builds: int = 0
     edits: int = 0
@@ -78,6 +87,7 @@ def run_conversation(
 
         execute = _execute
 
+    passing: str | None = None
     state = ProgramState()
     result = AgentResult(program=None, messages=messages)
 
@@ -105,6 +115,8 @@ def run_conversation(
             try:
                 _, note = resolve(state, name, arguments)
                 content = verdict_for(state.program, note, execute=execute)
+                if state.program and _cleared(state.program, execute):
+                    passing = state.program
             except ToolRefused as refusal:
                 content = f"refused: {refusal}"
             messages.append(tool_turn(str(call.get("id") or ""), content))
@@ -112,10 +124,52 @@ def run_conversation(
     else:
         result.stopped = "call_budget"
 
-    result.program = state.program
+    # Score the last program that cleared the checks, not the last one written. A model that builds
+    # a passing part and then follows "fix what it reports" into a worse edit would otherwise be
+    # scored on the failure, which penalises exactly the iteration it was trained to do.
+    result.program = passing or state.program
+    result.scored = "passing" if passing else "last"
     result.builds = state.builds
     result.edits = state.edits
     return result
+
+
+def _cleared(program: str, execute) -> bool:
+    """Whether this program's build cleared the checks, by the same judge the score uses."""
+    try:
+        result = execute(program)
+    except Exception:  # noqa: BLE001 - a judge that raises has not cleared anything
+        return False
+    if not getattr(result, "ok", False):
+        return False
+    return bool((getattr(result, "dfam", None) or {}).get("dfam_pass", True))
+
+
+def gate_from(result) -> dict | None:
+    """A gate in the shape ``census_text`` reads, built from what the executor measured.
+
+    The corpus's gate came from the kernel, DfAM and the pinned slicer together. This harness runs
+    the kernel and DfAM; it has no slicer, so the verdict it reports is the DfAM verdict in the
+    gate's shape. It is a weaker claim than the training rows carried, and the alternative was
+    telling the model "not gated" on every turn -- which is not a message it was trained on and
+    would make it keep repairing parts that had already passed.
+    """
+    dfam = getattr(result, "dfam", None)
+    if not dfam:
+        return None
+    wall = dfam.get("min_wall_mm")
+    checks = {
+        "fits_bed": dfam.get("fits_bed"),
+        "wall_printable": None if wall is None else wall >= 0.8,
+        "holes_printable": None
+        if dfam.get("min_hole_diameter_mm") is None
+        else dfam["min_hole_diameter_mm"] >= 2.0,
+    }
+    return {
+        "passes": bool(dfam.get("dfam_pass")),
+        "checks": {name: value for name, value in checks.items() if value is not None},
+        "wall_readings_mm": [wall] if wall is not None else [],
+    }
 
 
 def verdict_for(program: str | None, note: str, *, execute) -> str:
@@ -127,10 +181,13 @@ def verdict_for(program: str | None, note: str, *, execute) -> str:
     """
     if not program:
         return note
-    result = execute(program)
+    try:
+        result = execute(program)
+    except Exception as error:  # noqa: BLE001 - the model is told, exactly as a failed build
+        return f"{note}\nfailed: {type(error).__name__}: {error}"
     error = getattr(result, "error", None)
     if error is not None:
-        return f"{note}\n{failure_text(error if isinstance(error, dict) else error.__dict__)}"
+        payload = error if isinstance(error, dict) else getattr(error, "__dict__", {})
+        return f"{note}\n{failure_text(payload)}"
     measurement = getattr(result, "measurement", None)
-    gate = getattr(result, "gate", None)
-    return f"{note}\n{census_text(measurement, gate)}"
+    return f"{note}\n{census_text(measurement, gate_from(result))}"
