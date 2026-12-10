@@ -547,6 +547,10 @@ class TeacherClient:
         )
         content: list[str] = []
         reasoning: list[str] = []
+        # Tool calls arrive as fragments keyed by index: the id and name in one chunk, the argument
+        # JSON split across the rest. Rebuilding only ``content`` meant a streamed tool-calling turn
+        # came back with no calls at all, which reads as a model that answered without building.
+        calls: dict[int, dict] = {}
         usage: dict = {}
         finish_reason: str | None = None
         try:
@@ -582,6 +586,21 @@ class TeacherClient:
                         thought = delta.get(name)
                         if isinstance(thought, str) and thought:
                             reasoning.append(thought)
+                    for fragment in delta.get("tool_calls") or []:
+                        slot = int(fragment.get("index") or 0)
+                        call = calls.setdefault(
+                            slot,
+                            {"id": None, "type": "function",
+                             "function": {"name": "", "arguments": ""}},
+                        )
+                        if fragment.get("id"):
+                            call["id"] = fragment["id"]
+                        function = fragment.get("function") or {}
+                        if function.get("name"):
+                            call["function"]["name"] = function["name"]
+                        arguments = function.get("arguments")
+                        if isinstance(arguments, str):
+                            call["function"]["arguments"] += arguments
         except urllib.error.HTTPError as exc:
             detail = exc.read() if exc.fp is not None else b""
             body_text = detail.decode("utf-8", errors="replace")
@@ -599,6 +618,11 @@ class TeacherClient:
                     "message": {
                         "content": "".join(content),
                         "reasoning_content": "".join(reasoning),
+                        **(
+                            {"tool_calls": [calls[slot] for slot in sorted(calls)]}
+                            if calls
+                            else {}
+                        ),
                     },
                     "finish_reason": finish_reason,
                 }

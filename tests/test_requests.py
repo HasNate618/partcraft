@@ -560,3 +560,45 @@ def test_a_part_that_must_span_its_target_is_never_smaller_than_it():
         if size is not None and size < max(anchor, 20):
             offenders.append((spec.object, spec.action, spec.target, size, anchor))
     assert offenders == [], offenders[:5]
+
+
+def test_streaming_reassembles_tool_call_fragments(monkeypatch):
+    """A streamed tool-calling turn used to come back with no calls, reading as a text answer."""
+    import json as _json
+    import urllib.request
+
+    from partcraft.teacher import TeacherClient, TeacherConfig
+
+    events = [
+        {"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "id": "c1", "function": {"name": "build", "arguments": ""}}
+        ]}, "finish_reason": None}]},
+        {"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "function": {"arguments": '{"program": "res'}}
+        ]}, "finish_reason": None}]},
+        {"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "function": {"arguments": 'ult = 1"}'}}
+        ]}, "finish_reason": "tool_calls"}]},
+    ]
+    body = "".join(f"data: {_json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n"
+
+    class Stream:
+        headers = {"Content-Type": "text/event-stream"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def __iter__(self):
+            return iter([line.encode() for line in body.splitlines(keepends=True)])
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Stream())
+    client = TeacherClient(TeacherConfig(endpoint="http://x", model="m", stream=True))
+
+    reply = client.chat([{"role": "user", "content": "hi"}], tools=[])
+
+    assert reply.tool_calls is not None
+    assert reply.tool_calls[0]["function"]["name"] == "build"
+    assert _json.loads(reply.tool_calls[0]["function"]["arguments"]) == {"program": "result = 1"}
