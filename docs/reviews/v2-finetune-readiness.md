@@ -107,9 +107,11 @@ Measured now, with CPU torch in a throwaway environment: 15 loss tests pass.
 - `ddp_find_unused_parameters` stays **True**. Turning it off, as recommended, would fail the
   second rank: `target_modules="all-linear"` adapts the vision tower too, and a text-only batch
   never gives those parameters a gradient.
-- `merge_adapter` targets `Qwen3_5ForConditionalGeneration` and refuses a checkpoint
-  without `visual.*`, but the only GGUF that loads was built text-only
-  (`Qwen3_5ForCausalLM` + stock mmproj). Needs a `--text-only` path.
+- `merge_adapter` now targets `AutoModelForCausalLM` — the class training loads — and merges on
+  the CPU, because it needs two bf16 copies of the base at once (16 GiB on a 15 GiB card). It
+  refuses a merge that changed fewer tensors than the adapter adapts, which is what a partial peft
+  match looks like. `--multimodal` opts into `Qwen3_5ForConditionalGeneration` if `visual.*` is ever
+  needed in the checkpoint; the shipping path is text-only plus the stock mmproj.
 - The mask bug behind `v2-1892` is explained by the same aborted turns: an empty
   assistant message followed directly by the next assistant turn is what produces two
   consecutive assistant messages. Cleaning the corpus removes most of it; the
@@ -120,7 +122,7 @@ Measured now, with CPU torch in a throwaway environment: 15 loss tests pass.
 | Piece | State |
 |---|---|
 | Curated corpus | done — 2,434 + 144 rows, but 70% dead tokens (above) |
-| Clean held-out eval | `eval.jsonl` 48, `eval_sampled.jsonl` 175, `eval_open_ended.jsonl` 12 |
+| Clean held-out eval | `data/cases/eval-v2/prompts.jsonl`, 363 cases, verified disjoint from the corpus |
 | Paired delta + McNemar | `partcraft/compare.py` — merged into main |
 | GGUF from Run 1 | 6 files; split q8_0 + q4_k_m + mmproj load on a laptop |
 | GGUF export script | done — `scripts/export_gguf.py`, checks testable without llama.cpp |
@@ -129,11 +131,37 @@ Measured now, with CPU torch in a throwaway environment: 15 loss tests pass.
 | Length grouping | done — `train_sampling_strategy="group_by_length"` |
 | Corpus in git | not tracked; `corpus-v2-clean.manifest.json` pins its sha256 |
 
-## Open decisions
+## Eval is the second-largest cost, and it was not planned
 
-1. **Clean the corpus (Variant F) or train it raw.** Raw fits the budget at ~$43–50;
-   cleaned is ~$20 and makes 64k unnecessary. Cleaning needs its own gate.
-2. **Mask fix**: resolve consecutive-assistant alignment, prove on all 2,578 rows, commit.
-3. **Merge/GGUF fork**: text-only export plus the stock projector, or multimodal and
-   regenerate the mmproj.
-4. **Preflight first** (~$3) to confirm the per-token cost at 32k/64k on the real box.
+Measured by tokenizing 400 corpus rows: the model must **generate 8,565 tokens per case at the
+median and 10,515 at the mean** (p90 20,303, max 48,807) — reasoning, tool-call arguments and
+summary across every turn. A full 363-case pass is **3.82M generated tokens**.
+
+Decode on an A16 is bandwidth-bound, so this is not small:
+
+| arm | size | est. tok/s | GPU-h for 363 | cost |
+|---|---|---|---|---|
+| bf16 merged | 8.0 GB | ~22 | 48 | $45 |
+| Q8_0 | 4.3 GB | ~38 | 28 | $26 |
+| Q4_K_M | 2.6 GB | ~55 | 19 | $18 |
+
+Four arms on the full bank is $108–181, more than the entire budget. The plan is therefore a
+measured split: run a 10-case pilot per arm on the box, read the real tok/s, and size the subset from
+`tokens x $0.942 / (3600 x tok/s x 2 cards)`. At 22 tok/s that is ~115 cases for all four arms inside
+the ~$17 that two epochs of training leaves; at 40 tok/s it is ~210. Below 15 tok/s, spend the budget
+on bf16 against base on the full bank and take the quantized arms on 60 cases.
+
+Eval has to happen on the box before it is destroyed: the development machine has no CUDA device,
+and 3.82M tokens through a CPU at 32k context is weeks. The merged bf16 directory is the artifact
+worth keeping — every quant is derived from it, on any CPU, afterwards.
+
+## Decisions taken
+
+1. **Clean the corpus (Variant F)** — done, 2,578 rows, 37.60M tokens, 93.4% fitting at 32768.
+   Aborted-turn pairs are kept at a deterministic 15% sample so the recovery behaviour stays in the
+   data as conditioning.
+2. **Mask fix** — done: message-index alignment through `rendered_turns()`, and the role-header leak
+   in `_marker_offsets`. Both proven on the real tokenizer across the corpus.
+3. **Text-only merge plus the stock mmproj** — done; `export_gguf.py` verifies the dump at runtime.
+4. **Preflight, scoped** — the parity half only (`--skip-smoke`, ~$0.10). The 20-step length sweep
+   was $3.30 to measure lengths this run never trains at.

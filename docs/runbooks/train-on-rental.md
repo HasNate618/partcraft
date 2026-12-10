@@ -118,8 +118,13 @@ python -c "import importlib.metadata as m; print(m.version('flash-linear-attenti
 ## 3. Weights
 
 ```bash
-huggingface-cli download Qwen/Qwen3.5-4B --local-dir models/Qwen3.5-4B
+python -c "from huggingface_hub import snapshot_download; \
+  snapshot_download('Qwen/Qwen3.5-4B', local_dir='models/Qwen3.5-4B')"
 ```
+
+Not `huggingface-cli`: current `huggingface_hub` ships the `hf` entry point and no longer installs
+that name. `snapshot_download` comes in with transformers, so it is already there, and it needs no
+`git-lfs` the way a clone would.
 
 ~8 GB. Point every later command at `models/Qwen3.5-4B` so nothing re-downloads mid-run, and so the
 tokenizer and chat template under test are the exact files that were measured.
@@ -137,14 +142,20 @@ python scripts/preflight_gpu.py \
   --json results/preflight-parity.json
 ```
 
-Then the full gate, 20 QLoRA steps at every candidate length, with the real optimizer:
+Then the QLoRA steps, at the lengths this run will actually use:
 
 ```bash
 python scripts/preflight_gpu.py \
   --base models/Qwen3.5-4B \
   --rows data/sft/corpus-v2-clean.jsonl \
+  --steps 3 --lengths 32768,49152 \
   --json results/preflight.json
 ```
+
+The defaults are `--steps 20 --lengths 8192,16384,24576,32768,65536`, which is about 3.5 hours and
+$3.30 — measuring 8192/16384/24576, which this run never trains at, and 65536, which buys the last 28
+rows for a large amount of padding. Three steps at the two lengths that matter give the same peak
+VRAM and tok/s in about ten minutes.
 
 Under two ranks, the same gate measures what training will actually do to each card — two
 processes, two 4-bit models, two sets of activations, one NCCL pair:
@@ -262,24 +273,42 @@ once, which is 16 GiB on a card with 15. Expect it to take seconds, not minutes.
 Merging into the bf16 base is required: merging into the NF4 weights folds dequantisation error into
 every adapted weight.
 
-## 8. Export Q8_0 GGUF
+## 8. Export GGUF
+
+Conversion and quantization are **CPU** work. Nothing here needs the GPU, which is why this step can
+run on the box in the last minutes of the rental, or at home afterwards (see the note below).
 
 ```bash
-git clone https://github.com/ggml-org/llama.cpp && cd llama.cpp
-cmake -B build -DGGML_CUDA=ON && cmake --build build -j --target llama-quantize llama-server
+git clone https://github.com/ggml-org/llama.cpp ../llama.cpp
+cmake -S ../llama.cpp -B ../llama.cpp/build && cmake --build ../llama.cpp/build -j \
+  --target llama-quantize llama-server
 
-python convert_hf_to_gguf.py ../merged/qwen35-partcraft-bf16 \
-  --outfile ../out/partcraft-bf16.gguf --outtype f16
-./build/bin/llama-quantize ../out/partcraft-bf16.gguf ../out/partcraft-q8_0.gguf Q8_0
+python scripts/export_gguf.py \
+  --merged merged/qwen35-partcraft-bf16 \
+  --out-dir out \
+  --llama-cpp ../llama.cpp \
+  --mmproj ../models/mmproj/*mmproj*.gguf
 ```
 
-Then the stock projector, unchanged from base — the tuned model is not trained on images, so it must
+Use the script, not `convert_hf_to_gguf.py` directly. It applies the two converter patches, dumps the
+f16 file it just produced and refuses to quantize it when the block count or the ssm tensor layout is
+wrong, copies the stock projector beside the quants, and records the llama.cpp revision it used in
+`out/export.manifest.json`. Every one of those checks is a step that is easy to skip by hand and
+expensive to skip in practice: a bad conversion loads and then answers nonsense.
+
+**The stock projector, unchanged from base** — the tuned model is not trained on images, so it must
 not get a tuned projector:
 
 ```bash
-huggingface-cli download lmstudio-community/Qwen3.5-4B-GGUF \
-  --include "*mmproj*" --local-dir ../models/mmproj
+python -c "from huggingface_hub import snapshot_download; snapshot_download( \
+  'lmstudio-community/Qwen3.5-4B-GGUF', allow_patterns=['*mmproj*'], local_dir='../models/mmproj')"
 ```
+
+**Converting at home instead.** The merged bf16 directory is the durable artifact; the quants are
+derived. Download `merged/` once (~8.5 GB) and this whole step runs on a laptop afterwards, for free,
+whenever you want another quant or a newer llama.cpp — no GPU needed, no second rental. The working
+set is about 24 GB of disk (merged 8.5 + f16 8.5 + Q8_0 4.3 + Q4_K_M 2.6), and `model-f16.gguf` can
+be deleted once the quants exist.
 
 ## 9. Serve and check it loads
 
@@ -296,55 +325,99 @@ checkpoint's own chat template, which is the same one the mask was verified agai
 points at the **stock** Qwen3.5 projector, copied into the export directory by step 8; the merged
 checkpoint is text-only by design, and the vision tower rides in beside it rather than inside it.
 
-## 10. Eval
+## 10. Pilot: measure what a case costs
 
-The eval drives the CadQuery loop, so it also needs the CAD toolchain, which `-e '.[train]'` already
-installed as base dependencies. Run the arm against the running server:
+Eval is not free and it is not small. Sampling 400 corpus rows through the real tokenizer gives
+**8,565 generated tokens per case at the median, 10,515 at the mean** (p90 20,303, max 48,807) — that
+is reasoning, tool-call arguments and summary across every turn. A full 363-case pass is **3.82M
+generated tokens**.
+
+Decode on an A16 is bandwidth-bound, so the cost depends on the arm. Measure it before choosing the
+split rather than trusting the estimate:
+
+```bash
+python scripts/run_arm.py --cases data/cases/eval-v2/prompts.jsonl \
+  --name pilot-base --agent-loop --max-calls 4 --limit 10 \
+  --endpoint http://127.0.0.1:8080/v1 --model base --workers 4
+```
+
+Ten cases costs about $0.10 and answers two questions at once: does the base model loop on greedy
+decoding (Run 1's failure mode), and what is the real tok/s at 32k context. Then the same command
+with `--name pilot-bf16 --model partcraft` against the merged bf16 server.
+
+**Serve both cards.** The box is $0.942/h whether one card is busy or two, so run a `llama-server`
+per card and `--workers 4`. That roughly halves wall clock at identical dollars, and every number
+below assumes it.
+
+## 11. Eval: the split follows the measurement
+
+Eval budget is whatever training left — about **$17** after 2 epochs ($42), the preflight ($0.50) and
+the pilot ($0.20). Per-case cost is `tokens x $0.942 / (3600 x tok/s x 2 cards)`, so at the measured
+`T` tok/s:
+
+| measured bf16 tok/s | $/case | 4 arms x N cases | eval cost |
+|---|---|---|---|
+| 18 | 0.076 | 95 | $14 |
+| 22 | 0.063 | 115 | $17 |
+| 30 | 0.046 | 155 | $17 |
+| 40 | 0.034 | 210 | $17 |
+
+The base arm is cheaper — it fails fast and writes shorter answers — and Q8_0/Q4_K_M are cheaper per
+token than bf16, so the four-arm row above is a slight overestimate.
+
+If the pilot lands below 15 tok/s, spend the budget on the claim that matters instead: bf16 against
+base on the full 363-case bank, and the quantized arms on 60 cases each just to show the drop.
 
 ```bash
 python scripts/run_arm.py \
-  --cases data/cases/eval-v2/eval.jsonl data/cases/eval-v2/open.jsonl \
-          data/cases/eval-v2/sampled-template.jsonl data/cases/eval-v2/sampled-human.jsonl \
-          data/cases/eval-v2/refusal.jsonl \
-  --name partcraft-q8_0-agent \
+  --cases data/cases/eval-v2/prompts.jsonl \
+  --name partcraft-bf16-agent \
   --agent-loop --max-calls 4 \
   --endpoint http://127.0.0.1:8080/v1 \
   --model partcraft \
-  --workers 2
+  --workers 4
 ```
 
-`--endpoint` needs the `/v1` suffix: the client appends `/chat/completions` itself.
+Add `--limit N` for the subset the table gives you. `--endpoint` needs the `/v1` suffix: the client
+appends `/chat/completions` itself.
 
 `--max-tokens` defaults to 65536. llama-server with `-c 32768` accepts it, vLLM answers HTTP 400
 because prompt plus completion exceeds the window — pass `--max-tokens 16384` if you point this at
 vLLM.
 
-Before spending hours on 363 cases, run `--limit 10` on the base model and on the tuned one. Run 1
-looped forever on greedy decoding without a repetition penalty, and a thinking model is more prone
-to it, not less. If either loops, run both arms with `--repetition-penalty 1.05`, or Qwen3.5's
-thinking sampling (`--temperature 0.6 --top-p 0.95`) — both arms, or the comparison is void.
+Decoding settings must be identical across arms or the comparison is between two different
+questions. If either arm loops, run **both** with `--repetition-penalty 1.05`, or Qwen3.5's thinking
+sampling (`--temperature 0.6 --top-p 0.95`).
 
-Score on `data/cases/eval-v2/`, the 363-case five-slice bank. It is the only set verified to be
-disjoint from the training corpus: `data/cases/v2_strat60.jsonl` is **56 of 56 inside
-`corpus-v2-clean.jsonl`**, so scoring on it measures memorisation, and `data/cases/eval.jsonl` is
-Run 1's bank from a different id namespace — its overlap check proves nothing either way.
+Score on `data/cases/eval-v2/prompts.jsonl`, the 363-case five-slice bank (identical case ids to the
+five separate files). It is the only set verified to be disjoint from the training corpus:
+`data/cases/v2_strat60.jsonl` is **56 of 56 inside `corpus-v2-clean.jsonl`**, so scoring on it
+measures memorisation, and `data/cases/eval.jsonl` is Run 1's bank from a different id namespace —
+its overlap check proves nothing either way.
 
 `--agent-loop` is what makes the score mean anything: the v2 corpus trains a two-tool agent, and
 the single-turn runner asks for one fenced program under a different system prompt, so a v2 model
 scored without it fails on a contract it never saw. Run every arm — base, bf16, Q8_0, Q4_K_M — with
-the flag and the same `--max-calls`, or the comparison is between two different questions.
+the flag and the same `--max-calls`.
 
 Run the base model as a separate arm over the same cases — the pair is the only comparison that
-means anything, and `scripts/compare_arms.py` is what prices it.
+means anything, and `scripts/compare_arms.py` is what prices it. The 11 refusal cases inside the
+bank are reported by `refusal_report.py`; they are not wins or losses.
 
-## 11. Shut it down
+**Eval has to finish before the box is destroyed.** It needs the GPU: this repo's test machine has
+no CUDA device, and 3.82M tokens through a CPU at 32k context is weeks. The bf16 merged directory is
+what you keep — the GGUF quants can be rebuilt from it anywhere (step 8).
+
+## 12. Shut it down
 
 ```bash
-# copy adapters, merged weights, GGUF, preflight JSON and results/ off the box first
+# copy adapters/, merged/, out/, results/ and the preflight JSON off the box first
 python -m partcraft.dump            # if you want the evidence bundle rebuilt
 ```
 
-The A16 is $0.942/h whether or not a step is running.
+The A16 is $0.942/h whether or not a step is running, so this is the one step that costs money for
+nothing. `merged/` is the part worth keeping: every quant is derived from it, and step 8 can rebuild
+them anywhere.
 
 ## Appendix: what to re-run when something changes
 
@@ -355,3 +428,4 @@ The A16 is $0.942/h whether or not a step is running.
 | different card or provider | step 4 in full, with `--expect-sm` |
 | `max_length` increase | step 4 with a smoke run at that length |
 | merge or export change | steps 7–9, then one eval case to confirm the projector attaches |
+| more cases, same model | step 11 alone, at home if the merged weights are downloaded |
