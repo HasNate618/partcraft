@@ -32,6 +32,10 @@ from typing import Any
 
 NUDGE = "You ran out of output space"
 MIN_FRESH_REASONING = 500
+# The aborted-turn pair is what teaches "I ran out of space, recover like this". Dropping all of
+# them removes the only context in which the recovery turn is learned, so a sample keeps the pair
+# whole: the recovery behaviour stays in the data at a fraction of the bytes.
+KEEP_PAIR_RATE = 0.15
 
 
 def _is_aborted_assistant(message: dict[str, Any]) -> bool:
@@ -57,8 +61,25 @@ def _fresh_reasoning(messages: list[dict[str, Any]], index: int) -> int:
     return len(messages[index].get("reasoning_content") or "")
 
 
+def sampled_in(case_id: str, rate: float) -> bool:
+    """Whether this row is in the sample, decided by its id rather than by iteration order.
+
+    A digest, not ``hash()``: Python salts string hashing per process, so a rerun would sample
+    different rows and the corpus would stop being reproducible.
+    """
+    if rate <= 0:
+        return False
+    if rate >= 1:
+        return True
+    digest = hashlib.sha256(str(case_id).encode()).digest()
+    return int.from_bytes(digest[:4], "big") / 2**32 < rate
+
+
 def clean_row(
-    row: dict[str, Any], *, min_fresh_reasoning: int = MIN_FRESH_REASONING
+    row: dict[str, Any],
+    *,
+    min_fresh_reasoning: int = MIN_FRESH_REASONING,
+    keep_pair: bool = False,
 ) -> tuple[dict[str, Any], dict[str, int]]:
     """One row with its dead weight removed, plus what was removed.
 
@@ -72,7 +93,7 @@ def clean_row(
     if max(train_on) >= len(messages) or min(train_on) < 0:
         raise ValueError(f"{row.get('case_id')}: train_on addresses a message that does not exist")
 
-    stats = {"trailing": 0, "aborted_pairs": 0, "stripped_reasoning": 0}
+    stats = {"trailing": 0, "aborted_pairs": 0, "kept_pairs": 0, "stripped_reasoning": 0}
     keep = [True] * len(messages)
     # A pair kept because the retry says little is kept for its reasoning: without it the
     # transcript jumps from a dead turn to code with nothing explaining the jump. Those turns keep
@@ -94,6 +115,7 @@ def clean_row(
             and _is_aborted_assistant(messages[index])
             and _is_nudge(messages[index + 1])
             and _fresh_reasoning(messages, index + 2) >= min_fresh_reasoning
+            and not keep_pair
         ):
             keep[index] = False
             keep[index + 1] = False
@@ -107,6 +129,7 @@ def clean_row(
             and _is_nudge(messages[index + 1])
         ):
             keep_reasoning.add(index)
+            stats["kept_pairs"] += 1
         index += 1
 
     cleaned: list[dict[str, Any]] = []
@@ -173,6 +196,13 @@ def main(argv: list[str] | None = None) -> int:
         help="where to record the output's sha256 and counts; defaults beside --out",
     )
     parser.add_argument(
+        "--keep-pair-rate",
+        type=float,
+        default=KEEP_PAIR_RATE,
+        help="fraction of rows whose aborted-turn pair is kept whole, so the recovery behaviour "
+        "stays in the data; 0 drops every pair, 1 keeps every one",
+    )
+    parser.add_argument(
         "--min-fresh-reasoning",
         type=int,
         default=MIN_FRESH_REASONING,
@@ -184,13 +214,17 @@ def main(argv: list[str] | None = None) -> int:
     for path in arguments.inputs:
         rows.extend(json.loads(line) for line in path.read_text().splitlines() if line.strip())
 
-    totals = {"trailing": 0, "aborted_pairs": 0, "stripped_reasoning": 0}
+    totals = {"trailing": 0, "aborted_pairs": 0, "kept_pairs": 0, "stripped_reasoning": 0}
     before_bytes = 0
     after_bytes = 0
     cleaned: list[dict[str, Any]] = []
     for row in rows:
         before_bytes += _bytes(row)
-        result, stats = clean_row(row, min_fresh_reasoning=arguments.min_fresh_reasoning)
+        result, stats = clean_row(
+            row,
+            min_fresh_reasoning=arguments.min_fresh_reasoning,
+            keep_pair=sampled_in(row["case_id"], arguments.keep_pair_rate),
+        )
         for key, value in stats.items():
             totals[key] += value
         after_bytes += _bytes(result)
@@ -217,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
         ],
         "cleaner": {
             "min_fresh_reasoning": arguments.min_fresh_reasoning,
+            "keep_pair_rate": arguments.keep_pair_rate,
             "dropped_trailing": totals["trailing"],
             "dropped_aborted_pairs": totals["aborted_pairs"],
             "stripped_reasoning": totals["stripped_reasoning"],

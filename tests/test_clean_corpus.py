@@ -134,7 +134,8 @@ def test_cleaning_twice_changes_nothing():
 
     assert twice["messages"] == once["messages"]
     assert twice["train_on"] == once["train_on"]
-    assert stats == {"trailing": 0, "aborted_pairs": 0, "stripped_reasoning": 0}
+    assert stats == {"trailing": 0, "aborted_pairs": 0, "kept_pairs": 0,
+                     "stripped_reasoning": 0}
 
 
 def test_the_document_itself_is_untouched_apart_from_messages_and_targets():
@@ -156,7 +157,8 @@ def test_a_clean_row_is_left_exactly_as_it_was():
     cleaned, stats = clean_row(row(train_on=[2], messages=messages))
 
     assert cleaned["messages"] == messages
-    assert stats == {"trailing": 0, "aborted_pairs": 0, "stripped_reasoning": 0}
+    assert stats == {"trailing": 0, "aborted_pairs": 0, "kept_pairs": 0,
+                     "stripped_reasoning": 0}
 
 
 def test_json_round_trip_is_stable():
@@ -213,3 +215,56 @@ def test_the_manifest_pins_what_was_written(tmp_path):
     assert manifest["train_targets"] == 1
     assert manifest["inputs"][0]["sha256"] == sha256_of(source)
     assert manifest["cleaner"]["dropped_aborted_pairs"] == 1
+
+
+# --- the sample that keeps the recovery behaviour in the data -----------------------
+
+
+def test_the_sample_is_decided_by_the_case_id_not_the_iteration_order():
+    """A rerun must pick the same rows, or the corpus stops being reproducible."""
+    from scripts.clean_corpus import sampled_in
+
+    first = [sampled_in(f"v2-{index:04d}", 0.15) for index in range(500)]
+    again = [sampled_in(f"v2-{index:04d}", 0.15) for index in range(500)]
+
+    assert first == again
+    assert 0.10 < sum(first) / len(first) < 0.20
+
+
+def test_a_rate_of_zero_keeps_nothing_and_one_keeps_everything():
+    from scripts.clean_corpus import sampled_in
+
+    assert sampled_in("v2-0001", 0.0) is False
+    assert sampled_in("v2-0001", 1.0) is True
+
+
+def test_a_sampled_row_keeps_the_pair_and_its_reasoning():
+    """The point of the sample: the recovery turn keeps the dead end it recovers from."""
+    cleaned, stats = clean_row(
+        row(train_on=[6], messages=aborted_then_retry()), keep_pair=True
+    )
+
+    assert stats["aborted_pairs"] == 0
+    assert stats["kept_pairs"] == 1
+    assert len(cleaned["messages"]) == 7
+    assert cleaned["messages"][4]["reasoning_content"] == "x" * 40_000
+
+
+def test_an_unsampled_row_still_drops_the_pair():
+    cleaned, stats = clean_row(
+        row(train_on=[6], messages=aborted_then_retry()), keep_pair=False
+    )
+
+    assert stats["aborted_pairs"] == 1
+    assert stats["kept_pairs"] == 0
+    assert len(cleaned["messages"]) == 5
+
+
+def test_sampling_never_changes_a_training_target():
+    """Whatever the sample says, the targets are the gate's business and must not move."""
+    unsampled, _ = clean_row(row(train_on=[6], messages=aborted_then_retry()), keep_pair=False)
+    sampled, _ = clean_row(row(train_on=[6], messages=aborted_then_retry()), keep_pair=True)
+
+    assert unsampled["messages"][unsampled["train_on"][0]] == sampled["messages"][
+        sampled["train_on"][0]
+    ]

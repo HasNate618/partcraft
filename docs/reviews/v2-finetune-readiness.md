@@ -21,8 +21,8 @@ Revised budget, using the measured rate and no credit for `fla`:
 | corpus | tokens | 1 epoch, 2×A16 @ 474 tok/s | cost |
 |---|---:|---:|---:|
 | raw combined | 77.09M | 45.3 h | $43 |
-| **cleaned, measured** | **34.91M** | **20.5 h** | **$19** |
-| cleaned, 2 epochs | 69.82M | 41.0 h | **$39** |
+| **cleaned, measured** | **37.60M** | **22.1 h** | **$21** |
+| cleaned, 2 epochs | 75.20M | 44.2 h | **$42** |
 
 One card costs the same in dollars and twice the wall clock (31.3 h for one epoch), because the
 price ratio is exactly the card ratio. Two epochs of the full cleaned corpus fit in $60 with room.

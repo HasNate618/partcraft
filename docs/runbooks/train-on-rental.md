@@ -15,7 +15,7 @@ ceiling.
 | | 1×A16 | 2×A16 |
 |---|---|---|
 | Throughput | ~117 tok/s measured (run 1, 2048 ctx) | ~2× that, via DDP |
-| Context | 32768 fits 96.9% of rows, 49152 fits 99.9% | **identical** |
+| Context | 32768 fits 93.4% of rows, 49152 fits 98.9% | **identical** |
 | Weights per card | 4-bit 4B, ~2.5 GiB | **identical** |
 
 DDP gives each rank a full replica and a different batch. It splits neither the model nor the
@@ -26,8 +26,8 @@ sequence, so a plain run's `max_length` is the same number whether one card is p
 The memory that limits `max_length` is the checkpointed layer inputs — one `[seq, 2560]` bf16
 tensor per layer, `seq × 2560 × 2 × 32` bytes:
 
-The cleaned corpus (`data/sft/corpus-v2-clean.jsonl`, 2,578 rows, 34.91M tokens) fits **99.9% at
-49,152** and 96.9% at 32,768. Use 32768 as the default and 49152 if a row must not be dropped; 64k
+The cleaned corpus (`data/sft/corpus-v2-clean.jsonl`, 2,578 rows, 37.60M tokens) fits **98.9% at
+49,152** and 93.4% at 32,768. Use 32768 as the default and 49152 if a row must not be dropped; 64k
 and above is no longer needed. The corpus is generated, not tracked: `scripts/clean_corpus.py`
 rebuilds it and writes `corpus-v2-clean.manifest.json`, which pins the sha256 a run should quote.
 The table below is the general memory budget if a future corpus grows again.
