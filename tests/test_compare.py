@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from partcraft.compare import CaseVerdict, compare, mcnemar_p, rate
+import json
+from pathlib import Path
+
+from partcraft.compare import (
+    CaseVerdict,
+    compare,
+    mcnemar_p,
+    rate,
+    repair_effect,
+)
 
 
 def verdict(case_id: str, *, exec_ok: bool, spec_pass: bool = False, tier: int = 1) -> CaseVerdict:
@@ -117,6 +126,17 @@ def test_the_gallery_labels_a_case_by_the_judges_verdicts():
     assert outcome_of(failed, failed) == "both_fail"
 
 
+def test_the_gallery_renders_a_stored_program(tmp_path):
+    """The stored program is a bare program, not a model reply; it still has to render."""
+    from scripts.build_arm_gallery import _render
+
+    program = Path("tests/fixtures/good/plate_two_holes.py").read_text()
+    svg, note = _render(program, tmp_path / "plate.svg")
+    assert note == ""
+    assert "<svg" in svg
+    assert len(svg) > 1000
+
+
 def test_the_gallery_renders_a_failure_as_the_reason_it_failed(tmp_path):
     """A blank panel teaches nothing; the kernel's message is the content of a failure card."""
     from scripts.build_arm_gallery import _render
@@ -126,3 +146,113 @@ def test_the_gallery_renders_a_failure_as_the_reason_it_failed(tmp_path):
     svg, note = result
     assert svg == ""
     assert "work plane" in note or note
+
+
+def test_the_repair_effect_is_measured_inside_one_arm(tmp_path):
+    """Of its own first-attempt failures, how many did a later attempt fix?
+
+    Comparing a repair arm against a separately generated single-shot arm would mix the repair
+    effect with batch-composition noise, which measured about as large as the effect itself.
+    """
+    class Case:
+        def __init__(self, case_id):
+            self.case_id = case_id
+
+    def write(case_id, outcomes):
+        run = tmp_path / "runs" / case_id
+        run.mkdir(parents=True)
+        lines = []
+        for ok in outcomes:
+            lines.append(json.dumps({"execution": {"ok": ok}}))
+        (run / "attempts.jsonl").write_text("\n".join(lines) + "\n")
+
+    write("fixed-on-second", [False, True])
+    write("never-fixed", [False, False, False])
+    write("first-time", [True])
+
+    cases = [Case("fixed-on-second"), Case("never-fixed"), Case("first-time")]
+    result = repair_effect(tmp_path, cases)
+    assert result["first_attempt_successes"] == 1
+    assert result["first_attempt_failures"] == 2
+    assert result["repaired"] == 1
+    assert result["repair_rate"] == 0.5
+
+
+def _verdict(case_id, *, exec_ok=True, spec=None, checks=None, printable=None):
+    from partcraft.compare import CaseVerdict
+
+    return CaseVerdict(
+        case_id=case_id,
+        tier=1,
+        exec_ok=exec_ok,
+        spec_pass=spec,
+        checks_pass=checks,
+        print_ready=printable,
+    )
+
+
+def test_a_case_with_nothing_to_check_it_against_is_not_a_geometry_failure():
+    """Twenty-three executing cases had no assertions and no checks; they were scored as wrong.
+
+    ``bool(None)`` counted them as failures and capped the end-to-end rate at 79% for a bank whose
+    perfect oracle could not do better. Absence of a check is not evidence of a wrong part.
+    """
+    from partcraft.compare import compare
+
+    a = {"x": _verdict("x", spec=None, checks=None)}
+    b = {"x": _verdict("x", spec=None, checks=None)}
+
+    result = compare(a, b, a_name="a", b_name="b")
+
+    assert "e2e_geometry_pass" not in result.per_metric
+
+
+def test_a_program_that_never_ran_is_still_a_geometry_failure():
+    from partcraft.compare import compare
+
+    a = {"x": _verdict("x", exec_ok=False, spec=None, checks=None)}
+    b = {"x": _verdict("x", exec_ok=False, spec=None, checks=None)}
+
+    result = compare(a, b, a_name="a", b_name="b")
+
+    assert result.per_metric["e2e_geometry_pass"]["n"] == 1
+    assert result.per_metric["e2e_geometry_pass"]["candidate_rate"] == 0.0
+
+
+def test_the_unscored_count_is_reported_rather_than_hidden():
+    from partcraft.compare import compare
+
+    a = {"x": _verdict("x", spec=True), "y": _verdict("y", spec=None, checks=None)}
+    b = {"x": _verdict("x", spec=True), "y": _verdict("y", spec=None, checks=None)}
+
+    values = compare(a, b, a_name="a", b_name="b").per_metric["e2e_geometry_pass"]
+
+    assert values["n"] == 1
+    assert values["unscored"] == 1
+
+
+def test_a_correct_refusal_is_scored_as_the_right_answer():
+    """An impossible request answered with prose is the model being right, not failing to run.
+
+    The refusal lives on the attempts, so a scorer reading only ``exec`` counts the best possible
+    answer to an impossible case as a contract violation.
+    """
+    from partcraft.compare import _refusal_met
+
+    record = {
+        "exec": False,
+        "attempts": [{"refusal": {"expected": True, "observed": True, "kind": "exceeds_bed"}}],
+    }
+
+    assert _refusal_met(record) is True
+
+
+def test_a_contract_violation_on_a_feasible_request_is_not_a_refusal():
+    from partcraft.compare import _refusal_met
+
+    record = {
+        "exec": False,
+        "attempts": [{"refusal": {"expected": False, "observed": True, "kind": None}}],
+    }
+
+    assert _refusal_met(record) is False

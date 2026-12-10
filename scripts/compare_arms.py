@@ -28,6 +28,7 @@ from partcraft.compare import (
     CaseVerdict,
     Comparison,
     compare,
+    end_to_end,
     failure_breakdown,
     rate,
     verdicts_for,
@@ -53,7 +54,7 @@ def metrics_of(verdicts: dict[str, CaseVerdict]) -> dict[str, float | None]:
 def ladder_lines(arms: dict[str, dict[str, CaseVerdict]], baseline: str, cases) -> list[str]:
     """The summary table: one row per arm, unconditional and conditional rates side by side."""
     lines = [
-        "| arm | executes | geometry (all cases) | print-ready (all cases) | n |",
+        "| arm | executes | geometry (scored cases) | print-ready (scored cases) | unscored |",
         "| --- | --- | --- | --- | --- |",
     ]
     ordered = [baseline] + sorted(name for name in arms if name != baseline)
@@ -61,13 +62,14 @@ def ladder_lines(arms: dict[str, dict[str, CaseVerdict]], baseline: str, cases) 
         verdicts = arms[name]
         total = len(verdicts)
         executed = sum(1 for verdict in verdicts.values() if verdict.exec_ok)
-        geometry = sum(1 for verdict in verdicts.values() if verdict.geometry_pass)
-        printable = sum(1 for verdict in verdicts.values() if verdict.print_ready)
+        geometry, geometry_n, _ = end_to_end(verdicts, "geometry_pass")
+        printable, printable_n, unscored = end_to_end(verdicts, "print_ready")
         lines.append(
             f"| {name}{' (baseline)' if name == baseline else ''} "
             f"| {executed / total:.1%} ({executed}/{total}) "
-            f"| {geometry / total:.1%} ({geometry}/{total}) "
-            f"| {printable / total:.1%} ({printable}/{total}) | {total} |"
+            f"| {geometry / geometry_n:.1%} ({geometry}/{geometry_n}) "
+            f"| {printable / printable_n:.1%} ({printable}/{printable_n}) "
+            f"| {unscored} |"
         )
     return lines
 
@@ -86,6 +88,23 @@ def failure_lines(results_root: Path, arms: dict[str, dict[str, CaseVerdict]], c
         cells = " | ".join(str(table[name].get(key, 0)) for name in table)
         lines.append(f"| {key} | {cells} |")
     return lines
+
+
+def covers_whole_bank(results_root: Path, name: str, cases) -> bool:
+    """An arm belongs in the ladder only if it answered the whole frozen bank.
+
+    A dev-selected checkpoint leaves a directory full of dev answers and none for eval; scoring it
+    against the eval bank fails outright, and counting its missing cases as failures would smear a
+    selection run into the headline table.
+    """
+    runs = results_root / name / "runs"
+    if not runs.is_dir():
+        return False
+    # Counting directories was not the question: 72 dev answers are more than 48 eval cases, so a
+    # dev-selection run passed the count and then crashed on the first missing eval case. The arm
+    # has to have answered *these* cases.
+    present = {path.parent.name for path in runs.glob("*/curation.json")}
+    return {case.case_id for case in cases}.issubset(present)
 
 
 def build_report(names: list[str], baseline: str, results_root: Path, cases) -> tuple[str, dict]:
@@ -143,6 +162,13 @@ def build_report(names: list[str], baseline: str, results_root: Path, cases) -> 
     }
 
 
+def cases_of(paths) -> list:
+    cases = []
+    for path in paths:
+        cases.extend(load_cases(path))
+    return cases
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arms", nargs="+", help="arm directory names under --results-root")
@@ -155,9 +181,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if arguments.baseline not in arguments.arms:
         parser.error(f"the baseline {arguments.baseline} must be one of the arms")
-    cases = []
-    for path in arguments.cases:
-        cases.extend(load_cases(path))
+    arguments.arms = [
+        name
+        for name in arguments.arms
+        if covers_whole_bank(arguments.results_root, name, cases_of(arguments.cases))
+    ]
+    if arguments.baseline not in arguments.arms:
+        parser.error("the baseline directory has no eval answers")
+    cases = cases_of(arguments.cases)
     text, payload = build_report(arguments.arms, arguments.baseline, arguments.results_root, cases)
     arguments.markdown.parent.mkdir(parents=True, exist_ok=True)
     arguments.markdown.write_text(text)

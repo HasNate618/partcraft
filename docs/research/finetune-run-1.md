@@ -147,3 +147,31 @@ Local: `adapters/sft-r32/`, `results/train.log`, `scripts/replay_arm.py`,
    contract.
 3. Add `repair@3` as a separate arm — the harness already supports feedback loops, and the 26
    invalid solids are exactly what a repair turn is for.
+
+## Retraction: the repair arm never ran at temperature 0 (2026-12-07)
+
+The ladder published in `results/benchmark.md` compared a repair arm against single-shot arms and
+reported that repair made print-readiness worse (34.0% → 30.2%). That comparison was not
+controlled, and the finding is withdrawn.
+
+`partcraft/arms.py::teacher_for` built a `TeacherConfig` without `temperature`, so it fell back to
+the client default of **0.2** while every `arm.json` recorded `0.0`. Two consequences:
+
+* The repair arms were sampled, not greedy. Their first-attempt success rate (135/235) differing
+  from the single-shot arm it was compared against (146/235) is sampling, not an effect of
+  repairing.
+* Paired on the same 235 cases, `sft-v2` versus `tuned-repair3` on print-readiness is
+  **80 vs 71, 29 wins / 38 losses, exact McNemar p = 0.328**. There is no effect to report at
+  either direction, and the earlier "repair converts format failures into invalid solids"
+  explanation was reading noise.
+
+What survives the correction:
+
+* The fine-tune is real: base 6.0% execution against 62.1%, 135 wins / 3 losses, p < 1e-35.
+* The retry loop alone does nothing: 6.0% → 6.8%, 12 wins / 10 losses, p = 0.83.
+* The repair loop, as it was written, could only repair a program that crashed. It stopped at
+  `execution.ok`, so a part that ran but missed its dimensions, its shape checks or its print check
+  was never retried. That is fixed; the next repair measurement has to be re-run, not re-read.
+
+The lesson is the one the loss-path debugging already taught: a measured difference is not an
+effect until the two arms differ in exactly one thing.

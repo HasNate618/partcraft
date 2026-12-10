@@ -1924,3 +1924,64 @@ its predecessors, so stock cross-entropy materialises about 12.2 GB of fp32 inte
 tokens -- which is the entire gap between fitting and not fitting on a 15 GB card. Chunking the loss
 is the fix and needs no second GPU. The lesson generalises: when a training run OOMs, measure the
 loss path before renting hardware.
+
+### 8.28 The measurement can be wrong in ways the model cannot be
+
+Four defects found on 2026-12-07, each of which had already been written into a number. They share a
+shape: the harness recorded one thing and did another, and the difference was not visible from any
+output the report printed.
+
+**Decoding that was recorded but never sent.** `arms.py::teacher_for` constructed a `TeacherConfig`
+without `temperature`, so it used the client default of 0.2 while every `arm.json` recorded 0.0. The
+comparison of a repair arm against a single-shot arm was therefore not a comparison of two decoding
+strategies; it was two samples. The retry loop's "effect" on print-readiness was 80 vs 71 with
+McNemar p = 0.328 — nothing. A settings block in a report is a claim about the request; the only way
+to keep it honest is to read it back off the client object in a test.
+
+**A repair loop that could only repair a crash.** `run_case` broke as soon as `execution.ok` was
+true. A program that ran and was the wrong size, the wrong shape, or unprintable was never retried,
+and the feedback packets that name those defects were unreachable. Executing is not being right, and
+the loop now asks the repairer whether anything is left to fix.
+
+**An absence scored as a failure.** `_end_to_end` mapped `None` to `False`, so 44 of 235 cases with
+no assertions and no prompt checks counted as wrong parts. That put a ceiling of 79% on the metric
+for a bank whose perfect oracle could not do better. A program that never ran is still a failure; a
+case with nothing to check against is unscored, and the table now says how many.
+
+**A refusal scored as a contract violation.** The refusal record lives on attempts, and the scorer
+read it from the top level, where it never was. The six impossible cases in the bank therefore
+punished the only correct answer. The harness's own rule — a correct refusal is a success — was
+implemented in `evaluation.score_case` and never reached the table.
+
+The general lesson for this project: a deterministic judge removes disagreement about *what the
+answer is*, not about *whether the pipeline measured it*. Every claim needs a test that fails when
+the wiring changes, because the wiring is where the errors were.
+
+### 8.29 A GGUF is a claim about a runtime, not just a model
+
+The first GGUF conversion produced a file that no installed llama.cpp would load, in two different
+ways, and both were invisible until the file was put in front of a loader:
+
+* **Tensor layout is a version.** Master's converter fuses `ssm_beta` and `ssm_alpha` into one
+  tensor; the installed build predates the fusion and looks for the split names. The same weights,
+  two file formats, and no error message that mentions versions.
+* **Metadata can declare layers that do not exist.** The checkpoint's config names
+  `Qwen3_5ForConditionalGeneration`, which bypassed the converter's "text model, no MTP head" guard,
+  so the file declared 33 blocks for a 32-layer model. The loader then asked for `blk.32.attn_norm`
+  and refused the file with a message about a missing tensor rather than a wrong block count.
+
+The lesson is the same one the benchmark taught: a file that "is the model" is really a set of
+agreements between a converter and a runtime, and the disagreements only surface at load time. So
+the local-serving recipe records the runtime generation it was verified against, and a conversion
+without a successful load is not counted as done.
+
+Two further facts are worth keeping in the design rather than in a chat log:
+
+* **Context is cheap here.** Qwen3.5 is hybrid — 24 Gated DeltaNet layers and 8 attention layers —
+  so only the attention layers pay KV per token. 64k fits an 8 GB card at 6.6 GB; 128k does not.
+  The model declares 262,144.
+* **A projector makes the server multimodal, not the model.** `--mmproj` attaches a vision tower to
+  our text weights and the encoder genuinely works: given a render, the model described it correctly
+  and wrote a program from it. The program was wrong about the part's wall and thread, because the
+  LoRA is `all-linear` over the layers that consume those embeddings and was trained on 647
+  text-only transcripts. Capability we never trained must not appear in a card as capability we did.

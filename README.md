@@ -152,6 +152,21 @@ python scripts/compare_arms.py --baseline base-qwen35-4b sft-v2-qwen35-4b
 rate measured on eleven cases is not the same claim as one measured on 235, and printing them
 identically is how a benchmark lies without lying.
 
+## Run the fine-tune locally
+
+The merged weights are on the Hub (`hasnate/partcraft-qwen35-4b`). Convert them to GGUF and serve
+with llama.cpp; no GPU is required to serve, but a small one helps.
+
+```bash
+llama-server -m partcraft-cad-q4_k_m.gguf -ngl 99 -c 32768 -np 1 --jinja \
+  -a qwen3.5-4b-cad --host 127.0.0.1 --port 11434
+```
+
+Measured on an RTX 4060 Laptop (8 GB): Q8_0 4.48 GB at 41.1 tok/s, Q4_K_M 2.71 GB at 47.9 tok/s,
+both at 32k context. The model declares 262,144 tokens of context; 64k fits that card, 128k does not.
+Conversion needs two non-obvious fixes (split SSM tensors, forced `no_mtp`) — see
+[`docs/research/local-serving.md`](docs/research/local-serving.md).
+
 ## The local dashboard
 
 A local-only web surface around the harness: type a request, watch the repair loop, see the

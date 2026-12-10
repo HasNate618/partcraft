@@ -82,6 +82,25 @@ def _read_last_attempt(case_dir: Path) -> dict | None:
     return last
 
 
+def _refusal_met(record: dict) -> bool:
+    """Whether the request was impossible and the model said so, which is the right answer.
+
+    The refusal is recorded per attempt, on every attempt of an impossible case, so a correct
+    refusal looks exactly like a contract violation to a scorer that only reads ``exec``. Both the
+    top-level and the nested shape are read: curation writes it into ``attempts[]``.
+    """
+    candidates = [record.get("refusal")]
+    candidates.extend(
+        attempt.get("refusal")
+        for attempt in record.get("attempts") or ()
+        if isinstance(attempt, dict)
+    )
+    for refusal in candidates:
+        if isinstance(refusal, dict) and refusal.get("expected") and refusal.get("observed"):
+            return True
+    return False
+
+
 def verdicts_for(results_dir: Path, cases: Sequence) -> dict[str, CaseVerdict]:
     records = load_pilot_records(results_dir, cases)
     verdicts: dict[str, CaseVerdict] = {}
@@ -90,12 +109,49 @@ def verdicts_for(results_dir: Path, cases: Sequence) -> dict[str, CaseVerdict]:
         verdicts[record["case_id"]] = CaseVerdict(
             case_id=record["case_id"],
             tier=int(record.get("tier") or 0),
-            exec_ok=record.get("exec") is True,
+            exec_ok=record.get("exec") is True or _refusal_met(record),
             spec_pass=_as_optional_bool(record.get("final_spec_pass")),
             checks_pass=_checks_pass(_read_last_attempt(case_dir)),
             print_ready=_as_optional_bool(record.get("print_ready")),
         )
     return verdicts
+
+
+def repair_effect(results_dir: Path, cases: Sequence) -> dict[str, int]:
+    """How often a repair turn fixed a failure, measured inside one arm.
+
+    This exists because a cross-arm comparison of a single-shot arm against a repair arm is
+    contaminated: two runs of the same model on the same server differ on a few percent of cases
+    purely from batch composition, and at 235 cases that noise is worth more than a weak effect.
+
+    Measured within the arm instead: of the cases whose *first* attempt failed, how many did a later
+    attempt fix? That is immune to the noise, because both numbers come from the same requests.
+    """
+    first_failures = 0
+    repaired = 0
+    first_successes = 0
+    for case in cases:
+        attempts_path = Path(results_dir) / "runs" / case.case_id / "attempts.jsonl"
+        if not attempts_path.is_file():
+            continue
+        rows = [
+            json.loads(line) for line in attempts_path.read_text().splitlines() if line.strip()
+        ]
+        if not rows:
+            continue
+        ok = [bool((row.get("execution") or {}).get("ok")) for row in rows]
+        if ok[0]:
+            first_successes += 1
+        else:
+            first_failures += 1
+            repaired += int(any(ok[1:]))
+    rate_fixed = repaired / first_failures if first_failures else None
+    return {
+        "first_attempt_successes": first_successes,
+        "first_attempt_failures": first_failures,
+        "repaired": repaired,
+        "repair_rate": rate_fixed,
+    }
 
 
 def failure_breakdown(results_dir: Path, cases: Sequence) -> dict[tuple[str, str], int]:
@@ -234,9 +290,39 @@ class Comparison:
         }
 
 
-def _end_to_end(verdicts: dict[str, CaseVerdict], field_name: str) -> dict[str, bool]:
-    """Every case scores: a program that never ran cannot produce a correct or printable part."""
-    return {case_id: bool(getattr(verdict, field_name)) for case_id, verdict in verdicts.items()}
+def end_to_end(verdicts: dict[str, CaseVerdict], field_name: str) -> tuple[int, int, int]:
+    """(passed, scored, unscored) for one end-to-end metric.
+
+    One definition, used by both the summary table and the paired statistics. Two definitions is
+    how the same benchmark reported 34.0% in a table and 37.7% in the comparison underneath it.
+    """
+    scored = _end_to_end(verdicts, field_name)
+    passed = sum(1 for value in scored.values() if value is True)
+    available = sum(1 for value in scored.values() if value is not None)
+    return passed, available, len(scored) - available
+
+
+def _end_to_end(
+    verdicts: dict[str, CaseVerdict], field_name: str
+) -> dict[str, bool | None]:
+    """Whether the product produced a correct part, with absence kept distinct from failure.
+
+    A program that never ran cannot have produced a correct or printable part, so it is a failure.
+    A program that ran on a case with nothing to check it against is a different thing: the case
+    carries no assertions and no prompt checks, so there is no fact of the matter. Counting those
+    as failures put a ceiling of 79% on a bank that 44 of whose 235 cases cannot score geometry at
+    all, and the ceiling was read as model weakness.
+    """
+    scored: dict[str, bool | None] = {}
+    for case_id, verdict in verdicts.items():
+        value = getattr(verdict, field_name)
+        if value is not None:
+            scored[case_id] = bool(value)
+        elif verdict.exec_ok:
+            scored[case_id] = None
+        else:
+            scored[case_id] = False
+    return scored
 
 
 def compare(
@@ -270,7 +356,11 @@ def compare(
             "kind": "conditional",
         }
     for metric in END_TO_END:
-        shared = sorted(set(e2e_a[metric]) & set(e2e_b[metric]))
+        shared = sorted(
+            case
+            for case in set(e2e_a[metric]) & set(e2e_b[metric])
+            if e2e_a[metric][case] is not None and e2e_b[metric][case] is not None
+        )
         if not shared:
             continue
         left = sum(e2e_a[metric][case] for case in shared) / len(shared)
@@ -289,6 +379,11 @@ def compare(
             ),
             "mcnemar_p": mcnemar_p(wins, losses),
             "n": len(shared),
+            "unscored": sum(
+                1
+                for case in set(e2e_a[metric]) & set(e2e_b[metric])
+                if e2e_a[metric][case] is None or e2e_b[metric][case] is None
+            ),
             "kind": "end-to-end",
         }
     return comparison

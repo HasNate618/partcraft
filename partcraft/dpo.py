@@ -8,8 +8,10 @@ it rejected, with the complaint that separates them already measured.
 
 Three things make a pair legitimate, and all three are checked here rather than assumed:
 
-* The prompt must be the same prompt in both arms. Reconstructing it from the manifest by case id --
-  not re-sampling it -- is what guarantees that.
+* The prompt must be the same prompt in both arms. Taking it from the training row by case id -- not
+  re-sampling or rebuilding it -- is what guarantees that. The SFT corpus is preferred as the source
+  because it holds the transcript exactly as the model was trained to read it, including the failed
+  program and the complaint on a two-turn row.
 * Both answers must satisfy the output contract, or the preference is about formatting and the model
   learns to write fences rather than to build parts.
 * No pair may touch a `dev` or `eval` case. A preference derived from the frozen bank would leak the
@@ -59,14 +61,29 @@ class Pair:
         }
 
 
-def load_manifests(path: Path) -> dict[str, dict]:
-    """Index the corpus manifest by case id; the prompt lives here and is never regenerated."""
-    index: dict[str, dict] = {}
+def load_prompts(path: Path) -> dict[str, tuple[dict[str, str], ...]]:
+    """Index case id -> the conversation the rejected answer was answering.
+
+    Two shapes are supported: a built SFT row, whose ``messages`` are the transcript verbatim, and a
+    corpus manifest record, which carries ``prompt``/``followup`` separately. The SFT row is
+    preferable -- it is what the model actually saw -- but a manifest works when the rows are not to
+    hand.
+    """
+    index: dict[str, tuple[dict[str, str], ...]] = {}
     for line in Path(path).read_text().splitlines():
         if not line.strip():
             continue
         record = json.loads(line)
-        index.setdefault(record["case_id"], record)
+        case_id = record.get("case_id")
+        if not case_id:
+            continue
+        if record.get("messages"):
+            messages = [dict(message) for message in record["messages"]]
+            if messages and messages[-1]["role"] == "assistant":
+                messages = messages[:-1]
+            index.setdefault(case_id, tuple(messages))
+        elif record.get("prompt"):
+            index.setdefault(case_id, messages_for(record))
     return index
 
 
@@ -82,9 +99,20 @@ def messages_for(record: dict) -> tuple[dict[str, str], ...]:
     return tuple(messages)
 
 
-def build_pairs(pairs_path: Path, manifests_path: Path) -> tuple[list[Pair], dict[str, int]]:
-    """Build every usable pair, and count the reasons the rest were dropped."""
-    index = load_manifests(manifests_path)
+def build_pairs(
+    pairs_path: Path, prompts_paths: Path | list[Path]
+) -> tuple[list[Pair], dict[str, int]]:
+    """Build every usable pair, and count the reasons the rest were dropped.
+
+    Several prompt sources may be given; they are merged with the first one winning, so the exact
+    training transcript is preferred and a manifest extract fills the gaps it leaves.
+    """
+    if isinstance(prompts_paths, Path):
+        prompts_paths = [prompts_paths]
+    index: dict[str, tuple[dict[str, str], ...]] = {}
+    for path in prompts_paths:
+        for case_id, messages in load_prompts(path).items():
+            index.setdefault(case_id, messages)
     dropped: Counter[str] = Counter()
     built: list[Pair] = []
     for line in Path(pairs_path).read_text().splitlines():
@@ -92,11 +120,10 @@ def build_pairs(pairs_path: Path, manifests_path: Path) -> tuple[list[Pair], dic
             continue
         row = json.loads(line)
         case_id = row["case_id"]
-        record = index.get(case_id)
-        if record is None:
-            dropped["no prompt in the manifest"] += 1
+        messages = index.get(case_id)
+        if messages is None:
+            dropped["no prompt for this case"] += 1
             continue
-        messages = messages_for(record)
         if not messages[-1]["content"]:
             dropped["no prompt to answer"] += 1
             continue

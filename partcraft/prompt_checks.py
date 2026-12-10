@@ -96,6 +96,11 @@ def extract_expectations(prompt: str) -> tuple[Expectation, ...]:
     """Read the part-level dimensions a prompt states, in order of appearance."""
     found: list[tuple[int, Expectation]] = []
     for match in _TRIPLE.finditer(prompt):
+        # A triple with no unit is a grid, a count, or a printer bed, not a part envelope, and a
+        # triple in inches is not millimetres. One real case asked for a "2 x 3 x 4 grid" and was
+        # graded as a 2 mm by 3 mm part.
+        if "mm" not in match.group(0).lower():
+            continue
         found.append(
             (
                 match.start(),
@@ -119,6 +124,8 @@ def extract_expectations(prompt: str) -> tuple[Expectation, ...]:
         )
     for pattern in (_DIAMETER_MM_FIRST, _DIAMETER_WORD_FIRST):
         for match in pattern.finditer(prompt):
+            if _diameter_is_a_feature(prompt, match):
+                continue
             found.append(
                 (
                     match.start(),
@@ -133,18 +140,57 @@ def extract_expectations(prompt: str) -> tuple[Expectation, ...]:
     return tuple(expectation for _, expectation in found)
 
 
+# A hole, a bore or an inner diameter is a feature of the part, not the part's own footprint, and
+# the spacing between features is not a diameter at all. "4 holes of 6 mm diameter 11 mm apart"
+# used to yield two part-level diameters, 6 mm and 11 mm, and any part larger than 11 mm failed.
+_FEATURE_CONTEXT = re.compile(
+    r"(?:hole|holes|bore|bores|inner|pilot|drill|drilled|tap|tapped|thread|core|socket|insert)"
+    r"[^.;]{0,24}$",
+    re.IGNORECASE,
+)
+_SPACING_AFTER = re.compile(
+    r"^\s*(?:apart|pitch|spacing|centres?|centers?|on\s+cent)", re.IGNORECASE
+)
+
+
+def _diameter_is_a_feature(prompt: str, match: re.Match[str]) -> bool:
+    """Whether this diameter describes a hole rather than the part itself.
+
+    "110 mm outer diameter" is the part even when the same sentence mentions holes; "6 mm
+    diameter" after "4 holes of" is the hole. The qualifier decides, not the context alone.
+    """
+    if re.search(r"\b(?:outer|outside|overall)\b", match.group(0), re.IGNORECASE):
+        return False
+    if _FEATURE_CONTEXT.search(prompt[: match.start()]):
+        return True
+    return bool(_SPACING_AFTER.match(prompt[match.end() :]))
+
+
 def _within(measured: float, expected: float) -> bool:
-    floor = max(_FLOOR_MM, expected * (1.0 - _LOWER_RATIO))
-    return expected - floor <= measured <= expected * _UPPER_RATIO
+    """Whether a measured dimension is close enough to the one the request states.
+
+    The old bound subtracted a 3 mm allowance from an 80% bound, so any expectation of 3 mm or
+    less accepted a measured dimension of nearly zero: a 2 mm wall "passed" at 0.01 mm. The
+    allowance is now capped at half the expectation, which keeps small features strict in
+    proportion and large ones allow the same absolute slack as before.
+    """
+    allowance = max(expected * (1.0 - _LOWER_RATIO), min(_FLOOR_MM, expected * 0.5))
+    return expected - allowance <= measured <= expected * _UPPER_RATIO
 
 
 def _drift(measured: float, expected: float) -> str:
+    if not expected:
+        return f"{measured:.1f} mm against 0.0 mm"
     return f"{measured:.1f} mm against {expected:.1f} mm ({(measured / expected - 1) * 100:+.1f}%)"
 
 
 def _check_triple(expectation: Expectation, measurement: dict) -> ExpectationResult:
     bbox = measurement.get("bbox_mm") or {}
-    measured = sorted(value for value in (bbox.get("x"), bbox.get("y"), bbox.get("z")) if value)
+    measured = sorted(
+        value
+        for value in (bbox.get("x"), bbox.get("y"), bbox.get("z"))
+        if value is not None
+    )
     if len(measured) != 3:
         return ExpectationResult(expectation, "unknown", "measurement carries no bounding box")
     expected = sorted(expectation.values_mm)
@@ -166,7 +212,7 @@ def _check_triple(expectation: Expectation, measurement: dict) -> ExpectationRes
 
 def _check_diameter(expectation: Expectation, measurement: dict) -> ExpectationResult:
     bbox = measurement.get("bbox_mm") or {}
-    across = [value for value in (bbox.get("x"), bbox.get("y")) if value]
+    across = [value for value in (bbox.get("x"), bbox.get("y")) if value is not None]
     if len(across) != 2:
         return ExpectationResult(expectation, "unknown", "measurement carries no footprint")
     wanted = expectation.values_mm[0]
@@ -180,7 +226,7 @@ def _check_diameter(expectation: Expectation, measurement: dict) -> ExpectationR
 
 def _check_longest(expectation: Expectation, measurement: dict) -> ExpectationResult:
     bbox = measurement.get("bbox_mm") or {}
-    sides = [value for value in (bbox.get("x"), bbox.get("y"), bbox.get("z")) if value]
+    sides = [value for value in (bbox.get("x"), bbox.get("y"), bbox.get("z")) if value is not None]
     if not sides:
         return ExpectationResult(expectation, "unknown", "measurement carries no bounding box")
     wanted = expectation.values_mm[0]
@@ -204,7 +250,11 @@ def revised_expectation(dimensions: tuple[int, ...], source: str) -> Expectation
 
 def _check_revised(expectation: Expectation, measurement: dict) -> ExpectationResult:
     bbox = measurement.get("bbox_mm") or {}
-    measured = sorted(value for value in (bbox.get("x"), bbox.get("y"), bbox.get("z")) if value)
+    measured = sorted(
+        value
+        for value in (bbox.get("x"), bbox.get("y"), bbox.get("z"))
+        if value is not None
+    )
     if len(measured) != 3:
         return ExpectationResult(expectation, "unknown", "measurement carries no bounding box")
     if len(expectation.values_mm) == 1:

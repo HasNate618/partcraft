@@ -25,6 +25,7 @@ from typing import Any
 from partcraft.curation import (
     REPAIRABLE_EXECUTION_ERRORS,
     _execution_feedback,
+    _print_feedback,
     _spec_feedback,
 )
 from partcraft.evaluation import Case
@@ -33,9 +34,21 @@ from partcraft.teacher import format_feedback
 
 def feedback_for(record: Any) -> dict | None:
     """The complaint about one attempt, or ``None`` when the loop should stop here."""
-    if getattr(record, "error", None):
+    error = getattr(record, "error", None) or {}
+    if error.get("code") == "truncated":
+        return {"kind": "truncated"}
+    # A reply with no program at all is prose. The harness cannot tell a considered refusal from a
+    # model that forgot the contract, so it stops rather than teaching the model that declining is
+    # wrong. A malformed program is different: it carries a fenced block and is repairable.
+    response = getattr(record, "response", "") or ""
+    if not getattr(record, "program", None) and response.strip() and "```" not in response:
         return None
-    if getattr(record, "refusal", None):
+    # The refusal record is present on every attempt, not only on refusals: it records what was
+    # expected against what was observed. Testing it for truthiness treated every plain-prose
+    # answer to a feasible request as a correct refusal, so the contract violation was never fed
+    # back and the case stopped at attempt one.
+    refusal = getattr(record, "refusal", None) or {}
+    if refusal.get("expected") and refusal.get("observed"):
         return None
     execution = getattr(record, "execution", None)
     if execution is not None and not execution.ok:
@@ -46,6 +59,24 @@ def feedback_for(record: Any) -> dict | None:
     spec_check = getattr(record, "spec_check", None)
     if spec_check is not None and spec_check.status == "fail":
         return _spec_feedback(spec_check)
+    # A program that ran can still be the wrong part: it can miss the sizes the request states,
+    # be the wrong kind of object, or be unprintable. Stopping at ``execution.ok`` made all three
+    # unreachable, which is why the repair arm only ever retried crashes.
+    failed_claims = [
+        check.to_dict() for check in getattr(record, "prompt_checks", ()) if check.status == "fail"
+    ]
+    if failed_claims:
+        return {"kind": "claim_mismatch", "claims": failed_claims}
+    failed_shapes = [
+        check
+        for check in getattr(record, "archetype_checks", ())
+        if isinstance(check, dict) and check.get("status") == "fail"
+    ]
+    if failed_shapes:
+        return {"kind": "shape_mismatch", "checks": failed_shapes}
+    verdict = getattr(record, "print_verdict", None)
+    if isinstance(verdict, dict) and verdict.get("print_ready") is False:
+        return _print_feedback(verdict)
     return None
 
 
