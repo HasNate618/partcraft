@@ -452,3 +452,61 @@ def test_the_turn_map_and_the_rendered_roles_cannot_drift_apart():
 
     assert rendered_turns(messages)[-1] + 1 == len(rendered_roles(messages))
     assert len(rendered_turns(messages)) == len(messages)
+
+
+class MarkerTokenizer(StubTokenizer):
+    """Renders the way Qwen does: one `<|im_start|>role\\n` marker per turn."""
+
+    def apply_chat_template(self, messages, *, tokenize=False, add_generation_prompt=False,
+                            enable_thinking=True):
+        parts = []
+        previous_was_tool = False
+        for message in messages:
+            role = message["role"]
+            if role == "tool":
+                if not previous_was_tool:
+                    parts.append(f"<|im_start|>user\n<tool_response>{message['content']}")
+                else:
+                    parts.append(f"\n{message['content']}")
+                previous_was_tool = True
+                continue
+            previous_was_tool = False
+            parts.append(f"<|im_start|>{role}\n{message['content']}<|im_end|>\n")
+        return "".join(parts)
+
+
+def test_a_turn_does_not_swallow_the_next_turns_role_header():
+    """The span must stop at the next marker, not at the next turn's content.
+
+    Ending a turn where the next turn's content starts puts `<|im_start|>user\\n` inside the trained
+    span, so the model is taught to write a header the template already writes for it. That is the
+    one thing this function exists to avoid, and it only shows up on rows that render by marker
+    rather than by prefix.
+    """
+    messages = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "make a clip"},
+        {"role": "assistant", "content": "ANSWER"},
+    ]
+    text = MarkerTokenizer().apply_chat_template(messages)
+    spans = _marker_offsets(text, messages)
+
+    trained = text[spans[2][0] : spans[2][1]]
+    assert trained == "ANSWER<|im_end|>\n"
+    assert "<|im_start|>" not in trained
+
+
+def test_no_span_contains_a_marker_except_the_first():
+    messages = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "A"},
+        {"role": "user", "content": "q2"},
+        {"role": "assistant", "content": "A2"},
+    ]
+    text = MarkerTokenizer().apply_chat_template(messages)
+    spans = _marker_offsets(text, messages)
+
+    for index, (start, end) in enumerate(spans):
+        assert "<|im_start|>" not in text[start:end], f"turn {index} swallowed a marker"
+    assert [text[s:e] for s, e in spans][2].strip() == "A<|im_end|>"

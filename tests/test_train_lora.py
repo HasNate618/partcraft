@@ -126,14 +126,22 @@ def test_the_dry_run_prints_what_the_rental_has_to_be_sized_from(monkeypatch, ca
 # --- the merge class ---------------------------------------------------------------
 
 
-def test_the_merge_uses_the_class_the_checkpoint_declares(monkeypatch):
-    """Merging into AutoModelForCausalLM drops visual.*; the declared class keeps it."""
+def test_the_merge_defaults_to_the_class_training_used():
+    """Training loads AutoModelForCausalLM; the adapter's keys only exist in that class.
+
+    Merging into the declared multimodal class would match no keys, and peft does not raise: it
+    writes the base model back out with the adapter's name on it.
+    """
+    assert train_lora.merge_class("any/thing") is transformers.AutoModelForCausalLM
+
+
+def test_the_declared_class_is_available_when_explicitly_asked_for(monkeypatch):
     config = SimpleNamespace(architectures=["LlamaForCausalLM"], model_type="llama")
     monkeypatch.setattr(
         transformers, "AutoConfig", SimpleNamespace(from_pretrained=lambda *a, **k: config)
     )
 
-    assert train_lora.merge_class("any/thing") is transformers.LlamaForCausalLM
+    assert train_lora.merge_class("any/thing", multimodal=True) is transformers.LlamaForCausalLM
 
 
 def test_an_unknown_architecture_stops_instead_of_falling_back_to_a_text_only_class(monkeypatch):
@@ -144,8 +152,8 @@ def test_an_unknown_architecture_stops_instead_of_falling_back_to_a_text_only_cl
         transformers, "AutoConfig", SimpleNamespace(from_pretrained=lambda *a, **k: config)
     )
 
-    with pytest.raises(SystemExit, match="visual"):
-        train_lora.merge_class("any/thing")
+    with pytest.raises(SystemExit, match="cannot merge"):
+        train_lora.merge_class("any/thing", multimodal=True)
 
 
 def test_a_checkpoint_that_declares_no_architecture_is_refused(monkeypatch):
@@ -155,7 +163,7 @@ def test_a_checkpoint_that_declares_no_architecture_is_refused(monkeypatch):
     )
 
     with pytest.raises(SystemExit, match="architectures"):
-        train_lora.merge_class("any/thing")
+        train_lora.merge_class("any/thing", multimodal=True)
 
 
 def test_the_shipped_base_resolves_to_the_multimodal_class(monkeypatch):
@@ -167,8 +175,39 @@ def test_the_shipped_base_resolves_to_the_multimodal_class(monkeypatch):
         transformers, "AutoConfig", SimpleNamespace(from_pretrained=lambda *a, **k: config)
     )
 
-    found = train_lora.merge_class("Qwen/Qwen3.5-4B")
+    found = train_lora.merge_class("Qwen/Qwen3.5-4B", multimodal=True)
     assert found.__name__ == "Qwen3_5ForConditionalGeneration"
+
+
+def test_the_shipped_base_merges_into_the_text_class_by_default():
+    """The class whose layer names the adapter was written against."""
+    assert train_lora.merge_class("Qwen/Qwen3.5-4B") is transformers.AutoModelForCausalLM
+
+
+class _Tensor:
+    """Stands in for a weight: the counter only needs equality."""
+
+    def __init__(self, value: float):
+        self.value = value
+
+    def equal(self, other: _Tensor) -> bool:
+        return self.value == other.value
+
+
+def test_a_merge_that_changed_nothing_is_visible_as_a_number():
+    """peft merging zero weights is silent; this is the count that makes it loud."""
+    before = {"model.layers.0.w": _Tensor(0.0), "model.layers.1.w": _Tensor(1.0)}
+    after = {"model.layers.0.w": _Tensor(1.0), "model.layers.1.w": _Tensor(1.0)}
+
+    assert train_lora.merge_changed_weights(before, after) == 1
+
+
+def test_a_merge_that_matched_no_keys_reports_zero():
+    """The exact failure: same weights, different module paths, nothing merged."""
+    before = {"model.layers.0.w": _Tensor(0.0)}
+    after = {"model.language_model.layers.0.w": _Tensor(0.0)}
+
+    assert train_lora.merge_changed_weights(before, after) == 0
 
 
 # --- two cards, one process each --------------------------------------------------

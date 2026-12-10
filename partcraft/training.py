@@ -295,7 +295,10 @@ def _marker_offsets(full_text: str, messages: Sequence[dict]) -> list[tuple[int,
     # Loss on "<|im_start|>assistant" teaches the model to emit a role header, which the template
     # emits for it. The turn starts after the newline that closes the header.
     starts = [full_text.find("\n", start) + 1 for start, _ in hits]
-    ends = starts[1:] + [len(full_text)]
+    # A turn ends where the next turn's marker begins, not where its header ends: using the next
+    # turn's content start would put `<|im_start|>user\n` inside this turn's span, teaching the
+    # model to emit a role header the template already writes for it.
+    ends = [start for start, _ in hits[1:]] + [len(full_text)]
     return list(zip(starts, ends, strict=True))
 
 

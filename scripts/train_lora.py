@@ -56,17 +56,26 @@ def _placement(arguments) -> dict | str:
     return {"": _device_index()}
 
 
-def merge_class(base: str):
-    """The base's own architecture class, so ``visual.*`` survives the merge.
+def merge_class(base: str, *, multimodal: bool = False):
+    """The architecture class the adapter was trained against.
 
-    ``AutoModelForCausalLM`` resolves to the text-only class for this checkpoint. Merging into it
-    drops every ``visual.*`` tensor: the language weights look right, the vision encoder silently
-    vanishes, and the loss only shows up later when llama-server refuses the stock mmproj against a
-    checkpoint that no longer has anything to attach to.
+    Training loads ``AutoModelForCausalLM``, which for this checkpoint is the text-only class: its
+    decoder layers live at ``model.layers.*`` and there is no ``visual.*`` at all.
+    ``Qwen3_5ForConditionalGeneration`` keeps the same layers at
+    ``model.language_model.layers.*``, so an adapter trained on one and merged into the other
+    matches no keys. peft does not raise: it merges nothing and writes a checkpoint that is the
+    base model wearing the adapter's name.
+
+    Text-only is therefore the default, which also matches what ships: the corpus has no image
+    rows and the working GGUF is text weights plus the stock ``mmproj``.
     """
     import importlib  # noqa: PLC0415 - only the merge path needs it
 
     import transformers  # noqa: PLC0415
+
+    if not multimodal:
+        return transformers.AutoModelForCausalLM
+
     from transformers import AutoConfig  # noqa: PLC0415
 
     config = AutoConfig.from_pretrained(base, trust_remote_code=True)
@@ -86,9 +95,23 @@ def merge_class(base: str):
         if found is not None:
             return found
     raise SystemExit(
-        f"transformers exposes no class for {wanted}; merging through AutoModelForCausalLM would "
-        "strip visual.*, so the stock mmproj would have nothing to attach to"
+        f"transformers exposes no class for {wanted}; cannot merge into the declared architecture"
     )
+
+
+def merge_changed_weights(before: dict, after: dict) -> int:
+    """How many tensors the merge actually moved.
+
+    A silent zero-merge is the failure that costs a run: the checkpoint loads, the adapter file
+    exists, and the weights are the base model. Counting the tensors that differ turns that into a
+    number the caller can refuse on.
+    """
+    changed = 0
+    for name, tensor in after.items():
+        original = before.get(name)
+        if original is not None and not original.equal(tensor):
+            changed += 1
+    return changed
 
 
 def _backbone_and_head(model):
@@ -191,6 +214,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=256,
         help="trained positions per vocabulary projection; bounds the fp32 logits allocation",
+    )
+    parser.add_argument(
+        "--multimodal",
+        action="store_true",
+        help="merge into the vision-bearing class instead of the one training used",
     )
     parser.add_argument(
         "--offload-activations",
@@ -442,20 +470,26 @@ def merge_adapter(arguments) -> int:
     from transformers import AutoTokenizer  # noqa: PLC0415
 
     placement = _placement(arguments)
-    base_class = merge_class(arguments.base)
-    merged = PeftModel.from_pretrained(
-        base_class.from_pretrained(
-            arguments.base,
-            dtype=torch.bfloat16,
-            device_map=placement,
-            trust_remote_code=True,
-        ),
-        str(arguments.out),
-    ).merge_and_unload()
-    # The point of merging into the multimodal class is this count. A zero here means the merge
-    # quietly produced a text-only checkpoint, which is the failure this line exists to catch.
+    base_class = merge_class(arguments.base, multimodal=arguments.multimodal)
+    base = base_class.from_pretrained(
+        arguments.base,
+        dtype=torch.bfloat16,
+        device_map=placement,
+        trust_remote_code=True,
+    )
+    before = {name: tensor.detach().clone() for name, tensor in base.state_dict().items()}
+    merged = PeftModel.from_pretrained(base, str(arguments.out)).merge_and_unload()
+
+    changed = merge_changed_weights(before, merged.state_dict())
+    if changed == 0:
+        raise SystemExit(
+            f"the merge changed no weights, so {arguments.out} does not match "
+            f"{base_class.__name__}. Training uses AutoModelForCausalLM, whose layers are at "
+            "model.layers.*; merging into Qwen3_5ForConditionalGeneration "
+            "(model.language_model.*) matches no keys. Drop --multimodal."
+        )
     visual = [name for name, _ in merged.named_parameters() if "visual." in name]
-    if not visual:
+    if arguments.multimodal and not visual:
         raise SystemExit(
             f"the merged checkpoint carries no visual.* tensors ({base_class.__name__}); the "
             "stock mmproj would not attach"
@@ -466,7 +500,8 @@ def merge_adapter(arguments) -> int:
         arguments.merged
     )
     print(
-        f"merged bf16 weights written to {arguments.merged} ({len(visual)} visual tensors kept)"
+        f"merged bf16 weights written to {arguments.merged} "
+        f"({changed} tensors changed, {base_class.__name__})"
     )
     return 0
 
