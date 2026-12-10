@@ -84,7 +84,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    train_paths = args.train or [Path("data/cases/pilot.jsonl")]
+    # The corpus that is actually trained, not Run 1's 200-row pilot bank. Gating against the wrong
+    # data passes, which is worse than failing.
+    train_paths = args.train or [
+        Path("data/sft/corpus-v2-clean.jsonl"),
+        Path("data/sft/corpus-v2.jsonl"),
+    ]
     existing: tuple[Case, ...] = ()
     for path in train_paths:
         if path.is_file():

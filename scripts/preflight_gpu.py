@@ -721,7 +721,7 @@ def smoke_run(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base", default="Qwen/Qwen3.5-4B", help="model id or local directory")
-    parser.add_argument("--rows", type=Path, default=Path("data/sft/corpus-vault.jsonl"))
+    parser.add_argument("--rows", type=Path, default=Path("data/sft/corpus-v2-clean.jsonl"))
     parser.add_argument("--lengths", default=DEFAULT_LENGTHS_TEXT, help="candidate max_lengths")
     parser.add_argument("--steps", type=int, default=20)
     parser.add_argument("--loss-chunk", type=int, default=256)
