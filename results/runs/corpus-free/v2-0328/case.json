@@ -1,0 +1,2299 @@
+{
+  "case": {
+    "case_id": "v2-0328",
+    "prompt": "Something to hold my daughter's crayons.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 170.23844645451754,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\n# Standard Crayola crayon: ~88 long x ~11 dia\nhole_d        = 13.4      # bore, generous clearance for small hands\nwall          = 2.0\ntube_od       = hole_d + 2*wall      # 17.4\npitch         = 17.0      # centre spacing (slight overlap -> tubes fuse)\nheight        = 52.0      # crayon sits 52 deep, ~35 sticks out to grab\nfloor_t       = 5.0       # pocket floor\nfunnel_depth  = 2.0\nfunnel_d      = 16.4\n\n# ---- hex-packed pocket centres: 19 pockets (1 + 6 + 6 + 6) ----\npts = [(0.0, 0.0)]\nfor i in range(6):                                  # ring 1\n    a = math.radians(60*i)\n    pts.append((pitch*math.cos(a), pitch*math.sin(a)))\nfor i in range(6):                                  # ring 2, inner\n    a = math.radians(60*i + 30)\n    r = pitch*math.sqrt(3)\n    pts.append((r*math.cos(a), r*math.sin(a)))\nfor i in range(6):                                  # ring 2, outer\n    a = math.radians(60*i)\n    r = 2*pitch\n    pts.append((r*math.cos(a), r*math.sin(a)))\n\n# ---- body: 19 merged tubes ----\nbody = (cq.Workplane(\"XY\")\n        .pushPoints(pts)\n        .circle(tube_od/2)\n        .extrude(height))\n\n# ---- blind bores, open at the top, floored 5 mm up ----\nbores = (cq.Workplane(\"XY\")\n         .workplane(offset=floor_t)\n         .pushPoints(pts)\n         .circle(hole_d/2)\n         .extrude(height - floor_t + 2.0))\nbody = body.cut(bores)\n\n# ---- funnel the mouth of every pocket ----\ncones = []\nfor (x, y) in pts:\n    cones.append(cq.Solid.makeCone(hole_d/2 - 0.1, funnel_d/2, funnel_depth + 1.0,\n                                   cq.Vector(x, y, height - funnel_depth),\n                                   cq.Vector(0, 0, 1)))\nbody = body.cut(cq.Compound.makeCompound(cones))\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "invalid_solid",
+          "message": "ValueError: result is not a valid watertight solid (valid=False, watertight=True)",
+          "stage": "measure",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 153, in main\n    raise ValueError(\nValueError: result is not a valid watertight solid (valid=False, watertight=True)\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I'll design a crayon caddy: a honeycomb cluster of 19 upright pockets sized for standard Crayola crayons, with funnel-shaped mouths for easy insertion.\n\n",
+        "reply_reasoning": "The user wants a crayon holder. Let's design something functional and print-friendly: a crayon caddy with a base tray and holes, or a cylindrical holder with multiple compartments.\n\nLet me think about crayon dimensions. Standard Crayola crayons: ~90 mm long (3.5\"), ~11 mm diameter (hexagonal-ish, ~11.1 mm across flats). So a hole of ~13 mm diameter is good for easy insertion/removal. Height of holder maybe 50-60 mm so crayons stick out.\n\nDesign idea: A round base with a central hub and radial holes? Or a simple grid of holes: e.g., 24 crayons in a 5x5-ish arrangement.\n\nNice approach: a rectangular tray with a grid of vertical tubes/holes, plus a floor. Something like a \"crayon caddy\" \u2014 a block 12 mm thick? Actually simpler: a solid block 100 x 100 x 50 mm with 25 holes of 13 mm diameter, blind holes going down to 10 mm from bottom. That's a lot of plastic (100*100*50 = 500,000 mm\u00b3 = 500 cm\u00b3). That's too much material.\n\nBetter: hollow wall design. A cup with internal dividers. Let's do a cylindrical cup: outer diameter 90 mm, wall 3 mm, height 60 mm, with a bottom floor 3 mm, and internal radial dividers creating compartments. Crayons stand in the compartments.\n\nHmm, but a crayon holder that holds crayons upright in compartments is nice and prints easily without supports (flat bottom).\n\nAlternative nice one: a \"flower/star\" caddy: a central cylinder plus radial fins... too complex.\n\nLet me do: round caddy, OD 88, wall 2.4mm, height 70 mm, floor 3 mm. Inside, 6 radial dividers from center hub (hub OD 12mm hollow) dividing into 6 sectors. Each sector holds a handful of crayons loosely. But crayons will clatter around.\n\nActually a cleaner and more satisfying: a holder with dedicated holes. Design: a base plate (disc) 90 mm diameter, 6 mm thick, with 19 holes \u00d813 arranged in rings (1 center, 6 at r=27, 12 at r=... hmm need spacing >13). Ring 1: r=0 \u2192 1; ring 2: 6 at r=22 (spacing 22 > 13 \u2713); ring 3: 12 at r=44 (spacing 2*44*sin(15\u00b0)=22.8 \u2713). Outer radius 44+6.5=50.5 \u2192 diameter 101 mm. Hmm a bit big but fine.\n\nWait but then crayons are just stuck in a flat plate, held at the bottom only. That works \u2014 like a crayon stand. But they'd be floppy. Better: make holes deeper \u2014 a plate of 20 mm tall with \u00d814 holes with 10mm depth? Then a crayon sits 10mm in and leans. Fine actually \u2014 it's a stand.\n\nActually, taller holder with a tube wall: Let's combine: a cylindrical body of height 60 mm, hollow, with a floor at bottom 4 mm. Inside place a \"honeycomb\" of tubes? Too fussy.\n\nSimplest robust and attractive: cup with thick walls and internal holes: Make a solid cylinder \u00d8100 x 60 tall, then shell out the inside leaving 8mm wall... no.\n\nOkay, let me reconsider: the classic crayon caddy that kids use: a bucket with a handle? Actually for a kid's crayons, a simple open-top cup works but they fall over. A holder with holes is more satisfying and print-friendly.\n\nLet me do: Hexagonal/round stepped caddy:\n- Base disc: \u00d895, 8 mm thick, with 19 blind holes \u00d813.2 x 6 mm depth? Hmm, blind holes from top of base.\n\nActually, better: holes go all the way through the base plate, and the base plate sits on a solid floor? No, we can just have the base plate be solid with blind holes drilled 6mm deep. Crayons rest in the recesses, standing upright, leaning against nothing \u2192 they'd fall over easily. Not great.\n\nSo we need a tall holder. Design: tall tube sheet. Consider a \"crayon tree\": a central column with radial rings? Overkill.\n\nPractical design: A cylindrical container (cup) of ID ~ 95, height 65, with internal partitions forming pockets each holding 3-4 crayons. Actually let's just do a grid of tubes: 7 tubes (one center, 6 around) \u2014 a \"honeycomb\" bundle of vertical tubes joined together, each tube ID 13.5, OD 18, height 55, with a floor. That's beautiful, prints without supports (hollow vertical tubes tilt-free), and each crayon has its own slot. 7 crayons is a bit few though; daughter probably has many.\n\nIncrease: 19 tubes? OD 18 \u00d7 19 in hex packing: rings: 1 center, 6 at r=18, 12 at r=31.2. Extent = 31.2+9 = 40.2 \u2192 \u00d880. Nice! 19 crayons. Height 55 mm with crayons 90 mm long \u2192 35 mm sticking out, good for grabbing.\n\nBut separate tubes touching tangentially creates near-tangent surfaces (thin gaps). With hex packing at r=18 = OD exactly, tubes touch \u2192 they'll fuse partially at tangent lines. CadQuery will handle union fine; overlapping? tangent means touching exactly which can cause issues but usually OK. Better to make them overlap: spacing 17.5 (slight overlap of 0.5) \u2192 union is robust. Or add a connecting web plate.\n\nActually simplest robust: make a solid outer shell disc that encloses the circle, i.e., a cylinder of \u00d882 (outer) that contains all 19 holes drilled \u00d813.5 through to depth leaving 6 mm bottom. That's a solid block: area = \u03c0*41\u00b2 \u2248 5281 mm\u00b2, height 55 \u2192 290,000 mm\u00b3. Then remove 19 holes of volume each \u03c0*6.75\u00b2*49 \u2248 7014 \u2192 133,000 removed. Remaining ~157,000 mm\u00b3 = 157 cm\u00b3 of plastic. That's a lot (about 157 g of PLA at full infill, less with infill). Hmm, heavy but a crayon caddy is a lump. Better to hollow: remove material between holes... can't easily.\n\nCompromise: use the tube bundle approach so the space between tubes at the outer boundary is empty. The tube bundle: each tube volume = \u03c0*(9\u00b2-6.75\u00b2)*55 = \u03c0*(81-45.6)*55 = \u03c0*35.4*55 = 6118 mm\u00b3; 19 tubes = 116,000 mm\u00b3, minus overlap. Similar. Hmm.\n\nAlternatively reduce to 12 crayons and thinner walls: OD 17, wall 2 \u2192 area \u03c0*(8.5\u00b2-6.75\u00b2)= \u03c0*(72.25-45.6)=83.7 mm\u00b2 per tube *55 = 4600 *12 = 55,000 mm\u00b3. Plus floor. That's ~55 cm\u00b3. Reasonable-ish with 20% infill.\n\nHonestly weight is fine either way; let's aim for something reasonable and pretty.\n\nLet me go with a design: hexagonal-cluster crayon caddy.\n\nPlan:\n- 19 tubes in hex packing, tube: OD 17.4, ID 13.4 (wall 2 mm), height 58.\n- Center spacing 17.0 (so tubes overlap 0.4 mm, ensuring a solid union).\n  - Ring1: 6 at r=17\n  - Ring2: 12 at r=29.44 (=17*sqrt(3))\n  Outer extent = 29.44+8.7 = 38.14 \u2192 diameter ~76 mm.\n- Bottom: tubes open into a base. Add a bottom plate: cylinder or hex-shaped plate at bottom, 5 mm thick, joined under the tubes, with the holes not going through \u2192 i.e., holes are blind, stopping 5 mm above the bottom.\n  Actually simpler: make the whole thing holes drilled to depth (58-5)=53 mm from top. i.e., cut cylinders from top face down.\n- Additionally add a solid floor disc so the base is contiguous: the tubes' bottoms already bound the holes; between tubes there's a gap at bottom. If we cut holes only down to 5 mm above bottom, the material at the bottom of each hole is part of the tube wall which continues \u2014 the tubes are closed at bottom by... no. If I cut a hole into a tube (a hollow tube already open at both ends), cutting to 53 depth leaves nothing to close the bottom. \n\nBetter approach: build the solid as: union of 19 solid cylinders (OD 17.4, h=58) \u2192 solid bundle. Then cut 19 holes (\u00d813.4) from top down to 5 mm above bottom \u2192 blind holes. This gives closed bottoms and solid material everywhere. Volume = 19*\u03c0*8.7\u00b2*58 = 19*\u03c0*75.69*58 = 262,000... let me compute: \u03c0*75.69 = 237.8; *58 = 13,790 per cylinder; *19 = 262,000 mm\u00b3. Then minus holes 19*\u03c0*6.7\u00b2*53 = 19*\u03c0*44.9*53=19*7476=142,000. Remaining 120,000 mm\u00b3 = 120 cm\u00b3. That's a chunky solid. With 15% infill and 3 walls, weight maybe ~60 g. Acceptable for a crayon holder? It's a big lump but fine.\n\nHmm, but a \"solid\" look is fine and it's robust. But maybe hollow is nicer for print time. Let's reduce: height 50 mm, and use 12 crayons? Let's just also consider a hybrid: outer boundary is a rounded shape, holes are blind. The material between holes is thin-ish anyway (2 mm between holes at spacing 17 vs 13.4 dia \u2192 3.6 mm gap minus... between adjacent holes gap = 17-13.4=3.6 mm). And outer rim wall = 8.7-6.7 = 2 mm. So the structure is mostly thin walls plus the bottom 5mm slab plus material in the triangular gaps between tubes. If I union solid cylinders then drill, the triangular voids between tube circles (in the hex packing) remain filled \u2014 that's where most extra material is. I could cut those out, but they're small (~1.5 mm triangle gaps). Actually with spacing 17 < OD 17.4, tubes overlap so no gaps between adjacent tubes in hex packing? Let's check: three mutually tangent-ish circles in hex packing leave curved triangular gaps between each triple. With spacing 17 and radius 8.7, adjacent circles overlap by 0.4mm, so the gap regions are tiny slivers. Great \u2014 so the \"bundle of solid cylinders unioned\" is nearly the same as tubes, and the material is thin walls. Good, so volume ~120 cm\u00b3 is mostly accounted by... hmm wait, but that computation above was based on solid cylinders minus holes. 19 solid cylinders = 262 cm\u00b3; holes remove 142 \u2192 120 cm\u00b3 remains which is walls + bottom slab + slivers. Let me recompute walls: 19 tubes wall area * height: \u03c0*(8.7\u00b2-6.7\u00b2) = \u03c0*(75.69-44.89)=\u03c0*30.8=96.8 mm\u00b2 each; *53 height = 5130; *19 = 97,500. Plus bottom slabs: 19*\u03c0*8.7\u00b2*5=19*1189=22,600. Total 120,000. \u2713. Matches. So it's ~120 cm\u00b3 of actual material \u2014 that's the real minimum for these walls. With 2 mm walls and 5 mm floor that's inherent. Fine. 120 cm\u00b3 solid PLA \u2248 150 g; with infill/hollow maybe 80g. Print time a few hours. Acceptable.\n\nMaybe reduce to 12 crayons with OD 16, ID 12.6? Hmm. But 19 slots is nice: 19 crayons of a big box. Let's keep and reduce height to 55, walls 2mm. Also add a wide base flange for stability? The bottom is already the full footprint, stable.\n\nLet me add a nice touch: a chamfer/fillet at top outer edges and a hexagonal outer profile? Keep it simple: apply a small fillet on the top outer rim for comfort. Might be complicated with union of 19 cylinders. Let's skip heavy filleting; maybe just chamfer the top of each hole? Chamfering holes helps insertion. I can cut a cone at the top of each hole: a truncated cone from \u00d813.4 to \u00d815.4 over 1.5 mm depth, giving a funnel. That's nice and helps kids insert crayons. Do that: for each hole position, cut a cone at top.\n\nCrayon sizing: Crayola crayon is 88 mm long, 11 mm diameter (roughly, hexagonal body ~11). Hole \u00d813.4 gives clearance. Good. Add a note.\n\nAlso hexagonal crayons? Not needed \u2014 round holes fit hex crayons fine.\n\nImplementation details:\n\n```python\nimport cadquery as cq\nimport math\n\nhole_d = 13.4\ntube_od = 17.4\npitch = 17.0\nheight = 55.0\nfloor_t = 5.0\nfunnel_h = 2.0\nfunnel_d = 16.0\n\npts = [(0,0)]\nfor i in range(6):\n    a = math.radians(60*i)\n    pts.append((pitch*math.cos(a), pitch*math.sin(a)))\nfor i in range(6):\n    a = math.radians(60*i+30)\n    pts.append((pitch*math.sqrt(3)*math.cos(a), pitch*math.sqrt(3)*math.sin(a)))\n# that's 13 points -> 1 + 6 + 6 = 13. For 19 we need 12 in outer ring at r=pitch*2? \n```\n\nHex packing rows: rings at r = pitch*k with 6k points. Ring1: 6 at r=17. Ring2: 12 at r=34 at angles 0,30,60,...? Actually for hex packing with spacing a, the second ring is at distance a*sqrt(3) with 6 points (at 30\u00b0,90\u00b0,...) and distance 2a with 6 points (at 0,60,...). So ring 2 total 12 points: 6 at r=a\u221a3 (angles 30+60i) and 6 at r=2a (angles 60i). That gives 1+6+12 = 19.\n\nSo:\n- ring1: r=17, angles 0,60,...,300 (6)\n- ring2a: r=17*\u221a3=29.44, angles 30,90,...,330 (6)\n- ring2b: r=34, angles 0,60,...,300 (6)\n\nTotal 19. Outer extent = 34+8.7 = 42.7 \u2192 \u00d885.4. OK.\n\nAlternatively drop ring2b for 13 crayons and \u00d867. Hmm. 19 crayons at \u00d885 footprint is fine for a desk.\n\nLet's do 19.\n\nBuild:\n```python\ntubes = [cq.Workplane(\"XY\").circle(tube_od/2).extrude(height).translate((x,y,0)) for x,y in pts]\nbody = tubes[0]\nfor t in tubes[1:]:\n    body = body.union(t)\n```\nUnion of 19 might be slow but fine. Alternatively use a single sketch with multiple circles then extrude: \n```python\nwp = cq.Workplane(\"XY\").pushPoints(pts).circle(tube_od/2).extrude(height)\n```\npushPoints with circle creates one circle per point? In CadQuery, `pushPoints` then `circle` creates multiple circles in the same workplane \u2192 extrude gives union. Yes, that works \u2014 much faster.\n\nThen cut holes:\n```python\nbody = body.cut(cq.Workplane(\"XY\").pushPoints(pts).circle(hole_d/2).extrude(height - floor_t).translate((0,0,floor_t)))\n```\nCareful: the cutter should extend above the top. Use extrude from z=floor_t to height+1: \n```python\ncutter = cq.Workplane(\"XY\").workplane(offset=floor_t).pushPoints(pts).circle(hole_d/2).extrude(height - floor_t + 2)\n```\nThat extends 2 above the top, good.\n\nFunnel cones at top: cone from radius funnel_d/2 at z=height down to hole_d/2 at z=height-funnel_h. Use cq.Solid.makeCone(r1, r2, h, pnt, dir). Easier: `cq.Workplane(\"XY\").workplane(offset=height-funnel_h).pushPoints(pts).circle(hole_d/2).workplane(offset=funnel_h)...` Hmm. Simple approach: use makeCone.\n\nActually easier: cut a cone via `cq.Workplane(\"XY\").add(cq.Solid.makeCone(...))`. Let's do:\n\n```python\ndef funnel(x, y):\n    r1 = hole_d/2\n    r2 = funnel_d/2\n    s = cq.Solid.makeCone(r1, r2, funnel_h + 1, cq.Vector(x, y, height - funnel_h), cq.Vector(0,0,1))\n    return s\n```\nmakeCone(radius1, radius2, height, pnt, dir): base radius1 at pnt, radius2 at pnt+dir*height. Extend height by 1 above the top so it cuts through cleanly. Since r2 at the top extends above the part, fine (it just cuts air above). But base at height-funnel_h with r1 = hole_d/2 matches hole, and at z=height radius = hole_d/2 + (funnel_h+1)/funnel_h*(funnel_d/2-hole_d/2). Ok widening above top too; fine since it's above.\n\nThen body = body.cut(cq.Compound.makeCompound([funnels])) \u2014 need a Workplane/solid. `body.cut(cq.Workplane(\"XY\").add(funnels))`? Better: use `body = body.cut(cq.Compound.makeCompound(funnels))`. In CadQuery 2.8, Workplane.cut accepts a Shape. Let's do body.cut(cq.Compound.makeCompound(funnel_solids)).\n\nHmm, but wait: with tubes overlapping (pitch 17 < OD 17.4), the top funnel cones \u00d816 nearly coincide too \u2014 fine.\n\nAlso, with overlapping tubes the top surfaces are scalloped which is fine aesthetically.\n\nActually, maybe use pitch = 17.4 (exactly tangent) \u2014 risk of non-manifold tangency. Use 17.0 for 0.4 overlap. Good.\n\nAlso add rounded outer feel: skip.\n\nAlso maybe a chamfer on the very bottom edge? Not needed, no supports needed since it's all vertical with flat bottom. Bottom face flat. There is the bottom of holes at 5mm \u2192 flat, fine.\n\nPrint orientation: as-modelled, holes up.\n\nWait \u2014 overhang check: blind holes have flat tops at z=5 inside \u2192 those are the bottom of the holes, ceilings? No: hole bottom at z=floor_t is a horizontal face facing up into hole \u2014 it's a bridge/overhang? The hole is cut from the top; the face at z=floor_t faces +Z into the hole. That's the floor of the pocket \u2192 supported, no overhang. Good. Funnel: the cone surface: funnel widens toward the top, so surface is like a countersink \u2192 overhang angle: (funnel_d-hole_d)/2 = 1.3 over 2 \u2192 angle from vertical = atan(1.3/2) = 33\u00b0 from axis \u2192 57\u00b0 from horizontal. Overhang >45\u00b0 from horizontal, ok-ish. Actually overhang measure is angle from vertical: 33\u00b0 from vertical means it's near-vertical, fine.\n\nHmm, wait: a countersink that widens upward \u2014 the sloped surface faces up and outward, so it's an overhang of 33\u00b0 from vertical (i.e., 57\u00b0 above horizontal). Depends convention; it's shallow, printable.\n\nLet me also consider making it a bit more kid-friendly: maybe a hexagon outer boundary? Keep as is.\n\nHeight: crayons 90mm; if 55 deep, 35 sticks out. Good for grabbing but tips might break. Fine. Maybe height 50.\n\nLet's set height 52, floor 5, hole depth 47.\n\nLet me also double check the number: does 19 fit in a \u00d885 footprint \u2014 good for a desk.\n\nLet me write the code.\n\n```python\nimport cadquery as cq\nimport math\n\n# --- parameters (mm) ---\ncrayon_d = 11.0\nhole_d = 13.4\nwall = 2.0\ntube_od = hole_d + 2*wall      # 17.4\npitch = 17.0                   # slight overlap so tubes fuse\nheight = 52.0\nfloor_t = 5.0\nfunnel_depth = 2.0\nfunnel_d = 16.4\n\npts = [(0.0, 0.0)]\nfor i in range(6):\n    a = math.radians(60*i)\n    pts.append((pitch*math.cos(a), pitch*math.sin(a)))\nfor i in range(6):\n    a = math.radians(60*i + 30)\n    r = pitch*math.sqrt(3)\n    pts.append((r*math.cos(a), r*math.sin(a)))\nfor i in range(6):\n    a = math.radians(60*i)\n    r = 2*pitch\n    pts.append((r*math.cos(a), r*math.sin(a)))\n\nbody = (cq.Workplane(\"XY\")\n        .pushPoints(pts)\n        .circle(tube_od/2)\n        .extrude(height))\n\nbores = (cq.Workplane(\"XY\")\n         .workplane(offset=floor_t)\n         .pushPoints(pts)\n         .circle(hole_d/2)\n         .extrude(height - floor_t + 2.0))\nbody = body.cut(bores)\n\n# flare / funnel at the mouth of each bore\ncones = []\nfor (x, y) in pts:\n    cones.append(cq.Solid.makeCone(hole_d/2, funnel_d/2, funnel_depth + 1.0,\n                                   cq.Vector(x, y, height - funnel_depth),\n                                   cq.Vector(0, 0, 1)))\nbody = body.cut(cq.Compound.makeCompound(cones))\n\nresult = body\n```\n\nWait: makeCone with radius1 = hole_d/2 at base z=height-funnel_depth, radius2 = funnel_d/2 at top. But the cone's lateral surface inside the material at depth height-funnel_depth has radius hole_d/2 which matches the bore \u2192 good. Just check the cone base circle exactly coincident with the bore cylinder \u2014 coplanar/coincident faces can cause issues in OCC boolean. The cone's bottom face at z = height - funnel_depth coincides with nothing (the bore has no face there). Coincident lateral surfaces at that circle \u2014 OCC usually handles a tangential/coincident boundary OK, but to be safe make radius1 slightly smaller than hole_d/2 (e.g., hole_d/2 - 0.05) and place base at height - funnel_depth - 0.5? Then the cone at base r = hole_d/2-0.05 which is inside the bore \u2192 clean cut. Let's do: base at z = height - funnel_depth, radius1 = hole_d/2 - 0.1, top radius = funnel_d/2, height = funnel_depth + 1.0. Then the lateral surface intersects the bore wall somewhere within - creates a proper intersection curve? At z=height-funnel_depth, cone radius = hole_d/2 - 0.1 < bore radius, so the cone is fully inside bore at its base, and expands; it exits the bore wall at some z slightly above. So cutting the cone removes the flare region \u2192 the resulting shape has inner surface transition. Good, that gives a proper chamfer blend. Fine.\n\nAlso the top: cone extends above the top with radius > funnel_d/2 \u2192 the hole mouth at the top face will be a circle of radius whatever; the cut removes material making a funnel shape. Good.\n\nAlso the heights: the cone top radius at z=height is hole_d/2-0.1 + (funnel_d/2 - hole_d/2+0.1)*(funnel_depth/(funnel_depth+1)). With funnel_d=16.4: (8.2-6.7+0.1)=1.6*2/3=1.07 \u2192 7.77 at top. So mouth \u00d815.5. Nice.\n\nLet's build and check.\n\nOne concern: `cq.Compound.makeCompound(cones)` then `body.cut(...)`. body is a Workplane from .cut() \u2014 cutting a compound should work in cq 2.8. If not, cut each cone in a loop, or fuse the cones first. Alternative: build cones as a single solid via union then cut. Let's just try.\n\nAlso: pushPoints(circle).extrude with 19 circles - fine.\n\nLet's build it.\n\nAlso note: printability checks probably require single solid. Fine.\n\nI might also add a small chamfer on the bottom outer edge for looks\u2014skip.\n\nLet's go."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 26.258751844987273,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\n# Standard Crayola crayon: ~88 long x ~11 dia\nhole_d        = 13.4      # bore, generous clearance for small hands\nwall          = 2.0\ntube_od       = hole_d + 2*wall      # 17.4\npitch         = 17.0      # centre spacing (slight overlap -> tubes fuse)\nheight        = 52.0      # crayon sits 52 deep, ~35 sticks out to grab\nfloor_t       = 5.0       # pocket floor\nfunnel_depth  = 2.0\nfunnel_d      = 16.4\n\n# ---- hex-packed pocket centres: 19 pockets (1 + 6 + 6 + 6) ----\npts = [(0.0, 0.0)]\nfor i in range(6):                                  # ring 1\n    a = math.radians(60*i)\n    pts.append((pitch*math.cos(a), pitch*math.sin(a)))\nfor i in range(6):                                  # ring 2, inner\n    a = math.radians(60*i + 30)\n    r = pitch*math.sqrt(3)\n    pts.append((r*math.cos(a), r*math.sin(a)))\nfor i in range(6):                                  # ring 2, outer\n    a = math.radians(60*i)\n    r = 2*pitch\n    pts.append((r*math.cos(a), r*math.sin(a)))\n\n# ---- body: 19 solid tubes fused (slight overlap keeps the union clean) ----\nbody = None\nfor (x, y) in pts:\n    t = cq.Workplane(\"XY\").add(cq.Solid.makeCylinder(tube_od/2, height,\n                                                   cq.Vector(x, y, 0),\n                                                   cq.Vector(0, 0, 1)))\n    body = t if body is None else body.union(t)\nbody = body.clean()\n\n# ---- blind bores, open at the top, floored 5 mm up ----\nfor (x, y) in pts:\n    b = cq.Workplane(\"XY\").add(cq.Solid.makeCylinder(hole_d/2, height - floor_t + 2.0,\n                                                   cq.Vector(x, y, floor_t),\n                                                   cq.Vector(0, 0, 1)))\n    body = body.cut(b)\n\n# ---- funnel the mouth of every pocket ----\nfor (x, y) in pts:\n    c = cq.Workplane(\"XY\").add(cq.Solid.makeCone(hole_d/2 - 0.1, funnel_d/2, funnel_depth + 1.0,\n                                                cq.Vector(x, y, height - funnel_depth),\n                                                cq.Vector(0, 0, 1)))\n    body = body.cut(c)\n\nresult = body.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 85.4,
+            "y": 76.28972745734183,
+            "z": 52.0,
+            "min": [
+              -42.7,
+              -38.14486372867091,
+              0.0
+            ],
+            "max": [
+              42.7,
+              38.14486372867091,
+              52.0
+            ]
+          },
+          "volume_mm3": 106097.60181653146,
+          "area_mm2": 83707.98003344297,
+          "face_count": 143,
+          "surface_types": {
+            "cone": 19,
+            "cylinder": 103,
+            "plane": 21
+          },
+          "cylinder_count": 103,
+          "cylinders": [
+            {
+              "center": [
+                25.499999999999993,
+                -14.72243186433547,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1226.8734308358132,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1700.6256029971566,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                25.5,
+                14.722431864335455,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1226.8734308358137,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.000000000000004,
+                29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1700.6256029971544,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                1.8029779058323417e-15,
+                29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1226.8734308358135,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.999999999999993,
+                29.444863728670917,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1700.6256029971555,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -25.5,
+                14.722431864335455,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1226.873430835814,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -34.0,
+                4.1637991171010006e-15,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1700.6256029971546,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -25.499999999999996,
+                -14.72243186433546,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1226.873430835811,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -17.000000000000014,
+                -29.444863728670903,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1700.625602997152,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -5.408933717497025e-15,
+                -29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1226.8734308358155,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.000000000000004,
+                -29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 1700.625602997153,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                25.499999999999993,
+                -14.72243186433547,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651312973,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.000000000000004,
+                -29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651312984,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                -14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313104,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                -14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131331,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.000000000000004,
+                -29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313325,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -5.408933717497025e-15,
+                -29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131335,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.500000000000007,
+                -14.722431864335451,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313064,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -17.000000000000014,
+                -29.444863728670903,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131295,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -25.499999999999996,
+                -14.72243186433546,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131291,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -5.408933717497025e-15,
+                -29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313286,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -17.000000000000014,
+                -29.444863728670903,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131329,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.500000000000007,
+                -14.722431864335451,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.500000000000007,
+                -14.722431864335451,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131311,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -25.499999999999996,
+                -14.72243186433546,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131315,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -17.0,
+                2.0818995585505003e-15,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313183,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -25.499999999999996,
+                -14.72243186433546,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313314,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -34.0,
+                4.1637991171010006e-15,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131331,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -17.0,
+                2.0818995585505003e-15,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313314,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131325,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.500000000000007,
+                -14.722431864335451,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313195,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -17.0,
+                2.0818995585505003e-15,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313195,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                -14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131333,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -5.408933717497025e-15,
+                -29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131334,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.500000000000007,
+                -14.722431864335451,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313354,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                -14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.500000000000007,
+                -14.722431864335451,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131325,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                -14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131325,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131323,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                25.499999999999993,
+                -14.72243186433547,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313206,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                -14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131323,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131331,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313394,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                25.499999999999993,
+                -14.72243186433547,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131342,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -17.0,
+                2.0818995585505003e-15,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313195,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -34.0,
+                4.1637991171010006e-15,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131319,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -25.5,
+                14.722431864335455,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313195,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -17.0,
+                2.0818995585505003e-15,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131321,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -25.5,
+                14.722431864335455,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131323,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.499999999999996,
+                14.722431864335459,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313297,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131325,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -17.0,
+                2.0818995585505003e-15,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313246,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.499999999999996,
+                14.722431864335459,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -25.5,
+                14.722431864335455,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131331,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.999999999999993,
+                29.444863728670917,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131331,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.499999999999996,
+                14.722431864335459,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131333,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.499999999999996,
+                14.722431864335459,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131318,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.999999999999993,
+                29.444863728670917,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313195,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                1.8029779058323417e-15,
+                29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131319,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313195,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131325,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131324,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.499999999999996,
+                14.722431864335459,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313183,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131323,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                25.5,
+                14.722431864335455,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131322,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.0,
+                0.0,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313274,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131327,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                25.5,
+                14.722431864335455,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131323,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -8.499999999999996,
+                14.722431864335459,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131321,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                1.8029779058323417e-15,
+                29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131323,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131319,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                1.8029779058323417e-15,
+                29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131323,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.000000000000004,
+                29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.3690865131323,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313274,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.500000000000002,
+                14.722431864335457,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313234,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                17.000000000000004,
+                29.444863728670914,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313223,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                25.5,
+                14.722431864335455,
+                26.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.7,
+              "depth": 52.0,
+              "area": 279.36908651313195,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -17.000000000000014,
+                -29.444863728670903,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -5.408933717497025e-15,
+                -29.444863728670914,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567898,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -25.499999999999996,
+                -14.72243186433546,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -8.500000000000007,
+                -14.722431864335451,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567898,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                17.000000000000004,
+                -29.444863728670914,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                8.500000000000002,
+                -14.722431864335457,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567898,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                25.499999999999993,
+                -14.72243186433547,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -34.0,
+                4.1637991171010006e-15,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -25.5,
+                14.722431864335455,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -17.0,
+                2.0818995585505003e-15,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -8.499999999999996,
+                14.722431864335459,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567898,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -16.999999999999993,
+                29.444863728670917,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567898,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                17.0,
+                0.0,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                8.500000000000002,
+                14.722431864335457,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567898,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                34.0,
+                0.0,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567898,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                25.5,
+                14.722431864335455,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                1.8029779058323417e-15,
+                29.444863728670914,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                17.000000000000004,
+                29.444863728670914,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "area": 1902.2736216567894,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 19,
+          "holes": [
+            {
+              "center": [
+                -34.0,
+                4.1637991171010006e-15,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -25.5,
+                14.722431864335455,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -25.499999999999996,
+                -14.72243186433546,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -17.000000000000014,
+                -29.444863728670903,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -17.0,
+                2.0818995585505003e-15,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -16.999999999999993,
+                29.444863728670917,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -8.500000000000007,
+                -14.722431864335451,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -8.499999999999996,
+                14.722431864335459,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -5.408933717497025e-15,
+                -29.444863728670914,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                1.8029779058323417e-15,
+                29.444863728670914,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                8.500000000000002,
+                -14.722431864335457,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                8.500000000000002,
+                14.722431864335457,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                17.0,
+                0.0,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                17.000000000000004,
+                -29.444863728670914,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                17.000000000000004,
+                29.444863728670914,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                25.499999999999993,
+                -14.72243186433547,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                25.5,
+                14.722431864335455,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                34.0,
+                0.0,
+                27.59375
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.7,
+              "depth": 45.1875,
+              "drilled_depth": 45.1875,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.3132,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 13.0,
+              "outer_area_mm2": 4659.582,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 26.0,
+              "outer_area_mm2": 4659.583,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 39.0,
+              "outer_area_mm2": 4659.582,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 19,
+            "interior_area_ratio": 1.0,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 1812.062,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 1812.062
+          },
+          "hole_count": 19,
+          "hole_diameters_mm": [
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4,
+            13.4
+          ],
+          "surface_census": {
+            "cone": 19,
+            "cylinder": 103,
+            "plane": 21
+          },
+          "cross_section_mm2": [
+            [
+              2.6,
+              4483.56
+            ],
+            [
+              7.8,
+              1812.062
+            ],
+            [
+              13.0,
+              1812.062
+            ],
+            [
+              18.2,
+              1812.062
+            ],
+            [
+              23.4,
+              1812.062
+            ],
+            [
+              28.6,
+              1812.062
+            ],
+            [
+              33.8,
+              1812.062
+            ],
+            [
+              39.0,
+              1812.062
+            ],
+            [
+              44.2,
+              1812.062
+            ],
+            [
+              49.4,
+              1812.062
+            ]
+          ],
+          "notes": [
+            "end slice areas 4483.6 and 1812.1 mm2 at z=2.6 and z=49.4 give a ratio of 2.47"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0328/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.7188888888888891,
+            1.7188888888887128
+          ],
+          "min_hole_diameter_mm": 13.4,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a crayon holder: a honeycomb cluster of 19 open cylindrical pockets with a closed bottom. Hole diameter is slightly loose for standard crayons, but functional and proportioned well for a child's caddy."
+        },
+        "judge_error": null,
+        "reply_content": "Watertight but invalid \u2014 the multi-face extrude produced overlapping shells. I'll fuse the tubes explicitly as solids instead.\n\n",
+        "reply_reasoning": "Watertight but not valid \u2014 likely the overlapping tangent tube surfaces from `pushPoints().circle().extrude()` making a compound-ish or self-intersecting shell? Actually when circles overlap, extruding gives a single fused solid normally (it fuses in the sketch? no \u2014 in CadQuery, multiple wires in one sketch face... pushPoints + circle creates multiple independent faces on the workplane; extrude of multiple faces produces a compound of solids? Actually Workplane.extrude with multiple inner faces creates solids and combines? Hmm, it may produce a Solid with two shells or a compound.\n\nActually CadQuery's `.circle()` after pushPoints creates multiple faces which then extrude \u2192 in cq 2.x, extrude on multiple faces results in a compound of solids (each as separate solid in the workplane's objects?). Then `.cut` etc. Might result in a compound of overlapping solids \u2192 not a valid solid.\n\nFix: fuse explicitly with `.combine()` or use `.union` in loop, or better: build the 2D sketch as union of circles first using `.union()` on the sketch, then extrude.\n\nSimplest robust: build each tube as separate solid and union in a loop, then `.clean()`. 19 unions of a cylinder \u2014 but the funnels and bores too. Probably OK but slow-ish.\n\nBetter: use 3D union with `.union(..., clean=False)`? Let's instead do sketch union:\n\n```python\nsk = cq.Workplane(\"XY\").pushPoints(pts).circle(tube_od/2).extrude(height)\n```\nAlternative approach: create one solid = union of all via `cq.Workplane(\"XY\").pushPoints(pts).circle(tube_od/2)` then `.extrude` \u2014 the geometry may auto-fuse in the 2D boolean when creating the face? CadQuery combines the wires into one face per wire, not unioned.\n\nUse: `body = None; for p in pts: body = cyl if None else body.union(cyl)`. Then result is a single Solid. Let's do that but for efficiency: union in a tree? Just sane loop with 19.\n\nThen cut bores: rather than one compound cutter, cut each individually or make the cutter as union too. Cutting compound may be fine (cut of a compound is OK usually). The invalid result probably came from the extrude-of-multiple-faces producing a compound result.\n\nLet me restructure: build body via loop union with clean, then cut bores individually in a loop (or as compound). Let's just do each cut separately to keep things simple and robust.\n\nAlso `.clean()` at the end to remove coincident faces.\n\nLet's write it."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

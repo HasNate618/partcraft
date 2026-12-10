@@ -1,0 +1,249 @@
+{
+  "case": {
+    "case_id": "v2-0530",
+    "prompt": "A phone stand that props a 150 mm tall phone at 65 degrees: 80 mm wide base, 60 mm deep footprint, 5 mm thick back rest with a 12 mm lip at the front, 3 mm walls, print lying flat.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 12.410807299999988,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import math\nimport cadquery as cq\n\n# ---- parameters (mm) -------------------------------------------------\nBASE_W, BASE_D, BASE_T = 80.0, 60.0, 3.0     # 80 x 60 footprint, 3 mm base plate\nLIP_H, LIP_T = 12.0, 3.0                     # 12 mm front lip, 3 mm wall\nREST_T = 5.0                                 # 5 mm thick back rest\nANG = 65.0                                   # phone leans back 65 deg from horizontal\nPHONE_T = 9.0                                # assumed phone thickness\nREST_TOP = 70.0                              # top of back rest (z)\nFRONT = BASE_D / 2.0                         # front edge y = +30\nY0 = 17.8                                    # back-rest front face where it meets base top\n\n# ---- base plate ------------------------------------------------------\nbase = cq.Workplane(\"XY\").box(BASE_W, BASE_D, BASE_T, centered=(True, True, False))\n# round the two rear corners so nothing digs into a table edge\nbase = base.edges(\"|Z\").filter(lambda e: e.center().y < 0).fillet(10.0)\n\n# ---- front lip (full width, 12 mm proud of the base) -----------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(BASE_W, LIP_T, LIP_H, centered=(True, True, False))\n    .translate((0, FRONT - LIP_T / 2.0, BASE_T))\n)\n\n# ---- back rest: 5 mm plate inclined 65 deg ---------------------------\na = math.radians(ANG)\nrun = (REST_TOP - BASE_T) / math.tan(a)          # horizontal run of the incline\noff = REST_T / math.sin(a)                       # horizontal offset back face\nsink = 1.0                                       # bury bottom in the base plate\ny_low = Y0 + (BASE_T - sink) / math.tan(a)       # front face at z = sink\ny_top = y_low - (REST_TOP - sink) / math.tan(a)  # front face at z = REST_TOP\npts = [\n    (y_low, sink),\n    (y_top, REST_TOP),\n    (y_top - off, REST_TOP),\n    (y_low - off, sink),\n]\nrest = cq.Workplane(\"YZ\").polyline(pts).close().extrude(BASE_W / 2.0, both=True)\n\n# ---- combine ---------------------------------------------------------\nresult = base.union(lip).union(rest).clean()\n\n# sanity: the phone must clear the lip and lie on the back rest\nphone_corner_y = Y0 + PHONE_T * math.sin(a)\nprint(\"phone bottom-front corner y = %.2f (lip face at %.2f)\" % (phone_corner_y, FRONT - LIP_T))\nprint(\"back rest top front y = %.2f, base rear y = %.2f\" % (y_top, -FRONT))",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Edge' object has no attribute 'center'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/Projects/PartCraft/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.liYXHi/partcraft-exec-is9i7skj/program.py\", line 17, in <module>\n    base = base.edges(\"|Z\").filter(lambda e: e.center().y < 0).fillet(10.0)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 4468, in filter\n    return self.newObject(filter(f, self.objects))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/Projects/PartCraft/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1328, in newObject\n    ns.objects = list(objlist)\n                 ^^^^^^^^^^^^^\n  File \"/tmp/nix-shell.liYXHi/partcraft-exec-is9i7skj/program.py\", line 17, in <lambda>\n    base = base.edges(\"|Z\").filter(lambda e: e.center().y < 0).fillet(10.0)\n                                             ^^^^^^^^\nAttributeError: 'Edge' object has no attribute 'center'. Did you mean: 'Center'?\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me write the program now. Design summary:\n\nCoordinates: X width (-40..40), Y depth (-30..30) with front at +Y, Z up from 0.\n\n- Base: 80 x 60 x 3 mm, Y from -30 to 30, Z 0..3. Rear corners rounded R10.\n- Front lip: 80 wide (full width), Y 27..30, Z 3..15 (12mm tall above base top).\n- Back rest: 5mm thick plate at 65\u00b0 from horizontal, front face passing through (Y=17.8, Z=3), profile: (17.8,3) \u2192 (-13.44,70) \u2192 (-18.96,70) \u2192 (12.28,3), extruded 80 in X.\n\nLet me write this in CadQuery.\n\n```python\nimport cadquery as cq\n\nBASE_W = 80.0\nBASE_D = 60.0\nBASE_T = 3.0\nLIP_H = 12.0\nLIP_T = 3.0\nREST_T = 5.0\nANG = 65.0\n\n# base\nbase = (\n    cq.Workplane(\"XY\")\n    .box(BASE_W, BASE_D, BASE_T, centered=(True, True, False))\n)\n# rear corner rounds\nbase = base.edges(\"|Z\").filter(lambda e: e.center().y < 0).fillet(10)\n\n# lip\nlip = (\n    cq.Workplane(\"XY\")\n    .box(BASE_W, LIP_T, LIP_H, centered=(True, True, False))\n    .translate((0, BASE_D/2 - LIP_T/2, BASE_T))\n)\n\n# back rest\nimport math\na = math.radians(ANG)\ny0 = 17.8   # front face bottom at base top\nh = 70.0 - BASE_T\ndy = h / math.tan(a)          # horizontal run\noff = REST_T / math.sin(a)    # horizontal offset of back face\npts = [\n    (y0, BASE_T),\n    (y0 - dy, 70.0),\n    (y0 - dy - off, 70.0),\n    (y0 - off, BASE_T),\n]\nrest = (\n    cq.Workplane(\"YZ\")\n    .polyline(pts).close()\n    .extrude(BASE_W, both=True)   # extrude along X both ways => 80 wide? both=True extrudes both directions by amount each\n)\n```\n\nCareful: Workplane(\"YZ\") - the local plane: origin at (0,0,0), local x-axis = global Y, local y-axis = global Z, normal = global X. So drawing points (y, z) in the local 2D works. Extrude along the normal (global +X). `extrude(80, both=True)` gives from -80 to +80, which is 160 wide. I want -40 to 40, so extrude(40, both=True).\n\nThen union all: result = base.union(lip).union(rest). Actually better to use cq.Workplane and combine.\n\nLet me double check the back rest bottom is buried: the bottom face of the rest is at z=3 exactly (both bottom points at z=3). So it sits exactly on the base top. Union will fuse fine (coplanar faces can be an issue in OCC but usually OK). To be safe, extend the profile down to z=1 (below the base top but above z=0). Let's extend: the front face bottom point at z=1: y = 17.8 + (3-1)/tan65 = 17.8 + 0.933 = 18.73. Hmm, but then the front face plane shifts... no, the front face plane is the same plane, just extended further down. Point (18.73, 1) is on the front face plane through (17.8,3) at 65\u00b0: check y = 17.8 + (3-1)*cot65 = 17.8 + 2*0.4663 = 18.73 \u2713. And the back face bottom at z=1: y = 12.28 + 0.933 = 13.21.\n\nSo profile: (18.73, 1) \u2192 (18.73 - dy, 70+... hmm, careful: the front face top at z=70: y = 18.73 - (70-1)*cot65 = 18.73 - 69*0.4663 = 18.73 - 32.17 = -13.44 \u2713 same as before. Good.\n\nSo:\npts = [(18.73, 1), (-13.44, 70), (-13.44 - 5.517, 70), (13.21, 1)]\n\nWait, the back face top: y = -13.44 - off where off = 5/sin65 = 5.517 \u2192 -18.96. And back face bottom at z=1: 13.21. Check: from (13.21,1) to (-18.96,70): \u0394y = -32.17, \u0394z = 69, tan = 69/32.17 = 2.1448 \u2713.\n\nGood.\n\nAlso, should I round the top edges of the back rest and lip for comfort? Not needed but nice. Skip for robustness, or add small fillets later.\n\nAlso consider: the base's rear corners rounded R10 \u2014 the back rest is at Y 12.28..17.8 at the base, far from the rear corners, fine.\n\nLet me also add the phone for visualization? No \u2014 result must be a single solid (the stand).\n\nPrint orientation: lying flat = the base on the bed, which is how it's modeled. \u2713\n\nLet me write the final program.\n\nOne more consideration: the lip's top edges could be chamfered. Skip.\n\nLet's write it and build.\n\nAlso, `both=True` with extrude in CadQuery 2.8: `extrude(until, both=False)`. Yes, `both=True` extrudes in both directions by the given distance. So extrude(40, both=True) \u2192 X from -40 to 40. \u2713\n\nLet me write the code.\n\nAlso the fillet on the base's rear vertical edges: after `box(..., centered=(True,True,False))`, the vertical edges are at the 4 corners. Filter by center y < 0 \u2192 the two rear ones. fillet(10).\n\nActually, `base.edges(\"|Z\")` selects edges parallel to Z. Their centers: at (\u00b140, \u00b130, 1.5). Filter y<0 \u2192 the two at y=-30. fillet(10). R10 on an 80-wide, 60-deep base is fine.\n\nThen union. Then maybe a final fillet of the base's top-front edge? Skip.\n\nLet me write it."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 0.8441799439999613,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import math\nimport cadquery as cq\n\n# ---- parameters (mm) -------------------------------------------------\nBASE_W, BASE_D, BASE_T = 80.0, 60.0, 3.0     # 80 x 60 footprint, 3 mm base plate\nLIP_H, LIP_T = 12.0, 3.0                     # 12 mm front lip, 3 mm wall\nREST_T = 5.0                                 # 5 mm thick back rest\nANG = 65.0                                   # phone leans back 65 deg from horizontal\nPHONE_T = 9.0                                # assumed phone thickness\nREST_TOP = 70.0                              # top of back rest (z)\nFRONT = BASE_D / 2.0                         # front edge y = +30\nY0 = 17.8                                    # back-rest front face where it meets base top\n\n# ---- base plate ------------------------------------------------------\nbase = cq.Workplane(\"XY\").box(BASE_W, BASE_D, BASE_T, centered=(True, True, False))\n# round the two rear corners so nothing digs into a table edge\nbase = base.edges(\"|Z\").filter(lambda e: e.Center().y < 0).fillet(10.0)\n\n# ---- front lip (full width, 12 mm proud of the base) -----------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(BASE_W, LIP_T, LIP_H, centered=(True, True, False))\n    .translate((0, FRONT - LIP_T / 2.0, BASE_T))\n)\n\n# ---- back rest: 5 mm plate inclined 65 deg ---------------------------\na = math.radians(ANG)\nrun = (REST_TOP - BASE_T) / math.tan(a)          # horizontal run of the incline\noff = REST_T / math.sin(a)                       # horizontal offset back face\nsink = 1.0                                       # bury bottom in the base plate\ny_low = Y0 + (BASE_T - sink) / math.tan(a)       # front face at z = sink\ny_top = y_low - (REST_TOP - sink) / math.tan(a)  # front face at z = REST_TOP\npts = [\n    (y_low, sink),\n    (y_top, REST_TOP),\n    (y_top - off, REST_TOP),\n    (y_low - off, sink),\n]\nrest = cq.Workplane(\"YZ\").polyline(pts).close().extrude(BASE_W / 2.0, both=True)\n\n# ---- combine ---------------------------------------------------------\nresult = base.union(lip).union(rest).clean()\n\n# sanity: the phone must clear the lip and lie on the back rest\nphone_corner_y = Y0 + PHONE_T * math.sin(a)\nprint(\"phone bottom-front corner y = %.2f (lip face at %.2f)\" % (phone_corner_y, FRONT - LIP_T))\nprint(\"back rest top front y = %.2f, base rear y = %.2f\" % (y_top, -FRONT))",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 80.0,
+            "y": 60.0,
+            "z": 70.0,
+            "min": [
+              -40.0,
+              -30.0,
+              0.0
+            ],
+            "max": [
+              40.0,
+              30.0,
+              70.0
+            ]
+          },
+          "volume_mm3": 46721.76712623323,
+          "area_mm2": 24887.88154194945,
+          "face_count": 14,
+          "surface_types": {
+            "cylinder": 2,
+            "plane": 12
+          },
+          "cylinder_count": 2,
+          "cylinders": [
+            {
+              "center": [
+                -30.0,
+                -20.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 3.0,
+              "area": 47.1238898038469,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                30.0,
+                -20.0,
+                1.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 3.0,
+              "area": 47.1238898038469,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1391,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -15.0,
+              "outer_area_mm2": 679.296,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 0.0,
+              "outer_area_mm2": 946.48,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 15.0,
+              "outer_area_mm2": 720.368,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.5452,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 684.887,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 443.227
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 2,
+            "plane": 12
+          },
+          "cross_section_mm2": [
+            [
+              3.5,
+              684.887
+            ],
+            [
+              10.5,
+              684.887
+            ],
+            [
+              17.5,
+              443.227
+            ],
+            [
+              24.5,
+              443.227
+            ],
+            [
+              31.5,
+              443.227
+            ],
+            [
+              38.5,
+              443.227
+            ],
+            [
+              45.5,
+              443.227
+            ],
+            [
+              52.5,
+              443.227
+            ],
+            [
+              59.5,
+              443.227
+            ],
+            [
+              66.5,
+              443.227
+            ]
+          ],
+          "notes": [
+            "end slice areas 684.9 and 443.2 mm2 at z=3.5 and z=66.5 give a ratio of 1.55"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault2/v2-0530/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.0,
+            3.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "",
+        "reply_reasoning": "Fix: use `e.Center().y`. Let me edit."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

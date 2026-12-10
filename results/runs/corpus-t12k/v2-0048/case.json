@@ -1,0 +1,393 @@
+{
+  "case": {
+    "case_id": "v2-0048",
+    "prompt": "A hose wall hook: 120 mm tall backplate, 80 mm wide, with a 90 mm projecting hook arm curved into a 40 mm wide cradle, two 6 mm mounting holes 80 mm apart, 5 mm plate, 8 mm arm, one solid.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 3.1555441236123443,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nPLATE_W = 80.0      # backplate width  (X)\nPLATE_H = 120.0     # backplate height (Z)\nPLATE_T = 5.0       # backplate thickness (Y)\nARM_W   = 40.0      # arm / cradle width (X)\nARM_T   = 8.0       # arm thickness (Z)\nREACH   = 90.0      # projection of arm from plate front face (Y)\nR_IN    = 25.0      # bend inner radius -> 50 mm hose seat\nR_OUT   = R_IN + ARM_T\nR_MID   = (R_IN + R_OUT) / 2.0\nHOLE_D  = 6.0\nHOLE_SP = 80.0      # hole spacing (vertical)\n\n# bend centre: outermost point must sit at Y = PLATE_T + REACH\nYC = PLATE_T + REACH - R_OUT      # 95 - 33 = 62\nZC = R_IN + ARM_T / 2.0           # 29  (arm centre line at Z = 0)\n\n# ---------------- backplate ----------------\nplate = cq.Workplane(\"XY\").box(PLATE_W, PLATE_T, PLATE_H).translate((0, PLATE_T / 2.0, 0))\n\n# ---------------- straight arm (1 mm embedded in plate) ----------------\narm_len = YC - 4.0\narm = (cq.Workplane(\"XY\")\n       .box(ARM_W, arm_len, ARM_T)\n       .translate((0, 4.0 + arm_len / 2.0, 0)))\n\n# ---------------- curved bend / cradle ----------------\nouter = (cq.Workplane(\"YZ\").center(YC, ZC).circle(R_OUT).extrude(ARM_W)\n         .translate((-ARM_W / 2.0, 0, 0)))\ninner = (cq.Workplane(\"YZ\").center(YC, ZC).circle(R_IN).extrude(ARM_W)\n         .translate((-ARM_W / 2.0, 0, 0)))\nring = outer.cut(inner)\n\n# keep only the part of the ring whose tangent-run is on the +Y side of the\n# bend centre, up to 150 deg of sweep (open cup, mouth facing up/wall side)\nsweep_deg = 150.0\nimport math\n# half-space that removes everything before 270 deg (i.e. keeps y >= YC)\nhs = (cq.Workplane(\"XY\").box(ARM_W + 20, 200, 200)\n      .translate((0, YC + 100.0, ZC)))\ncradle = ring.intersect(hs)\n\n# trim the tip: cut away anything with angle > 60 deg from bend centre\nang = math.radians(sweep_deg - 90.0)   # 60 deg\n# cutting plane through centre, normal rotated accordingly\ntip_cut = (cq.Workplane(\"XY\").box(400, 400, 200)\n           .rotate((0, 0, 0), (1, 0, 0), -sweep_deg)\n           .translate((0, YC, ZC)))\ncradle = cradle.cut(tip_cut)\n\n# ---------------- assemble ----------------\nresult = plate.union(arm).union(cradle)\n\n# mounting holes: two dia 6, 80 mm apart, centred vertically on the plate\nfor z in (-HOLE_SP / 2.0, HOLE_SP / 2.0):\n    cutter = cq.Workplane(\"XZ\").center(0, z).circle(HOLE_D / 2.0).extrude(-PLATE_T - 2)\n    result = result.cut(cutter)\n\n# tidy: fuse check\nresult = result.clean()",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "ValueError: Workplane object must have at least one solid on the stack to union!",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-j1sdtt0c/program.py\", line 54, in <module>\n    result = plate.union(arm).union(cradle)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 3330, in union\n    raise ValueError(\nValueError: Workplane object must have at least one solid on the stack to union!\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": ""
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 6.989832056686282,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import cos, sin, radians\n\n# ---------------- parameters (mm) ----------------\nPLATE_W = 80.0      # backplate width  (X)\nPLATE_H = 120.0     # backplate height (Z)\nPLATE_T = 5.0       # backplate thickness (Y)\nARM_W   = 40.0      # arm / cradle width (X)  -> 40 mm wide cradle\nARM_T   = 8.0       # arm thickness  (Z)\nREACH   = 90.0      # projection of hook arm from plate front face (Y)\nR_IN    = 25.0      # bend inner radius (hose seat)\nR_OUT   = R_IN + ARM_T\nHOLE_D  = 6.0\nHOLE_SP = 80.0      # mounting hole spacing (vertical)\n\nYC = PLATE_T + REACH - R_OUT      # bend centre Y  = 95 - 33 = 62\nZC = R_IN + ARM_T / 2.0           # bend centre Z  = 29 (arm centre line at Z=0)\nSWEEP = 150.0                     # degrees of up-curve\n\n# ---------------- backplate ----------------\nplate = cq.Workplane(\"XY\").box(PLATE_W, PLATE_T, PLATE_H).translate((0, PLATE_T / 2.0, 0))\n\n# ---------------- arm + curved cradle as one extruded profile ----------------\na0 = radians(-90.0)               # start angle of bend (bottom, tangent to arm)\na1 = radians(-90.0 + SWEEP)       # end angle (tip of hook)\nam_o = radians(-90.0 + SWEEP / 2.0)\nam_i = radians(-90.0 + SWEEP / 2.0)\n\np_out_end = (YC + R_OUT * cos(a1), ZC + R_OUT * sin(a1))\np_in_end  = (YC + R_IN  * cos(a1), ZC + R_IN  * sin(a1))\np_out_mid = (YC + R_OUT * cos(am_o), ZC + R_OUT * sin(am_o))\np_in_mid  = (YC + R_IN  * cos(am_i), ZC + R_IN  * sin(am_i))\n\nhook = (cq.Workplane(\"YZ\")\n        .moveTo(4.0, -ARM_T / 2.0)                       # 1 mm embedded in plate\n        .lineTo(YC, -ARM_T / 2.0)                        # arm underside\n        .threePointArc(p_out_mid, p_out_end)             # outer surface of bend\n        .lineTo(p_in_end[0], p_in_end[1])                # tip end face\n        .threePointArc(p_in_mid, (YC, ZC - R_IN))        # inner seat surface\n        .lineTo(4.0, ARM_T / 2.0)                        # arm top surface\n        .close()\n        .extrude(ARM_W)\n        .translate((-ARM_W / 2.0, 0, 0)))\n\nresult = plate.union(hook)\n\n# ---------------- mounting holes ----------------\nfor z in (-HOLE_SP / 2.0, HOLE_SP / 2.0):\n    result = result.cut(cq.Workplane(\"XZ\").center(0, z).circle(HOLE_D / 2.0)\n                        .extrude(20.0, both=True))\n\n# ---------------- soften the arm-to-plate junction ----------------\ntry:\n    result = result.edges(cq.selectors.BoxSelector((-21, -1, -5), (21, 6.5, 5))).fillet(3.0)\nexcept Exception:\n    pass\n\nresult = result.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 80.0,
+            "y": 95.0,
+            "z": 120.0,
+            "min": [
+              -40.0,
+              0.0,
+              -60.0
+            ],
+            "max": [
+              40.0,
+              95.0,
+              60.0
+            ]
+          },
+          "volume_mm3": 90448.00983297503,
+          "area_mm2": 33917.379857792286,
+          "face_count": 19,
+          "surface_types": {
+            "cylinder": 8,
+            "plane": 11
+          },
+          "cylinder_count": 8,
+          "cylinders": [
+            {
+              "center": [
+                -23.0,
+                8.0,
+                0.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 3.0,
+              "depth": 14.0,
+              "area": 47.9734457630049,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                8.0,
+                7.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 46.0,
+              "area": 198.7698931353083,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                8.0,
+                -7.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 46.0,
+              "area": 198.76989313530822,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                23.0,
+                8.0,
+                0.0
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 3.0,
+              "depth": 14.0,
+              "area": 47.9734457441798,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                2.5,
+                -40.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 3.0,
+              "depth": 5.0,
+              "area": 94.24777960769379,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                2.5,
+                40.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 3.0,
+              "depth": 5.0,
+              "area": 94.24777960769379,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                62.0,
+                29.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 25.0,
+              "depth": 40.0,
+              "area": 2617.993877991494,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                62.00000000000001,
+                29.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 33.0,
+              "depth": 40.0,
+              "area": 3455.7519189487725,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                2.5,
+                -40.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 3.0,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                2.5,
+                40.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 3.0,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.0992,
+          "section_axis": "x",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": -20.0,
+              "outer_area_mm2": 466.144,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 0.0,
+              "outer_area_mm2": 1436.338,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 20.0,
+              "outer_area_mm2": 531.946,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.546,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 965.901,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 379.384
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            6.0,
+            6.0
+          ],
+          "surface_census": {
+            "cylinder": 8,
+            "plane": 11
+          },
+          "cross_section_mm2": [
+            [
+              -54.0,
+              401.7
+            ],
+            [
+              -42.0,
+              379.384
+            ],
+            [
+              -30.0,
+              401.7
+            ],
+            [
+              -18.0,
+              401.7
+            ],
+            [
+              -6.0,
+              409.39
+            ],
+            [
+              6.0,
+              965.901
+            ],
+            [
+              18.0,
+              749.253
+            ],
+            [
+              30.0,
+              722.855
+            ],
+            [
+              42.0,
+              739.561
+            ],
+            [
+              54.0,
+              687.193
+            ]
+          ],
+          "notes": [
+            "end slice areas 401.7 and 687.2 mm2 at z=-54 and z=54 give a ratio of 1.71"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0048/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            5.0,
+            5.0
+          ],
+          "min_hole_diameter_mm": 6.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a wall-mounted hose hook: 120x80 mm backplate, two 6 mm holes, 5 mm plate, 8 mm arm, 90 mm projection, and a 40 mm wide curved cradle. All requested features are present and the proportions suit the object."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The cradle became empty (cut with tip_cut removed everything, or the intersect removed everything). Let's rewrite the cradle construction more robustly using a swept profile or explicit wire building.\n\nSimplest robust approach: build the cradle as a revolved solid? Build a 2D face in the YZ plane of the bent-bar outline via explicit arc construction, then extrude in X.\n\nBetter: build the bent bar outline in the YZ plane using `cq.Workplane(\"YZ\")` with moveTo, lineTo, radiusArc / threePointArc, then close, then extrude(ARM_W) and translate X.\n\nOutline (counterclockwise or any):\nStart at (Y=4, Z=-4) [inner end of the arm bottom]\n\u2192 line to (YC, -4) [bend start on outer surface]\n\u2192 arc along outer radius R_OUT from angle 270\u00b0 to angle (270+sweep) around (YC, ZC). For sweep=150\u00b0, end angle = 420\u00b0 = 60\u00b0. Outer end point: (YC + R_OUT*cos60, ZC + R_OUT*sin60) = (62+16.5, 29+28.58) = (78.5, 57.58).\n\u2192 line to inner end point: (YC + R_IN*cos60, ZC + R_IN*sin60) = (62+12.5, 29+21.65) = (74.5, 50.65)  [this is the tip end face]\n\u2192 arc along inner radius R_IN back from 60\u00b0 to 270\u00b0 (i.e., the inner surface), ending at (YC, ZC - R_IN) = (62, 4).\n\u2192 line back to (4, 4)\n\u2192 close.\n\nNote: local coords in \"YZ\": u = global Y, v = global Z. Extrude along +X.\n\nFor arcs in CadQuery: use `threePointArc(p1, p2)` where p2 is the midpoint of the arc, computed at angle mid = (270+sweep/2). Or use `radiusArc`. I'll use threePointArc with computed midpoints.\n\nOuter arc: start (YC, -4) = angle 270, end at angle 60 (=420). The arc goes CCW through 0\u00b0. Midpoint at angle 345\u00b0: (YC + 33cos345, ZC + 33sin345) = (62+31.87, 29-8.54) = (93.87, 20.46).\n\nWait, does threePointArc take the correct direction? With three points, the arc is determined uniquely (going through mid). Good.\n\nInner arc: from end angle 60\u00b0 point (74.5, 50.65) back to angle 270\u00b0 point (62, 4), going clockwise through 0\u00b0: midpoint at angle 345\u00b0 with R_IN: (62+25cos345, 29+25sin345) = (62+24.15, 29-6.47) = (86.15, 22.53).\n\nCareful: that inner arc passes through the region and stays outside... The points: it must be the arc of radius 25 centered at (62,29) from angle 60 down through 0 to 270. Midpoint at 345\u00b0 \u2713.\n\nThen closing line from (62,4) to (4,4), then line to (4,-4) close.\n\nLet me write it:\n\n```\npts = ...\nprof = (cq.Workplane(\"YZ\")\n        .moveTo(4.0, -ARM_T/2)\n        .lineTo(YC, -ARM_T/2)\n        .threePointArc((YC + R_OUT*cos(radians(345)), ZC + R_OUT*sin(radians(345))),\n                       (YC + R_OUT*cos(radians(60)),  ZC + R_OUT*sin(radians(60))))\n        .lineTo(YC + R_IN*cos(radians(60)), ZC + R_IN*sin(radians(60)))\n        .threePointArc((YC + R_IN*cos(radians(345)), ZC + R_IN*sin(radians(345))),\n                       (YC + R_IN*cos(radians(-90)), ZC + R_IN*sin(radians(-90))))\n        .lineTo(4.0, ARM_T/2)\n        .close()\n        .extrude(ARM_W))\n```\nNote angle 270\u00b0 = -90\u00b0.\n\nThen translate((-ARM_W/2, 0, 0)).\n\nThen union with plate and arm. Then holes.\n\nAlso the holes: `cq.Workplane(\"XZ\")` \u2014 local x = global X, local y = global Z, normal = -Y? In CadQuery, \"XZ\" plane normal is -Y (or +Y?). Plane \"XZ\": xDir = (1,0,0), normal = (0,-1,0). Extruding positive goes along -Y. To go through the plate (Y 0..5) from outside, safer: extrude both directions or extrude a long cylinder. Use `cq.Workplane(\"XZ\").center(0,z).circle(3).extrude(-PLATE_T-4)` gives direction +Y*(PLATE_T+4)... Since normal is -Y, extrude(-9) goes along +Y 9 mm from Y=0 \u2192 passes through the plate \u2713 then cut. Actually simpler: build the cutter as a cylinder along Y centered at plate: `cq.Workplane(\"XZ\").center(0, z).circle(3).extrude(PLATE_T+10, both=True)` \u2014 hmm both extrudes both ways. Let me just do extrude(20, both=True) \u2192 spans Y from -10 to +10 \u2713.\n\nLet me also add a fillet where the arm meets the plate for strength/realism? Risky-ish but can try with try/except. Actually edges at the junction are covered by the union; fillet of the two vertical edges (at x=\u00b120 where arm meets plate face). I'll skip to avoid failures; maybe add a small gusset? Skip. Instead, I could blend with a fillet attempt wrapped in try/except which is allowed.\n\nLet me write the program."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

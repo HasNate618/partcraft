@@ -7,17 +7,17 @@ export PARTCRAFT_MODEL_API_KEY="${PARTCRAFT_TEACHER_API_KEY}"
 TEACHER="${TEACHER:-free}"
 case "$TEACHER" in
   free)
-    DEFAULT_PROMPTS="data/cases/v2_local_free.jsonl"
+    DEFAULT_PROMPTS="data/cases/v2_retry_free.jsonl"
     MODEL="deepseek-v4.1-flash-1017:free"
     BASE_URL="https://api.vultrinference.com/v1"
     CONC="${CONC:-4}"; RPM_ARGS=(--rpm "${RPM:-30}") ;;
   paid)
-    DEFAULT_PROMPTS="data/cases/v2_local_vault.jsonl"
+    DEFAULT_PROMPTS="data/cases/v2_retry_vault.jsonl"
     MODEL="deepseek-v4.1-flash-1017"
     BASE_URL="https://api.vultrinference.com/v1"
     CONC="${CONC:-24}"; RPM_ARGS=() ;;
   vault)
-    DEFAULT_PROMPTS="data/cases/v2_local_vault.jsonl"
+    DEFAULT_PROMPTS="data/cases/v2_retry_vault.jsonl"
     export PYTHONPATH="$PWD/dns-shim"
     MODEL="deepseek-v4-1-flash"
     BASE_URL="https://api.partcraft-6atuog.cloud.cohere.com/v1"

@@ -1,0 +1,740 @@
+{
+  "case": {
+    "case_id": "v2-0069",
+    "prompt": "A measuring-cup wall hook: 60 mm round backplate, 4 mm thick, with a 50 mm projecting hook and a 15 mm wide flattened tip, two 4 mm screw holes, 7 mm hook body, one solid.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 34.42543951142579,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- back plate: 60 mm dia x 4 mm thick, faces the wall (Y=0..4) ----------------\nplate = cq.Workplane(obj=cq.Solid.makeCylinder(30.0, 4.0, cq.Vector(0, 0, 0), cq.Vector(0, 1, 0)))\n\n# ---------------- hook bar: 7 mm dia bar, sweeps out +Y then curves up +Z ----------------\nR = 14.5           # elbow radius (centreline)\nys = 36.0          # end of straight run\nz_end = 24.0       # top of the vertical run\nmidpt = (ys + R - R * math.cos(math.pi / 4.0), R - R * math.sin(math.pi / 4.0))\npath = (\n    cq.Workplane(\"YZ\")\n    .moveTo(0.0, 0.0)\n    .lineTo(ys, 0.0)\n    .threePointArc(midpt, (ys + R, R))\n    .lineTo(ys + R, z_end)\n    .wire()\n)\nbar = cq.Workplane(\"XZ\").circle(3.5).sweep(path, makeSolid=True, isFrenet=True)\n\n# ---------------- flattened tip: 15 mm wide x 5 mm thick paddle ----------------\npaddle = (\n    cq.Workplane(\"XZ\")\n    .moveTo(-7.5, 14.0)\n    .lineTo(-7.5, 18.5)\n    .threePointArc((0.0, 26.0), (7.5, 18.5))\n    .lineTo(7.5, 14.0)\n    .close()\n    .extrude(5.0, both=True)\n    .translate((0.0, ys + R, 0.0))\n)\n\nhook = bar.union(paddle)\nbody = plate.union(hook).clean()\n\n# ---------------- two 4 mm screw holes through the plate ----------------\nbody = body.cut(\n    cq.Workplane(\"XZ\")\n    .pushPoints([(0.0, 17.0), (0.0, -17.0)])\n    .circle(2.0)\n    .extrude(3.0, both=True)\n)\n\nresult = body.val()",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: GC_MakeArcOfCircle::Value() - no result",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-0lsb2_k4/program.py\", line 16, in <module>\n    .threePointArc(midpt, (ys + R, R))\n     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 2109, in threePointArc\n    arc = Edge.makeThreePointArc(gstartPoint, gpoint1, gpoint2)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 2828, in makeThreePointArc\n    ).Value()\n      ^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: GC_MakeArcOfCircle::Value() - no result\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I'll design this as a wall plate (disc in the XZ wall plane) with a swept round hook bar, a flattened paddle tip, and two through screw holes.\n\n",
+        "reply_reasoning": "Let me design a wall hook: 60 mm round backplate, 4 mm thick, with a 50 mm projecting hook, 7 mm hook body diameter, 15 mm wide flattened tip, two 4 mm screw holes.\n\nDesign: backplate is a disc 60 mm diameter, 4 mm thick standing on the wall plane... Let's orient: backplate in XZ plane (wall at Y=0), with thickness along Y = 4 mm. Actually typical: backplate disc axis along Y. Hook projects in Y direction 50 mm, then curves up.\n\nLet me set up: backplate disc centered at origin, axis = Y, thickness 4 mm (from Y=0 to Y=4). Hook: a curved bar 7 mm diameter projecting 50 mm outward and curving upward at the tip. The tip is flattened to 15 mm wide.\n\nSimplest approach: main hook is a circular arc sweep \u2014 a path in the YZ plane: starts at backplate center (Y=4, Z=0), goes out in +Y, then curves up (+Z). Path: line from (4,0) to (40,0) then arc of radius ~... Actually a hook usually: goes out horizontally then curves up. The \"50 mm projecting hook\" \u2014 projection distance 50 mm from the wall (or from backplate face). Let's make the hook extend 50 mm total in Y from wall surface? Let's say projecting 50 mm from the backplate front face. So the hook tip region reaches Y = 4+50 = 54? Hmm, \"50 mm projecting hook\" usually means the hook projects 50 mm from the wall.\n\nLet me make path: from backplate center at Y=2 (inside plate) going +Y to Y=44, then curve up. Total Y extent from plate front face (Y=4) to Y=54 = 50 mm projection. Hmm, that means curvature included. Let's design path:\n\n- Straight segment along +Y from (Y=2, Z=0) to (Y=40, Z=0).\n- Arc curving up: quarter arc radius 14 in YZ plane from (40,0) tangent to Y-axis, ending at (54,14) moving in +Z.\n- Then straight up a bit to (54, 22)? That gives up-turned tip.\n\nTotal Y max 54 \u2192 projection from wall face 54 mm... slightly over 50. Let's use arc radius 12: straight from Y=2 to Y=42, arc radius 12 ends at (54,12), then straight up to (54,20). Max Y = 54+3.5 (radius 3.5 of 7mm bar) = 57.5. Eh.\n\nMaybe better: projection measured from backplate front face to the outermost point of the hook = 50. So max Y = 54 including bar radius. Then centerline max Y = 50.5. Let's just make centerline: straight from (2,0) to (36,0), arc radius 14.5 \u2192 ends at (50.5, 14.5), then up to (50.5, 24). Max Y = 54 \u2192 projects 50 mm from front face at Y=4. Good enough.\n\nActually, a measuring cup hook \u2014 like a hook under a cabinet? A \"measuring-cup wall hook\" is a hook with a flattened wide tip so the cup handle rests. Fine.\n\nFlattened tip: the last portion is flattened into a 15 mm wide blade. I can add a flattened tip: a box/ellipsoid at the end, 15 mm wide (X), some thickness (say 4 mm in Y), and rounded. Use union of a flattened pad.\n\nDesign approach with CadQuery:\n\n1. backplate = cylinder radius 30, height 4, along Y axis. Rotate: cq.Workplane(\"XZ\") ... Actually easiest: create in XY plane with axis Z, then rotate -90 about X to make axis Y. Let's instead build with plane \"XZ\": In CadQuery, Plane \"XZ\" has normal -Y? Let me recall: cq.Workplane(\"XZ\") \u2014 the plane's normal is -Y I believe (xDir = X, normal = -Y). Hmm. Actually CadQuery planes: \"XY\" normal Z; \"YZ\" normal X; \"XZ\" normal -Y (or +Y?). In CadQuery, Plane.named(\"XZ\") has xDir=(1,0,0), normal=(0,-1,0). So extruding positive height goes in -Y.\n\nTo avoid confusion, I'll build the part in a canonical orientation using XY workplane extrusions and solid primitives with explicit location math, then rotate the whole result at the end if needed. Simpler: build everything in a coordinate frame where wall is the XZ plane and hook direction is +Y, using cq.Solid.makeCylinder with explicit directions.\n\nPlan:\n\n- Disc: cq.Solid.makeCylinder(30, 4, pnt=(0,0,0), dir=(0,1,0)) \u2192 backplate from Y=0 to Y=4, axis along Y. Center at origin in XZ.\n\n- Hook body: sweep a circle of radius 3.5 along a path in the YZ plane (X=0). Use cq.Workplane with a path.\n\nPath construction: create wire from points/arcs. Easiest: use cq.Workplane(\"YZ\")? Or build the path with cq.Workplane(\"XY\") then rotate. Let's do: path in XY plane (x=Y-direction, y=Z direction), then rotate about... hmm.\n\nAlternative: build the hook as a revolution/torus segment + cylinders. Simpler and robust:\n\nHook body components:\n- Straight cylinder along +Y from Y=0 to Y=36, radius 3.5, at Z=0, X=0.\n- Elbow: quarter torus. A quarter torus with axis along X, center at (0, 36, 14.5), major radius 14.5, minor radius 3.5, spanning from the point (Y=36,Z=0) to (Y=50.5, Z=14.5). Wait: torus centered at (0,36,14.5) with axis X, radius 14.5 in the YZ plane. Points on the torus circle at distance 14.5 from center. The point (Y=36, Z=0) is at distance 14.5 below center \u2192 yes. The point (Y=50.5, Z=14.5) is at distance 14.5 in +Y \u2192 yes. So a quarter torus in the YZ plane from angle... \n\nMaking a quarter torus in CadQuery: cq.Solid.makeTorus(majorRadius, minorRadius, center, direction) gives full torus with axis = direction. I can intersect with a box, or use cq.Workplane(\"YZ\") sweep. Hmm, or use revolve.\n\nCleanest: use a sweep. Build the path as a wire with cq.Workplane().moveTo/lineTo/radiusArc in the XY plane, then sweep, then rotate the result so XY\u2192YZ.\n\nLet me do: \n```\npath = (cq.Workplane(\"XY\")\n        .moveTo(0, 0)\n        .lineTo(36, 0)\n        .radiusArc((50.5, 14.5), -14.5)   # arc radius 14.5\n        .lineTo(50.5, 24)\n        .wire())\n```\nCheck radiusArc: radiusArc(endPoint, radius) creates an arc from current point to endPoint with given radius; sign of radius determines direction. Chord from (36,0) to (50.5,14.5): distance = sqrt(14.5\u00b2+14.5\u00b2)=20.506. Radius 14.5 \u2192 chord \u2264 2*14.5=29, ok. The arc is a quarter circle (90\u00b0) centered at (36,14.5). Good, that's a nice tangent arc: at start, tangent is +X direction? Center at (36,14.5); start point (36,0) \u2192 radius vector (0,-14.5), tangent perpendicular \u2192 \u00b1X. Going counterclockwise around center... start angle -90\u00b0, end angle 0\u00b0, so CCW motion \u2192 tangent at start is +X. Good, tangent to the straight line. At end, tangent is +Y (going up). \n\nSo the sign: for CCW arc, in CadQuery radiusArc positive radius means... I'd rather test. Alternatively use threePointArc with a midpoint. Midpoint of the quarter arc: center (36,14.5), radius 14.5, at angle -45\u00b0: (36+14.5*cos(-45), 14.5+14.5*sin(-45)) = (36+10.253, 14.5-10.253) = (46.253, 4.247). Use threePointArc((46.253,4.247),(50.5,14.5)) \u2014 unambiguous. Good.\n\nThen sweep profile: circle radius 3.5 at path start, sweep along path. Then rotate the whole thing so the path plane (XY) maps to (Y,Z): rotate about Z by 90\u00b0 maps X\u2192Y, then rotate about X by 90\u00b0 maps Y\u2192Z. Let's compute: We want the path's x-axis to become global Y and path's y-axis to become global Z. \n\nRotation: R = rotation about Z by 90\u00b0: (x,y,z)\u2192(-y,x,z). Then rotate about X by 90\u00b0: (x,y,z)\u2192(x,-z,y). Apply to (x,y,z) \u2192 after Rz: (-y, x, z) \u2192 after Rx: (-y, -z, x). So original x-axis (1,0,0) \u2192 (0,0,1) = Z. Hmm, that maps x to Z. Not what I want.\n\nTry: rotate about X by -90\u00b0: (x,y,z)\u2192(x,z,-y). Then x\u2192x. Not it.\n\nI want x\u2192Y and y\u2192Z. Rotation about... map: e_x\u2192e_Y, e_y\u2192e_Z, e_z\u2192e_X (to keep right-handed: e_x \u00d7 e_y = e_z \u2192 e_Y \u00d7 e_Z = e_X \u2713). So the rotation matrix maps (x,y,z) to (z, x, y)? Let's check: vector e_x=(1,0,0) maps to (0,1,0)=e_Y \u2713 using (x,y,z)\u2192(z,x,y): (1,0,0)\u2192(0,1,0) \u2713. e_y=(0,1,0)\u2192(1,0,0)=e_X \u2717. Hmm, need e_y\u2192e_Z.\n\nMapping (x,y,z) \u2192 (z, x, y) gives e_y \u2192 (0,0,1)? With formula output components: out_x = z, out_y = x, out_z = y. So e_y=(0,1,0) \u2192 out = (0, 0, 1) = e_Z \u2713. And e_z=(0,0,1) \u2192 out = (1,0,0)=e_X \u2713. And e_x=(1,0,0)\u2192 out = (0,1,0) = e_Y \u2713. \n\nSo (x,y,z)\u2192(z,x,y). That's a cyclic permutation, rotation about axis (1,1,1) by 120\u00b0. In CadQuery: cq.Vector... I can just transform the solid using cq.Matrix? Or simpler: build the path in a workplane such that coordinate mapping is direct.\n\nSimpler alternative: do the sweep in a plane and then use `.rotate()` calls that are easier: rotate about Y by 90\u00b0: (x,y,z)\u2192(z,y,-x). e_x\u2192(0,0,-1). no.\n\nAlternatively, avoid rotation entirely: construct the path directly in the YZ plane using cq.Workplane(\"YZ\"). In CadQuery, cq.Workplane(\"YZ\") has xDir = (0,1,0) [Y] and normal = (1,0,0) [X]. So local (u,v) maps to global (Y,Z) with u\u2192Y, v\u2192Z. That's exactly what I want!\n\nSo:\n```\npath = (cq.Workplane(\"YZ\")\n        .moveTo(0,0)\n        .lineTo(36,0)\n        .threePointArc((46.253,4.247),(50.5,14.5))\n        .lineTo(50.5,24)\n        .wire())\n```\nWait but threePointArc in local coords: local point (46.253, 4.247) \u2192 global (0, 46.253, 4.247)? Since YZ plane's origin is at global origin with u along Y. Hmm, actually Plane(\"YZ\") origin is at (0,0,0), xDir=(0,1,0), normal=(1,0,0), so yDir = normal \u00d7 xDir = (1,0,0)\u00d7(0,1,0) = (0,0,1)? cross((1,0,0),(0,1,0)) = (0*0-0*1, 0*0-1*0, 1*1-0*0) = (0,0,1). Yes yDir=(0,0,1). Good, u\u2192+Y, v\u2192+Z.\n\nThen sweep: profile must be perpendicular to the path at the start. Sweep in CadQuery: `.sweep(path, ...)` where the profile wire is on a workplane. Approach: \n\n```\nhook = cq.Workplane(\"YZ\").moveTo(0,0)...wire()  # path\nprofile = cq.Workplane(\"XZ\").center(0,0)... \n```\nHmm, the profile needs to be a circle centered at the path start (0,0,0) lying in the plane perpendicular to the path's initial tangent. Initial tangent is +Y. So profile in the XZ plane (normal Y), centered at origin, radius 3.5.\n\nThen: `hook = profile.sweep(path_wire, makeSolid=True, isFrenet=?)`. In CadQuery, `.sweep(path)` sweeps the profile along the path. The profile workplane should be positioned so it intersects the path start. If profile is cq.Workplane(\"XZ\") with normal -Y... the circle centered at origin in XZ plane: fine, that's perpendicular to +Y tangent and centered at the path start. Sweep should work.\n\nHmm, sweep sometimes fails with sharp corners; we have tangent continuity so it should be fine. The path ends going in +Z; profile becomes perpendicular there.\n\nAlternative more robust: build hook as union of cylinder + quarter torus + cylinder. Let's do that \u2014 it's guaranteed watertight-ish and simple:\n\n- Cylinder along Y: from (0,0,0) to (0,36,0), radius 3.5. cq.Solid.makeCylinder(3.5, 36, cq.Vector(0,0,0), cq.Vector(0,1,0)).\n- Quarter torus: torus with center (0,36,14.5), axis X, major 14.5, minor 3.5, then intersect with box y>36 and z<14.5 region. Full torus: cq.Solid.makeTorus(14.5, 3.5, cq.Vector(0,36,14.5), cq.Vector(1,0,0)). The torus lies in YZ plane. Take the quarter where Y\u226536 and Z\u226414.5. Intersect with a box: box from Y=36 to 60, Z=-10 to 14.5, X=-10 to 10. Intersection gives quarter torus. Then union. That works but the intersection faces are coincident with the cut planes, resulting in flat end faces exactly at Y=36, Z=14.5 \u2014 union with cylinders should still be watertight (coincident planar faces). Should be OK but floating point coincidences... union should handle it.\n\nActually, sweeping is cleaner and gives a single solid. Let me try sweep first; if it fails, fall back to union.\n\nAlternatively use revolve of a circle? No.\n\nAnother approach: create hook as a union using cq.Workplane operations which handle fusing:\n\n```\npath = cq.Workplane(\"YZ\").moveTo(...)...\nhook = cq.Workplane(\"XZ\").circle(3.5).sweep(path, ...)\n```\nHmm, the profile workplane \"XZ\" \u2014 its normal is -Y I think... Actually for \"XZ\": xDir=(1,0,0), normal=(0,-1,0), yDir = normal \u00d7 xDir = (0,-1,0)\u00d7(1,0,0) = (-1*0-0*0, 0*1-0*0, 0-(-1)) = (0,0,1). So yDir = (0,0,1). Fine, circle centered at origin lies in plane through origin with normal -Y. That's perpendicular to +Y tangent, centered at path start (0,0,0). Good.\n\nSweep direction: the profile is swept along path starting at the point where the profile plane intersects. Since path starts exactly at (0,0,0) which is on the profile plane, fine.\n\nLet me now handle the flattened tip: 15 mm wide, at the end of the hook, oriented so it's flat (wide in X). The tip end is at (0, 50.5, 24) going in +Z. I want a flattened pad at the tip: e.g., a flattened shape from Z=18 to Z=26, width 15 in X, thickness ~4.5 in Y (Y from 48.25 to 52.75). Make it rounded: use a box with fillets, or an elliptical-ish extrusion. Simpler: create a rounded slab: extrude a 2D shape in XZ plane (a rounded rectangle 15 wide \u00d7 8 tall) with thickness along Y of 4.5, then fillet? Converting the round bar (7 dia) into a 15 wide \u00d7 4.5 thick blade \u2014 the transition is abrupt which is fine for printing (union of two solids).\n\nActually nicer: the tip flattening: take the end of the hook (which ends at Z=24) and add a \"paddle\": a slot-shaped (stadium) profile in the XZ plane: width 15 in X, height... Let's define paddle from Z=16 to Z=26, X from -7.5 to 7.5, thickness in Y = 5 (Y from 48 to 53, centered at 50.5). With rounded top (semicircle radius 7.5) so the top of the paddle at Z = 26 with rounded top. Hmm \u2014 the flattened tip would be 15 mm wide.\n\nSimplify: the flattened tip = a stadium/slot shape in the XZ plane extruded in Y by 5 mm:\n- In XZ plane: rectangle 15 wide (X) from Z=14 to Z=20, plus semicircle radius 7.5 at the top center (0, 20) so tip curve to Z=27.5. Hmm, that gives rounded tip.\n\nAlternatively make the whole tip region: hook goes up to Z=24, and the flattened tip is a rounded plate 15 wide \u00d7 5 thick, top at Z=27.\n\nActually maybe simpler and more elegant: the hook's flattened tip is a flat blade that continues the upward direction: a plate 15 wide (X), 4.5 thick (Y), extending from Z=14 up to Z=26, with rounded top (semicircular, R7.5). Union with the round bar which passes through it. That reads clearly as \"15 mm wide flattened tip\".\n\nI'll make the paddle: \n- In XZ workplane: draw slot / rect with rounded top: use cq.Workplane(\"XZ\").center(0, 20).slot2D? Easier: \n```\npaddle = (cq.Workplane(\"XZ\")\n    .moveTo(-7.5, 12)\n    .lineTo(-7.5, 18)\n    .threePointArc((0, 25.5), (7.5, 18))\n    .lineTo(7.5, 12)\n    .close()\n    .extrude(5))  # extrude along -Y? \n```\nCareful with extrude direction on XZ plane: normal is -Y, so extrude(5) goes from Y=0 to Y=-5. I'd center it: use `.extrude(5, both=True)` which extrudes both directions \u2192 Y from -2.5 to +2.5. Then translate to Y=50.5.\n\nHmm, but in the XZ workplane, local coordinates (u,v) map to global: xDir=(1,0,0)\u2192X, yDir=(0,0,1)\u2192Z. So local (u,v) \u2192 global (u, 0, v). Good: moveTo(-7.5,12) \u2192 global (-7.5,0,12). Good.\n\nSo paddle local coords: X = u, Z = v.\n\nThen extrude both=True with 5 mm gives Y \u2208 [-2.5, 2.5], then translate by (0, 50.5, 0).\n\nWait, but the bar's end: the bar centerline ends at (0, 50.5, 24), and bar radius 3.5 in the XZ... the bar at the top goes in +Z. Actually the bar's top end at Z=24. The paddle top at Z=25.5 would be above the bar's end at 24 \u2192 good, the paddle extends beyond so we get a flat tip. But then the bar sticking out? The bar ends at Z=24 with a flat cap of radius 3.5, which is inside the paddle (paddle thickness 5 in Y, bar diameter 7 in Y). Hmm \u2014 the bar's flat end cap at Z=24 is inside the paddle volume? The paddle occupies Y \u2208 [48,53], and the bar at Z=24 occupies Y \u2208 [47,54] centered at 50.5 (radius 3.5 \u2192 47 to 54). So the bar's top cap plane at Z=24 is inside the paddle region (paddle spans Z 12 to 25.5). Good, so union is fine and the end cap is buried. \n\nBut wait: the paddle thickness is 5 in Y while the bar is 7 in Y diameter. At the transition, the bar's surface in Y beyond the paddle (47-48 and 53-54) exists below Z=12 too... no. The paddle spans Z from 12 to 25.5. The bar spans Y 47-54 in the vertical section. The paddle 48-53. So at Z=12..24 region, the union gives a shape wider in X (15) and 5 thick in Y, plus the bar 7 thick in Y for the middle region. Result: a lumpy but valid shape. That's fine \u2014 a forged-looking flattened tip.\n\nHmm, but maybe it looks better if the paddle thickness is 7 to match the bar? No \u2014 flattening should reduce thickness. 5 mm thick, 15 wide. Fine.\n\nActually, to look more like a hammered/flattened tip, maybe make the paddle width 15 and thickness 5, tapering. Keep simple.\n\nNow screw holes: two 4 mm diameter holes in the backplate. Typical wall hook has two screw holes, one above and one below the hook, i.e., along Z at the backplate center X=0. Hmm, \"two 4 mm screw holes\" \u2014 often they're offset. Place them on the vertical center line at Z = +18 and Z = -18 through the plate (Y 0 to 4). But the hook body is at Z=0 near the plate, so holes at \u00b118 are clear. Backplate radius 30, so at Z=18 there's room for a 4 mm hole with material around (30-18 = 12 mm to edge). Good. Actually maybe put them at Z=\u00b116, and maybe countersunk. Simple 4 mm holes (probably clearance for #6/#8 screws). Make them 4 mm dia through holes.\n\nHmm, but wait: does the hook attach at the plate center? The straight bar starts at Y=0 (back of plate) so it fuses into the plate. Good.\n\nAlso should the backplate have a mounting boss? Not needed.\n\nPrintability: The part is intended to be printed with the backplate on the bed: the disc face is flat on the bed (60 mm diameter) and the hook projects up/outward horizontally 50mm with 7 mm diameter \u2014 that means a horizontal cantilever that then curves up: the underside of the horizontal bar is a horizontal cylinder \u2192 needs supports, and the mid-arc is overhanging. Hmm. Printability checks likely check for overhangs? The gate mentions \"printability checks\". Better orientation for printing: backplate lying flat on the bed with the hook rising... but the hook projects perpendicular to the plate so it must be cantilevered horizontally. That's a support-needed part. Alternatively print lying on its side (hook tip and plate edge on the bed) \u2014 but then the round backplate is on edge.\n\nI think a typical design: lay the part with the backplate flat on the bed \u2014 the hook is a horizontal cantilever; overhang is a cylinder's underside which is a 50% overhang \u2014 not great but common; supports required. The gate's printability checks probably check bounding box, watertightness, maybe thin walls. Let's not over-engineer. Overall bounding box: X: 60 (plate) vs paddle 15 \u2192 60. Y: 0 to 54 (54 mm). Z: -30 to 30 (60mm). \n\nLet's also potentially flip so the hook curve is upward, i.e., when mounted the hook cups upward \u2014 yes, hook curves up so a cup handle hangs. Good.\n\nHmm, one more consideration: should the tip point up? A measuring cup hook: you hang the cup by its handle. A hook curving up with a flattened wide tip works.\n\nLet me also add a small fillet where the bar meets the plate? Bar meets the plate at a flat face; a fillet would help but adds complexity/risk. Skip, or add small fillet at the junction... skip.\n\nLet me write the code.\n\n```python\nimport cadquery as cq\nimport math\n\n# ---- Backplate ----\nplate = cq.Solid.makeCylinder(30.0, 4.0, cq.Vector(0, 0, 0), cq.Vector(0, 1, 0))\n\n# ---- Hook path (in YZ plane: local u -> +Y, local v -> +Z) ----\nR = 14.5\ny0 = 36.0\npath = (\n    cq.Workplane(\"YZ\")\n    .moveTo(0.0, 0.0)\n    .lineTo(y0, 0.0)\n    .threePointArc((y0 + R - R*math.cos(math.radians(45)), R - R*math.sin(math.radians(45))), (y0 + R, R))\n    .lineTo(y0 + R, 24.0)\n    .wire()\n)\n```\nWait: path start at local (0,0) = global (0,0,0) \u2014 inside the plate (plate spans Y 0..4). Actually start at Y=0 is the back face, that's fine, bar goes through the plate. Maybe better start at Y=-1? No, must be within. Start at Y=0.\n\nHmm, actually the bar starting at Y=0 means it starts at the wall-side face of the plate \u2014 the bar's end cap at Y=0 coincides with the plate's back face. Union is fine.\n\nArc midpoint: center at local (36, 14.5). Start at (36,0) angle -90\u00b0, end at (50.5,14.5) angle 0\u00b0. Midpoint at -45\u00b0: (36 + 14.5cos(-45\u00b0), 14.5 + 14.5 sin(-45\u00b0)) = (36+10.2530, 14.5-10.2530) = (46.2530, 4.2470). Good.\n\nPath total: from Y=0 to Y=50.5 max; radially the outer surface reaches Y=54. Projection from plate front face (Y=4) to Y=54 = 50 mm. \n\nProfile and sweep:\n```\nhook = cq.Workplane(\"XZ\").circle(3.5).sweep(path, makeSolid=True, isFrenet=True)\n```\nWait, `.sweep` needs path as a wire/solid in the same... In CadQuery, the profile workplane object's `.sweep(path)` requires the path to be a Workplane with a wire. And the profile must be located at the path start. The profile `cq.Workplane(\"XZ\")` is centered at origin, which is the path start. Good.\n\nisFrenet=True is usually needed for 3D paths; for a planar path it's fine either way. Use isFrenet=False default? For planar path, default (not frenet) uses the... Let me just use isFrenet=True.\n\nHmm, potential issue: the sweep may be fine. Let's also consider: sweep sometimes fails if profile not perpendicular... it is perpendicular.\n\nAlternatively, I could construct the hook as a union of solids which is more reliable. Let me write it with sweep and fall back if the kernel complains.\n\nPaddle:\n```\npaddle = (\n    cq.Workplane(\"XZ\")\n    .moveTo(-7.5, 10.0)\n    .lineTo(-7.5, 16.0)\n    .threePointArc((0.0, 26.0), (7.5, 16.0))\n    .lineTo(7.5, 10.0)\n    .close()\n    .extrude(5.0, both=True)\n)\n```\nHmm, threePointArc from (-7.5,16) via (0,26) to (7.5,16): that's a semicircle of radius 7.5 centered at (0,18.5)? Check: point (0,26) distance from (0,18.5) = 7.5 \u2713; (-7.5,16) distance from (0,18.5) = sqrt(56.25+6.25)=sqrt(62.5)=7.9. Not 7.5. Let me use a proper arc: I want a rounded tip of radius 7.5 centered at (0, 18.5): points at angle 180\u00b0 = (-7.5, 18.5), top (0,26), angle 0 = (7.5,18.5). So:\n```\n.moveTo(-7.5, 10)\n.lineTo(-7.5, 18.5)\n.threePointArc((0, 26.0), (7.5, 18.5))\n.lineTo(7.5, 10)\n.close()\n```\nThat gives paddle from Z=10 to Z=26, width 15, with a semicircular top of radius 7.5. Bottom at Z=10 is buried in the bar region? The bar: vertical section at Y \u2208[47,54] from Z=14.5 to 24. The paddle bottom at Z=10 \u2014 is that touching the bar? At Z=10, the bar is... the arc: at Z=10, the bar centerline is at Y = 36 + sqrt(14.5\u00b2 - (14.5-10)\u00b2)= 36+sqrt(210.25-20.25)=36+sqrt(190)=36+13.78=49.78. So the bar at Z=10 is centered at Y\u224849.78, radius 3.5 \u2192 spans Y 46.3..53.3 and X \u00b13.5. The paddle at Z=10 spans Y 48..53 \u2192 overlaps \u2713. Good, the paddle is connected.\n\nBut then the paddle extends from Z=10 up to 26; the bar's top is Z=24, paddle top 26. Paddle thickness 5 (Y 48..53) vs bar diameter 7 (Y 47..54). So at the sides (X>3.5) the paddle sticks out laterally as a fin from Z=10 to 26 \u2014 good, that's the flattened tip.\n\nHmm, but the bottom edge of the paddle at Z=10 creates a step/ledges. Fine.\n\nActually wait, might it be nicer to make the flattened tip smaller in Z-extent so it's a \"tip\" not the whole upper third? Paddle Z from 14 to 26 gives: bottom edge at 14, top 26, 12 mm tall, 15 wide. The bar's vertical section spans 14.5 to 24. So the paddle would cover it plus extend up 2mm. That seems nicer. But there's a risk of the paddle bottom not connecting well with the bar? At Z=14, bar centerline: 14.5 - 14 = 0.5 below center \u2192 Y = 36+sqrt(210.25-0.25)=36+14.49=50.49, spans Y 47..54 \u2713; paddle Y 48..53 \u2014 paddle bottom face at Z=14 is inside the bar volume for |X|\u22643.5? The bar's cross-section is a disc perpendicular to the tangent, roughly in the X-... at Z=14 the tangent is nearly +Z (at Z=14.5 it's exactly +Z), so the cross-section is roughly in the XY plane: X \u00b13.5, Y 47..54 at the center. So the paddle bottom at Z=14 with Y 48..53, X \u00b17.5: for |X|\u22643.5 it's inside the bar; beyond that it's the fin bottom. Good \u2014 connected.\n\nI'll use Z from 14 to 26.\n\nNow: paddle translate to Y center 50.5: `.translate((0, 50.5, 0))`? Workplane translate takes a vector. But after extrude both=True, the solid centered at Y=0. Use `.translate(cq.Vector(0, 50.5, 0))`.\n\nHmm, actually careful: extrude with both=True on plane \"XZ\" whose normal is -Y: both=True extrudes symmetric about the plane \u2192 Y from -2.5 to +2.5. \u2713.\n\nAlternatively use `cq.Workplane(\"XZ\").center(...)`. Fine.\n\nScrew holes:\n```\nresult = plate.union(hook.val()).union(paddle.val())\n# holes: cylinders along Y at (0, y, \u00b116)\n```\nHoles: through the plate only (4 mm thick), at Z = +16 and Z = -16 (in the plate region, clear of the hook). Wait, at Z=+16, X=0: the plate is there; the hook bar is at Z=0 near the plate. Good.\n\nBut careful: the hole at Z=-16 vs +16 \u2014 plate radius 30, hole radius 2, edge distance 30-16-2 = 12 mm. Fine. Maybe use \u00b117 for a bit more spacing. Let's use \u00b117.\n\nHole cylinders: from Y=-1 to Y=5, radius 2:\n```\nhole = cq.Solid.makeCylinder(2.0, 6.0, cq.Vector(0,-1,17), cq.Vector(0,1,0))\n```\nBetter to use workplane cut. Let's do:\n```\nresult = result.cut(cq.Workplane(\"XZ\").pushPoints([(0,17),(0,-17)]).circle(2.0).extrude(3, both=True))\n```\nHmm, in the XZ plane, local (u,v) \u2192 (X, Z). pushPoints with local coordinates (0,17) \u2192 global (0,0,17). Yes.\n\nextrude(3, both=True) gives Y \u2208 [-3,3], covering the plate Y 0..4 \u2713.\n\nShould I add countersinks? A 4 mm screw hole in a 4 mm plate... Maybe add a slight chamfer/countersink for screw heads \u2014 but \"two 4 mm screw holes\" \u2014 keep it simple, maybe add a small countersink for aesthetics. Risk of complexity. Let's keep plain through holes. Actually, maybe add countersink of 8 mm dia for a flat-head screw? The plate is only 4 mm thick. A countersink would weaken. Skip.\n\nAlso consider adding fillets at the union seams \u2014 skip for robustness.\n\nNow, the wall plate should probably have a chamfer on the rim? Not needed.\n\nLet me also think: maybe add a small fillet between plate and hook bar for strength. Could do: after union, fillet the circular edge where the bar meets the plate face. That edge is a circle of radius 3.5 at Y=4. Selecting it: after union, edges... risky. Skip.\n\nPrintability: hook overhang. Could mention in summary. The gate might flag overhang angles. Let's see what the build reports.\n\nLet me write the code now.\n\n```python\nimport cadquery as cq\nimport math\n\n# ---------- backplate ----------\nplate = cq.Solid.makeCylinder(30.0, 4.0, cq.Vector(0, 0, 0), cq.Vector(0, 1, 0))\n\n# ---------- hook body (round bar, 7 mm dia) ----------\nR = 14.5          # elbow radius\ny_str = 36.0      # end of straight run\nmid = (y_str + R - R*math.cos(math.radians(45)), R - R*math.sin(math.radians(45)))\npath = (\n    cq.Workplane(\"YZ\")\n    .moveTo(0.0, 0.0)\n    .lineTo(y_str, 0.0)\n    .threePointArc(mid, (y_str + R, R))\n    .lineTo(y_str + R, 24.0)\n    .wire()\n)\nbar = cq.Workplane(\"XZ\").circle(3.5).sweep(path, makeSolid=True, isFrenet=True)\n```\n\nWait: `threePointArc(mid, end)` signature: threePointArc(point1, point2) where point1 is the mid point and point2 is the end. Yes.\n\nThen paddle, then union, then holes.\n\nOne concern with the sweep: profile plane \"XZ\" \u2014 but is the sweep going to be built from the profile at the path's start? CadQuery's sweep uses the outer wire of the workplane and the path; it should translate/orient the profile along the path. The profile must be \"on\" the path start. Ours is centered at origin = path start, perpendicular \u2713.\n\nPotential issue: CadQuery's sweep with a profile workplane whose plane isn't perpendicular... it is perpendicular here so OK.\n\nLet me write and build.\n\nAlso `makeSolid=True` for a closed profile gives a solid.\n\nLet me set the final: result = plate + bar + paddle - holes.\n\nUse .union and .cut on Workplane objects or solids. I'll use cq.Workplane objects and combine.\n\nFinal code:\n\n```python\nimport cadquery as cq\nimport math\n\n# ---------------- back plate ----------------\nplate = cq.Workplane(obj=cq.Solid.makeCylinder(30.0, 4.0, cq.Vector(0,0,0), cq.Vector(0,1,0)))\n\n# ---------------- hook bar (7 mm dia) ----------------\nR = 14.5\nys = 36.0\nz_end = 24.0\nmidpt = (ys + R - R*math.cos(math.pi/4), R - R*math.sin(math.pi/4))\npath = (cq.Workplane(\"YZ\")\n        .moveTo(0.0, 0.0)\n        .lineTo(ys, 0.0)\n        .threePointArc(midpt, (ys + R, R))\n        .lineTo(ys + R, z_end)\n        .wire())\nbar = cq.Workplane(\"XZ\").circle(3.5).sweep(path, makeSolid=True, isFrenet=True)\n\n# ---------------- flattened tip ----------------\npaddle = (cq.Workplane(\"XZ\")\n          .moveTo(-7.5, 14.0)\n          .lineTo(-7.5, 18.5)\n          .threePointArc((0.0, 26.0), (7.5, 18.5))\n          .lineTo(7.5, 14.0)\n          .close()\n          .extrude(5.0, both=True)\n          .translate((0.0, ys + R, 0.0)))\n\nhook = bar.union(paddle)\n\nbody = plate.union(hook)\n\n# ---------------- screw holes ----------------\nbody = body.cut(\n    cq.Workplane(\"XZ\")\n    .pushPoints([(0.0, 17.0), (0.0, -17.0)])\n    .circle(2.0)\n    .extrude(3.0, both=True)\n)\n\nresult = body.val()  # or body\n```\n\nHmm, `result` should be a solid; body.val() returns a Solid/Compound. Using `body` (a Workplane) might be accepted? The instruction says \"assigning one valid watertight solid to result\". Better to assign body.val() or clean. Actually many such harnesses accept Workplane too. I'll use `result = body.val()`... but .val() on a workplane containing one solid returns that solid. Good.\n\nHmm, wait: does `.translate((0.0, ys+R, 0.0))` work on a Workplane? Workplane.translate(vec) exists \u2713.\n\nAlso, plate cylinder: makeCylinder(radius, height, pnt, dir) \u2713.\n\nConcern: `cq.Workplane(\"XZ\").circle(3.5).sweep(path, ...)` \u2014 the sweep function in CadQuery 2.8: `.sweep(path, multisection=False, makeSolid=True, isFrenet=False, normal=None, transition=...)`. Fine.\n\nLet me build it.\n\nAlso cleanup: union may produce a compound of solids; .clean() helps. I'll add `.clean()`.\n\nLet me run build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 1.5589674795046449,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- back plate: 60 mm dia x 4 mm thick, faces the wall (Y=0..4) ----------------\nplate = cq.Workplane(obj=cq.Solid.makeCylinder(30.0, 4.0, cq.Vector(0, 0, 0), cq.Vector(0, 1, 0)))\n\n# ---------------- hook bar: 7 mm dia bar, sweeps out +Y then curves up +Z ----------------\nR = 14.5           # elbow radius (centreline)\nys = 36.0          # end of straight run\nz_end = 24.0       # top of the vertical run\nmidpt = (ys + R * math.cos(math.pi / 4.0), R - R * math.sin(math.pi / 4.0))\npath = (\n    cq.Workplane(\"YZ\")\n    .moveTo(0.0, 0.0)\n    .lineTo(ys, 0.0)\n    .threePointArc(midpt, (ys + R, R))\n    .lineTo(ys + R, z_end)\n    .wire()\n)\nbar = cq.Workplane(\"XZ\").circle(3.5).sweep(path, makeSolid=True, isFrenet=True)\n\n# ---------------- flattened tip: 15 mm wide x 5 mm thick paddle ----------------\npaddle = (\n    cq.Workplane(\"XZ\")\n    .moveTo(-7.5, 14.0)\n    .lineTo(-7.5, 18.5)\n    .threePointArc((0.0, 26.0), (7.5, 18.5))\n    .lineTo(7.5, 14.0)\n    .close()\n    .extrude(5.0, both=True)\n    .translate((0.0, ys + R, 0.0))\n)\n\nhook = bar.union(paddle)\nbody = plate.union(hook).clean()\n\n# ---------------- two 4 mm screw holes through the plate ----------------\nbody = body.cut(\n    cq.Workplane(\"XZ\")\n    .pushPoints([(0.0, 17.0), (0.0, -17.0)])\n    .circle(2.0)\n    .extrude(3.0, both=True)\n)\n\nresult = body.val()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 60.0,
+            "y": 55.5000001,
+            "z": 60.0,
+            "min": [
+              -30.0,
+              0.0,
+              -30.0
+            ],
+            "max": [
+              30.0,
+              55.5000001,
+              30.0
+            ]
+          },
+          "volume_mm3": 14881.711247827707,
+          "area_mm2": 8388.189307109646,
+          "face_count": 15,
+          "surface_types": {
+            "cylinder": 5,
+            "plane": 9,
+            "torus": 1
+          },
+          "cylinder_count": 5,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                2.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 30.0,
+              "depth": 4.0,
+              "area": 753.9822368615504,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                20.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.5,
+              "depth": 32.0,
+              "area": 703.7167544041137,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                1.5,
+                -17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 3.0,
+              "area": 37.69911184307752,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                1.5,
+                17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 3.0,
+              "area": 37.69911184307752,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                6.661338147750939e-16,
+                50.5,
+                18.5
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 7.5,
+              "depth": 10.0,
+              "area": 235.61944901923454,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                1.5,
+                -17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                1.5,
+                17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 2,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                2.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 30.0,
+              "diameter": 60.0,
+              "depth": 4.0
+            },
+            {
+              "center": [
+                0.0,
+                20.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.5,
+              "diameter": 7.0,
+              "depth": 32.0
+            }
+          ],
+          "fill_ratio": 0.0745,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 13.875,
+              "outer_area_mm2": 38.421,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 27.75,
+              "outer_area_mm2": 38.421,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 41.625,
+              "outer_area_mm2": 41.866,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.5102,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 432.658,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 172.363
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            4.0,
+            4.0
+          ],
+          "surface_census": {
+            "cylinder": 5,
+            "plane": 9,
+            "torus": 1
+          },
+          "cross_section_mm2": [
+            [
+              -27.0,
+              105.32
+            ],
+            [
+              -21.0,
+              172.363
+            ],
+            [
+              -15.0,
+              208.979
+            ],
+            [
+              -9.0,
+              230.174
+            ],
+            [
+              -3.0,
+              368.926
+            ],
+            [
+              3.0,
+              432.658
+            ],
+            [
+              9.0,
+              272.199
+            ],
+            [
+              15.0,
+              359.479
+            ],
+            [
+              21.0,
+              314.279
+            ],
+            [
+              27.0,
+              105.32
+            ]
+          ],
+          "notes": [
+            "end slice areas 105.3 and 105.3 mm2 at z=-27 and z=27 give a ratio of 1.00"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0069/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.0,
+            1.0
+          ],
+          "min_hole_diameter_mm": 4.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "The model reads clearly as the requested measuring-cup wall hook: round backplate with two screw holes, solid projecting hook body, and a widened flattened tip. All requested form elements are present and proportioned sensibly."
+        },
+        "judge_error": null,
+        "reply_content": "The arc midpoint was miscalculated; fixing it.\n\n",
+        "reply_reasoning": "The issue: mid point computed... let me check. midpt = (36 + 14.5 - 14.5*cos45, 14.5 - 14.5*sin45) = (36+14.5-10.2530, 14.5-10.2530) = (40.247, 4.247). Wait that's wrong! I wrote ys + R - R*cos45 which gives 36+14.5-10.25 = 40.25. But the correct point is 36 + R*cos(-45\u00b0) = 36 + 14.5*cos45 = 46.25. Let me recompute: center at (36, 14.5), radius 14.5, angle -45\u00b0: point = (36 + 14.5*cos(-45), 14.5 + 14.5*sin(-45)) = (36+10.253, 4.247) = (46.253, 4.247). I wrongly added an extra R. Fix.\n\nThen the arc is collinear? No, with wrong point the three points were nearly collinear \u2192 fail.\n\nFix midpt."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "build",
+        "latency_s": 7.197028019465506,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- back plate: 60 mm dia x 4 mm thick (wall face at Y=0, front face Y=4) ----------------\nplate = cq.Workplane(obj=cq.Solid.makeCylinder(30.0, 4.0, cq.Vector(0, 0, 0), cq.Vector(0, 1, 0)))\n\n# ---------------- hook bar: 7 mm dia, straight out 36 mm, 14.5 elbow, then upright ----------------\nRbar = 3.5\nR = 14.5                 # elbow centreline radius\nys = 36.0                # end of straight run\nz_top = 24.0             # top of the vertical run (centreline)\nyc = ys + R              # centreline Y of the upright section (50.5)\n\nrun1 = cq.Solid.makeCylinder(Rbar, ys, cq.Vector(0, 0, 0), cq.Vector(0, 1, 0))\n\ntorus = cq.Solid.makeTorus(R, Rbar, cq.Vector(0, ys, R), cq.Vector(1, 0, 0))\nqbox = cq.Solid.makeBox(24.0, 24.0, 24.5, cq.Vector(-12.0, ys, -10.0))   # keeps Y>=ys, Z<=R\nelbow = torus.intersect(qbox)\n\nrun2 = cq.Solid.makeCylinder(Rbar, z_top - R, cq.Vector(0, yc, R), cq.Vector(0, 0, 1))\n\nbar = cq.Workplane(obj=run1.union(elbow).union(run2))\n\n# ---------------- flattened tip: 15 mm wide x 5 mm thick paddle ----------------\npaddle = (\n    cq.Workplane(\"XZ\")\n    .moveTo(-7.5, 14.0)\n    .lineTo(-7.5, 18.5)\n    .threePointArc((0.0, 26.0), (7.5, 18.5))\n    .lineTo(7.5, 14.0)\n    .close()\n    .extrude(5.0, both=True)\n    .translate((0.0, yc, 0.0))\n)\n\nbody = plate.union(bar).union(paddle).clean()\n\n# ---------------- two 4 mm screw holes through the plate ----------------\nbody = body.cut(\n    cq.Workplane(\"XZ\")\n    .pushPoints([(0.0, 17.0), (0.0, -17.0)])\n    .circle(2.0)\n    .extrude(3.0, both=True)\n)\n\nresult = body.val()",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Solid' object has no attribute 'union'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-fvhcrcwu/program.py\", line 22, in <module>\n    bar = cq.Workplane(obj=run1.union(elbow).union(run2))\n                           ^^^^^^^^^^\nAttributeError: 'Solid' object has no attribute 'union'\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "Bounding box Y is 55.5 mm rather than the expected 54 mm, so the swept solid isn't landing exactly where intended. I'll build the hook from exact primitives instead of a sweep.\n\n",
+        "reply_reasoning": "Bounding box: 60 x 55.5 x 60. Y extent 55.5 \u2014 from Y=0 to 55.5? Hmm, the outermost point: elbow outer surface at Y = 36+14.5+3.5 = 54, and the paddle at Y up to 53. Why 55.5? Because at the elbow's outer radius, the bar's surface... The torus outer point is at Y = 36+14.5+3.5 = 54. Hmm, 55.5 suggests something else. The paddle translate to Y = 50.5 with thickness 5 both \u2192 Y 48..53. So 55.5 must come from the sweep: possibly the swept solid bulges? Actually with isFrenet and a 90\u00b0 arc, the profile could rotate; the outer side of the bar at the arc could extend... no, maximum should be centerline 50.5 + 3.5 = 54.\n\nHmm, 55.5 = 50.5 + 5? Or 52+3.5 = 55.5. Actually maybe the sweep's end: at the end of the path (0, 50.5, 24), the profile is perpendicular to +Z tangent, so the profile spans Y 50.5\u00b13.5 = 47..54. Not 55.5.\n\nWait \u2014 is the paddle at Y center 50.5? extrude both=True on XZ plane (normal -Y) gives Y -2.5..2.5, then translate +50.5 \u2192 48..53.\n\nSo where's 55.5? Maybe the sweep is constructed wrong \u2014 maybe the profile got oriented differently at the start. Let me check: if the sweep surface near the elbow has radius of curvature 14.5 with minor 3.5, outer max = 54. Unless the sweep path... Hmm.\n\nActually, could the bbox be a sweep artifact? Let me query. Let me check whether the outer Y is 54 and the 55.5 comes from... the arc. Let me measure things. Maybe the sweep in isFrenet mode with a planar path where profile normal is -Y and tangent +Y \u2014 the profile's plane normal is -Y while travel direction +Y, that's fine (just flipped direction).\n\nLet me just quickly verify the geometry by measuring max Y position of features. I could reduce complexity: maybe the bar's swept profile gets rotated 90\u00b0 so the bar's cross section at the elbow... no, a circle is symmetric.\n\nMaybe the paddle's threePointArc bulges? At (0,26) top with radius 7.5 centered at (0,18.5): max Z = 26 \u2713 within 60/2.\n\nHmm, bbox Z = 60 (plate -30..30) \u2713, X=60 \u2713, Y=55.5. So something reaches 55.5. And min Y presumably 0. Length 55.5.\n\nPossible: the union of bar and paddle plus clean... no.\n\nLet me test: maybe the sweep produces a slightly larger shape due to the profile being swept with the spine offset. Let me just print the bbox of the bar alone to diagnose. I'll run a quick diagnostic build? Each build call runs the whole program. I could add a print statement; the build returns verdict only. But maybe messages aren't shown.\n\nAlternative: avoid sweep entirely \u2014 build the hook as a union of cylinder + torus quarter + cylinder, which is exact. Let me do that: it's deterministic.\n\n- cyl1: makeCylinder(3.5, 36, (0,0,0), (0,1,0))\n- torus: makeTorus(14.5, 3.5, (0,36,14.5), (1,0,0)) then intersect with box Y>=36, Z<=14.5.\n- cyl2: makeCylinder(3.5, 24-14.5=9.5, (0,50.5,14.5), (0,0,1))\n\nFor the torus quarter: create the full torus solid and intersect with a box solid. Box from Y=36 to 55, Z=-10 to 14.5, X=-10..10. Build with cq.Solid.makeBox(20, 19, 24.5, pnt=(-10, 36, -10)). That gives X -10..10, Y 36..55, Z -10..14.5 \u2713.\n\nIntersect: torus.intersect(box).\n\nThen union all: cyl1 + quarter torus + cyl2. Coincident planar faces at Y=36 and Z=14.5 \u2014 the torus's cut faces are exactly at those planes, and the cylinders' end faces are exactly there too, so fuse should work (same-plane coincident faces fuse fine in OCCT usually). Risk of non-manifold? Coincident faces union \u2192 OCCT handles it, producing a valid solid. But sometimes results in \"compound\" issues. Let's test.\n\nActually maybe the sweep bbox discrepancy is because the sweep is fine but my expectation of Y max is wrong... Let me reason again about the sweep with `isFrenet=True`. Hmm, in CadQuery, when makeSolid=True and the profile is on a different plane, there's a \"multisection\"? No.\n\nActually! Maybe the issue: the sweep path start is at (0,0,0) and the profile circle is in the XZ plane centered at origin \u2014 but the sweep in CadQuery may translate the profile along the path's start point, i.e., the profile stays in the XZ plane (the plane through the path start) and gets oriented along the path. That should be right.\n\nAlternatively, the sweep might have produced a solid where the profile near the end gets rotated \u00b190\u00b0 producing a bulge... Let's just switch to the explicit union approach; it's exact and predictable. Then check bbox and adjust.\n\nActually wait. Maybe I should double-check: is it possible the paddle arc midpoint produces a bulge beyond? No, Z max 26 < 30.\n\nHmm, is min Y = 0? The bbox given is 60.0 x 55.5 x 60.0. If min Y were 0 and the max is 55.5, or min could be -? Unknown. Let me just rebuild with the exact union approach and see the bbox.\n\nAlso I want the projection to be exactly 50 mm from the plate front face (Y=4) \u2192 outermost 54.\n\nLet me do the union approach."
+      },
+      {
+        "index": 4,
+        "prompt_kind": "edit",
+        "latency_s": 2.3441729713231325,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- back plate: 60 mm dia x 4 mm thick (wall face at Y=0, front face Y=4) ----------------\nplate = cq.Workplane(obj=cq.Solid.makeCylinder(30.0, 4.0, cq.Vector(0, 0, 0), cq.Vector(0, 1, 0)))\n\n# ---------------- hook bar: 7 mm dia, straight out 36 mm, 14.5 elbow, then upright ----------------\nRbar = 3.5\nR = 14.5                 # elbow centreline radius\nys = 36.0                # end of straight run\nz_top = 24.0             # top of the vertical run (centreline)\nyc = ys + R              # centreline Y of the upright section (50.5)\n\nrun1 = cq.Solid.makeCylinder(Rbar, ys, cq.Vector(0, 0, 0), cq.Vector(0, 1, 0))\n\ntorus = cq.Solid.makeTorus(R, Rbar, cq.Vector(0, ys, R), cq.Vector(1, 0, 0))\nqbox = cq.Solid.makeBox(24.0, 24.0, 24.5, cq.Vector(-12.0, ys, -10.0))   # keeps Y>=ys, Z<=R\nelbow = torus.intersect(qbox)\n\nrun2 = cq.Solid.makeCylinder(Rbar, z_top - R, cq.Vector(0, yc, R), cq.Vector(0, 0, 1))\n\nbar = cq.Workplane(obj=run1.fuse(elbow).fuse(run2).clean())\n\n# ---------------- flattened tip: 15 mm wide x 5 mm thick paddle ----------------\npaddle = (\n    cq.Workplane(\"XZ\")\n    .moveTo(-7.5, 14.0)\n    .lineTo(-7.5, 18.5)\n    .threePointArc((0.0, 26.0), (7.5, 18.5))\n    .lineTo(7.5, 14.0)\n    .close()\n    .extrude(5.0, both=True)\n    .translate((0.0, yc, 0.0))\n)\n\nbody = plate.union(bar).union(paddle).clean()\n\n# ---------------- two 4 mm screw holes through the plate ----------------\nbody = body.cut(\n    cq.Workplane(\"XZ\")\n    .pushPoints([(0.0, 17.0), (0.0, -17.0)])\n    .circle(2.0)\n    .extrude(3.0, both=True)\n)\n\nresult = body.val()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 60.0,
+            "y": 55.5000001,
+            "z": 60.0,
+            "min": [
+              -30.0,
+              0.0,
+              -30.0
+            ],
+            "max": [
+              30.0,
+              55.5000001,
+              30.0
+            ]
+          },
+          "volume_mm3": 14881.713588811934,
+          "area_mm2": 8388.188918166408,
+          "face_count": 15,
+          "surface_types": {
+            "cylinder": 5,
+            "plane": 9,
+            "torus": 1
+          },
+          "cylinder_count": 5,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                2.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 30.0,
+              "depth": 4.0,
+              "area": 753.9822368615504,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                20.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.5,
+              "depth": 32.0,
+              "area": 703.7167544041137,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                1.5,
+                -17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 3.0,
+              "area": 37.69911184307752,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                1.5,
+                17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 3.0,
+              "area": 37.69911184307752,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                6.661338147750939e-16,
+                50.5,
+                18.5
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 7.5,
+              "depth": 10.0,
+              "area": 235.61944901923454,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                1.5,
+                -17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                1.5,
+                17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 2,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                2.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 30.0,
+              "diameter": 60.0,
+              "depth": 4.0
+            },
+            {
+              "center": [
+                0.0,
+                20.0,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.5,
+              "diameter": 7.0,
+              "depth": 32.0
+            }
+          ],
+          "fill_ratio": 0.0745,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 13.875,
+              "outer_area_mm2": 38.435,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 27.75,
+              "outer_area_mm2": 38.434,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 41.625,
+              "outer_area_mm2": 41.869,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.5102,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 432.66,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 172.363
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            4.0,
+            4.0
+          ],
+          "surface_census": {
+            "cylinder": 5,
+            "plane": 9,
+            "torus": 1
+          },
+          "cross_section_mm2": [
+            [
+              -27.0,
+              105.32
+            ],
+            [
+              -21.0,
+              172.363
+            ],
+            [
+              -15.0,
+              208.979
+            ],
+            [
+              -9.0,
+              230.174
+            ],
+            [
+              -3.0,
+              368.925
+            ],
+            [
+              3.0,
+              432.66
+            ],
+            [
+              9.0,
+              272.199
+            ],
+            [
+              15.0,
+              359.479
+            ],
+            [
+              21.0,
+              314.279
+            ],
+            [
+              27.0,
+              105.32
+            ]
+          ],
+          "notes": [
+            "end slice areas 105.3 and 105.3 mm2 at z=-27 and z=27 give a ratio of 1.00"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0069/attempt-4.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.0,
+            1.0
+          ],
+          "min_hole_diameter_mm": 4.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "The render reads clearly as a round-backplate wall hook with two screw holes, a projecting 50 mm arm, and a widened flattened tip. The backplate is appropriately thin, and the hook body/tip proportions suit the requested form. No requested part is missing or replaced."
+        },
+        "judge_error": null,
+        "reply_content": "Solids use `.fuse()` in this API; fixing that.\n\n",
+        "reply_reasoning": "Solids in CadQuery 2.8 use `.fuse()`. Use cq.Workplane(obj=run1.fuse(elbow, run2)) or use Workplane combos. Let's use run1.fuse(elbow).fuse(run2) \u2014 Shape.fuse exists, returns Compound maybe. Then `.clean()`.\n\nUse:\nbar = cq.Workplane(obj=run1.fuse(elbow, run2).clean())\n\nHmm, fuse with multiple args: Shape.fuse(*toFuse) returns compound of fused shapes. Actually in CQ 2.8, Shape.fuse(*others) \u2192 returns the fused shape (Compound). Then Workplane(obj=...) works but might be a compound of multiple solids? It should be one solid. To be safe: `bar_solid = run1.fuse(elbow).fuse(run2)` then check solids.\n\nAlternatively use CadQuery assembly-level: cq.Workplane(obj=...) \u2014 but union needs Workplane. I can wrap each in Workplane and use Workplane.union:\n\nbar = cq.Workplane(obj=run1).union(cq.Workplane(obj=elbow)).union(cq.Workplane(obj=run2))\n\nWorkplane.union accepts a Workplane or Solid? In CQ, `Workplane.union(self, toUnion, clean=True)` calls `self._combineWithBase` ... it accepts a Workplane or a shape. Let me use Shape.fuse to be safe:\n\nfused = run1.fuse(elbow, run2) \u2014 returns Compound. Then to get a solid: fused.solids().vals() maybe. Simpler: use cq.Workplane(obj=...) then union.\n\nI'll do: bar = cq.Workplane(obj=run1.fuse(elbow).fuse(run2)) and then body = plate.union(bar) ... but if bar's obj is a Compound with one solid, Workplane.union should still work (fuse handles compound). Let's try."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

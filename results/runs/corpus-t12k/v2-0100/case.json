@@ -1,0 +1,712 @@
+{
+  "case": {
+    "case_id": "v2-0100",
+    "prompt": "A bathtub soap rest: 130 mm long, 60 mm wide, with a 20 mm curved lip to hook over a 30 mm tub edge, a sloped draining shelf with five 5 mm drain holes, 3 mm walls, one solid.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 3.215203051455319,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\nL   = 130.0     # length along the tub edge (X)\nT   = 3.0       # wall thickness\nYO0 = -3.0      # outer face of outer wall / lip\nYI0 = 0.0       # inner face of outer wall\nYI1 = 54.0      # inner face of inner (tub-side) wall\nYO1 = 57.0      # outer face of inner wall   -> overall width 60\nHT  = 16.0      # top of walls (z=0 is the tray underside that rests on the rim)\nLIP = -20.0     # lip hangs 20 mm below the rim seat\nFHI = 8.0       # tray floor top, outer (high) end\nFLO = 4.5       # tray floor top, tub-side (low) end\n\n# ---------- outer silhouette (profile drawn in the YZ plane, extruded along X) ----------\nprof = (\n    cq.Workplane(\"YZ\")\n      .moveTo(YO0, HT)        # top-outer corner\n      .lineTo(YO1, HT)        # top-inner corner (across the top of the walls)\n      .lineTo(YO1, 0.0)       # down the tub-side end\n      .lineTo(YI0, 0.0)       # underside, resting on the rim\n      .lineTo(YI0, LIP)       # lip inner face: 20 mm straight contact against the rim\n      .lineTo(-6.0, LIP)      # lip bottom\n      .threePointArc((-4.8, -14.0), (YO0, -8.0))   # curved, flared lip\n      .close()\n)\nbody = prof.extrude(L)\n\n# ---------- hollow out the sloped draining tray (3 mm walls all round) ----------\ncav = (\n    cq.Workplane(\"YZ\", origin=(T, 0, 0))\n      .moveTo(YI0, FHI)\n      .lineTo(YI1, FLO)\n      .lineTo(YI1, HT + 2.0)\n      .lineTo(YI0, HT + 2.0)\n      .close()\n      .extrude(L - 2.0 * T)\n)\nbody = body.cut(cav)\n\n# ---------- round the four vertical corners ----------\nfor (cx, cy) in [(0, YO0), (L, YO0), (0, YO1), (L, YO1)]:\n    b = cq.Workplane(\"XY\").box(1.0, 1.0, 60).translate((cx, cy, -2.0))\n    es = body.edges(cq.selectors.BoxSelector((cx-1, cy-1, -26), (cx+1, cy+1, 22))).vals()\n    if es:\n        body = body.newObject(es).fillet(4.0).val()\n\n# ---------- round the wall tops ----------\nbody = body.faces(\">Z\").edges().fillet(1.2)\n\n# ---------- soften the lip's bottom edges ----------\nbody = body.faces(\"<Z\").edges().fillet(1.0)\n\n# ---------- five 5 mm drain holes near the low (tub-side) end ----------\nfor x in [20.0, 42.5, 65.0, 87.5, 110.0]:\n    hole = (\n        cq.Workplane(\"XY\")\n          .center(x, 49.0)\n          .circle(2.5)\n          .extrude(30.0)\n    )\n    body = body.cut(hole)\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Compound' object has no attribute 'vals'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-mqjjcsb0/program.py\", line 43, in <module>\n    es = body.edges(cq.selectors.BoxSelector((cx-1, cy-1, -26), (cx+1, cy+1, 22))).vals()\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAttributeError: 'Compound' object has no attribute 'vals'\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me just write the program and build it."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 15.279879777692258,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\nL   = 130.0     # length along the tub edge (X)\nT   = 3.0       # wall thickness\nYO0 = -3.0      # outer face of the outer wall / lip\nYI0 = 0.0       # inner face of the outer wall (contacts the rim's outer face)\nYI1 = 54.0      # inner face of the tub-side wall\nYO1 = 57.0      # outer face of the tub-side wall  -> overall width 60\nHT  = 16.0      # top of the walls (z = 0 is the seat that rests on the rim)\nLIP = -20.0     # lip hangs 20 mm down over the rim\nFHI = 8.0       # tray floor top at the outer (high) end\nFLO = 4.5       # tray floor top at the tub-side (low) end\n\n\ndef as_solid(x):\n    if isinstance(x, cq.Workplane):\n        x = x.val()\n    sl = x.Solids()\n    return sl[0] if len(sl) == 1 else x\n\n\n# ---------------- outer silhouette: drawn in YZ, extruded along X ----------------\nprof = (\n    cq.Workplane(\"YZ\")\n      .moveTo(YO0, HT)                              # top outer corner\n      .lineTo(YO1, HT)                              # across the top of the walls\n      .lineTo(YO1, 0.0)                             # tub-side end\n      .lineTo(YI0, 0.0)                             # seat / underside\n      .lineTo(YI0, LIP)                             # lip inner face, 20 mm against the rim\n      .lineTo(-6.0, LIP)                            # lip bottom\n      .threePointArc((-4.8, -14.0), (YO0, -8.0))    # curved, flared lip\n      .close()\n)\nbody = as_solid(prof.extrude(L))\n\n# ---------------- hollow the sloped draining tray ----------------\ncav = (\n    cq.Workplane(\"YZ\", origin=(T, 0, 0))\n      .moveTo(YI0, FHI)\n      .lineTo(YI1, FLO)\n      .lineTo(YI1, HT + 2.0)\n      .lineTo(YI0, HT + 2.0)\n      .close()\n      .extrude(L - 2.0 * T)\n)\nbody = as_solid(body.cut(as_solid(cav)))\n\nedges = body.Edges()\n\n# ---------------- round the four vertical corners ----------------\nfor (cx, cy) in [(0, YO0), (L, YO0), (0, YO1), (L, YO1)]:\n    sel = [\n        e for e in edges\n        if abs(e.Center().x - cx) < 0.6\n        and abs(e.Center().y - cy) < 0.6\n        and abs(e.tangentAt(0.5).z) > 0.9\n    ]\n    if sel:\n        body = as_solid(body.fillet(4.0, sel))\n        edges = body.Edges()\n\n# ---------------- round the wall tops ----------------\nsel = [e for e in edges if abs(e.Center().z - HT) < 0.01]\nif sel:\n    body = as_solid(body.fillet(1.2, sel))\n    edges = body.Edges()\n\n# ---------------- soften the lip in the bottom edges ----------------\nsel = [e for e in edges if abs(e.Center().z - LIP) < 0.05]\nif sel:\n    body = as_solid(body.fillet(1.0, sel))\n    edges = body.Edges()\n\n# ---------------- five 5 mm drain holes at the low end ----------------\nfor x in [20.0, 42.5, 65.0, 87.5, 110.0]:\n    hole = cq.Workplane(\"XY\").center(x, 49.0).circle(2.5).extrude(30.0)\n    body = as_solid(body.cut(as_solid(hole)))\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: BRep_API: command not done",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-15b5i402/program.py\", line 65, in <module>\n    body = as_solid(body.fillet(1.2, sel))\n                    ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 3987, in fillet\n    return self.__class__(fillet_builder.Shape())\n                          ^^^^^^^^^^^^^^^^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: BRep_API: command not done\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The body after cut is a Workplane? `body.cut()` returns a Workplane... but body.edges(selector) returned a Compound. Hmm, in CadQuery 2.8, `Workplane.edges(selector)` returns a Workplane whose val is a compound of edges? Apparently `body.edges(BoxSelector(...))` returned a Compound \u2014 meaning body might be a Workplane but .edges returns... The error says 'Compound' object has no attribute 'vals' \u2014 so body.edges(...) returned a Compound. Maybe because body is actually a Workplane wrapping ... hmm.\n\nSafer: do the fillets by selecting via Workplane chaining: `body = body.edges(cq.selectors.BoxSelector(p1,p2)).fillet(4.0)`. Let me use that directly, avoiding .vals().\n\nAlso I should verify whether body is a Workplane. prof.extrude(L) returns a Workplane. body.cut(cav) returns Workplane. Then body.edges(selector) \u2192 Workplane normally. But the error says Compound... Possibly because in 2.8 `edges()` returns a Workplane but `vals()` doesn't exist on Workplane either \u2014 but the error says Compound. Interesting: maybe cut() returns a Compound in some cases. Let me avoid and just wrap: \n\nUse `body = cq.Workplane(\"XY\").newObject(body)`? Simpler: build everything so that the chain works, and use `.edges(selector).fillet(r)`.\n\nLet me restructure: keep body as Workplane by wrapping: after cut, `body = cq.Workplane(obj=body)`? In CQ 2.x, `cq.Workplane(\"XY\").add(body)` adds. Alternative: `body = cq.Workplane(\"XY\").newObject([body])`? Hmm.\n\nActually if body is a Compound, I can do fillet via `body.fillet(...)`? Compound doesn't have fillet.\n\nLet's use the Solid API: `cq.Solid.fillet(radius, edgeList)`. In CQ 2.x, Solid has `fillet(radius, edgeList)`. And to get edges of a compound/solid, iterate using `.Edges()` (capital) which returns a list. So use `.Edges()` instead of `.edges().vals()`.\n\nSo: es = body.Edges() filtered manually by center. Then body = body.fillet(4.0, es) \u2014 for a Solid. But body may be a Compound of one solid. Let me handle: \n\nsolids = body.Solids() \u2192 list. If len==1, s = solids[0]; s = s.fillet(r, edges); body = cq.Workplane(\"XY\").newObject([s])? Or keep as Solid and reassign.\n\nCleaner: write a helper that takes a shape (Solid or Compound), extracts the single solid, applies fillet, returns the solid. At the end, `result` can be a Solid or Workplane \u2014 result must be a solid. Assigning `result = solid` is fine (a Solid is a valid shape; the gate likely accepts).\n\nLet me write:\n\n```python\ndef edges_near(shape, pt, tol=1.5):\n    out=[]\n    for e in shape.Edges():\n        c=e.Center()\n        if abs(c.x-pt[0])<tol and abs(c.y-pt[1])<tol and abs(c.z-pt[2])<tol:\n            out.append(e)\n    return out\n```\n\nFor the vertical corners, the edge center is at (cx, cy, (HT+LIP)/2 = -2). So filter with pt=(cx,cy,-2) tol works if the box... Actually the corner edge runs from z=-20 to z=16 (with the arc). Center z \u2248 -2. Use tol on x,y = 0.5 and z = 30 (any). Let me just filter by x,y and require the edge direction to be Z-ish. Simpler: filter x,y within 0.5.\n\nCareful: are there other edges at the corner (x=0,y=-3)? The lip's outer surface arc creates a face; at y=-3 the top corner at z=16 might produce a tiny edge. The vertical edge at (0,-3) spans the entire height. Filtering by x,y only gives exactly that one edge for each corner. But also the top fillet edges... those are at z=16 center, and their x,y vary. At corner (0,-3) the only edge is the vertical line. OK.\n\nFor the top ring fillet: after vertical corner fillets, use faces(\">Z\").edges() \u2014 but if body is a Solid, faces() doesn't exist. Use a Workplane wrapper for those convenience selectors:\n\nw = cq.Workplane(\"XY\").newObject([solid])  # then w.faces(\">Z\").edges().fillet(1.2) returns Workplane\n\nHmm, newObject exists in CQ 2.x as Workplane.newObject(objlist). And fillet on Workplane with selected edges returns Workplane. Then get .val() \u2192 Solid.\n\nMaybe simplest overall: avoid the fancy selectors and do everything with explicit edge lists via Edges() + fillet on the Solid.\n\nTop ring edges: the edges at z=16 (the top face boundary). After filleting... do the top fillet FIRST (before vertical corners)? If I fillet the top ring first, the vertical corner edges get shortened, and filleting them afterward with r=4 might fail where they meet the top fillet (r=4 vs r=1.2 at adjacent... ) Actually filleting both is fine generally.\n\nPlan:\n1. Build solid (from profile extrude, cut cavity) \u2014 use Workplane API, get solid via .val() if Workplane, or .Solids()[0].\n2. Solid-level fillets with explicit edge lists:\n   - top face boundary edges: edges whose Center z \u2248 16 \u2192 but only the top boundary; edges at z=16 have centers at z=16. Select edges where |c.z-16|<0.01. That includes the top ring's straight edges and the corner arcs? The top face is a ring: its outer boundary consists of 4 straight edges + (after vertical fillets) arcs. Its inner boundary similar. All at z=16. \u2713 Fillet r=1.2.\n   - lip bottom edges at z=-20: two long edges (inner at y=0 and the bottom tip's outer edge at y=-6) plus the arc edges. Fillet r=1.0. But careful: filleting an edge already adjacent to the arc face may fail. Let's only fillet the inner bottom edge (y=0,z=-20) which is the sharp one \u2014 actually the rounded arc at the bottom tip means the outer bottom is already curved, but the bottom \"tip\" edge between the flat bottom and the arc is tangent? The bottom line from (0,-20) to (-6,-20) meets the arc starting at (-6,-20) \u2014 not tangent, so there's a crease. Fillet 0.8 there maybe. And the bottom face is z=-20 flat from y=-6..0; its edges: at y=0 (sharp, 90\u00b0) and y=-6 (crease). Also the two ends at x=0 and x=130.\n   \n   Simpler: fillet all edges at z \u2248 -20 (bottom face boundary) with r=1.0. Risky at the crease with r=1 > ... should be OK.\n\n3. Vertical corners: r=4 \u2014 edges at corner positions. Do this before or after? If I do the vertical corners after the top and bottom fillets, the vertical corner edge is no longer the full height; its ends are trimmed by the fillets. Filleting a 4 mm radius on a vertical edge whose neighbors include the top fillet surface \u2192 typically works (fillet blends). Might fail. Alternatively do vertical corners FIRST, then top/bottom fillets (which then include the corner arcs). That's more robust. But with the lip's flared arc, the vertical corner at (0,-3) \u2014 the outer surface there is the flat wall face y=-3 above z=-8 and the arc face below. Is the vertical edge at (0,-3) a single straight edge from z=-8 to 16? Below z=-8 the outer surface curves, so the corner edge at x=0... the end faces at x=0: their boundary is the profile shape. The vertical corner edges: at (y=-3, z from -8 to 16) \u2014 one edge. And at (y=57): z from 0 to 16 \u2014 one edge. Hmm, and at the bottom tip ends there are short edges too.\n\nSo for vertical corner fillets, filter by x,y within tol AND require |c.z| small... Let's handle corners at (0,-3) with center z = (\u22128+16)/2 = 4, and at (0,57) center z = 8. Different. Let me just filter by x and y only, and then exclude edges that are not roughly vertical by checking the tangent: use e.tangentAt(0.5) and require abs(z-component) > 0.9.\n\nAlso, there might be two collinear vertical edges at (0,-3)? The face at y=-3 terminates at z=-8 where the arc starts; that creates an edge at z=-8 along X (horizontal), not vertical. So at x=0,y=-3 there is one vertical edge from -8 to 16. Good.\n\nLet's use the direction check.\n\nLet me restructure the code to use a helper `fil(shape, pred, r)`:\n\n```python\ndef do_fillet(shape, edges, r):\n    if not edges:\n        return shape\n    return shape.fillet(r, edges)\n```\n\nSolid.fillet(radius, edgeList) \u2014 signature in cq 2.x: `fillet(self, radius, edgeList)`. Yes.\n\nAnd shape.Solids() to get a solid list.\n\nGetting a Solid from a Workplane: `w.val()` returns the Shape (Compound or Solid). For `.extrude()` it returns a Workplane whose val is a Solid typically. Then `.cut()` returns Workplane with Compound? The error suggests body became a Compound. I'll write:\n\n```python\ndef solid_of(w):\n    s = w.val()\n    if hasattr(s, \"Solids\"):\n        ss = s.Solids()\n        if len(ss) == 1:\n            return ss[0]\n    return s\n```\n\nThen all subsequent ops on the Solid. At the end `result = solid`.\n\nAlso note: cutting holes \u2014 do it via Solid.cut(other) which exists in CQ 2.x? Shape.cut(*toCut) exists. Solid inherits from Shape so `solid.cut(hole_solid)` works. Yes, Shape.cut returns the cut shape... For a Solid, `.cut()` returns a Compound sometimes. Hmm. Let's keep using Workplane for the cuts and then re-extract the solid.\n\nPlan:\n- w = prof.extrude(L) \u2192 cut cav \u2192 w\n- s = solid_of(w)\n- s = fillet verticals, tops, bottoms (Solid.fillet returns... in CQ 2.x, Solid.fillet(radius, edgeList) returns a Workplane? Let me recall the source: \n\n```python\nclass Solid(Shape):\n    def fillet(self, radius, edgeList):\n        ...\n```\nHmm, actually in cadquery/occ_impl/shapes.py, `Shape` doesn't have fillet; `Solid` has:\n```python\n    def fillet(self, radius: float, edgeList: Iterable[Edge]) -> \"Solid\":\n        ...\n        return self.__class__(solid)\n```\nHmm, I'm not 100% sure of the return type. In CQ 2.x `Solid.fillet` exists and returns a Solid (or Workplane?). Let me look: In cq_warehouse examples people use `solid.fillet(r, edges)` and get a Solid. I'm fairly confident: \n\n```python\nclass Solid(Shape, Mixin3D):\n    def fillet(self, radius, edgeList):\n        \"\"\"\n        Fillets the specified edges of this solid.\n        \"\"\"\n        ...\n        return self.__class__(solid)\n```\nActually Mixin3D has fillet(self, radius, edgeList=None) which returns self.__class__(...)? Mixin3D.fillet uses `self._bool_op`? Whatever \u2014 the result should be a Shape/Solid. I'll wrap the result in a helper that re-extracts solids. And at the end, if the result is a Workplane, take .val().\n\nLet me be maximally defensive:\n\n```python\ndef as_solid(x):\n    if isinstance(x, cq.Workplane):\n        x = x.val()\n    sl = x.Solids()\n    return sl[0] if len(sl)==1 else x\n```\n\nThen s = as_solid(s.fillet(r, es)).\n\nThen holes: cut via cq.Workplane boxes: s = as_solid(s.cut(hole_solid)) \u2014 Shape.cut accepts shapes. Shape.cut(self, *toCut) returns a Compound/Shape. Then as_solid.\n\nLet's write it. Also the vertical corner fillet r=4 at (0,57) etc. Note at the inner end the wall is only from z=0 to 16 \u2192 a 4 mm vertical fillet on a 16 mm tall wall, fine.\n\nOne more consideration: the top ring fillet r=1.2 on the top face boundary edges \u2014 the top face is a ring of width 3 mm; filleting both inner and outer boundary edges of a 3 mm wide face with r=1.2 leaves 0.6 mm flat. OK.\n\nLet's write the final program.\n\nHole positions: y=49, x = 20,42.5,65,87.5,110. Hole cylinders from z=0 to 30 at (x,49). Wait the floor top at y=49: interpolate FHI=8 at y=0 to FLO=4.5 at y=54: at 49 \u2192 8 - 3.5*49/54 = 8-3.176 = 4.82 mm. Hole depth fine.\n\nAlso should holes be perpendicular to the sloped floor? Vertical is fine.\n\nLet me write the code now."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 4.1152839213609695,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\nL   = 130.0     # length along the tub edge (X)\nT   = 3.0       # wall thickness\nYO0 = -3.0      # outer face of the outer wall / lip\nYI0 = 0.0       # inner face of the outer wall (contacts the rim's outer face)\nYI1 = 54.0      # inner face of the tub-side wall\nYO1 = 57.0      # outer face of the tub-side wall  -> overall width 60\nHT  = 16.0      # top of the walls (z = 0 is the seat that rests on the rim)\nLIP = -20.0     # lip hangs 20 mm down over the rim\nFHI = 8.0       # tray floor top at the outer (high) end\nFLO = 4.5       # tray floor top at the tub-side (low) end\n\n\ndef as_solid(x):\n    if isinstance(x, cq.Workplane):\n        x = x.val()\n    sl = x.Solids()\n    return sl[0] if len(sl) == 1 else x\n\n\n# ---------------- outer silhouette: drawn in YZ, extruded along X ----------------\nprof = (\n    cq.Workplane(\"YZ\")\n      .moveTo(YO0, HT)                              # top outer corner\n      .lineTo(YO1, HT)                              # across the top of the walls\n      .lineTo(YO1, 0.0)                             # tub-side end\n      .lineTo(YI0, 0.0)                             # seat / underside\n      .lineTo(YI0, LIP)                             # lip inner face, 20 mm against the rim\n      .lineTo(-6.0, LIP)                            # lip bottom\n      .threePointArc((-4.8, -14.0), (YO0, -8.0))    # curved, flared lip\n      .close()\n)\nbody = as_solid(prof.extrude(L))\n\n# ---------------- hollow the sloped draining tray ----------------\ncav = (\n    cq.Workplane(\"YZ\", origin=(T, 0, 0))\n      .moveTo(YI0, FHI)\n      .lineTo(YI1, FLO)\n      .lineTo(YI1, HT + 2.0)\n      .lineTo(YI0, HT + 2.0)\n      .close()\n      .extrude(L - 2.0 * T)\n)\nbody = as_solid(body.cut(as_solid(cav)))\n\nedges = body.Edges()\n\n# ---------------- round the four vertical corners ----------------\nfor (cx, cy) in [(0, YO0), (L, YO0), (0, YO1), (L, YO1)]:\n    sel = [\n        e for e in edges\n        if abs(e.Center().x - cx) < 0.6\n        and abs(e.Center().y - cy) < 0.6\n        and abs(e.tangentAt(0.5).z) > 0.9\n    ]\n    if sel:\n        body = as_solid(body.fillet(4.0, sel))\n        edges = body.Edges()\n\n# ---------------- round the wall tops ----------------\nsel = [e for e in edges if abs(e.Center().z - HT) < 0.01]\nif sel:\n    body = as_solid(body.fillet(0.8, sel))\n    edges = body.Edges()\n\n# ---------------- soften the lip in the bottom edges ----------------\nsel = [e for e in edges if abs(e.Center().z - LIP) < 0.05]\nif sel:\n    body = as_solid(body.fillet(1.0, sel))\n    edges = body.Edges()\n\n# ---------------- five 5 mm drain holes at the low end ----------------\nfor x in [20.0, 42.5, 65.0, 87.5, 110.0]:\n    hole = cq.Workplane(\"XY\").center(x, 49.0).circle(2.5).extrude(30.0)\n    body = as_solid(body.cut(as_solid(hole)))\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "invalid_solid",
+          "message": "ValueError: result is not a valid watertight solid (valid=False, watertight=True)",
+          "stage": "measure",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 153, in main\n    raise ValueError(\nValueError: result is not a valid watertight solid (valid=False, watertight=True)\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The top fillet failed \u2014 probably because after the vertical corner fillets, the top boundary includes arc edges and tiny edges, and filleting both inner and outer boundary of a 3mm ring... or maybe one selected edge is at a location where the fillet fails (e.g., the corner arc which is 4 mm and the adjacent straight edges). r=1.2 on a 3 mm wide ring should be fine, but at the corner arcs the fillet wraps around and might collide.\n\nLet me reduce the top fillet to r=1.0 and see. Or drop the vertical corner fillets before doing the top fillet (order swap). Alternatively use r=0.8.\n\nActually another possible cause: the selected edges at z=16 include, besides the ring, the edges created by the vertical corner fillet at the top \u2014 those are arcs at z=16 on the corners (the boundary of the filleted corner face at the top). Those are part of the outer boundary. Hmm they should be included anyway.\n\nPerhaps the problem: after the corner fillet with r=4, the top face at z=16 has a rounded corner, and the fillet radius 1.2 there is fine...\n\nLet me try making the top fillet smaller (0.8) and also handle it before the vertical corners. Order: top fillet first, then vertical corners might fail differently.\n\nLet's debug by trying r=0.8 top fillet.\n\nActually a likely culprit: the inner boundary of the top ring includes the corner arcs too... no, the inner cavity rectangle is sharp (I didn't fillet the interior). So the inner boundary is 4 straight edges and 4 sharp corners. Filleting along those at r=1.2 on a corner where two fillets meet \u2014 the edge list includes corners; OCC usually handles that.\n\nMaybe the failure is because the ring is 3 mm wide and the outer boundary has 4 mm arcs at the corners \u2014 with fillet r=1.2 the offset on the outer side at the corner arc (concave from outside? the corner arc is convex) [it's fine].\n\nLet me just try a smaller radius and see. Also could be the case that some tiny edge from the corner fillet lies at z=16 with near-zero length, causing failure. Let me instead select the top face's outer/inner wire edges via the face, using the Workplane: \n\nAlternative simpler approach: skip the top fillet entirely \u2014 it's cosmetic. But sharp 3 mm walls are fine. Let me keep a modest chamfer instead? A chamfer is more robust. Use body.chamfer(0.6, sel).\n\nLet's try chamfer on top edges at z=16. Actually, let me try fillet 1.2 but exclude very short edges (< 2 mm). Hmm.\n\nSimplest robust path: drop the top ring fillet and instead chamfer. I'll do chamfer(0.8) on the top edges. Chamfers on a 3 mm ring width: 0.8 fine.\n\nLet me also consider the bottom lip fillet might fail next. I'll use chamfer there too if needed. Let's do: top \u2192 chamfer 0.8; bottom \u2192 fillet 1.0 (try).\n\nNote Shape.chamfer signature: chamfer(length, edgeList) \u2014 in CQ 2.x, Solid.chamfer(length, edgeList) where there's also a `length2` variant: chamfer(length, length2, edgeList) maybe. Mixin3D.chamfer(self, length, length2=None, edgeList=None). Risk. I'll use fillet with a smaller radius instead: r=0.8. Let's try both in one go: use 0.8 for the top.\n\nLet me just try r=0.8."
+      },
+      {
+        "index": 4,
+        "prompt_kind": "build",
+        "latency_s": 7.767351938411593,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\nL   = 130.0     # length along the tub edge (X)\nT   = 3.0       # wall thickness\nYO0 = -3.0      # outer face of the outer wall / lip\nYI0 = 0.0       # inner face of the outer wall (contacts the rim's outer face)\nYI1 = 54.0      # inner face of the tub-side wall\nYO1 = 57.0      # outer face of the tub-side wall  -> overall width 60\nHT  = 16.0      # top of the walls (z = 0 is the seat that rests on the rim)\nLIP = -20.0     # lip hangs 20 mm down over the rim\nFHI = 8.0       # tray floor top at the outer (high) end\nFLO = 4.5       # tray floor top at the tub-side (low) end\n\n\ndef as_solid(x):\n    if isinstance(x, cq.Workplane):\n        x = x.val()\n    sl = x.Solids()\n    return sl[0] if len(sl) == 1 else x\n\n\ndef is_ok(s):\n    try:\n        return bool(s.isValid())\n    except Exception:\n        return True\n\n\ndef soft(shape, sel, r):\n    \"\"\"fillet if it is possible and keeps the solid valid\"\"\"\n    if not sel:\n        return shape\n    try:\n        s = as_solid(shape.fillet(r, sel))\n        if is_ok(s):\n            return s\n    except Exception:\n        pass\n    return shape\n\n\n# ---------------- outer silhouette: drawn in YZ, extruded along X ----------------\nprof = (\n    cq.Workplane(\"YZ\")\n      .moveTo(YO0, HT)                              # top outer corner\n      .lineTo(YO1, HT)                              # across the top of the walls\n      .lineTo(YO1, 0.0)                             # tub-side end\n      .lineTo(YI0, 0.0)                             # seat / underside\n      .lineTo(YI0, LIP)                             # lip inner face, 20 mm against the rim\n      .lineTo(-6.0, LIP)                            # lip bottom\n      .threePointArc((-4.8, -14.0), (YO0, -8.0))    # curved, flared lip\n      .close()\n)\nbody = as_solid(prof.extrude(L))\n\n# ---------------- hollow the sloped draining tray ----------------\ncav = (\n    cq.Workplane(\"YZ\", origin=(T, 0, 0))\n      .moveTo(YI0, FHI)\n      .lineTo(YI1, FLO)\n      .lineTo(YI1, HT + 2.0)\n      .lineTo(YI0, HT + 2.0)\n      .close()\n      .extrude(L - 2.0 * T)\n)\nbody = as_solid(body.cut(as_solid(cav)))\n\n# ---------------- round the four vertical corners ----------------\nfor (cx, cy) in [(0, YO0), (L, YO0), (0, YO1), (L, YO1)]:\n    sel = [\n        e for e in body.Edges()\n        if abs(e.Center().x - cx) < 0.6\n        and abs(e.Center().y - cy) < 0.6\n        and abs(e.tangentAt(0.5).z) > 0.9\n    ]\n    body = soft(body, sel, 4.0)\n\n# ---------------- soften the wall tops ----------------\nbody = soft(body, [e for e in body.Edges() if abs(e.Center().z - HT) < 0.01], 1.0)\n\n# ---------------- soften the lip's bottom edges ----------------\nbody = soft(body, [e for e in body.Edges() if abs(e.Center().z - LIP) < 0.05], 0.9)\n\n# ---------------- five 5 mm drain holes at the low end ----------------\nfor x in [20.0, 42.5, 65.0, 87.5, 110.0]:\n    hole = cq.Workplane(\"XY\").center(x, 49.0).circle(2.5).extrude(30.0)\n    body = as_solid(body.cut(as_solid(hole)))\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 130.0,
+            "y": 62.84422509240063,
+            "z": 36.0,
+            "min": [
+              -8.881784197001252e-16,
+              -5.844225092400625,
+              -20.0
+            ],
+            "max": [
+              130.0,
+              57.0,
+              16.0
+            ]
+          },
+          "volume_mm3": 69168.45224354943,
+          "area_mm2": 30638.065463472045,
+          "face_count": 35,
+          "surface_types": {
+            "cylinder": 20,
+            "plane": 13,
+            "torus": 2
+          },
+          "cylinder_count": 20,
+          "cylinders": [
+            {
+              "center": [
+                0.8999999999999999,
+                -2.9221125462003124,
+                -19.1
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 0.9,
+              "depth": 5.844225092400625,
+              "area": 7.33738814660689,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                65.0,
+                -4.944225092400558,
+                -19.1
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 0.9,
+              "depth": 130.0,
+              "area": 202.40470057829293,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                3.999999999999999,
+                53.0,
+                7.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 15.0,
+              "area": 94.24777960769379,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                65.0,
+                59.09999999999937,
+                -29.899999999999842
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 65.84846239662635,
+              "depth": 130.0,
+              "area": 1472.1848760613705,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.9999999999999998,
+                25.0,
+                15.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 56.0,
+              "area": 87.39379797242802,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                65.0,
+                -0.8999999999999999,
+                -19.1
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 0.9,
+              "depth": 130.0,
+              "area": 182.8584801834989,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                126.0,
+                53.0,
+                7.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 15.0,
+              "area": 94.24777960769379,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                110.0,
+                49.0,
+                2.509404974800418
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 5.018809949600836,
+              "area": 75.7763782873993,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                87.5,
+                49.0,
+                2.509404974800418
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 5.018809949600836,
+              "area": 75.7763782873993,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                65.0,
+                49.0,
+                2.509404974800418
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 5.018809949600836,
+              "area": 75.77637828739928,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                42.5,
+                49.0,
+                2.509404974800418
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 5.018809949600836,
+              "area": 75.7763782873995,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                20.0,
+                49.0,
+                2.509404974800418
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 5.018809949600836,
+              "area": 75.7763782873995,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                129.1,
+                -2.9221125462003124,
+                -19.1
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 0.9,
+              "depth": 5.844225092400625,
+              "area": 7.3373889049836905,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                65.0,
+                -2.0,
+                15.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 130.0,
+              "area": 203.06192982717275,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                129.0,
+                25.0,
+                15.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 56.0,
+              "area": 87.3937979724305,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                65.0,
+                56.0,
+                15.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 122.0,
+              "area": 191.63715186897738,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                2.0,
+                27.0,
+                15.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 56.0,
+              "area": 85.96459430310033,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                65.0,
+                -0.9999999999999998,
+                15.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                -0.0
+              ],
+              "radius": 1.0,
+              "depth": 126.0,
+              "area": 195.92033717875378,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                65.0,
+                55.0,
+                15.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                -0.0
+              ],
+              "radius": 1.0,
+              "depth": 126.0,
+              "area": 195.9203371787502,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                128.0,
+                27.0,
+                15.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 56.0,
+              "area": 85.96459430310107,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 5,
+          "holes": [
+            {
+              "center": [
+                20.0,
+                49.0,
+                2.509404974800418
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 5.018809949600836,
+              "drilled_depth": 5.018809949600836,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                42.5,
+                49.0,
+                2.509404974800418
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 5.018809949600836,
+              "drilled_depth": 5.018809949600836,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                65.0,
+                49.0,
+                2.509404974800418
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 5.018809949600836,
+              "drilled_depth": 5.018809949600836,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                87.5,
+                49.0,
+                2.509404974800418
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 5.018809949600836,
+              "drilled_depth": 5.018809949600836,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                110.0,
+                49.0,
+                2.509404974800418
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 5.018809949600836,
+              "drilled_depth": 5.018809949600836,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2352,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 2.583,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": -11.0,
+              "outer_area_mm2": 515.086,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": -2.0,
+              "outer_area_mm2": 390.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 7.0,
+              "outer_area_mm2": 7793.092,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 4782.854,
+              "min_wall_mm": 2.583
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "both",
+          "blind_bore": true,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.6446,
+            "interior_slice_count": 5,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 645.756,
+            "interior_trough_slice": 3,
+            "interior_trough_mm2": 392.66
+          },
+          "hole_count": 5,
+          "hole_diameters_mm": [
+            5.0,
+            5.0,
+            5.0,
+            5.0,
+            5.0
+          ],
+          "surface_census": {
+            "cylinder": 20,
+            "plane": 13,
+            "torus": 2
+          },
+          "cross_section_mm2": [
+            [
+              -18.2,
+              743.825
+            ],
+            [
+              -14.6,
+              645.756
+            ],
+            [
+              -11.0,
+              519.852
+            ],
+            [
+              -7.4,
+              392.66
+            ],
+            [
+              -3.8,
+              392.66
+            ],
+            [
+              -0.2,
+              392.66
+            ],
+            [
+              3.4,
+              7699.509
+            ],
+            [
+              7.0,
+              3035.224
+            ],
+            [
+              10.6,
+              1104.458
+            ],
+            [
+              14.2,
+              1104.458
+            ]
+          ],
+          "notes": [
+            "end slice areas 743.8 and 1104.5 mm2 at z=-18.2 and z=14.2 give a ratio of 1.48",
+            "both ends are full sections over an empty middle, so both carry a wall",
+            "the kernel measured a minimum wall of 2.58 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0100/attempt-4.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.9961801624566515,
+            2.998172219536975
+          ],
+          "min_hole_diameter_mm": 5.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 3,
+          "proportions_and_dimensions": 4,
+          "overall_score": 3,
+          "fatal_defects": [
+            "The five requested drain holes are measured as blind/closed bores, not through-holes, so the shelf will not drain."
+          ],
+          "pass": false,
+          "brief_critique": "Reads as a hooked rectangular soap rest with five holes and an over-tub lip. However, the bore census reports closed/blind holes, so the drain function is missing; minimum wall is also slightly under 3 mm. Overall form is plausible but not fully compliant."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Now geometry builds but the solid is invalid (BRepCheck failed) \u2014 likely due to the fillets producing invalid faces, or the drain-hole cut creating an issue. watertight=True but valid=False.\n\nLet me identify which step makes it invalid. Could be the lip fillet at z=-20 edges or the corner fillets. Let's simplify: remove the cosmetic fillets (top and bottom) and the corner fillets, and check validity. Then re-add carefully.\n\nActually, `valid=False` often arises from self-intersecting fillet geometry. The 4 mm corner fillets on the outer wall near the lip region: at (0,-3), the vertical edge spans z=-8..16, fine. At the inner end (0,57) it spans 0..16.\n\nHmm, possibly the bottom-lip fillet r=1.0 on edges at z=-20: the bottom face is only 6 mm wide and after the 4 mm corner fillets, edges... \n\nLet me test incrementally. First: build with only the corner fillets and no top/bottom fillets, check validity. I can't get intermediate verdicts except by running. Let me do a quick binary search: remove the top and bottom fillets first.\n\nActually a faster approach: I can check validity inside the program? No, but I could compute and raise... I can print info? The verdict only reports the failure. Let me just try variants.\n\nVariant A: no top fillet, no bottom fillet \u2192 check.\n\nBut each edit costs a call. Let me think about the most likely culprit: after the corner fillets with r=4 on 4 vertical edges, the resulting shape should be valid. The top fillet r=0.8 \u2014 succeeded (no exception) but produced invalid geometry? Since the failure moved to \"measure\", all steps ran. So the final shape is invalid somewhere.\n\nActually maybe the drain holes: cutting a cylinder at (20,49) \u2014 the floor there is sloped, and the cylinder passes through. Nothing weird. Unless the hole at x=20 y=49 intersects with... no.\n\nPerhaps the bottom fillet r=1.0: the bottom face at z=-20 spans y from -6 to 0 and x 0..130 (minus corner fillets). Edges at z\u2248-20: the perimeter of that bottom face: two long edges (y=-6 crease, y=0 sharp) and two short ones at x ends plus corner-fillet arcs. Filleting r=1.0 on the crease at y=-6 where the arc surface is tangent-ish... the arc from (-6,-20) to (-3,-8) at its start has a direction; the angle between the bottom face and the arc face at that crease: the arc leaves (-6,-20) heading toward (-4.8,-14) \u2192 direction (1.2, 6) normalized \u2192 mostly +z, so the arc surface at the bottom is nearly vertical \u2192 the crease angle is nearly 90\u00b0+ ... a fillet of 1.0 should work.\n\nAlternatively the invalid could come from the corner fillet at (0,-3): the vertical edge there is bounded above by the top face at z=16 and below by the crease at z=-8. The fillet r=4 on a face region... The outer face at y=-3 spans z from -8 to 16 = 24 mm; at the x=0 end face, the profile includes the arc. The corner fillet rolls along between the end face and the outer face, terminating at the crease at z=-8 where the outer face ends and the arc face begins. At that termination, the fillet creates a degenerate/sliver face \u2192 possible invalidity.\n\nI'd guess the corner fillets are the risky ones. Let me reduce them to r=3 and see, or drop them.\n\nLet me test: drop corner fillets (keep top and bottom). If valid, then it's the corner. But that costs calls. Alternative: I can validate inside the program and pick a fallback! I can use `body.isValid()` and try alternatives, then assign result. That's clever: try filleted versions, if invalid, revert. Let me implement a safe wrapper:\n\n```python\ndef try_fillet(shape, sel, r):\n    try:\n        s = as_solid(shape.fillet(r, sel))\n        if s.isValid():\n            return s\n    except Exception:\n        pass\n    return shape\n```\n\nIs `isValid()` available on Shape in CQ 2.x? There's `Shape.isValid()`. Yes, `isValid()` exists (BRepCheck_Analyzer). \n\nThat way each cosmetic fillet is optional and the final solid stays valid. But careful: the gate checks watertight AND valid; if a fillet is dropped, geometry remains fine.\n\nHowever, \"valid=False, watertight=True\" \u2014 maybe even the base shape (before fillets) is fine and one fillet makes it invalid. With the try-wrapper, we'd end up with whatever works.\n\nAlso I should double check the whole thing after cuts: run a final validity check and, if invalid, fall back to a simpler version. Let me structure it as a build pipeline with a fallback: build the raw shape (profile + cavity) as `base`, then attempt enhancements, and finally if the result is invalid, use `base` plus holes.\n\nLet me write it robustly:\n\n```python\ndef attempt(shape, sel, r, is_chamfer=False):\n    ...\n```\n\nSimplest: implement try_fillet and apply sequentially, keeping edges refreshed from the current valid shape. Then at the end, check validity; if invalid, rebuild from the raw shape with holes only.\n\nI'll restructure the program accordingly. Let me write the whole file again (using edit with a large replacement is risky; I'll just build the full program again).\n\nAlso: is `isValid()` present? In CQ 2.x shapes.py, `Shape.isValid()` exists. I'll guard with try/except and a fallback that assumes validity.\n\nLet me write it."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

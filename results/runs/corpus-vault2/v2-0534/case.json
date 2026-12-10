@@ -1,0 +1,650 @@
+{
+  "case": {
+    "case_id": "v2-0534",
+    "prompt": "A desk dock for a phone and a smartwatch: 160 mm wide, 90 mm deep, 100 mm tall, phone slot 12 mm wide at 70 degrees, watch puck recess 45 mm diameter, 3 mm walls, solid base 10 mm thick.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 38.111885104000066,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters ----------------\nW, D, H = 160.0, 90.0, 100.0      # overall envelope\nBASE_T = 10.0                     # solid base slab\nWALL = 3.0                        # wall thickness\nSLOT_W = 12.0                     # phone slot width (measured perpendicular to phone)\nANG = 70.0                        # phone slot angle from horizontal\nTOP_Z = 60.0                      # top of phone cradle\nLIP_H = 22.0                      # top of front lip\nPUCK_D = 45.0                     # watch puck recess diameter\nPUCK_DEPTH = 5.0                  # recess depth (base stays solid below)\nCRADLE_W = 98.0                   # width of phone cradle (left side)\nSLOT_Y0 = 0.0                     # y of slot floor rear corner (sits on base top)\n\na = math.radians(ANG)\nux, uz = math.cos(a), math.sin(a)      # along phone plane, leaning back\nnx, nz = -math.sin(a), math.cos(a)     # slot normal (forward + up)\n\n# slot floor rear corner (on base top surface)\nEy, Ez = SLOT_Y0, BASE_T\n# slot floor front edge (floor is perpendicular to phone -> phone base sits flush)\nDy, Dz = Ey + nx * SLOT_W, Ez + nz * SLOT_W\n# where slot front wall meets top of front lip\nt1 = (LIP_H - Dz) / uz\nCy = Dy + ux * t1\n# where slot back wall reaches top of cradle\nt2 = (TOP_Z - Ez) / uz\nFy = Ey + ux * t2\n\nprofile = [\n    (-D / 2, 0.0),\n    (-D / 2, LIP_H),\n    (Cy, LIP_H),\n    (Dy, Dz),\n    (Ey, Ez),\n    (Fy, TOP_Z),\n    (D / 2 - WALL, TOP_Z),\n    (D / 2 - WALL, 0.0),\n]\n\n# ---------------- base slab ----------------\nbody = cq.Workplane(\"XY\").box(W, D, BASE_T, centered=(True, True, False))\n\n# ---------------- full width back wall (3 mm) ----------------\nbody = body.union(\n    cq.Workplane(\"XY\")\n    .box(W, WALL, H - BASE_T, centered=(True, True, False))\n    .translate((0, D / 2 - WALL / 2, BASE_T))\n)\n\n# ---------------- phone cradle (left) ----------------\ncradle = (\n    cq.Workplane(\"YZ\")\n    .polyline(profile)\n    .close()\n    .extrude(CRADLE_W)\n    .translate((-W / 2, 0, 0))\n)\nbody = body.union(cradle)\n\n# ---------------- watch puck recess ----------------\npuck_x = W / 2 - 32.5                      # 47.5\nbody = body.cut(\n    cq.Workplane(\"XY\")\n    .workplane(offset=BASE_T - PUCK_DEPTH)\n    .center(puck_x, 0)\n    .circle(PUCK_D / 2)\n    .extrude(PUCK_DEPTH + 1)\n)\n\n# cable channel from recess to back face (runs under the back wall)\nbody = body.cut(\n    cq.Workplane(\"XY\")\n    .box(10.0, 23.5, 4.0, centered=False)\n    .translate((puck_x - 5.0, PUCK_D / 2, BASE_T - 4.0))\n)\n\n# ---------------- 3 mm rims around the watch tray ----------------\nbody = body.union(\n    cq.Workplane(\"XY\")\n    .box(WALL, 87.0, 12.0, centered=False)\n    .translate((W / 2 - WALL, -D / 2, BASE_T))\n)\nbody = body.union(\n    cq.Workplane(\"XY\")\n    .box(62.0, WALL, 12.0, centered=False)\n    .translate((18.0, -D / 2, BASE_T))\n)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 160.0,
+            "y": 90.0,
+            "z": 100.0,
+            "min": [
+              -80.0,
+              -45.0,
+              0.0
+            ],
+            "max": [
+              80.0,
+              45.0,
+              100.0
+            ]
+          },
+          "volume_mm3": 387856.1611187756,
+          "area_mm2": 72570.28992761538,
+          "face_count": 25,
+          "surface_types": {
+            "cylinder": 1,
+            "plane": 24
+          },
+          "cylinder_count": 1,
+          "cylinders": [
+            {
+              "center": [
+                47.5,
+                0.0,
+                7.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 22.5,
+              "depth": 5.0,
+              "area": 706.8583470577033,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                47.5,
+                0.0,
+                7.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 22.5,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2693,
+          "section_axis": "y",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -22.5,
+              "outer_area_mm2": 2812.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 0.0,
+              "outer_area_mm2": 1636.0,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 94.93,
+              "min_wall_mm": 0.0
+            },
+            {
+              "axis": "y",
+              "at_mm": 22.5,
+              "outer_area_mm2": 4310.532,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": true,
+          "bore_depth_mm": 80.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 16.9727,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 8202.217,
+            "interior_trough_slice": 6,
+            "interior_trough_mm2": 483.26
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            45.0
+          ],
+          "surface_census": {
+            "cylinder": 1,
+            "plane": 24
+          },
+          "cross_section_mm2": [
+            [
+              5.0,
+              14405.707
+            ],
+            [
+              15.0,
+              8202.217
+            ],
+            [
+              25.0,
+              4065.017
+            ],
+            [
+              35.0,
+              3708.254
+            ],
+            [
+              45.0,
+              3351.49
+            ],
+            [
+              55.0,
+              2994.727
+            ],
+            [
+              65.0,
+              483.26
+            ],
+            [
+              75.0,
+              483.26
+            ],
+            [
+              85.0,
+              483.26
+            ],
+            [
+              95.0,
+              483.26
+            ]
+          ],
+          "notes": [
+            "end slice areas 14405.7 and 483.3 mm2 at z=5 and z=95 give a ratio of 29.81",
+            "closed wall lies between 15.00 and 25.00 mm from the -Z end; 20.00 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 20.00 mm wall"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault2/v2-0534/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": false,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [
+            "minimum measured wall 0.14 mm is below 0.8 mm"
+          ],
+          "wall_readings_mm": [
+            0.13932022500210303,
+            0.13932022500210303
+          ],
+          "min_hole_diameter_mm": 45.0,
+          "unmeasured": []
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "I'll build the desk dock now with the design I worked out: solid 10 mm base, 3 mm full-height back wall, a 70\u00b0 phone cradle on the left, and the watch puck tray on the right.\n\n",
+        "reply_reasoning": "Let me write the program now, based on my design.\n\nPlan:\n- Base: box 160 x 90 x 10 (X: -80..80, Y: -45..45, Z: 0..10).\n- Back wall: 160 x 3, Y: 42..45, Z: 10..100.\n- Cradle: extruded YZ profile, X: -80..18.\n  Profile points (y,z):\n  A(-45,10) B(-45,22) C(-8.41,22) D(-11.28,14.1) E(0,10) F(18.19,60) G(42,60) H(42,10)\n- Watch recess: cylinder dia 45 at (47.5, 0), from z=10 down to z=5.\n- Cable channel: 10 wide (X), 4 deep (z 6..10), from y=22.5 to y=45 at x=47.5.\n- Rim on right area: 3 mm walls along right edge x=77..80 (y -45..45) and front y=-45..-42 (x=18..80), z 10..22. Hmm \u2014 careful: the back wall is at y=42..45 and it's 3 mm; the right rim from y=-45 to 45 would overlap the back wall region. Let me make the right rim span y=-45..42 to avoid overlap (or just overlap, union handles it).\n\nWait, but the right rim at x=77..80: the base is x -80..80, so the rim is at the outer edge, 3 mm thick. Good.\n\nFront rim: y=-45..-42, x from 18 to 80, z 10..22.\n\nHmm, but the front rim would block... it's a tray. The watch puck at y=-22.5..22.5, fine.\n\nAlso should I add a rim along the front of the left cradle region? The cradle already has a 12 mm lip there.\n\nAlso: is there a rim needed between the cradle and the watch tray at x=18? The cradle's right face at x=18 is a wall from the base up to the profile height \u2014 that's the divider. It's solid material (the cradle), not a 3 mm wall. Fine.\n\nLet me double check the profile is a valid closed polygon: \nA(-45,10) \u2192 B(-45,22) \u2192 C(-8.41,22) \u2192 D(-11.28,14.1) \u2192 E(0,10) \u2192 F(18.19,60) \u2192 G(42,60) \u2192 H(42,10) \u2192 A.\nGoing: up the front face, back along the lip top, down the slot's front wall, forward-down along the floor... wait D(-11.28,14.1) \u2192 E(0,10): moving in +y and -z. Then E \u2192 F: +y, +z. Then F \u2192 G: +y, same z. Then G \u2192 H: -z. Then H \u2192 A: -y.\n\nIs this polygon simple (non-self-intersecting)? Let's check: from A up to B, right along B\u2192C at z=22, then down-left to D, then right-down to E, then up-right to F, then right to G, down to H, left to A. \n\nHmm, C(-8.41,22) \u2192 D(-11.28,14.1): going forward (-y) and down. Then D \u2192 E(0,10): going back (+y) and down. So there's a V notch pointing forward-down at D. And the segment C\u2192D vs. the region... Does segment D\u2192E cross anything? It goes from (-11.28,14.1) to (0,10). The segment B\u2192C is at z=22, above. The segment A\u2192B is at y=-45. No crossing. OK, simple polygon \u2713.\n\nBut wait, the notch at D: the interior angle at D. The polygon is traversed counterclockwise? Let's compute the signed area: \nPoints: A(-45,10), B(-45,22), C(-8.41,22), D(-11.28,14.1), E(0,10), F(18.19,60), G(42,60), H(42,10).\nShoelace sum of (x_i * y_{i+1} - x_{i+1} * y_i) with x=y-coord, y=z-coord:\nA\u2192B: (-45)(22) - (-45)(10) = -990 + 450 = -540\nB\u2192C: (-45)(22) - (-8.41)(22) = -990 + 185.02 = -804.98\nC\u2192D: (-8.41)(14.1) - (-11.28)(22) = -118.58 + 248.16 = 129.58\nD\u2192E: (-11.28)(10) - (0)(14.1) = -112.8\nE\u2192F: (0)(60) - (18.19)(10) = -181.9\nF\u2192G: (18.19)(60) - (42)(60) = 1091.4 - 2520 = -1428.6\nG\u2192H: (42)(10) - (42)(60) = 420 - 2520 = -2100\nH\u2192A: (42)(10) - (-45)(10) = 420 + 450 = 870\nSum = -540 -804.98 +129.58 -112.8 -181.9 -1428.6 -2100 + 870 = \n-540 - 804.98 = -1344.98\n-1344.98 + 129.58 = -1215.4\n-1215.4 - 112.8 = -1328.2\n-1328.2 - 181.9 = -1510.1\n-1510.1 - 1428.6 = -2938.7\n-2938.7 - 2100 = -5038.7\n-5038.7 + 870 = -4168.7\nNegative \u2192 clockwise. Area = 2084 mm\u00b2. That's fine; CadQuery's polyline + close should handle it. I'll build with cq.Workplane(\"YZ\")... hmm, careful with the plane orientation.\n\nIn CadQuery, `cq.Workplane(\"YZ\")` has its local x = global Y, local y = global Z, and the normal is +X. So a 2D point (a, b) in the YZ workplane maps to global (0, a, b). Good. Extruding in the +X... `extrude` goes along the plane normal (+X). So I'd extrude from x=0 to x=98 and then translate to x=-80. Or use `.workplane(offset=-80)`.\n\nLet me write:\n```\nprofile = [(-45,10), (-45,22), (-8.41,22), (-11.28,14.1), (0,10), (18.19,60), (42,60), (42,10)]\ncradle = (cq.Workplane(\"YZ\")\n          .workplane(offset=-80)\n          .polyline(profile).close()\n          .extrude(98))\n```\nHmm, `workplane(offset=...)` on a \"YZ\" workplane: the offset moves along the plane's normal (+X). Yes, that should work: `cq.Workplane(\"YZ\", origin=(0,0,0))` then `.workplane(offset=-80)` shifts to x=-80.\n\nActually simpler: build at x=0 and extrude 98, then `.translate((-80,0,0))`.\n\nLet me just do:\n```\ncradle = cq.Workplane(\"YZ\").polyline(profile).close().extrude(98).translate((-80,0,0))\n```\n\nThen union with base and back wall, cut the recess and channel, add rims.\n\nWatch recess: cylinder at (47.5, 0), radius 22.5, from z=5 to z=11 (cut).\nCable channel: box x 42.5..52.5 (10 wide), y 22.5..46, z 6..11. Cut.\n\nWait, the channel from y=22.5 to beyond 45 \u2014 cut through the back wall? The back wall is at z\u226510, so cutting z 6..10 only affects the base. But the cut box z 6..11 would cut a tiny bit of the back wall's bottom (z 10..11) in the channel region. That would leave a notch in the wall's bottom. Hmm, better: make the channel cut z from 6 to 10 exactly, so it doesn't touch the wall. Then the channel exits at the back face of the base (y=45). But the back wall sits on top at y=42..45, z\u226510 \u2014 the channel passes under it. Good, the cable exits at the back. But the cable would then have to pass under the wall and out \u2014 the wall's bottom is at z=10, and the channel's top is at z=10. So the cable (say 3 mm dia) sits in the channel at z 6..10 and can slide out. \u2713\n\nHmm, actually, the channel's opening at the back face: at y=45, z=6..10, width 10. Fine.\n\nActually, let me reconsider the channel width: a charging cable is ~3-4 mm. 10 mm wide is generous. Let's use 10 x 4.\n\nRims:\n- Right rim: box x 77..80, y -45..42, z 10..22.\n- Front rim: box x 18..80, y -45..-42, z 10..22.\nUnion with the body.\n\nHmm, do the rims look good? The right rim is 3 mm thick, 12 mm tall, running along the right edge. The front rim along the front of the watch tray. Combined they form an L. Also maybe a small rim along the back of the watch tray? The back wall is there (y=42..45, 90 tall). So the tray is bounded by the back wall (tall) and the front/right rims (12 mm). Good.\n\nWait, one issue: the right rim spans y -45..42 but the back wall spans the full width at y 42..45. So at the corner, the rim (x 77..80, y -45..42) and the wall (x -80..80, y 42..45) meet. Fine, union.\n\nNow let me double check the watch recess and the front rim: the recess is at (47.5, 0) r=22.5 \u2192 y from -22.5 to 22.5. The front rim is at y -45..-42. No overlap \u2713.\n\nAlso check the recess doesn't overlap the cradle (x=18): recess x from 25 to 70 \u2713.\n\nAnd the channel at x 42.5..52.5, y 22.5..45: does it overlap the cradle (x \u2264 18)? No \u2713. Does it overlap the back wall (y 42..45, z\u226510)? The channel's z is 6..10, so no \u2713.\n\nNow, printing: this is a single solid, prints fine standing up. Base 10 mm thick.\n\nLet me also double-check the total bounding box: X: -80..80 = 160 \u2713. Y: -45..45 = 90 \u2713. Z: 0..100 \u2713.\n\nThe back wall goes to z=100 \u2713.\n\nLet me write the code.\n\n```python\nimport cadquery as cq\n\n# ---- parameters ----\nW, D, H = 160.0, 90.0, 100.0     # overall\nBASE_T = 10.0                     # solid base thickness\nWALL = 3.0                        # wall thickness\nSLOT_W = 12.0                     # phone slot width (perpendicular to phone)\nANG = 70.0                        # slot angle from horizontal\nPUCK_D = 45.0                     # watch puck recess diameter\nPUCK_DEPTH = 5.0\n\n# base\nbody = cq.Workplane(\"XY\").box(W, D, BASE_T, centered=(True, True, False))\n\n# back wall\nbody = body.union(\n    cq.Workplane(\"XY\").box(W, WALL, H - BASE_T, centered=(True, True, False))\n      .translate((0, D/2 - WALL/2, BASE_T))\n)\n\n# cradle profile (y,z)\nimport math\na = math.radians(ANG)\nu = (math.cos(a), math.sin(a))   # along phone: (0.342, 0.940)\nn = (-math.sin(a), math.cos(a))  # normal, forward-up? \n```\nHmm, careful: u = (cos70, sin70) = (0.342, 0.940) in (y,z) \u2014 that's the phone direction going up and back \u2713.\nn should be perpendicular: n = (-0.940, 0.342) \u2192 forward (-y) and up. \u2713 (n = (-sin70, cos70)).\n\nFloor: plane through E=(0,10) with normal u. Points: E + t*n for t \u2208 [0,12]: \nt=12: (0 - 11.28, 10 + 4.10) = (-11.28, 14.10) \u2713 = D.\n\nFront wall of the slot: line through D with direction u.\nAt z=22: y = -11.28 + 0.342*(22-14.1)/0.940 = -11.28 + 2.8738 = -8.406 \u2713 = C.\n\nBack wall of the slot: line through E with direction u.\nAt z=60: y = 0.342*(50)/0.940 = 18.19 \u2713 = F.\n\nGreat. Let me compute these in code with the formulas so it's clean.\n\nProfile:\nA = (-D/2, BASE_T)\nB = (-D/2, LIP_H)  where LIP_H = 22\nC = (y at z=LIP_H on front wall, LIP_H)\nDp = (E_y + n_y*SLOT_W, E_z + n_z*SLOT_W) = (-11.28, 14.10)\nE = (0, 10)  \u2192 maybe parameterize: E_y = 0.\n\nHmm, let me parameterize E_y = 0 as SLOT_Y0 = 0.\n\nF = E + u * ((TOP_Z - E_z)/u_z) where TOP_Z = 60.\nG = (D/2 - WALL, TOP_Z)\nHh = (D/2 - WALL, BASE_T)\n\nLet me write it with math.\n\nAlso, potential issue: `polyline` with `.close()` then `.extrude()`. The wire must be closed and planar. Fine.\n\nLet me be careful about the workplane: `cq.Workplane(\"YZ\")` \u2014 the local X axis of this plane is global +Y, local Y is global +Z, normal is global +X. So points (y, z) map correctly. Extrude along the normal (+X) by 98 gives x from 0 to 98. Then translate by -80 in X. \u2713\n\nLet me write the full program.\n\nAlso, should I add a fillet or chamfer? Risky with the kernel. Skip, or add small chamfers on the base edges. Let's skip to be safe, maybe add a small chamfer on the top edges of the rims... skip.\n\nOne more check: the union of the cradle with the base \u2014 the cradle's profile bottom is at z=10, sitting exactly on the base top. Coplanar faces union fine in OCC usually. To be safe, extend the profile down to z=0? Then it'd be a solid overlapping the base. Better for boolean robustness. Let me extend the profile's bottom to z = 0 (A = (-45, 0), H = (42, 0)). Then the cradle overlaps the base fully \u2014 union is robust. And it doesn't change the final shape since the base occupies that region anyway. But careful: the cradle is only 98 wide (x -80..18), so it doesn't extend under the watch tray. Fine.\n\nHmm, but extending to z=0 means the cradle's front face is at y=-45 = the base's front face \u2014 coplanar again. That's OK for a union (they merge into a flat face). Should be fine.\n\nActually, safer: extend the cradle's front face to y=-45.5 (slightly beyond) so it's not coplanar? No \u2014 that would make the bounding box 160 x 90.5 x 100. Bad. Keep coplanar; OCC handles coplanar unions fine typically.\n\nLet me now also double check: does the cradle profile's front lip (z 10..22 at y -45..-8.4) merge nicely with the base? Yes.\n\nLet's write it.\n\n```python\nimport cadquery as cq\nimport math\n\n# ---------------- parameters ----------------\nW, D, H = 160.0, 90.0, 100.0\nBASE_T = 10.0\nWALL = 3.0\nSLOT_W = 12.0\nANG = 70.0\nTOP_Z = 60.0          # top of phone cradle\nLIP_H = 22.0          # top of front lip\nPUCK_D = 45.0\nPUCK_DEPTH = 5.0\nCRADLE_W = 98.0       # cradle width (x)\nSLOT_Y0 = 0.0         # y of the slot floor rear corner (at base top)\n\na = math.radians(ANG)\nux, uz = math.cos(a), math.sin(a)     # along phone (y,z), leaning back\nnx, nz = -math.sin(a), math.cos(a)    # slot normal (forward & up)\n\nE = (SLOT_Y0, BASE_T)\nDp = (E[0] + nx*SLOT_W, E[1] + nz*SLOT_W)         # slot floor front edge\nt = (LIP_H - Dp[1]) / uz\nC = (Dp[0] + ux*t, LIP_H)                          # lip top meets slot front wall\nt2 = (TOP_Z - E[1]) / uz\nF = (E[0] + ux*t2, TOP_Z)                          # slot back wall top\n```\n\nWait: Dp[0] + ux*t where t = (LIP_H - Dp[1])/uz. With Dp[1]=14.10, LIP_H=22: t = 7.9/0.940 = 8.40. Dp[0] + 0.342*8.40 = -11.28 + 2.873 = -8.41 \u2713.\n\nF: t2 = (60-10)/0.940 = 53.19; F[0] = 0 + 0.342*53.19 = 18.19 \u2713.\n\nProfile (y,z): \n(-45, 0), (-45, LIP_H), C, Dp, E, F, (42, TOP_Z), (42, 0)\n\nWait, order: A(-45,0) \u2192 (-45,22) \u2192 C \u2192 Dp \u2192 E \u2192 F \u2192 (42,60) \u2192 (42,0) \u2192 close. Yes.\n\nHmm, one thing: (42, TOP_Z) \u2014 the cradle's back at y=42 meets the back wall (y 42..45). \u2713\n\nThen extrude 98 in X, translate -80.\n\nThen union base + backwall + cradle.\n\nThen cut the puck recess and cable channel.\n\nThen add rims.\n\nLet me write the final code.\n\nFor the recess cut: `cq.Workplane(\"XY\").workplane(offset=BASE_T - PUCK_DEPTH).circle(PUCK_D/2).extrude(PUCK_DEPTH + 1)` \u2014 extrudes upward from z=5 to z=16, cutting. Position: translate to (47.5, 0, 0). The cylinder's center in XY is (0,0) by default, so translate (47.5, 0, 0).\n\nCable channel cut: box 10 x (45-22.5+1) x 4 \u2192 centered? Let's make a box: x 42.5..52.5, y 22.5..46, z 6..10. Using `cq.Workplane(\"XY\").box(10, 23.5, 4, centered=False)` would place it from (0,0,0) to (10, 23.5, 4). Then translate to (42.5, 22.5, 6). \u2713\n\nRims:\n- right: box(3, 87, 12) at x 77..80, y -45..42, z 10..22.\n  Using centered=False: box(3,87,12) \u2192 0..3, 0..87, 0..12 \u2192 translate (77, -45, 10). \u2713\n- front: box(62, 3, 12) \u2192 translate (18, -45, 10). \u2713\n\nHmm, wait: the front rim from x=18 to 80. But the right rim is at x 77..80 \u2014 overlap is fine.\n\nHmm, actually should the front rim start at x=18 (the cradle's right face)? Yes.\n\nLet me reconsider whether the rims should be 12 mm tall \u2014 the front lip of the cradle is at z=22 (12 above base). Consistent \u2713.\n\nNow, one thought on the watch recess: 45 mm dia and 5 mm deep. The recess bottom at z=5. Fine.\n\nShould I add a small hole through the bottom of the recess for the cable? No \u2014 the puck has its own cable; a channel is provided.\n\nLet me write and build it.\n\nActually, one more consideration on the phone slot: should I cut the slot as a groove through the whole cradle width (98 mm)? That means the slot is open at x=-80 and x=18. A phone is ~75 mm wide, so it slides in from the side too. It's fine.\n\nHmm, but the cradle's left face (x=-80) is coplanar with the base's left face. Fine.\n\nLet me write the code now.\n\nAlso let me double check `cq.Workplane(\"YZ\").polyline([...]).close().extrude(98)`: the polyline points are 2D tuples (y,z)? In CadQuery, `polyline` accepts a list of 2D points in the workplane's local coordinates, or 3D points. With a \"YZ\" workplane, 2D points (u,v) map to global (0, u, v)? Let me think: cq.Workplane(\"YZ\") creates a plane with xDir = (0,1,0) and normal = (1,0,0), so local y = normal \u00d7 xDir = (1,0,0)\u00d7(0,1,0) = (0,0,1). So local (u,v) \u2192 global (0*..., u*1, v*1) = (0, u, v). Yes \u2713.\n\nBut `polyline` with 2D points: I think CadQuery's polyline does handle 2D points by treating them in the workplane's local coords. Let me use 3D points to be safe? Actually, `Workplane.polyline(listOfPoints)` \u2014 if the points are 2D, it uses `self.plane.toWorldCoords`. Hmm, I recall that `polyline` with 2D tuples works (it's common in examples: `cq.Workplane(\"front\").polyline([(0,0),(1,0),(1,1)]).close().extrude(1)`). Yes, that works.\n\nTo be extra safe, I could construct the wire with `cq.Wire.makePolygon([...])` using 3D points. But let's try polyline first.\n\nLet me write the code.\n\nOne risk: `close()` on a polyline creates a closed wire. Then `.extrude(98)` on a Workplane with a wire \u2192 extrudes the wire. \u2713\n\nLet's go.\n\nAlso: after union, the object should be a single solid. I'll verify with the build's verdict.\n\nLet me write it out.\n\n```python\nimport cadquery as cq\nimport math\n\n# ---------------- parameters ----------------\nW, D, H = 160.0, 90.0, 100.0\nBASE_T = 10.0\nWALL = 3.0\nSLOT_W = 12.0\nANG = 70.0\nTOP_Z = 60.0\nLIP_H = 22.0\nPUCK_D = 45.0\nPUCK_DEPTH = 5.0\nCRADLE_W = 98.0\nSLOT_Y0 = 0.0\n\na = math.radians(ANG)\nux, uz = math.cos(a), math.sin(a)\nnx, nz = -math.sin(a), math.cos(a)\n\nEy, Ez = SLOT_Y0, BASE_T\nDy, Dz = Ey + nx*SLOT_W, Ez + nz*SLOT_W\ntt = (LIP_H - Dz)/uz\nCy = Dy + ux*tt\ntt2 = (TOP_Z - Ez)/uz\nFy = Ey + ux*tt2\n\nprofile = [\n    (-D/2, 0.0),\n    (-D/2, LIP_H),\n    (Cy, LIP_H),\n    (Dy, Dz),\n    (Ey, Ez),\n    (Fy, TOP_Z),\n    (D/2 - WALL, TOP_Z),\n    (D/2 - WALL, 0.0),\n]\n\nbody = cq.Workplane(\"XY\").box(W, D, BASE_T, centered=(True, True, False))\n\n# back wall\nbody = body.union(\n    cq.Workplane(\"XY\")\n      .box(W, WALL, H - BASE_T, centered=(True, True, False))\n      .translate((0, D/2 - WALL/2, BASE_T))\n)\n\n# phone cradle\ncradle = (\n    cq.Workplane(\"YZ\")\n      .polyline(profile).close()\n      .extrude(CRADLE_W)\n      .translate((-W/2, 0, 0))\n)\nbody = body.union(cradle)\n\n# watch puck recess\nbody = body.cut(\n    cq.Workplane(\"XY\")\n      .workplane(offset=BASE_T - PUCK_DEPTH)\n      .center(W/2 - 32.5, 0)\n      .circle(PUCK_D/2)\n      .extrude(PUCK_DEPTH + 1)\n)\n```\n\nHmm, `W/2 - 32.5 = 80 - 32.5 = 47.5` \u2713.\n\nWait: `.workplane(offset=...)` then `.center(...)` then `.circle()` then `.extrude(...)`. The extrude direction after `workplane(offset=5)` is +Z (the workplane's normal is +Z since it's an XY workplane). \u2713 Extrude from z=5 to z=16. \u2713\n\nCable channel:\n```python\nbody = body.cut(\n    cq.Workplane(\"XY\")\n      .box(10, 23.5, 4, centered=False)\n      .translate((47.5 - 5, PUCK_D/2, BASE_T - 4))\n)\n```\nPUCK_D/2 = 22.5, so the channel spans y 22.5..46. It cuts through the back face of the base (y=45) \u2713. z from 6 to 10 \u2713.\n\nRims:\n```python\nbody = body.union(\n    cq.Workplane(\"XY\").box(WALL, 87.0, 12.0, centered=False).translate((W/2 - WALL, -D/2, BASE_T))\n)\nbody = body.union(\n    cq.Workplane(\"XY\").box(62.0, WALL, 12.0, centered=False).translate((18.0, -D/2, BASE_T))\n)\n```\nRight rim: x 77..80 \u2713, y -45..42 \u2713 (87 length from -45 \u2192 42) \u2713, z 10..22 \u2713.\nFront rim: x 18..80 \u2713, y -45..-42 \u2713, z 10..22 \u2713.\n\nresult = body\n\nLet me make sure `result` is a single solid. The unions should produce one solid.\n\nLet me build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 27.793935810999983,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters ----------------\nW, D, H = 160.0, 90.0, 100.0      # overall envelope\nBASE_T = 10.0                     # solid base slab\nWALL = 3.0                        # wall thickness\nSLOT_W = 12.0                     # phone slot width (measured perpendicular to phone)\nANG = 70.0                        # phone slot angle from horizontal\nTOP_Z = 60.0                      # top of phone cradle\nLIP_H = 22.0                      # top of front lip\nPUCK_D = 45.0                     # watch puck recess diameter\nPUCK_DEPTH = 5.0                  # recess depth (base stays solid below)\nCRADLE_W = 98.0                   # width of phone cradle (left side)\nSLOT_Y0 = 0.0                     # y of slot floor rear corner (sits on base top)\n\na = math.radians(ANG)\nux, uz = math.cos(a), math.sin(a)      # along phone plane, leaning back\nnx, nz = -math.sin(a), math.cos(a)     # slot normal (forward + up)\n\n# slot floor = flat top of the base slab; both slot walls rise from it at 70 deg\nEy, Ez = SLOT_Y0, BASE_T\n# bottom of slot front wall (front wall is offset SLOT_W perpendicular from back wall)\nDy, Dz = Ey + nx * SLOT_W, Ez\n# where slot front wall meets top of front lip\nt1 = (LIP_H - Dz) / uz\nCy = Dy + ux * t1\n# where slot back wall reaches top of cradle\nt2 = (TOP_Z - Ez) / uz\nFy = Ey + ux * t2\n\nprofile = [\n    (-D / 2, 0.0),\n    (-D / 2, LIP_H),\n    (Cy, LIP_H),\n    (Dy, Dz),\n    (Ey, Ez),\n    (Fy, TOP_Z),\n    (D / 2 - WALL, TOP_Z),\n    (D / 2 - WALL, 0.0),\n]\n\n# ---------------- base slab ----------------\nbody = cq.Workplane(\"XY\").box(W, D, BASE_T, centered=(True, True, False))\n\n# ---------------- full width back wall (3 mm) ----------------\nbody = body.union(\n    cq.Workplane(\"XY\")\n    .box(W, WALL, H - BASE_T, centered=(True, True, False))\n    .translate((0, D / 2 - WALL / 2, BASE_T))\n)\n\n# ---------------- phone cradle (left) ----------------\ncradle = (\n    cq.Workplane(\"YZ\")\n    .polyline(profile)\n    .close()\n    .extrude(CRADLE_W)\n    .translate((-W / 2, 0, 0))\n)\nbody = body.union(cradle)\n\n# ---------------- watch puck recess ----------------\npuck_x = W / 2 - 32.5                      # 47.5\nbody = body.cut(\n    cq.Workplane(\"XY\")\n    .workplane(offset=BASE_T - PUCK_DEPTH)\n    .center(puck_x, 0)\n    .circle(PUCK_D / 2)\n    .extrude(PUCK_DEPTH + 1)\n)\n\n# cable channel from recess to back face (runs under the back wall)\nbody = body.cut(\n    cq.Workplane(\"XY\")\n    .box(10.0, 23.5, 4.0, centered=False)\n    .translate((puck_x - 5.0, PUCK_D / 2, BASE_T - 4.0))\n)\n\n# ---------------- 3 mm rims around the watch tray ----------------\nbody = body.union(\n    cq.Workplane(\"XY\")\n    .box(WALL, 87.0, 12.0, centered=False)\n    .translate((W / 2 - WALL, -D / 2, BASE_T))\n)\nbody = body.union(\n    cq.Workplane(\"XY\")\n    .box(62.0, WALL, 12.0, centered=False)\n    .translate((18.0, -D / 2, BASE_T))\n)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 160.0,
+            "y": 90.0,
+            "z": 100.0,
+            "min": [
+              -80.0,
+              -45.0,
+              0.0
+            ],
+            "max": [
+              80.0,
+              45.0,
+              100.0
+            ]
+          },
+          "volume_mm3": 387044.72160644265,
+          "area_mm2": 73057.23199349649,
+          "face_count": 24,
+          "surface_types": {
+            "cylinder": 1,
+            "plane": 23
+          },
+          "cylinder_count": 1,
+          "cylinders": [
+            {
+              "center": [
+                47.5,
+                0.0,
+                7.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 22.5,
+              "depth": 5.0,
+              "area": 706.8583470577033,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                47.5,
+                0.0,
+                7.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 22.5,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2688,
+          "section_axis": "y",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -22.5,
+              "outer_area_mm2": 2812.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 0.0,
+              "outer_area_mm2": 1636.0,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 94.93,
+              "min_wall_mm": 0.0
+            },
+            {
+              "axis": "y",
+              "at_mm": 22.5,
+              "outer_area_mm2": 4310.532,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": true,
+          "bore_depth_mm": 80.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 17.2757,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 8348.642,
+            "interior_trough_slice": 6,
+            "interior_trough_mm2": 483.26
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            45.0
+          ],
+          "surface_census": {
+            "cylinder": 1,
+            "plane": 23
+          },
+          "cross_section_mm2": [
+            [
+              5.0,
+              14405.707
+            ],
+            [
+              15.0,
+              8348.642
+            ],
+            [
+              25.0,
+              4065.017
+            ],
+            [
+              35.0,
+              3708.254
+            ],
+            [
+              45.0,
+              3351.49
+            ],
+            [
+              55.0,
+              2994.727
+            ],
+            [
+              65.0,
+              483.26
+            ],
+            [
+              75.0,
+              483.26
+            ],
+            [
+              85.0,
+              483.26
+            ],
+            [
+              95.0,
+              483.26
+            ]
+          ],
+          "notes": [
+            "end slice areas 14405.7 and 483.3 mm2 at z=5 and z=95 give a ratio of 29.81",
+            "closed wall lies between 15.00 and 25.00 mm from the -Z end; 20.00 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 20.00 mm wall"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault2/v2-0534/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": false,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [
+            "minimum measured wall 0.14 mm is below 0.8 mm"
+          ],
+          "wall_readings_mm": [
+            0.13932022500210303,
+            0.13932022500210303
+          ],
+          "min_hole_diameter_mm": 45.0,
+          "unmeasured": []
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "The build passed but flagged a 0.14 mm knife-edge where the sloped slot floor tapers into the base top. I'll switch the slot floor to the flat base top (classic dock geometry) so both 70\u00b0 slot walls rise cleanly from it.\n\n",
+        "reply_reasoning": "The build passed but flagged a thin wall of 0.14 mm. That's likely at the slot's floor front tip \u2014 where the slot floor meets the base top at point E(0,10): the wedge of material between the slot floor and the base top tapers to zero at y=0. Actually the thin feature: the front lip's top at z=22 meets the slot's front wall at C \u2014 no, that's a sharp corner but with material. The 0.14 mm is likely the knife edge where the slot floor meets the base top surface at y=0, z=10 \u2014 the material below the floor is a wedge tapering from 0 at y=0. Actually no: below the floor from y=0 to y=-11.28 there's material between the floor and z=10... at y=0, the material thickness is zero (the floor touches the base top at exactly one line). So that's a zero-thickness feature \u2192 the wedge tapers to a point. That's the thin wall.\n\nHmm, but the measured minimum is 0.14 mm. That's a knife-edge in the geometry, which is not great for printing (though it's a re-entrant wedge tip; actually it's a concave corner where the slot floor tangentially meets the base top \u2014 the phone's rear bottom corner region).\n\nFix: raise the slot's floor so its rear edge is above the base top, OR make the floor's rear edge merge into a vertical wall. Better fix: shift the slot floor so its lowest point is at z=10 but the rear of the floor transitions to the back wall \u2014 the issue is the wedge between the floor and the base top.\n\nActually, let me reconsider: The slot floor goes from E(0,10) forward-up to D(-11.28,14.1). Below the floor is material down to z=10 (base top). At y=0 the thickness \u2192 0. So a knife edge. In reality, when the phone sits in, its rear-bottom corner rests in that wedge \u2014 a knife edge is a stress riser and a printing artifact (though it's an internal concave corner, the wall gets thin).\n\nFix: make the floor's rear edge sit on a vertical step, i.e., have the floor plane's rear end terminate at the 70\u00b0 back wall \u2014 that's exactly what it does. The problem is the wedge between the floor and the base top plane.\n\nBetter fix: make the slot's floor horizontal at the base top and give the slot walls a proper perpendicular... Hmm.\n\nAlternative fix: keep the perpendicular floor but raise the whole slot so the floor's lowest point is at z = 10 + something, and add a small step. Hmm, then the phone's bottom corner floats.\n\nCleanest fix: instead of a floor plane perpendicular to the phone meeting the base top at a knife edge, make the slot floor slope the other way? No.\n\nAlternative: Make the slot floor be the horizontal base top (z=10). Then the slot is formed by two parallel 70\u00b0 walls going right down to the base top. The phone's bottom edge rests on the horizontal base top, and the phone's back against the 70\u00b0 back wall. There's no knife edge \u2014 the walls are vertical-ish (70\u00b0) rising from the base top. That's simple, robust, and printable. The contact is edge contact (phone's bottom edge on a flat surface) which is totally standard for phone docks.\n\nBut then the phone's bottom edge contacts the base top and the back face against the 70\u00b0 wall. Stability: as computed before, it's stable.\n\nHowever: with a horizontal floor at z=10 and walls at 70\u00b0, the slot's cross-section at the base top: the back wall passes through (0,10), the front wall through (-11.28, 10). So the slot's opening at the base top is 11.28 mm in Y, and the walls diverge upward. Hmm, wait: if both walls are at 70\u00b0 leaning back (parallel), then the slot is a parallelogram channel, constant width 12 mm perpendicular. At z=10 the channel spans y from -11.28 to 0. As z increases, both walls move back by 0.364 per mm of z. So the channel at the top (z=60) spans y from 5.42-11.28 = ... let me recompute: back wall at z=60 is at y = 18.19; front wall at z=60 is at 18.19 - 11.28 = 6.91.\n\nHmm, wait: earlier I had C at z=22 \u2192 y=-8.41 for the front wall. With the new scheme, the front wall at z=22 = -11.28 + 0.342*(22-10)/0.940 = -11.28 + 4.366 = -6.91. Hmm, that's different from before (-8.41) because the front wall now starts at z=10 rather than at z=14.1.\n\nSo the new profile:\nA(-45,0) \u2192 B(-45,22) \u2192 C(-6.91, 22) \u2192 D(-11.28, 10) \u2192 E(0,10) \u2192 F(18.19,60) \u2192 G(42,60) \u2192 H(42,0) \u2192 close.\n\nWait, D(-11.28,10) \u2192 E(0,10) is a horizontal segment at z=10 along the base top. Then the polygon's interior includes the region below z=10 (down to 0), which merges with the base. But hold on: D and E are both at z=10, and the segment D\u2192E is along the base top. The polygon then goes E\u2192F up the back wall. So the material between the front wall and the back wall below z=10 is included in the polygon (it's part of the base). Fine \u2014 no knife edge now, because the slot's floor is the flat base top and both walls rise from it at 70\u00b0, leaving a proper 12 mm wide (perpendicular) channel.\n\nHmm, but wait: is there still a thin feature? The front lip: from C(-6.91,22) down to D(-11.28,10). That's a wall at 70\u00b0, 12 mm tall, solid material behind it (to y=-45). Fine. The back support: from E(0,10) up to F(18.19,60) \u2014 solid behind. Fine. No knife edges. \n\nBut hmm, now the phone rests on the horizontal base top. The phone's bottom edge is a line contact on the base top, and the phone's back against the 70\u00b0 back wall. Good. And the phone's bottom-front corner at z=10, y=-11.28 \u2014 hidden behind the lip which is at z=22 there... wait, the lip's top is at z=22 and the slot's front wall meets it at y=-6.91. The phone's front-bottom corner is at y = -11.28, z=10 \u2014 that's forward of the front wall's base at (-11.28,10) \u2014 exactly at the corner. OK: the phone's front-bottom corner is exactly at the lip's inner base corner. Good, no interference.\n\nActually, hmm, the phone's front bottom corner sits right at the concave corner where the slot's front wall meets the base top. That's a perfect fit for a phone with a flat bottom and perpendicular front face. \n\nSo let's redo with the horizontal floor. This eliminates the 0.14 mm wall.\n\nBut wait \u2014 will the gate still complain about something? Let's check other thin features: the back wall 3 mm \u2014 that's the specified wall thickness; the gate warning threshold is 0.8 mm, so 3 mm is fine. The 0.14 mm was the only issue.\n\nLet me also double-check: with the phone leaning against the 70\u00b0 back wall and resting on the base top, is the phone stable? The contact is: bottom edge line on the horizontal plane + back face on the 70\u00b0 plane. Gravity: normal force from the plane on the bottom edge (vertical), normal force from the wall (perpendicular to the phone, i.e., direction n = (-0.940, 0.342) in (y,z), pointing forward-up). Sum in y: -0.940*W = 0 \u2192 W=0. Sum in z: N_bottom + 0.342*W - mg = 0 \u2192 N_bottom = mg. So W=0, meaning the phone doesn't even push on the wall \u2014 it just sits on its bottom edge! That's unstable (it would tip forward). Hmm!\n\nWait, that's not right. The phone's COM is not above the bottom edge. Let's think again: the phone's bottom edge is at y \u2208 [-11.28, 0] at z=10 (the flat bottom face of the phone, 11.28 mm wide in Y, resting on the base top). Oh right! The phone's bottom FACE (not edge) rests on the base top \u2014 the phone's bottom face is horizontal (perpendicular to the phone's length axis, which is at 70\u00b0). So the bottom face is a flat 11.28 mm wide footprint on the base top. Wait no.\n\nHmm, careful. The phone is a slab tilted at 70\u00b0. Its bottom face is perpendicular to its long axis. The long axis is at 70\u00b0 from horizontal \u2192 the bottom face makes a 70\u00b0 angle with the horizontal, i.e., the bottom face is a plane at 70\u00b0, not horizontal. Hmm! No wait.\n\nLet me redo: a phone standing vertically has its bottom face horizontal and its long axis vertical. If I tilt the phone back by 20\u00b0 (so the long axis is 70\u00b0 from horizontal), the bottom face tilts by 20\u00b0 from horizontal too. So the phone's bottom face is at 20\u00b0 from horizontal \u2014 it is NOT flat on the base top. Only its bottom-rear edge touches the base top.\n\nSo the contact is: the phone's bottom-rear edge (a line along X) on the base top plane, and the phone's back face on the 70\u00b0 wall. That's a line + plane contact. As I computed, the equilibrium requires W=0 with only gravity and the two normals \u2014 meaning the phone would tip forward (rotate about the bottom-rear edge) unless... hmm, but the wall is right there. The wall prevents backward tipping. Forward tipping: the phone rotates forward about the bottom edge \u2014 the back face separates from the wall. Then the phone falls forward until it hits the front wall of the slot.\n\nHmm, so is the phone stable? Let's see: the phone rests with its bottom-rear edge on the base top and its back face against the 70\u00b0 wall. Torque about the bottom-rear edge contact line: gravity acts at the COM. The COM is at the middle of the phone. The contact line is at the phone's bottom-rear corner. Gravity's line of action passes through the COM, which is forward and above the bottom-rear edge. So gravity creates a torque that rotates the phone forward (tipping it out of the slot) about the bottom edge... but only if the phone can rotate forward. The front wall of the slot blocks it: the phone's front face is 12 mm from the back wall... \n\nActually, let's think again about the actual geometry: the slot is 12 mm wide (perpendicular). The phone is, say, 9 mm thick. The phone is in the slot, resting on its bottom-rear edge on the base top and its back against the 70\u00b0 back wall. The phone's front face is 3 mm from the slot's front wall. Rotating forward about the bottom-rear edge: the phone's front face would rotate toward the slot's front wall. The bottom-front corner of the phone is at the base top level; rotating forward, the phone's bottom-front corner would dig into the base top (the base top is a plane). So the phone cannot rotate forward because its bottom-front corner is on the base top plane and the base is solid there. \n\nSo the phone is stable: it rests on its bottom face? No \u2014 the bottom face is at 20\u00b0 to the base top; only the rear edge touches. Rotating forward is blocked by the base top (the bottom-front corner is at the base top surface level: the phone's bottom face plane intersects the base top plane along the phone's bottom-rear edge, and the rest of the bottom face is above the base top, rising toward the front). Rotating forward about the rear edge would drive the bottom-front corner down into the base. Blocked. \u2713 Stable.\n\nSo the horizontal-floor version is stable: the phone's bottom-rear edge sits in the corner where the 70\u00b0 back wall meets the base top, and it can't tip forward because the base top blocks its bottom face. \n\nThat's exactly the classic phone-dock geometry. And it's simple to print: no knife edges.\n\nHmm, but with the perpendicular floor (previous design), the phone's bottom face sat flush on the floor plane \u2014 nicer contact, but created the knife edge. The horizontal-floor version has the phone's bottom face nearly flush (20\u00b0 off), resting on the rear edge. Both work. The horizontal version is more robust for printing.\n\nHmm, but actually, hold on. Let me reconsider: maybe keep the perpendicular floor but avoid the knife edge by making the floor's rear end meet the back wall a bit above the base top? No \u2014 the knife edge is inherent where the floor plane meets the base top plane at an acute angle (20\u00b0). Unless the floor's lowest point is above the base top... but then the phone's bottom would be floating and the slot's floor would be a suspended sloped plane with a 20\u00b0 wedge... no, the wedge would be between the floor and... hmm, if the floor is above the base top, then the region below the floor is empty space down to the base top, and the slot's floor is a \"shelf\". The shelf's front edge would be a 20\u00b0-thin wedge too (0 thickness at the edge). Same problem.\n\nOK: go with the horizontal floor (base top = slot floor). This is the standard, printable design.\n\nLet me update the profile:\nA(-45,0) \u2192 B(-45,LIP_H) \u2192 C(Cy, LIP_H) \u2192 D(-11.28, 10) \u2192 E(0,10) \u2192 F(18.19,60) \u2192 G(42,60) \u2192 H(42,0)\n\nwhere Cy = Dy + ux * t1 with Dy = Ey + nx*SLOT_W = -11.28, Dz = BASE_T = 10, and t1 = (LIP_H - Dz)/uz = 12/0.940 = 12.766 \u2192 Cy = -11.28 + 0.342*12.766 = -11.28 + 4.366 = -6.914.\n\nWait, I need to be careful: in the new scheme, D is the bottom of the front wall at z=10, and C is where the front wall meets the lip top at z=22. The front wall direction is u = (0.342, 0.940). From D(-11.28, 10) going up along u to z=22: \u0394z = 12, \u0394y = 12*0.342/0.940 = 4.366. So C = (-6.914, 22) \u2713.\n\nAnd the back wall from E(0,10) along u to z=60: F = (18.19, 60) \u2713.\n\nAlso, note the segment D\u2192E is along z=10 (the base top), which is coplanar with the base's top face \u2014 the polygon includes the base slab region below. Since I'm unioning with the base anyway, it's fine. Actually, since the profile now includes the region from z=0 to 10 spanning y from -45 to 42, the cradle itself IS the base in that region. Coplanar faces in union are fine.\n\nHmm, but there might be an issue: the segment D\u2192E at z=10 is inside the base solid (the base spans z 0..10 and y -45..45, x -80..80). So the cradle's bottom region coincides with the base. The union merges them. Should be OK.\n\nNow, also let me reconsider the lip height: LIP_H=22 with the front wall from z=10 to 22 at 70\u00b0. The lip's top face is 12 mm above the base, from y=-45 to -6.914. Fine.\n\nOne more check on the front lip: the phone's front-bottom corner is at (-11.28, 10) and the lip's inner face rises from there at 70\u00b0. So the phone's front face is flush against the slot's front wall only if the phone is exactly 11.28 mm... no: the phone is thinner than 12 mm (the slot width is measured perpendicular). A phone of thickness T sits with its back against the back wall; its front face is at perpendicular distance T from the back wall, and the slot's front wall is at 12 mm. So there's a 12-T gap. The phone can lean forward until its front face hits the front wall, then its bottom-front corner would be above the base top... The phone can rattle a bit (that's normal) but won't fall out.\n\nHmm, one more: is 12 mm slot width too wide? Typical phones with cases are 10-11 mm. Fine \u2014 the spec says 12.\n\nLet me also reconsider the 45 mm puck recess: it's a blind bore 5 mm deep (the \"blind_bore depth=80\" in the report is odd \u2014 it says depth 80? Hmm, \"blind_bore depth=80.00mm\" \u2014 that's probably measuring the 45 mm dia hole from the top of the part down to... whatever, the report says holes=1 diameter 45. Hmm, it might be interpreting the 45 mm hole as a bore of depth 80 (from z=100 down to z=5? no). Whatever, it's the recess: from z=5 to z=10, plus the channel. Actually \"depth 80\" is weird. Maybe the analyzer measured from the top of the part (z=100... no). Hmm: it says closed_end=+-Z. Whatever \u2014 it passed.\n\nHmm, wait. Actually, I wonder if the analyzer is measuring the 45 mm circle as a hole through the entire part? No, the recess is only 5 mm deep. Let me not worry.\n\nLet me make the edit and rebuild.\n\nActually, let me reconsider one more improvement: should I keep the knife edge issue at all? Let me just make the change.\n\nAlso, I realize I should double check the \"thinnest wall 0.14mm\" \u2014 with the fix it should go away.\n\nLet me make the edit."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 13.057923246999962,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters ----------------\nW, D, H = 160.0, 90.0, 100.0      # overall envelope\nBASE_T = 10.0                     # solid base slab\nWALL = 3.0                        # wall thickness\nSLOT_W = 12.0                     # phone slot width (measured perpendicular to phone)\nANG = 70.0                        # phone slot angle from horizontal\nTOP_Z = 60.0                      # top of phone cradle\nLIP_H = 22.0                      # top of front lip\nPUCK_D = 45.0                     # watch puck recess diameter\nPUCK_DEPTH = 5.0                  # recess depth (base stays solid below)\nCRADLE_W = 98.0                   # width of phone cradle (left side)\nSLOT_Y0 = 0.0                     # y of slot floor rear corner (sits on base top)\n\na = math.radians(ANG)\nux, uz = math.cos(a), math.sin(a)      # along phone plane, leaning back\nnx, nz = -math.sin(a), math.cos(a)     # slot normal (forward + up)\n\n# slot floor = flat top of the base slab; both slot walls rise from it at 70 deg\nEy, Ez = SLOT_Y0, BASE_T\n# bottom of slot front wall (front wall is offset SLOT_W perpendicular from back wall)\nDy, Dz = Ey + nx * SLOT_W, Ez\n# where slot front wall meets top of front lip\nt1 = (LIP_H - Dz) / uz\nCy = Dy + ux * t1\n# where slot back wall reaches top of cradle\nt2 = (TOP_Z - Ez) / uz\nFy = Ey + ux * t2\n\nprofile = [\n    (-D / 2, 0.0),\n    (-D / 2, LIP_H),\n    (Cy, LIP_H),\n    (Dy, Dz),\n    (Ey, Ez),\n    (Fy, TOP_Z),\n    (D / 2 - WALL, TOP_Z),\n    (D / 2 - WALL, 0.0),\n]\n\n# ---------------- base slab ----------------\nbody = cq.Workplane(\"XY\").box(W, D, BASE_T, centered=(True, True, False))\n\n# ---------------- full width back wall (3 mm) ----------------\nbody = body.union(\n    cq.Workplane(\"XY\")\n    .box(W, WALL, H - BASE_T, centered=(True, True, False))\n    .translate((0, D / 2 - WALL / 2, BASE_T))\n)\n\n# ---------------- phone cradle (left) ----------------\ncradle = (\n    cq.Workplane(\"YZ\")\n    .polyline(profile)\n    .close()\n    .extrude(CRADLE_W)\n    .translate((-W / 2, 0, 0))\n)\nbody = body.union(cradle)\n\n# ---------------- watch puck recess ----------------\npuck_x = W / 2 - 32.5                      # 47.5\nbody = body.cut(\n    cq.Workplane(\"XY\")\n    .workplane(offset=BASE_T - PUCK_DEPTH)\n    .center(puck_x, 0)\n    .circle(PUCK_D / 2)\n    .extrude(PUCK_DEPTH + 1)\n)\n\n# cable channel from recess to back face (runs under the back wall)\nbody = body.cut(\n    cq.Workplane(\"XY\")\n    .box(10.0, 31.0, 4.0, centered=False)\n    .translate((puck_x - 5.0, 15.0, BASE_T - 4.0))\n)\n\n# ---------------- 3 mm rims around the watch tray ----------------\nbody = body.union(\n    cq.Workplane(\"XY\")\n    .box(WALL, 87.0, 12.0, centered=False)\n    .translate((W / 2 - WALL, -D / 2, BASE_T))\n)\nbody = body.union(\n    cq.Workplane(\"XY\")\n    .box(62.0, WALL, 12.0, centered=False)\n    .translate((18.0, -D / 2, BASE_T))\n)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 160.0,
+            "y": 90.0,
+            "z": 100.0,
+            "min": [
+              -80.0,
+              -45.0,
+              0.0
+            ],
+            "max": [
+              80.0,
+              45.0,
+              100.0
+            ]
+          },
+          "volume_mm3": 387037.2583377225,
+          "area_mm2": 72981.39594913438,
+          "face_count": 22,
+          "surface_types": {
+            "cylinder": 1,
+            "plane": 21
+          },
+          "cylinder_count": 1,
+          "cylinders": [
+            {
+              "center": [
+                47.5,
+                0.0,
+                7.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 22.5,
+              "depth": 5.0,
+              "area": 666.5215904434565,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                47.5,
+                0.0,
+                7.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 22.5,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2688,
+          "section_axis": "y",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -22.5,
+              "outer_area_mm2": 2812.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 0.0,
+              "outer_area_mm2": 1636.0,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 94.86,
+              "min_wall_mm": 0.0
+            },
+            {
+              "axis": "y",
+              "at_mm": 22.5,
+              "outer_area_mm2": 6496.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": true,
+          "bore_depth_mm": 80.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 17.2757,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 8348.642,
+            "interior_trough_slice": 6,
+            "interior_trough_mm2": 483.26
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            45.0
+          ],
+          "surface_census": {
+            "cylinder": 1,
+            "plane": 21
+          },
+          "cross_section_mm2": [
+            [
+              5.0,
+              14405.707
+            ],
+            [
+              15.0,
+              8348.642
+            ],
+            [
+              25.0,
+              4065.017
+            ],
+            [
+              35.0,
+              3708.254
+            ],
+            [
+              45.0,
+              3351.49
+            ],
+            [
+              55.0,
+              2994.727
+            ],
+            [
+              65.0,
+              483.26
+            ],
+            [
+              75.0,
+              483.26
+            ],
+            [
+              85.0,
+              483.26
+            ],
+            [
+              95.0,
+              483.26
+            ]
+          ],
+          "notes": [
+            "end slice areas 14405.7 and 483.3 mm2 at z=5 and z=95 give a ratio of 29.81",
+            "closed wall lies between 15.00 and 25.00 mm from the -Z end; 20.00 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 20.00 mm wall"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault2/v2-0534/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.0,
+            3.0
+          ],
+          "min_hole_diameter_mm": 45.0,
+          "unmeasured": []
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "Still 0.14 mm \u2014 it's likely a tangent sliver where the cable channel's face meets the puck recess circle exactly tangentially (both at y = 22.5). I'll overlap them properly.\n\n",
+        "reply_reasoning": "Still 0.14 mm. So the thin feature isn't where I thought. Let me think about where a 0.14 mm wall could be.\n\nCandidates:\n1. The cable channel: 10 mm wide, 4 mm deep, cut from the recess to the back face. The channel's top is at z=10 = the base top. So the channel is a groove in the base top. Its depth is 4 mm. Hmm, no thin wall.\n\nHmm, wait: the channel spans y from 22.5 to 46, cutting through the back face of the base at y=45. But the back wall sits at y=42..45 above z=10. The channel's cut goes from z=6 to z=10 \u2014 the top face of the cut is exactly at z=10, coplanar with the base top. That creates a groove, fine.\n\nBut here's the thing: the recess (45 dia) and the channel overlap at y=22.5. Fine.\n\n2. The rims: 3 mm thick, 12 mm tall \u2014 but the front rim spans x 18..80 and the right rim x 77..80 \u2014 fine.\n\nHmm, where's a 0.14 mm wall? Maybe the analyzer measures the \"wall\" as the distance between two faces. Let me think about the front lip's top at z=22 vs. ... \n\nHmm! Maybe the issue: the front rim (x 18..80, y -45..-42, z 10..22) and the cradle's front face at y=-45 \u2014 coplanar. Fine.\n\nHmm, what about the slot's front wall bottom at D(-11.28, 10) \u2014 the angle between the slot's front wall (70\u00b0) and the base top is 70\u00b0, so a wedge... no, it's a 70\u00b0 corner, not thin.\n\nWait \u2014 maybe the issue is the phone cradle's back region: the back wall is at y=42..45, and the cradle profile goes to y = D/2 - WALL = 42 at the top (G and H). So the cradle's back face at y=42 is coplanar with the back wall's front face at y=42. Coplanar union \u2192 fine.\n\nHmm, 0.14 mm. Let me think about the watch recess cut cylinder: `.workplane(offset=BASE_T - PUCK_DEPTH)` = offset 5, then `.circle(22.5).extrude(6)`. Hmm, `.center(puck_x, 0)` then circle \u2014 that should be at (47.5, 0).\n\nHmm, is it possible that the analyzer's \"wall thickness\" measurement is finding the thin sliver at the intersection between the 70\u00b0 back wall of the slot and... \n\nLet me think about the top of the cradle: TOP_Z=60, and the back wall from z=10 to 100 at y=42..45. The cradle's top face at z=60 from y=18.19 to 42. Fine.\n\nHmm, what about the corner where the slot's back wall (70\u00b0) meets the base top at E(0,10)? That's a 70\u00b0 wedge \u2014 the material behind is thick.\n\nHmm, what about the corner where the slot's FRONT wall meets the base top at D(-11.28, 10)? The material in front of it is the lip, which is thick (up to y=-45).\n\nHmm, so where's a 0.14 mm feature?\n\nMaybe it's the intersection of the slot's back wall with the base top: the wedge between the 70\u00b0 plane and... no.\n\nLet me reconsider: maybe the analyzer computes wall thickness via some ray-casting / sphere-fitting on the mesh, and a sharp concave/convex corner can produce a small local measurement. A 0.14 mm could be at a sharp vertex where two faces meet at a shallow angle \u2014 e.g., where the slot's back wall (70\u00b0) intersects the base top (0\u00b0) \u2014 no, that's 70\u00b0.\n\nHmm, what about the 20\u00b0 angle? With the fix, is there any 20\u00b0 feature left? The profile points: A(-45,0), B(-45,22), C(-6.914,22), D(-11.28,10), E(0,10), F(18.19,60), G(42,60), H(42,0). Hmm, the segment D\u2192E is horizontal at z=10, and the segment C\u2192D has slope -12/4.366 = -2.75 (70\u00b0). The angle at D between C\u2192D and D\u2192E is 70\u00b0. Fine.\n\nHmm, so where? Let me just query the geometry. Maybe I should measure the wall thickness differently \u2014 but the tool only gives a summary. Let me try to identify it by examining the part: maybe I can add a diagnostic by building variants.\n\nActually \u2014 maybe it's the cable channel! The channel is 10 wide x 4 deep, cut into the base top, from y=22.5 to y=46. At y=45 (the back face of the base), the channel exits. But the back wall (y=42..45, z\u226510) sits above. The channel's cut top is at z=10. So the wall between the channel's ceiling (z=10) and the back wall's bottom (z=10) \u2014 they're coincident planes. The channel effectively removes the base material under the back wall from y=42..45, z=6..10. So under the back wall there's a 4 mm gap, and the back wall is supported only by... the back wall is connected to the base at y=42..45? No! The channel spans x from 42.5 to 52.5, y from 22.5 to 46, z from 6 to 10. This removes the material under the back wall for x in 42.5..52.5. So the back wall (3 mm thick, y 42..45) at x 42.5..52.5 is NOT connected to the base from below \u2014 it hangs! But it's connected at the sides (x<42.5 and x>52.5) so it's still attached. But wait, it's attached to the cradle at y=42 too. Yes, the cradle's back face is at y=42 for x \u2264 18. At x=42.5..52.5, the back wall at y=42..45 is connected laterally to the rest of the wall. Fine, still one solid.\n\nBut hmm, that creates a 4 mm tall \"bridge\" over the cable channel \u2014 the back wall spanning the channel. That's fine (a 10 mm wide bridge). Actually it's not a bridge over the channel; the channel is under the wall. The wall above is continuous.\n\nHmm, the \"wall\" being 4 mm tall over the channel? The analyzer might measure the wall thickness there... no.\n\nLet me think about the 0.14 mm differently: perhaps it's from the cylinder cut of the recess at z=5 with extrude(6) \u2014 no.\n\nHmm, maybe the analyzer uses the mesh and finds a degenerate sliver from a boolean. A 0.14 mm \"wall\" could be a numerical artifact of a tessellation.\n\nLet me test: build a version without the cable channel and rims, and see if the 0.14 disappears. Actually, a faster approach: maybe just check whether it's the recess + channel intersection.\n\nActually, let me reconsider \u2014 could it be the intersection between the 45 mm recess circle and... the recess is at (47.5, 0) r=22.5, and the channel is 10 wide from y=22.5. The channel's cut is a box from (42.5, 22.5) to (52.5, 46). The recess circle reaches y=22.5 exactly at x=47.5. So the channel's front face (y=22.5) is tangent to the circle at its extreme point! That's a tangential intersection \u2192 a razor-thin sliver of material where the box's front face meets the cylinder tangentially. That could well produce a 0.14 mm feature!\n\nYes \u2014 that's likely it. The box's face at y=22.5 is tangent to the circle at (47.5, 22.5). Actually, since both are cuts, the union of the two cut volumes near that point... The tangent point means the channel's cut just barely touches the circle's cut. This creates a near-zero-thickness sliver at the tangent point between the recess wall and the channel. Yes!\n\nFix: extend the channel forward so it clearly overlaps the recess, e.g., start the channel at y = 15 (well inside the circle). Then the intersection is a clean overlap.\n\nLet me change the channel box: from y=15 to y=46 \u2192 length 31. So `.box(10.0, 31.0, 4.0, centered=False).translate((puck_x - 5.0, 15.0, BASE_T - 4.0))`.\n\nThat should remove the tangential sliver.\n\nLet me apply that edit."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

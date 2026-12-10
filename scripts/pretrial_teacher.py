@@ -545,13 +545,27 @@ def _gate(
     # removes exactly those from the corpus, at the price the reviewer measured: a flat 5 mm plate
     # reported as 0.04 mm thick, and the model thickening it to satisfy a wrong number. They stay in
     # the census so the student sees them, and the four checks that are exact decide the row.
-    advisory = {"wall_printable", "holes_printable"}
+    # Bed fit is advisory for the same reason wall thickness is: it measures the printer, not the
+    # answer. A request for a 520 mm monitor riser is a correct request, and a part built to that
+    # size is the correct answer -- rejecting it punishes the model for following instructions.
+    # Because such a part cannot be plated, the slice result says nothing about it either, so it is
+    # recorded as unmeasured rather than failed.
+    over_bed = checks.get("fits_bed") is False
+    if over_bed:
+        checks["sliced"] = None
+
+    advisory = {"wall_printable", "holes_printable", "fits_bed"}
     decided = {
         name: value
         for name, value in checks.items()
         if value is not None and name not in advisory
     }
     warnings = list(dfam.get("hard_warnings") or [])
+    if over_bed:
+        warnings.append(
+            "part is larger than the bed, so the slice check does not apply; "
+            "print it in pieces or on a bigger printer"
+        )
     if wall_disagreed:
         warnings.append(
             f"wall readings disagree ({readings[0]:.2f} mm at one density, {readings[1]:.2f} mm "

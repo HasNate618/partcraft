@@ -1,0 +1,222 @@
+{
+  "case": {
+    "case_id": "v2-0007",
+    "prompt": "Something to stop the door slamming when the window is open.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 6.598024575971067,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ----------------------------------------------------------------------\n#  Door wedge / door stop  -  keeps a door from slamming in a draught\n# ----------------------------------------------------------------------\nL       = 95.0     # length, front lip -> back heel\nW_BACK  = 46.0     # width at the back\nW_FRONT = 34.0     # width at the front lip (tapered sides)\nH       = 26.0     # height at the back\nT_LIP   = 1.6      # thickness of the leading lip\nK       = 2.3      # concave (cradling) top profile exponent\nNSEG    = 48       # polyline resolution of the concave top\n\nTOP_GROOVE_T = [0.43 + i * 0.068 for i in range(6)]   # grip saw-cuts\nBOT_GROOVE_X = [26.0, 40.0, 54.0, 68.0, 82.0]         # floor grip grooves\n\ndef surf(t):\n    \"\"\"height of the concave top surface at normalised length t\"\"\"\n    return T_LIP + (H - T_LIP) * (t ** K)\n\n# ---------------- side profile in the XZ plane ----------------\n# x = 0 at the lip, z = 0 on the floor\npts = [(0.0, 0.0), (L, 0.0), (L, H)]\nfor i in range(NSEG - 1, -1, -1):\n    t = i / NSEG\n    pts.append((t * L, surf(t)))\n\nbody = (\n    cq.Workplane(\"XZ\")\n    .polyline(pts)\n    .close()\n    .extrude(W_BACK / 2.0, both=True)\n)\n\n# ---------------- taper the plan view (front narrower) ----------------\ndef side_cutter(sign):\n    p = [\n        (0.0, sign * W_FRONT / 2.0),\n        (L,   sign * W_BACK / 2.0),\n        (L,   sign * (W_BACK / 2.0 + 40.0)),\n        (0.0, sign * (W_FRONT / 2.0 + 40.0)),\n    ]\n    return (\n        cq.Workplane(\"XY\")\n        .polyline(p)\n        .close()\n        .extrude(H + 10.0)\n        .translate((0, 0, -5.0))\n    )\n\ncutters = side_cutter(1).union(side_cutter(-1))\n\n# ---------------- transverse saw-cuts on the slope ----------------\nfor t in TOP_GROOVE_T:\n    x = t * L\n    z = surf(t)\n    cutters = cutters.union(\n        cq.Workplane(\"XY\")\n        .box(3.0, W_BACK + 20.0, 8.0)\n        .translate((x, 0.0, z - 1.6 + 4.0))\n    )\n\n# ---------------- grip grooves on the floor face ----------------\nfor x in BOT_GROOVE_X:\n    cutters = cutters.union(\n        cq.Workplane(\"XY\")\n        .box(2.5, W_BACK + 20.0, 8.0)\n        .translate((x, 0.0, -1.0 + 4.0))\n    )\n\nbody = body.cut(cutters)\n\n# ---------------- soften the back top edge ----------------\nbody = body.edges(\"|Y\").edges(\">X\").edges(\">Z\").fillet(3.0)\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "invalid_solid",
+          "message": "ValueError: expected exactly one solid, found 4",
+          "stage": "measure",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/partcraft/measure.py\", line 488, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 4\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to call build with the complete program now.\n\nLet me finish writing the program carefully.\n\nPlan:\n1. Profile polyline in XZ plane, extrude with both=True.\n2. Taper cuts.\n3. Top grooves.\n4. Bottom grooves.\n5. Back-top fillet.\n\nLet me write it out fully.\n\nFor the taper cutter: keep y < 17 + 0.0632x. Cut region: polygon (0, W_FRONT/2), (L, W_BACK/2), (L, 60), (0, 60). Wait at x=0, W_FRONT/2=17, at x=L, 23. Then extend out to y=70. Extrude in Z from -5 to H+5.\n\nBut careful: the extrude direction on \"XY\" plane is +Z. So build the polygon, extrude H+10, then translate (0,0,-5).\n\nNegative-Y version: mirror the points in Y.\n\nFillet at back top: `body.edges(\"|Y\").edges(\">X\").edges(\">Z\")` \u2014 hmm, \">X\" among edges parallel to Y that are at the max X. There are two edges at x=L parallel to Y: bottom-back (z=0) and top-back (z=H). \">Z\" picks top-back. But after the taper cut, the back face is a trapezoid, and the top-back edge is still a single straight edge at x=L, z=H, running along Y from -23 to 23. Wait \u2014 the fillet happens after grooves. The groove near t=0.77 is at x=73, away from the back. Good.\n\nActually wait: does the top-back edge exist after the taper cut? Yes, the taper cut planes only cut the sides, so the top-back edge remains, from y=-23..23 at x=L,z=H.\n\nAlso I should double check `edges(\">X\")` semantics \u2014 it selects edges whose bounding box center X is at the maximum. The two vertical edges at x=L (parallel to Z) are also at max X, but filtered out by \"|Y\". Good.\n\nLet me use `cq.selectors` alternative? String is fine.\n\nFillet radius 3.0.\n\nNow the final: result = body. Maybe also add a small chamfer at the front lip? Skip.\n\nAlso should I center the part? Not needed.\n\nLet me write the code and call build.\n\nTop grooves: box(G_W, W_BACK+20, 8) at (x, 0, z - G_D + 4).\n\nCareful: at the taper, groove box width 66 centered at y=0 \u2014 covers.\n\nBottom grooves: box(B_W, W_BACK+20, 8) at (x, 0, -B_D + 4) \u2192 spans -1.0 to 7.0.\n\nThen cut all cutters at once with `.cut(...)`.\n\nLet me write:\n\n```python\ncutters = taper_plus.union(taper_minus)\nfor t in TOP_GROOVE_T: ...\n```\n\nUse `body = body.cut(cutters)` where cutters is a compound/union of solids. Multiple `.cut()` calls is fine too.\n\nI'll write it now.\n\nAlso guard: `.extrude(W_BACK/2, both=True)` \u2014 if 2.8 signature lacks `both`, the build fails and I'll adapt. Actually, CadQuery 2.8's Workplane.extrude signature: `extrude(self, until, distance=None, both=False, taper=None, clean=True, tag=None)`. Hmm, in 2.8 I believe `both` exists. Let's try.\n\nAlternatively, avoid risk entirely: extrude W_BACK then translate by -W_BACK/2 in Y. Direction of extrusion on XZ plane = normal = (0,-1,0). So extruding distance W_BACK goes from y=0 to y=-46. Then translate (0, +W_BACK/2, 0) to center. That's deterministic \u2014 but is the normal of \"XZ\" really (0,-1,0)? In CadQuery, Plane.named(\"XZ\") is defined with xDir=(1,0,0), normal=(0,-1,0). Yes, I'm fairly confident. But if wrong, the part would be offset in Y only \u2014 symmetric either way? No: if it extrudes to +Y, translating by +W/2 would put it from 23 to 69 \u2014 off center. Doesn't break watertightness, just off-center. Hmm, `both=True` is cleaner. I'll use both=True and check the bounding box in the verdict (should be ~46 in Y).\n\nLet me write."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 2.749540725722909,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ----------------------------------------------------------------------\n#  Door wedge / door stop  -  keeps a door from slamming in a draught\n# ----------------------------------------------------------------------\nL       = 95.0     # length, front lip -> back heel\nW_BACK  = 46.0     # width at the back\nW_FRONT = 34.0     # width at the front lip (tapered sides)\nH       = 26.0     # height at the back\nT_LIP   = 1.6      # thickness of the leading lip\nK       = 2.3      # concave (cradling) top profile exponent\nNSEG    = 48       # polyline resolution of the concave top\n\nTOP_GROOVE_T = [0.43 + i * 0.068 for i in range(6)]   # grip saw-cuts\nBOT_GROOVE_X = [26.0, 40.0, 54.0, 68.0, 82.0]         # floor grip grooves\n\ndef surf(t):\n    \"\"\"height of the concave top surface at normalised length t\"\"\"\n    return T_LIP + (H - T_LIP) * (t ** K)\n\n# ---------------- side profile in the XZ plane ----------------\n# x = 0 at the lip, z = 0 on the floor\npts = [(0.0, 0.0), (L, 0.0), (L, H)]\nfor i in range(NSEG - 1, -1, -1):\n    t = i / NSEG\n    pts.append((t * L, surf(t)))\n\nbody = (\n    cq.Workplane(\"XZ\")\n    .polyline(pts)\n    .close()\n    .extrude(W_BACK / 2.0, both=True)\n)\n\n# ---------------- taper the plan view (front narrower) ----------------\ndef side_cutter(sign):\n    p = [\n        (0.0, sign * W_FRONT / 2.0),\n        (L,   sign * W_BACK / 2.0),\n        (L,   sign * (W_BACK / 2.0 + 40.0)),\n        (0.0, sign * (W_FRONT / 2.0 + 40.0)),\n    ]\n    return (\n        cq.Workplane(\"XY\")\n        .polyline(p)\n        .close()\n        .extrude(H + 10.0)\n        .translate((0, 0, -5.0))\n    )\n\ncutters = side_cutter(1).union(side_cutter(-1))\n\n# ---------------- transverse saw-cuts on the slope ----------------\nfor t in TOP_GROOVE_T:\n    x = t * L\n    z = surf(t)\n    cutters = cutters.union(\n        cq.Workplane(\"XY\")\n        .box(3.0, W_BACK + 20.0, 8.0)\n        .translate((x, 0.0, z - 1.6 + 4.0))\n    )\n\n# ---------------- grip grooves on the floor face ----------------\nfor x in BOT_GROOVE_X:\n    cutters = cutters.union(\n        cq.Workplane(\"XY\")\n        .box(2.5, W_BACK + 20.0, 2.0)\n        .translate((x, 0.0, 0.0))\n    )\n\nbody = body.cut(cutters)\n\n# ---------------- soften the back top edge ----------------\nbody = body.edges(\"|Y\").edges(\">X\").edges(\">Z\").fillet(3.0)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 95.00000020000002,
+            "y": 46.0000002,
+            "z": 23.827482903532317,
+            "min": [
+              -1.0000000016653345e-07,
+              -23.000000100000005,
+              -1e-07
+            ],
+            "max": [
+              95.00000010000002,
+              23.0000001,
+              23.827482803532316
+            ]
+          },
+          "volume_mm3": 34460.447530472746,
+          "area_mm2": 11639.934823708409,
+          "face_count": 87,
+          "surface_types": {
+            "bspline": 1,
+            "plane": 86
+          },
+          "cylinder_count": 0,
+          "cylinders": [],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.3309,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 5.957,
+              "outer_area_mm2": 1989.992,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 11.914,
+              "outer_area_mm2": 1187.864,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 17.871,
+              "outer_area_mm2": 691.298,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 1,
+            "cone_faces": 0,
+            "interior_area_ratio": 5.3318,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 2541.36,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 476.644
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "bspline": 1,
+            "plane": 86
+          },
+          "cross_section_mm2": [
+            [
+              1.191,
+              3802.704
+            ],
+            [
+              3.574,
+              2541.36
+            ],
+            [
+              5.957,
+              2029.965
+            ],
+            [
+              8.34,
+              1729.553
+            ],
+            [
+              10.722,
+              1454.681
+            ],
+            [
+              13.105,
+              1176.697
+            ],
+            [
+              15.488,
+              911.247
+            ],
+            [
+              17.871,
+              693.06
+            ],
+            [
+              20.253,
+              476.644
+            ],
+            [
+              22.636,
+              244.507
+            ]
+          ],
+          "notes": [
+            "end slice areas 3802.7 and 244.5 mm2 at z=1.191 and z=22.636 give a ratio of 15.55"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0007/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.0600051069179506,
+            1.073627572732678
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a ribbed wedge doorstop sized for under-door use. The wedge form and grip features are plausible; proportions suit the purpose. Minor ambiguity from dense rib lines, but no fatal missing form."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Four solids: the body plus cutters union left separate solids? The `.cut()` should subtract. Hmm \u2014 4 solids means the result has 4 pieces. Likely the taper cut split the body? Or the union of cutters produced separate solids and cut... no, cut should work.\n\nPossibly the issue: the taper cutters aren't actually intersecting the body properly? No \u2014 4 solids means the body got fragmented. Which operations could fragment it? The bottom grooves are 8mm tall boxes from z=-1.0 to z=7.0. At x=26, the body's height is only z=3.32, so the box cuts through the entire thickness \u2192 splitting the front portion from the rest! Yes! The bottom groove at x=26 with depth extending from -1 to 7 removes the full material (the wedge is only 3.3mm tall there). That severs the front lip from the body.\n\nWait, the box spans z from -1.0 to 7.0 (8 tall centered at 3.0). At x=26 the body top is 3.32, so the box removes everything from -1 to 3.32 across the entire width \u2192 the wedge gets chopped into two pieces at x\u224826. That yields 2 extra solids. Plus maybe at x=40 body height = 1.6+24.4*(0.421)^2.3 = 0.421^2.3 = e^{2.3*(-0.865)} = e^{-1.99} = 0.137 \u2192 1.6+3.34 = 4.94. Box from -1 to 7 \u2192 also fully cuts through! Yes.\n\nSo the bottom grooves must be shallow boxes: depth 1.0 means the box should span from -1.0 upward only slightly, e.g., box height 2.0 centered at 0.0 \u2192 spans -1 to +1. That's a 1mm deep groove. Fix: box(2.5, W+20, 2.0).translate((x,0,0.0))? Spans -1..1. Yes.\n\nSimilarly for the top grooves: box 8 tall centered at z-1.6+4 \u2192 spans z-1.6 to z+6.4. Fine (cuts only above the surface). That's fine.\n\nBut also, is the bottom groove at x=26 too shallow-region? The material there is 3.3mm tall, 1mm groove leaves 2.3mm. Fine.\n\nLet me fix the bottom groove boxes: height 2.0, centered at z=0 \u2192 spans -1.0 to +1.0.\n\nAlso, 4 solids \u2014 maybe the front lip got separated. Let's fix and rebuild.\n\nAlso consider: bottom groove at x=26, that's in the region where the tip is; fine.\n\nLet me edit."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

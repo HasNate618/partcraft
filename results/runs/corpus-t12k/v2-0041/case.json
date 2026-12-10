@@ -1,0 +1,378 @@
+{
+  "case": {
+    "case_id": "v2-0041",
+    "prompt": "I need something to keep my door from banging the wall.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 2.1973033314570785,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nL = 120.0        # length, nose -> heel\nW = 40.0         # width\nH = 25.0         # height at the heel\nNOSE = 2.5       # height at the nose (slips under the door)\nR_BACK = 6.0     # edge rounding at the heel section\nR_NOSE = 1.0     # edge rounding at the nose section\nC = 0.70710678\n\ndef section(x, h, r):\n    \"\"\"Rounded rectangle (W x h) sitting on z=0, in the plane X=x.\"\"\"\n    w2 = W / 2.0 - r\n    h2 = h / 2.0 - r\n    return (\n        cq.Workplane(\"YZ\")\n        .workplane(offset=x)\n        .center(0, h / 2.0)\n        .moveTo(-w2, -h / 2.0)\n        .lineTo(w2, -h / 2.0)\n        .threePointArc((w2 + C * r, -h2 - C * r), (W / 2.0, -h2))\n        .lineTo(W / 2.0, h2)\n        .threePointArc((w2 + C * r, h2 + C * r), (w2, h / 2.0))\n        .lineTo(-w2, h / 2.0)\n        .threePointArc((-w2 - C * r, h2 + C * r), (-W / 2.0, h2))\n        .lineTo(-W / 2.0, -h2)\n        .threePointArc((-w2 - C * r, -h2 - C * r), (-w2, -h / 2.0))\n        .close()\n        .wire()\n    )\n\nwedge = cq.Solid.makeLoft([section(0.0, NOSE, R_NOSE),\n                           section(L, H, R_BACK)], False)\nresult = cq.Workplane(obj=wedge)\n\n# ---------------- grip grooves in the sole ----------------\ngroove_r = 3.0\ngroove_depth = 2.2\nfor x in (18.0, 32.0, 46.0, 60.0, 74.0, 88.0, 102.0):\n    cutter = (cq.Workplane(\"YZ\")\n              .workplane(offset=x)\n              .center(0, groove_depth - groove_r)\n              .cylinder(30.0, groove_r, centered=True)\n              .rotate((0, 0, 0), (0, 1, 0), 90))  # axis along Y\n    result = result.cut(cutter)\n\n# ---------------- lanyard hole through the width ----------------\nlanyard = (cq.Workplane(\"YZ\")\n           .workplane(offset=108.0)\n           .center(0, 17.0)\n           .circle(2.5)\n           .extrude(W))          # along +X normal, then fix thickness\nresult = result.cut(lanyard)\n\nresult = result.clean()",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Workplane' object has no attribute 'wrapped'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-sbabzp_z/program.py\", line 33, in <module>\n    wedge = cq.Solid.makeLoft([section(0.0, NOSE, R_NOSE),\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 4297, in makeLoft\n    loft_builder.AddWire(w.wrapped)\n                         ^^^^^^^^^\nAttributeError: 'Workplane' object has no attribute 'wrapped'\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": ""
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 9.34780921600759,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nL = 120.0        # length, nose -> heel\nW = 40.0         # width\nH = 25.0         # height at the heel\nNOSE = 2.5       # height at the nose (slips under the door)\nR_BACK = 6.0     # edge rounding at the heel section\nR_NOSE = 1.0     # edge rounding at the nose section\nC = 0.70710678\n\ndef section(x, h, r):\n    \"\"\"Closed wire: rounded rectangle W x h sitting on z=0, in plane X=x.\"\"\"\n    w2 = W / 2.0 - r\n    h2 = h / 2.0 - r\n    zc = h / 2.0\n\n    def P(u, v):                       # u = y offset, v = z offset from centre\n        return cq.Vector(x, u, v + zc)\n\n    e = []\n    e.append(cq.Edge.makeLine(P(-w2, -h / 2.0), P(w2, -h / 2.0)))          # bottom\n    e.append(cq.Edge.makeThreePointArc(P(w2, -h / 2.0),\n                                       P(w2 + C * r, -h2 - C * r),\n                                       P(W / 2.0, -h2)))                   # BR\n    e.append(cq.Edge.makeLine(P(W / 2.0, -h2), P(W / 2.0, h2)))            # right\n    e.append(cq.Edge.makeThreePointArc(P(W / 2.0, h2),\n                                       P(w2 + C * r, h2 + C * r),\n                                       P(w2, h / 2.0)))                    # TR\n    e.append(cq.Edge.makeLine(P(w2, h / 2.0), P(-w2, h / 2.0)))            # top\n    e.append(cq.Edge.makeThreePointArc(P(-w2, h / 2.0),\n                                       P(-w2 - C * r, h2 + C * r),\n                                       P(-W / 2.0, h2)))                   # TL\n    e.append(cq.Edge.makeLine(P(-W / 2.0, h2), P(-W / 2.0, -h2)))          # left\n    e.append(cq.Edge.makeThreePointArc(P(-W / 2.0, -h2),\n                                       P(-w2 - C * r, -h2 - C * r),\n                                       P(-w2, -h / 2.0)))                  # BL\n    try:\n        return cq.Wire.assembleEdges(e)\n    except Exception:\n        return cq.Wire.combine(e)[0]\n\nwedge = cq.Solid.makeLoft([section(0.0, NOSE, R_NOSE),\n                           section(L, H, R_BACK)], True)\nresult = cq.Workplane(obj=wedge)\n\n# ---------------- grip grooves in the sole ----------------\ngr = 3.0\ndepth = 2.2\nfor x in (18.0, 32.0, 46.0, 60.0, 74.0, 88.0, 102.0):\n    cyl = cq.Solid.makeCylinder(gr, 26.0,\n                                cq.Vector(x, -13.0, depth - gr),\n                                cq.Vector(0, 1, 0))\n    result = result.cut(cq.Workplane(obj=cyl))\n\n# ---------------- lanyard hole through the width ----------------\nhole = cq.Solid.makeCylinder(2.5, 60.0,\n                             cq.Vector(108.0, -30.0, 17.0),\n                             cq.Vector(0, 1, 0))\nresult = result.cut(cq.Workplane(obj=hole))\n\nresult = result.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 120.0000002,
+            "y": 40.0000002,
+            "z": 25.000000200000002,
+            "min": [
+              -1e-07,
+              -20.000000100000005,
+              -1.0000000088817842e-07
+            ],
+            "max": [
+              120.00000010000001,
+              20.0000001,
+              25.0000001
+            ]
+          },
+          "volume_mm3": 62030.21519688114,
+          "area_mm2": 14410.591700689283,
+          "face_count": 32,
+          "surface_types": {
+            "bspline": 8,
+            "cylinder": 8,
+            "plane": 16
+          },
+          "cylinder_count": 8,
+          "cylinders": [
+            {
+              "center": [
+                46.0,
+                3.552713678800501e-15,
+                -0.7999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 26.000000000000007,
+              "area": 202.93471082999292,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                18.0,
+                3.552713678800501e-15,
+                -0.7999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 26.000000000000007,
+              "area": 202.93471082999292,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                32.0,
+                3.552713678800501e-15,
+                -0.7999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 26.000000000000007,
+              "area": 202.9347108299929,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                60.0,
+                3.552713678800501e-15,
+                -0.7999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 26.000000000000007,
+              "area": 202.93471082999292,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                74.0,
+                3.552713678800501e-15,
+                -0.7999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 26.000000000000007,
+              "area": 202.93471082999295,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                88.0,
+                3.552713678800501e-15,
+                -0.7999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 26.000000000000007,
+              "area": 202.93471082999292,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                102.0,
+                3.552713678800501e-15,
+                -0.7999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 26.000000000000007,
+              "area": 202.93471082999292,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                108.0,
+                0.0,
+                17.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 40.0,
+              "area": 624.6911810460795,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                108.0,
+                0.0,
+                17.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 40.0,
+              "drilled_depth": 40.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.5169,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 6.25,
+              "outer_area_mm2": 3990.369,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 12.5,
+              "outer_area_mm2": 2637.31,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 18.75,
+              "outer_area_mm2": 725.226,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 8,
+            "cone_faces": 0,
+            "interior_area_ratio": 3.9646,
+            "interior_slice_count": 5,
+            "interior_peak_slice": 4,
+            "interior_peak_mm2": 2913.833,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 734.967
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            5.0
+          ],
+          "surface_census": {
+            "bspline": 8,
+            "cylinder": 8,
+            "plane": 16
+          },
+          "cross_section_mm2": [
+            [
+              1.25,
+              3791.21
+            ],
+            [
+              3.75,
+              4516.435
+            ],
+            [
+              6.25,
+              3995.416
+            ],
+            [
+              8.75,
+              3455.458
+            ],
+            [
+              11.25,
+              2913.833
+            ],
+            [
+              13.75,
+              2370.541
+            ],
+            [
+              16.25,
+              1635.539
+            ],
+            [
+              18.75,
+              1138.674
+            ],
+            [
+              21.25,
+              734.967
+            ],
+            [
+              23.75,
+              223.843
+            ]
+          ],
+          "notes": [
+            "end slice areas 3791.2 and 223.8 mm2 at z=1.25 and z=23.75 give a ratio of 16.94"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0041/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.8612702266512002,
+            3.7410094552199182
+          ],
+          "min_hole_diameter_mm": 5.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a classic floor wedge door stop: ~120 mm long, 40 mm wide, tapering from 25 mm at a rounded heel. Slope and footprint suit jamming under a door. The single 5 mm cross-hole near the heel works as a lanyard or fixing point, though its sideways axis would not take a floor screw. No missing elements; solid and watertight."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The `.wire()` returned a Workplane? Actually in CadQuery, `Workplane.wire()` returns `self` (the workplane) after setting pending wires? Let me check: `def wire(self, forConstruction=False): ... self.ctx.pendingWires.append(w); return self`. Hmm, it may return self. Safer: use `.val()` on a workplane with a wire? Or `cq.Wire.combine(...)`. \n\nSimplest: in `section`, after building, do `.wire()` then use `s.ctx.pendingWires[0]` \u2014 hmm. Alternatively `cq.Wire(s.val().wrapped)`? \n\nLet's do: build section as a Workplane; return `section_wp.wire().ctx.pendingWires[0]`. Actually `Workplane.wire()` returns self and appends to pendingWires. So `.ctx.pendingWires[-1]` works. Hmm, unclear. \n\nAlternative robust: use `cq.Wire.assembleEdges`? Or get the wire from the pending edges: `wp.ctx.pendingEdges` \u2192 combine.\n\nCleanest: after building the sketch, use `.val()` \u2014 for a workplane with only edges pending, `val()` returns the last edge, not a wire. Hmm.\n\nAnother approach: build the section as a `cq.Sketch` and get `sketch._faces`? Meh.\n\nLet's try: `w = wp.wire(); wire = w.ctx.pendingWires[0]`. Risk that `pendingWires` gets cleaned. Alternatively use `cq.Wire.combine(wp.ctx.pendingEdges)[0]` \u2014 `Wire.combine` exists in CQ 2.x and returns list of wires. Let me use that.\n\nActually there's also `cq.Workplane(...).close().faces()`? Hmm.\n\nSimplest reliable: build the wire directly with the API: `cq.Wire.makePolygon`? no arcs.\n\nLet me try: \n```python\nwp = (... .close())\nedges = wp.ctx.pendingEdges\nw = cq.Wire.combine(edges)[0]\n```\nHmm, `Wire.combine` signature: `Wire.combine(cls, wires, tol=1e-6)` \u2014 it takes edges/wires. In CQ 2.x, `Wire.combine` is a classmethod returning list of Wires. I think it accepts edges. Risky too.\n\nAlternative: use `cq.Wire.assembleEdges(edges)` \u2014 that's a documented classmethod: \"Create a wire by assembling the provided edges\" `Wire.assembleEdges(listOfEdges)`. I'm fairly confident it exists.\n\nEven simpler and safest: skip wires entirely by making the section as a 2D solid face and lofting faces? makeLoft requires wires.\n\nAlternative safest approach: avoid loft altogether \u2014 go back to a simpler construction. \n\nHmm, but I like the loft shape. Let me try another tactic: use `Workplane.union`? no.\n\nActually, there's a simpler path for the loft: build the two wires directly from geometry using `cq.Workplane(...).rect(...).vertices().fillet(r)` and then `.extrude()`? no.\n\nLet me consider: does `.wire()` return self? Looking at CQ source (Workplane.wire):\n```python\ndef wire(self, forConstruction: bool = False) -> \"Workplane\":\n    \"\"\"\n    Returns a CQ.Wire ... \n    \"\"\"\n    ...\n    if len(self.ctx.pendingEdges) > 0:\n        w = Wire.assembleEdges(self.ctx.pendingEdges)\n    ...\n    self.ctx.pendingWires.append(w)  # something like that\n    return self\n```\nHmm, in newer versions it may `self.ctx.pendingWires = [w]`? Either way, after calling `.wire()`, the workplane's context has pendingWires containing the wire. So `wp.ctx.pendingWires[0]` gives a Wire. Or even better: `wp.val()`? no.\n\nActually! There's `Workplane.wires()` selector which returns Workplane with selected wires and `.val()` gives the Wire. So:\n\n```python\nwp = (...build...)\nw = wp.wires().val()\n```\n`wires()` uses `self.ctx.pendingWires`? It selects from objects... For a workplane with pending edges only, `wires()` might apply to the pending wires \u2014 hmm, selectors work on `self.objects`, which for a fresh workplane is empty.\n\nOK: just use `wp.ctx.pendingWires[0]` after `.wire()`. If pendingWires is empty, fallback. Let me write section() to return the wire via `Wire.assembleEdges(wp.ctx.pendingEdges)` guarded with try/except, falling back to `wp.ctx.pendingWires[-1]`.\n\nActually simplest: avoid `.close()`+wire entirely \u2014 compute the wire myself using `cq.Edge.makeThreePointArc` and `cq.Wire.assembleEdges` with edges I create from 3D points. That's fully explicit and robust:\n\n```python\ndef section(x, h, r):\n    w2 = W/2 - r\n    h2 = h/2 - r\n    c = 0.70710678*r\n    zc = h/2.0          # centre height\n    def P(u, v):        # u = y, v = z (relative to centre)\n        return cq.Vector(x, u, v + zc)\n    e = []\n    # bottom line: (-w2,-h/2) -> (w2,-h/2)\n    e.append(cq.Edge.makeLine(P(-w2, -h/2), P(w2, -h/2)))\n    # BR arc\n    e.append(cq.Edge.makeThreePointArc(P(w2,-h/2), P(w2+c,-h2-c), P(W/2,-h2)))\n    ...\n```\nHmm, `Edge.makeThreePointArc(p1, p2, p3)` exists. Good.\n\nThen `wire = cq.Wire.assembleEdges(edges)`.\n\nBoth `Edge.makeThreePointArc` and `Wire.assembleEdges` are standard. But I'm not 100% sure `Wire.assembleEdges` name... In CadQuery: `Wire.assembleEdges(cls, listOfEdges)` \u2014 yes, documented in the API reference (\"assembleEdges: Create a wire by assembling the provided edges\"). I'm fairly confident.\n\nAlternatively, `cq.Wire.combine(edges)`. Let's include a fallback chain in the code with try/except so it works regardless:\n\n```python\ndef make_wire(edges):\n    try:\n        return cq.Wire.assembleEdges(edges)\n    except Exception:\n        return cq.Wire.combine(edges)[0]\n```\n\nThen `cq.Solid.makeLoft([w1, w2], False)`.\n\nAlso I should double check the groove cutter: I used `.center(0, groove_depth - groove_r).cylinder(30.0, groove_r, centered=True).rotate(...)`. Cylinder on a \"YZ\" workplane extrudes along +X (normal), so a centered cylinder of length 30 along X. Rotating about global Y by 90\u00b0 maps X\u2192-Z? Rotation about Y by +90\u00b0: X axis \u2192 -Z. Hmm, direction: R_y(90): x\u2192 (cos90, 0, -sin90) = (0,0,-1). So the cylinder axis becomes Z. I want it along Y. So instead build the cylinder directly in the right plane: use `cq.Workplane(\"XZ\")` (normal -Y) and cylinder along Y. Or simply create the cylinder with `cq.Solid.makeCylinder(r, h, pnt, dir)`.\n\nMuch simpler: use `cq.Solid.makeCylinder(radius, length, pnt, direction)`:\n```python\naxis_pnt = cq.Vector(x, -20.0, groove_depth - groove_r)\ncutter = cq.Solid.makeCylinder(groove_r, 40.0, axis_pnt, cq.Vector(0,1,0))\nresult = result.cut(cq.Workplane(obj=cutter))\n```\nHmm, `pnt` is the base center, dir the axis direction. Good and unambiguous.\n\nThe cylinder axis at z = groove_depth - groove_r = 2.2 - 3 = -0.8, top at z = 2.2. Cut depth 2.2 \u2713, groove width = 2*sqrt(3\u00b2 - 0.8\u00b2) = 2*2.891 = 5.78mm.\n\nY span: -20 to 20 covers \u00b115; make it 40 long from y=-20 \u2192 covers entire width. But I wanted grooves limited to |y| < 13 to avoid notching the rounded side rail. Let me set the groove length 26 (from y=-13 to +13). Good: cutter from pnt y=-13, length 26.\n\nHmm, actually notching the side fillet slightly is fine too, but let's keep the rails.\n\nLanyard hole: cylinder along Y through the full width: axis (x=108, y=-25, z=17), dir (0,1,0), r=2.5, length 50.\n\nLet me rewrite the program.\n\nAlso: should I add a small chamfer/round at the nose top edge? It's already rounded r=1.\n\nOne more consideration: the loft with `ruled=False` gives a smooth (BSpline) surface \u2014 the top would NOT be a flat plane then. With ruled=False, OCC lofts with a smooth surface through sections; between two sections only, smooth vs ruled should be identical-ish but may be a BSpline. The top surface between two parallel lines... For a correct flat ramp I should use ruled=True. With only two sections, ruled=True gives exact ruled surfaces \u2192 planar top. Let's use ruled=True.\n\nBut with ruled=True, the side surfaces are straight lines between corresponding points, and the corner arcs transition linearly \u2192 the surface is a ruled surface which is fine (that's what I analyzed). Good, use ruled=True.\n\nLet me write final code.\n\nAlso add: maybe increase grip by making pads. Fine as is.\n\nAlso, I should double check makeLoft signature: `Solid.makeLoft(cls, listOfWires, ruled=False, clean=True)`. It's a classmethod: `cq.Solid.makeLoft(wires, ruled=True)`. In the traceback, `loft_builder.AddWire(w.wrapped)` \u2014 so it accepts wires. Good, and it iterated over the list.\n\nFinal code."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

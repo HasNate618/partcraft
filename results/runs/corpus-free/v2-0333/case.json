@@ -1,0 +1,344 @@
+{
+  "case": {
+    "case_id": "v2-0333",
+    "prompt": "A dish for holding my earrings on the dresser.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 68.9398213205859,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- dish body, revolved cross-section (local x = radius, local y = height) ----\nprofile = (\n    cq.Workplane(\"XZ\")\n    .moveTo(0, 0)\n    .lineTo(34, 0)                      # flat bottom\n    .threePointArc((35.414, 0.586), (36, 2))   # r2 rounded foot\n    .lineTo(36, 11)                     # outer wall\n    .lineTo(31, 11)                     # flat rim, 5 mm wall\n    .lineTo(31, 6)                      # inner wall down\n    .threePointArc((30.414, 4.586), (29, 4))   # r2 basin fillet\n    .lineTo(0, 4)                       # basin floor (4 mm thick)\n    .close()\n)\n\ndish = profile.revolve(360, (0, 0, 0), (0, 1, 0))\n\n# ---- central post for hook earrings ----\npost = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=4)\n    .circle(3.5)\n    .extrude(13)                        # z = 4 .. 17\n    .edges(\">Z\")\n    .fillet(1.5)                        # domed top\n)\n\n# ---- hook groove around the post ----\ngroove = cq.Workplane(\"XY\").workplane(offset=13.5).torus(3.5, 1.0)\n\nresult = dish.union(post).cut(groove)",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Workplane' object has no attribute 'torus'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-nhpizd18/program.py\", line 30, in <module>\n    groove = cq.Workplane(\"XY\").workplane(offset=13.5).torus(3.5, 1.0)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAttributeError: 'Workplane' object has no attribute 'torus'\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I'll design a small round earring dish \u2014 a shallow basin for studs plus a central grooved post so hook earrings can hang, all printable flat with no supports.\n\n",
+        "reply_reasoning": "Simple part: a small dish with a shallow recess, maybe a few small compartments or posts for earrings. Let's make an oval/round dish with a recessed bowl, plus a small central post or pair of posts to hang hook earrings. Keep it printable flat.\n\nDesign: round dish, diameter 70mm, height 12mm. Outer wall with a bowl recess of 60mm diameter, 8mm depth, filleted bottom. Plus a small central post? Earrings (studs) just sit in the dish. Hook earrings could hang over a small post. Let's add a low central post 6mm diameter, 10mm tall with rounded top... but that might get in the way. Maybe better: two slots? Keep simple: a round dish with recessed bowl, and a small raised cross bar in the middle? Hmm.\n\nSimplest sensible: shallow circular dish, gently curved interior (spherical-ish bottom), with 3 tiny divider bumps? Actually simpler and more useful: dish with a shallow recess plus a small central \"funnel\"? Let's do round dish with recessed bowl (filleted) and add 4 small drainage/compartment dividers? Overengineering.\n\nI'll do: circular dish OD 72mm, base 10mm tall, recessed bowl ID 62mm depth 7mm with fillets, plus a small post in the center: diameter 8mm, height above rim 6mm, with a rounded top, and a groove around it to hold hooks? A groove for hook earrings \u2014 nice touch. Let's add a circular groove in the post at mid height.\n\nActually hook earrings hanging would need a groove/notch. Add a post with a small through hole? Simpler: post with a circumferential groove (torus cut) at 4mm above rim, groove radius 1mm.\n\nHmm, but if the bowl is recessed and the post rises from the bowl bottom, the groove above the rim is fine for hooks.\n\nLet me just make it clean:\n\n- Base: cylinder d=72, h=10, bottom fillet r=2? Actually a dish: outer wall slightly tapered wider at top? Do a loft-ish: cylinder is fine.\n- Bowl cut: cylinder d=62 from z=3 to z=11 \u2192 depth from rim: rim at z=10, cut down to z=3, so 7mm deep with 3mm floor. Fillet bottom edge of the bowl r=3.\n- Post: cylinder d=7 from z=3 to z=16, top fillet r=3? Add groove: cut torus at z=13.5 with ring radius 1.2, minor radius 1.0.\n\nWait, a groove in a 7mm post with minor radius 1 leaving 5mm diameter at bottom \u2014 fine.\n\nActually maybe two posts for a pair of hook earrings? A single central post for hooks with grooves... Let's do two posts side by side? Keep one central post but with a horizontal cross-pin? Simplest: one central post.\n\nAlternative: Make the dish with two small posts on opposite sides of the rim as \"hook rests\". Hmm, keep it: central post with groove.\n\nAlso add small notch in the rim? No.\n\nPrint orientation: flat side down, no supports needed. Good.\n\nLet's write code.\n\n```python\nimport cadquery as cq\n\nOD = 72.0\nH = 11.0\nwall... \n\nresult = (\n    cq.Workplane(\"XY\")\n    .cylinder(H, OD/2)  # centered at origin? cylinder(height, radius) creates from z=0 to H\n)\n```\n\nUse workplane .circle().extrude(). Then fillet bottom outer edge r=2.\n\nBowl: cut cylinder radius 32? that gives 4mm wall. Let's do bowl d=62 \u2192 r=31, wall 5mm.\n\nCut: cq.Workplane(\"XY\").workplane(offset=3).circle(31).extrude(20) \u2192 cut. Wait extrude from offset 3 upward 20 goes beyond. Fine.\n\nFillet bowl bottom edge: select edges at z=3 radius 31 \u2014 after cut, find inner bottom circular edge. Use .edges(cq.selectors.NearestToPointSelector?) Simpler: use fillet on edges with a selector on radius. Or do the bowl using a revolved profile which naturally has a fillet \u2014 more robust.\n\nBetter approach: revolve the whole cross-section profile. Half profile: outer wall, bottom, inner bowl with fillet, then post separately.\n\nLet's do revolve profile:\npoints (x = radius, y = z):\n- (0, 0) bottom center\n- (36, 0) bottom outer\n- (36, 11) rim outer\n- (31, 11)? Wait rim flat top from 36 to 31.\n- (31, 8) inner wall down (7mm basin: from 11 to 4, floor 4mm)\n- then fillet to floor: use arc to (28, 4)? Use spline/arc.\n- (0, 4) floor center\n\nActually I'd rather: inner wall goes down from z=11 to z=6, then arc radius 2 to point (29, 4)... let's compute: wall at r=31 down to z=6; arc from (31,6) to (29,4) with radius 2 tangent \u2014 center at (29,6). That's a quarter arc. Then floor to (0,4). Floor thickness 4mm.\n\nHmm depth: from rim 11 to floor 4 = 7mm. Good.\n\nProfile polyline: (0,0) \u2192 (36,0) \u2192 (36,11) \u2192 (31,11) \u2192 (31,6) \u2192 arc to (29,4) \u2192 (0,4) \u2192 close to (0,0).\n\nHmm wait: from (36,11) to (31,11) is flat rim top. Then down inner wall to (31,6). Then arc.\n\nAlso fillet outer bottom edge: (36,0) \u2192 we can round by starting bottom narrower: (0,0)\u2192(34,0)\u2192arc to (36,2)\u2192(36,11). Let's do: bottom radius 34 at z=0, arc r=2 to (36,2). Center at (34,2). quarter arc.\n\nRevolve around Y axis (z axis): cq.Workplane(\"XZ\") with points, revolve 360 about axis \"Z\"? In CadQuery, Workplane(\"XZ\") makes the local plane x\u2192global X, y\u2192global Z. Then .revolve(360, (0,0,0), (0,1,0))? Axis in the workplane coordinates... The revolve axis is given in world coordinates for older versions; in CadQuery 2.x, revolve(angleDegrees, axisStart, axisEnd) uses the workplane's local coordinate system? Documentation: \"axisStart \u2013 the start point of the axis of rotation\" \u2014 these are in local workplane coordinates I believe. Common idiom: cq.Workplane(\"XZ\").moveTo(...).lineTo(...).close().revolve(360, (0,0,0), (0,1,0)) rotates about the XZ-plane's local y axis which is global Z. Yes that's the standard idiom.\n\nSafer: use Workplane(\"XZ\") and revolve with axis (0,0,0)-(0,1,0) in local coords \u2192 global Z. Good.\n\nNote in XZ plane, local x = global X, local y = global Z. So points (r, z) work directly. But careful: XZ plane normal... For revolve, positive X direction fine.\n\nThen post: cylinder at center from z=4 (floor) to z=17, radius 3.5. With a groove. Fill the floor hole? The floor at r=0 is solid at z=4 top; post sits on it. Union.\n\nThen groove: torus cut.\n\nAlso round the post top: fillet top edge r=2 with 3.5 radius post \u2192 fillet radius must be < 3.5, use 1.5.\n\nGroove: a torus at z=13 with ring radius 3.5, minor radius 1.0, cut from post creates a rounded groove at the outer surface, depth 1mm into the post \u2192 post diameter at groove 5mm. Good for hook earrings.\n\nHmm, but torus ring radius 3.5 centered on axis: the torus surface at radius 3.5 \u00b1 1 \u2192 cutting gives groove from z=12 to 14 approx. Depth 1mm. Fine.\n\nActually a groove above the rim at z=11..; rim at 11, post top 17. Groove at z=13.5. Good.\n\nLet's make post from z=4 to z=17 (13mm above floor, 6mm above rim).\n\nMaybe add a couple of tiny drainage? no.\n\nTotal height 17mm, diameter 72mm. Reasonable for earrings dish.\n\nLet's also consider adding small raised bumps? No.\n\nWrite code:\n\n```python\nimport cadquery as cq\n\n# dish body by revolution\nprof = (\n    cq.Workplane(\"XZ\")\n    .moveTo(0, 0)\n    .lineTo(34, 0)\n    .radiusArc((36, 2), 2)   # careful with arc direction\n    ...\n)\n```\n\nradiusArc(endPoint, radius): sign of radius determines direction. Risky. Use .threePointArc with computed midpoints instead \u2014 deterministic.\n\nArc from (34,0) to (36,2) centered (34,2): midpoint at angle 45\u00b0: (34 + 2*sin45, 2 - 2*cos45) = (35.414, 0.586). threePointArc((35.414, 0.586), (36,2))? Wait threePointArc takes (pointOnArc, endPoint). So .threePointArc((35.414,0.586),(36,2)).\n\nHmm but the arc must be convex outward-down. From (34,0) going to (36,2) via (35.414, 0.586) \u2014 that's the rounded corner. Good.\n\nThen .lineTo(36, 11).lineTo(31,11).lineTo(31,6).threePointArc(?, (29,4)): center (29,6), from (31,6) to (29,4), radius 2, midpoint at angle: point (29+2cos45, 6-2sin45) = (30.414, 4.586). Then .lineTo(0,4).lineTo(0,0)? For revolve, closing: .close() will connect (0,4) to (0,0) along the axis \u2014 fine.\n\nThen .revolve(360, (0,0,0),(0,1,0)).\n\nThen union post: cq.Workplane(\"XY\").workplane(offset=4).circle(3.5).extrude(13) \u2192 from z=4 to 17. Wait workplane(offset=4).circle(3.5).extrude(13) extrudes along +Z from z=4 to 17. Good.\n\nFillet post top edge: select edge at z=17 \u2192 after union, need selection. Do fillet on the post before union? Easier: build post as separate solid with fillet, then union.\n\npost = cq.Workplane(\"XY\").workplane(offset=4).circle(3.5).extrude(13).edges(\">Z\").fillet(1.5)\n\nHmm .edges(\">Z\") selects topmost edges \u2014 after extrude the only edges are top and bottom circles; \">Z\" picks max Z. Good.\n\nGroove: torus: cq.Workplane(\"XY\").workplane(offset=13.5).torus? CadQuery has .torus(majorRadius, minorRadius) on a workplane \u2014 creates a torus solid? Yes, `Workplane.torus(major_radius, minor_radius)` exists (creates a torus at the workplane origin). Cut it.\n\nActually torus major radius 3.5, minor 1.0 \u2192 outer radius 4.5 > post radius 3.5, so it cuts a groove 1mm deep. Good.\n\nresult = dish.union(post).cut(groove)\n\nFillet union junction? Might create sharp edge where post meets floor \u2014 that's fine, concave edge. Could fillet but risky.\n\nLet's build.\n\nAlso check watertight: revolve close should be fine.\n\nOne concern: revolve with profile touching axis at x=0 both at (0,0) and (0,4) \u2014 the profile includes axis segment from (0,0) up to (0,4) implicitly by close(). That's standard and fine.\n\nLet me write it."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 6.404358924366534,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- dish body, revolved cross-section (local x = radius, local y = height) ----\nprofile = (\n    cq.Workplane(\"XZ\")\n    .moveTo(0, 0)\n    .lineTo(34, 0)                      # flat bottom\n    .threePointArc((35.414, 0.586), (36, 2))   # r2 rounded foot\n    .lineTo(36, 11)                     # outer wall\n    .lineTo(31, 11)                     # flat rim, 5 mm wall\n    .lineTo(31, 6)                      # inner wall down\n    .threePointArc((30.414, 4.586), (29, 4))   # r2 basin fillet\n    .lineTo(0, 4)                       # basin floor (4 mm thick)\n    .close()\n)\n\ndish = profile.revolve(360, (0, 0, 0), (0, 1, 0))\n\n# ---- central post for hook earrings ----\npost = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=4)\n    .circle(3.5)\n    .extrude(13)                        # z = 4 .. 17\n    .edges(\">Z\")\n    .fillet(1.5)                        # domed top\n)\n\n# ---- hook groove around the post ----\ngroove = (\n    cq.Workplane(\"XZ\")\n    .moveTo(3.5, 13.5)\n    .circle(1.0)\n    .revolve(360, (0, 0, 0), (0, 1, 0))\n)\n\nresult = dish.union(post).cut(groove)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 72.0,
+            "y": 72.0,
+            "z": 17.0,
+            "min": [
+              -36.0,
+              -36.0,
+              -8.881784197001252e-16
+            ],
+            "max": [
+              36.0,
+              36.0,
+              17.0
+            ]
+          },
+          "volume_mm3": 24086.405553390174,
+          "area_mm2": 11912.80576988299,
+          "face_count": 12,
+          "surface_types": {
+            "cylinder": 4,
+            "plane": 4,
+            "torus": 4
+          },
+          "cylinder_count": 4,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                6.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 36.0,
+              "depth": 9.0,
+              "area": 2035.7520395261856,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 31.0,
+              "depth": 5.0,
+              "area": 973.893722612836,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                8.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 8.5,
+              "area": 186.92476288859268,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                15.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 1.0,
+              "area": 21.991148575128552,
+              "concave": false,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 31.0,
+              "depth": 5.0,
+              "drilled_depth": 5.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 2,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                6.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 36.0,
+              "diameter": 72.0,
+              "depth": 9.0
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                9.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "diameter": 7.0,
+              "depth": 11.5
+            }
+          ],
+          "fill_ratio": 0.2733,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 4.994,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 4.25,
+              "outer_area_mm2": 4064.757,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 2816.237,
+              "min_wall_mm": 6.027
+            },
+            {
+              "axis": "z",
+              "at_mm": 8.5,
+              "outer_area_mm2": 4064.758,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 3014.069,
+              "min_wall_mm": 4.994
+            },
+            {
+              "axis": "z",
+              "at_mm": 12.75,
+              "outer_area_mm2": 25.301,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": true,
+          "bore_depth_mm": 13.6,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 50.6156,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 1295.052,
+            "interior_trough_slice": 7,
+            "interior_trough_mm2": 25.586
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            62.0
+          ],
+          "surface_census": {
+            "cylinder": 4,
+            "plane": 4,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              0.85,
+              3992.303
+            ],
+            [
+              2.55,
+              4073.766
+            ],
+            [
+              4.25,
+              1295.052
+            ],
+            [
+              5.95,
+              1095.478
+            ],
+            [
+              7.65,
+              1095.348
+            ],
+            [
+              9.35,
+              1095.348
+            ],
+            [
+              11.05,
+              38.704
+            ],
+            [
+              12.75,
+              25.586
+            ],
+            [
+              14.45,
+              32.605
+            ],
+            [
+              16.15,
+              35.528
+            ]
+          ],
+          "notes": [
+            "end slice areas 3992.3 and 35.5 mm2 at z=0.85 and z=16.15 give a ratio of 112.37",
+            "closed wall lies between 2.55 and 4.25 mm from the -Z end; 3.40 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 3.40 mm wall",
+            "the kernel measured a minimum wall of 4.99 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0333/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.9999999999999987,
+            4.0
+          ],
+          "min_hole_diameter_mm": 62.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a shallow round dresser dish with a usable open basin. The central peg is extra and makes it more ring-holder-like; it may slightly obstruct scooping earrings, but the dish intent remains clear and the proportions are reasonable."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "No torus in workplane. Build torus by revolving a circle: \n\ngroove = cq.Workplane(\"XZ\").moveTo(3.5+1, 13.5)... revolve a circle about Z axis. Use cq.Workplane(\"XZ\").center? Let's do: \n\ngroove = (cq.Workplane(\"XZ\").moveTo(3.5, 13.5).circle(1.0).revolve(360,(0,0,0),(0,1,0)))\n\nBut revolving a full circle centered at radius 3.5 with minor 1 gives torus with major 3.5? Circle of radius 1 centered at (3.5, 13.5) revolved about Z axis gives torus with ring radius 3.5, tube radius 1. Yes.\n\nNote the circle must not cross the axis \u2014 3.5-1=2.5 > 0, fine."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

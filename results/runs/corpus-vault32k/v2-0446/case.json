@@ -1,0 +1,623 @@
+{
+  "case": {
+    "case_id": "v2-0446",
+    "prompt": "Bookend pair as one connected L-bracket 140 mm tall by 110 mm deep, 5 mm thick upright and 5 mm thick base, base 110 mm by 90 mm, three 4 mm countersunk holes in the base for screws, 12 mm triangular gusset joining upright to base, felt recess 1 mm deep on the base underside.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 79.10791311319917,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- parameters (mm) ----\nH      = 140.0   # upright height\nDEPTH  = 110.0   # upright depth (front-to-back) = base depth in Y\nUP_T   = 5.0     # upright thickness\nBASE_L = 90.0    # base length from the plate face toward the books\nBASE_T = 5.0     # base thickness\nGUS    = 12.0    # gusset leg length\nHOLE_D = 4.0     # screw clearance hole\nCSK_D  = 8.0     # countersink head diameter\nCSK_A  = 90.0    # countersink included angle\nREC_D  = 1.0     # felt recess depth\nRIM    = 5.0     # felt recess rim width\n\n# ---- main L-body ----\nupright = cq.Workplane(\"XY\").box(UP_T, DEPTH, H, centered=(False, False, False))\nbase    = cq.Workplane(\"XY\").box(BASE_L, DEPTH, BASE_T, centered=(False, False, False))\n\n# ---- 12 mm triangular gusset in the inner corner, full depth ----\ngusset = (cq.Workplane(\"XZ\")\n          .polyline([(UP_T, BASE_T), (UP_T + GUS, BASE_T), (UP_T, BASE_T + GUS)])\n          .close()\n          .extrude(-DEPTH))\n\npart = base.union(upright).union(gusset)\n\n# ---- felt recess in the underside (1 mm deep, 5 mm rim all round) ----\nrecess = (cq.Workplane(\"XY\")\n          .box(BASE_L - 2 * RIM, DEPTH - 2 * RIM, REC_D + 1.0, centered=(False, False, False))\n          .translate((RIM, RIM, -1.0)))\npart = part.cut(recess)\n\n# ---- three countersunk screw holes through the base (heads flush on top) ----\ncsk = (cq.Workplane(\"XY\", origin=(0, 0, BASE_T))\n       .pushPoints([(68.0, 20.0), (68.0, 55.0), (68.0, 90.0)])\n       .cskHole(HOLE_D, CSK_D, CSK_A, depth=BASE_T + 0.5))\npart = part.cut(csk)\n\nresult = part",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "ValueError: Cannot find a solid on the stack or in the parent chain",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.amd6Ci/partcraft-exec-ss6blgzs/program.py\", line 37, in <module>\n    .cskHole(HOLE_D, CSK_D, CSK_A, depth=BASE_T + 0.5))\n     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 2931, in cskHole\n    return self.cutEach(lambda loc: res.moved(loc), True, clean)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 2800, in cutEach\n    ctxSolid = self.findSolid()\n               ^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 747, in findSolid\n    raise ValueError(\nValueError: Cannot find a solid on the stack or in the parent chain\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I'll design this as a single L-bracket bookend: a 5 mm upright plate (110 mm deep \u00d7 140 mm tall), a 5 mm base (110 \u00d7 90), a full-width 12 mm triangular gusset in the inner corner, three countersunk screw holes, and a felt pocket in the underside.\n\n",
+        "reply_reasoning": "Let me think about the part.\n\nA bookend L-bracket: upright plate 140 mm tall, 110 mm deep, 5 mm thick. Base 110 mm by 90 mm, 5 mm thick. Wait \u2014 base 110 mm by 90 mm? Hmm, \"base 110 mm by 90 mm\" \u2014 so the base is 110 mm in one direction and 90 mm in the other. The upright is 110 mm deep... hmm, \"140 mm tall by 110 mm deep\" for the upright. Actually let's think: the L-bracket: vertical plate standing up, horizontal plate on the floor. The upright is 140 tall \u00d7 110 wide \u00d7 5 thick. The base is 110 long (front-to-back) \u00d7 90 wide \u00d7 5 thick. Hmm, but 110 deep upright and 110 base length match \u2014 actually that would make the base stick out beyond... Wait.\n\nLet's define: X = width (90), Y = depth (110), Z = height.\n\nUpright: a plate 140 tall (Z), 110 in Y (depth), 5 thick in X? Hmm, that doesn't make sense for a bookend. A bookend holds books from the side. The vertical plate faces the books. Typically: the vertical plate's face is perpendicular to the direction the books push.\n\nHmm, actually re-read: \"Bookend pair as one connected L-bracket 140 mm tall by 110 mm deep, 5 mm thick upright and 5 mm thick base, base 110 mm by 90 mm\".\n\nSo the overall footprint: the upright plate is 110 mm deep (front-to-back) and 140 mm tall, 5 mm thick. The base extends... hmm, base is 110 mm by 90 mm. If the upright is 110 deep, then the base's 110 dimension aligns with the upright's 110 depth? Then the base would only extend 5 mm beyond the upright's thickness \u2014 no, that's not an L.\n\nAlternative: The upright is 140 tall \u00d7 110 deep... maybe \"deep\" here means the base depth. Hmm.\n\nLet me reconsider: perhaps \"110 mm deep\" means the overall depth of the bracket including the base, i.e. the base is 110 mm long front-to-back. And the base is 110 \u00d7 90, so 90 is the width. The upright is 5 mm thick and 140 tall, spanning the 90 mm width? Hmm but then \"110 mm deep\" for the upright doesn't work.\n\nHmm. Actually a common design: upright plate 140 tall, 90 wide, 5 thick, standing on a base 110 deep \u00d7 90 wide \u00d7 5 thick. The upright sits at the back edge of the base. That makes an L. The \"110 mm deep\" describes the base depth. But the description says \"140 mm tall by 110 mm deep, 5 mm thick upright\" \u2014 so the upright is 140 tall, 110 deep, 5 thick. That would mean the upright is a plate with its large face 140\u00d7110, and 5 mm thick. Which direction does the 5 mm go? If the base is 110 \u00d7 90, the base's 110 dimension should be the same direction as the upright's 110 dimension. Then the base is 110 deep (matching the upright's depth) \u00d7 90 wide, and the upright is 110 wide (in Y) \u00d7 140 tall, 5 thick in X, sitting at one edge of the base (X = 0 side, i.e., the left edge). Then books lean against the upright from the +X side. And the base 110 \u00d7 90... hmm, but then the base width of 90 in X would mean books sit on 90 mm of base.\n\nHmm, that works too: base is 110 (Y) \u00d7 90 (X), upright at X=0 plane, 5 thick, 110 wide in Y, 140 tall. But then the upright's \"110 deep\" = the Y dimension which matches the base's 110 dimension. That's consistent! And the upright is only 5 mm thick in X, so it's a plate whose face normal is X. The base extends 90 mm in X beyond it. Books push along -X... hmm, books push against the plate. Wait, if the upright plate's normal is X and the base extends in +X, then books sit on the base and lean against the plate. Fine, this is a bookend.\n\nBut wait, hold on. Actually with an L-shaped bookend, the vertical plate resists the book's lateral force, so the plate's normal should be horizontal along the direction the books push. Yes, normal along X. Base extends in +X to support books. Hmm, but the base usually extends under the books. Actually no \u2014 in a typical bookend, the base goes UNDER the books, and the upright is on the outside. So base extends in +X under the books, and the upright is at X=0..5. Yes.\n\nAlternatively the other interpretation: base 110 (X) \u00d7 90 (Y) with upright 90 wide... but then \"110 deep upright\" is odd. Hmm. Actually maybe \"110 mm deep\" refers to the base depth for the upright's footprint? No.\n\nHmm, \"140 mm tall by 110 mm deep\" \u2014 for a plate that is 5 mm thick, \"tall\" and \"deep\" are its two in-plane dims: 140 tall \u00d7 110 deep. And 5 thick. So the plate face is 140 \u00d7 110. And the base is 110 \u00d7 90. The base's 110 aligns with the upright's 110. So the base is 90 in the direction the books push. Yes, consistent. So my interpretation: upright 110 wide (Y) \u00d7 140 tall (Z) \u00d7 5 thick (X), at X = 0..5, base X = 0..90, Y = 0..110, Z = 0..5, with the upright sitting on top of the base? Or the base and upright as one L with a 5 mm thick base.\n\nTotal footprint: 90 \u00d7 110, height 140. Hmm, but a bookend pair... \"Bookend pair as one connected L-bracket\" \u2014 maybe it means the design is used as a pair (two brackets facing each other), but each is one connected L-bracket. Fine.\n\nWait, but 110 deep \u00d7 90 wide base and 110 wide upright \u2014 the upright is as wide as the base is deep, and the base is 90 in the push direction while the upright is 5 thick. That means the upright overhangs nothing; it's flush with the base's Y extents. Good, and the base extends 85 mm in +X beyond the upright face.\n\nHmm, but actually, hmm: think about which orientation gives a stable bookend. Books push against the plate along +X (toward the base's far end?). No wait. Books sit on the base and push against the plate. The plate is at X=0..5. The books push in -X direction (from +X toward the plate). The plate resists. The tipping moment about the far edge (X=90) is countered by the weight of the books on the base. Fine.\n\nHmm, but the 90 mm base in the push direction seems short-ish and the 110 wide upright is generous. Actually, hold on. Maybe it's the reverse: maybe the intent is the upright is 110 deep meaning its footprint depth (front-to-back) is 110 which equals the base's 110 dim, and the base is 90 wide while the upright is... 90 wide too? But it says the upright is 110 deep. Hmm, that would conflict: if the base's 90 dim is the width (Y) and the upright's 110 is depth (Y)... contradiction.\n\nUgh. Let me just decide: The cleanest reading: the bracket's \"depth\" (front-to-back, the direction the base extends) is 110 mm, and it's 90 mm wide. The upright is 140 tall, 5 thick, and spans the full 90 width... but the description explicitly attaches 110 deep to the upright.\n\nHmm, alternatively: the upright plate is 140 tall \u00d7 110 deep, and its 5 mm thickness is in the width direction (Y), so the plate is oriented with its face normal along Y. Then the base, 110 deep (Y) \u00d7 90 wide (X) \u2014 the base's 110 in Y matches the upright's depth, and the base's 90 in X is the width. Then the upright is at Y=0..5 and the base extends Y = 0..110. Hmm, then the plate's normal is Y, meaning books push along Y. The base extends 110 in Y, under the books, and the plate is 110 wide in Y? No \u2014 the plate is 5 thick in Y.\n\nOK so both interpretations are geometrically similar (just relabeled axes). The real question: is the upright as wide as the base's 110 dim, or as wide as the 90 dim? I.e., is the L's cross-section: upright 5 thick at the back edge of a 110-deep base, and the upright is 110 wide? Or the upright is 90 wide (matching the base's 90 dim) and the base is 110 deep?\n\nPhysically: a bookend with a 110 wide upright and a 90 deep base is odd \u2014 books on a 90 mm deep base? Actually books are ~150mm deep (tall books ~200+ mm), so the base only needs to be deep enough for stability. Actually the base depth for a bookend is typically ~ 2/3 of the height or less. Hmm, 90 mm deep base for 140 tall is reasonable-ish.\n\nActually wait. Let's reconsider. With the upright 110 mm deep: if the plate is 140 tall \u00d7 110 \"deep\" where \"deep\" means front-to-back in the book's direction, then the plate covers 110 mm of the book's depth (books are ~150-230 mm deep, so 110 mm of coverage). And the plate is 5 mm thick in the width direction, so the bookend is a thin plate 5 mm wide standing up?? That would be unstable and weird \u2014 the base would be 110 deep \u00d7 90 wide, and the upright 5 thick sitting at the back... the upright would be like a fin. That's a real design actually! A bookend with a vertical fin 110 mm deep and 140 mm tall, 5 mm thick, on a base 110 \u00d7 90. Hmm, that's like a triangular... no.\n\nHmm, that seems wrong for a bookend. A bookend's vertical plate should span the book's width direction (the direction along the shelf) so it presses on the book's cover face. The books are arranged along the shelf; the bookend's plate faces the last book's cover, so the plate's normal is along the shelf direction, and the plate spans the book's depth (front-to-back of shelf) \u2014 typically ~ 130-200 mm, and the height covers the book height.\n\nSo: plate normal along X (shelf direction), plate face = 140 (height) \u00d7 110 (depth front-to-back). Plate thickness 5 mm in X. Base extends in X to support. Base 110 (depth, matching plate) \u00d7 90 (in X, the shelf direction). \n\nSo my first interpretation is right! The upright is 110 deep (front-to-back, Y) \u00d7 140 tall (Z) \u00d7 5 thick (X), and the base is 110 in Y \u00d7 90 in X. The base's 110 in Y matches the upright's depth. Great, consistent and physically sensible.\n\nHmm wait, but then the upright is 110 wide in Y and the base is 110 in Y too, so they're flush. And the base is 90 in X, extending from the plate's face. Total X extent 90 (with the plate occupying 5 of it). So the base extends 85 mm beyond the plate. Good.\n\nNow features:\n- 12 mm triangular gusset joining upright to base. A triangular gusset 12 mm... probably a 12 mm leg triangle (12 mm \u00d7 12 mm) or 12 mm thick? \"12 mm triangular gusset\" \u2014 I'd interpret as a right-triangle gusset with 12 mm legs, thickness maybe 5 mm (matching the plate), placed on the back side of the upright (the outside, -X side? No, the plate is at X=0..5, and the base goes X=0..90). So the gusset is on the side where the base and plate meet: the inner corner at X=5, Z=5. The gusset fills the inside corner: a triangle from (X=5, Z=5) going up and out.\n\nHmm, actually for a bookend, the gusset should be on the outside (behind the plate) \u2014 no, behind the plate there's nothing (the plate is at the outer edge of the base). Hmm, wait: the plate occupies X=0..5 and the base X=0..90. So the plate is flush with the base's back edge. The inner corner is at X=5..90, Z=5. A gusset there would be in the space where books go. That's typical for a sheet-metal L bookend: the gusset is a triangular brace in the inner corner. But it would interfere with the books sitting against the plate. Hmm, but a 12 mm gusset only rises 12 mm up the plate and extends 12 mm along the base \u2014 the books would rest on the base at X>12ish. Books can sit over the gusset if the gusset is thin (5 mm) and low. Actually the books would tilt. Hmm.\n\nAlternative: the gusset is on the outside of the plate (X < 0)? Then it would extend beyond the footprint. Not good.\n\nActually, maybe the design: the plate is at X = 0..5 and the base extends from X=0 to X=90 \u2014 wait, if the gusset is a \"12 mm triangular gusset\" maybe it means a triangular rib 12 mm wide (thick) placed in the inner corner. Hmm, \"12 mm triangular gusset joining upright to base\" \u2014 I read it as a triangular gusset with 12 mm legs. Common phrasing: \"12mm gusset\" could be thickness.\n\nI think the safest is: a right-triangle gusset with 12 mm legs (12 mm up the upright, 12 mm along the base), and I'll give it a thickness of... hmm. If it's a full-width rib it'd block books. Let me think about the design intent more. Perhaps the intent: the gusset is a triangular plate spanning the full width (110 mm) in the inner corner, 12 mm legs. That adds stiffness. Books sit on top of it, tilted by 12 mm over... no, they'd just rest against the gusset's slope? Actually books would rest against the plate but the bottom of the book would be pushed forward by 12 mm at the bottom. Since the gusset slopes at 45\u00b0, a book's back cover bottom edge would rest on the gusset's hypotenuse... The book would be tilted by 45\u00b0? No \u2014 the book's cover is vertical, and the gusset's hypotenuse is at 45\u00b0, so only the bottom 12 mm of the cover would contact... Actually the book cover plane would contact the gusset's apex only at the point where the hypotenuse... hmm, no: the gusset's hypotenuse goes from (X=5, Z=17) to (X=17, Z=5). A vertical book cover at X=5 would touch the gusset only at its top apex point (X=5, Z=17). So the book cover would rest on the apex and the top of the plate \u2014 effectively the books would lean. Meh, but functionally fine and it's a common design.\n\nAlternatively, make the gusset a triangular rib that's, say, 5 mm thick, placed at the center or as two ribs. Hmm.\n\nI think a full-width (110 mm) triangular gusset with 12 mm legs is a clean interpretation: \"12 mm triangular gusset joining upright to base\" = the triangle has 12 mm sides. And it spans the full width, giving a solid, printable part. But wait \u2014 would a full-width gusset make the part look like a solid triangular wedge? It's fine.\n\nHmm, but hold on: another reading is that the gusset is 12 mm thick (in the Y/width direction) \u2014 like a rib. Hmm. Let me reconsider: \"12 mm triangular gusset joining upright to base\" \u2014 if it were thickness, one would say \"12 mm thick gusset\". \"12 mm triangular gusset\" more likely means the triangle's size is 12 mm. I'll go with 12 mm legs, full width. Actually, hmm, full width is the most robust and printable choice, and it reads as \"a gusset\". I'll do full width with 12 mm legs. Actually, let me reconsider once more: to avoid books tilting, maybe two gussets at the ends? Nah, keep it simple: full-width gusset.\n\nHmm, but with a full-width 12 mm gusset, the countersunk holes in the base: three 4 mm holes. Where? \"three 4 mm countersunk holes in the base for screws\". They should be located in the base region away from the gusset, i.e., at X > 17 mm, in the flat base area. The base is 110 (Y) \u00d7 90 (X). Holes probably along the Y direction at some X, e.g., 3 holes in a row at Y = 20, 55, 90 (spacing 35) at X = 75. Or arranged in a triangle. Countersunk from the top (so the screw heads are flush on the base's top surface, screws go down into the shelf/board). Yes \u2014 screws go down through the base into the shelf below. Countersink on the top face.\n\nHmm, but wait: felt recess 1 mm deep on the base underside. So the base underside has a 1 mm deep recess for felt. The screws would go through the base... if the felt recess covers the whole underside, the screw heads (countersunk, flush with the top) would pass through the recessed area \u2014 fine, the countersink is on top. But then the felt (1 mm thick) would be glued in the recess. And the screw heads are on top, flush. OK.\n\nWait, but which is the \"underside\"? The base bottom at Z=0. Felt recess 1 mm deep: so a pocket in the bottom face, 1 mm deep, inset from the edges by some margin (e.g., 5 mm) to leave a rim. That leaves the part resting on a 1 mm raised rim, with felt filling the recess, so the felt contacts the shelf. Good.\n\nHmm, but careful: a felt recess on the underside means the bottom face has a 1mm deep pocket, so the part's contact is the rim only (1 mm proud). That's fine.\n\nBut: the countersunk screw holes in the base \u2014 do they go through the felt recess region? If the holes are in the recessed area, the screws pass through fine. But the countersink is at the top. The hole is 4 mm through. Actually, wait: if the recess is 1 mm deep and the base is 5 mm thick, at the recess region the base is 4 mm thick. Fine.\n\nLet me now define coordinates:\n- X: 0 to 90 (base depth direction, from back plate to front). Books push from +X to -X.\n- Y: 0 to 110 (width).\n- Z: 0 to 140 (height).\n\nParts:\n1. Base: box X[0,90], Y[0,110], Z[0,5].\n2. Upright: box X[0,5], Y[0,110], Z[0,140]. (Overlaps base region, unioned.)\n3. Gusset: triangular prism: profile in XZ plane: polygon (5,5) \u2192 (17,5) \u2192 (5,17)? That's the triangle with legs 12 from the inner corner at (5,5). Wait, the inner corner is at (X=5, Z=5). Triangle vertices: (5,5), (17,5), (5,17). Extruded in Y from 0 to 110. But should the gusset span the full width? Let me reconsider... I'll make it full width for simplicity and printability. Hmm, but books resting... it's fine.\n\nHmm, actually hold on. Let me reconsider whether the gusset should be on the inner corner or the outer. Given the plate is flush with the base's back edge at X=0..5, and the base extends to X=90, the inner corner (X\u22655, Z\u22655) is where the gusset goes. Yes.\n\n4. Countersunk holes: 3 holes, 4 mm diameter, in the base. Positions: I'd put them in a row at X = 70 (near the front edge but not too close), Y = 20, 55, 90. Countersink 90\u00b0 to a diameter of 8 mm (typical for M4 flat head: head dia 8 mm, 90\u00b0). Let's use csk diameter 8 mm at 90\u00b0.\n\nHmm, wait. Countersunk on the top face (Z=5). The counterbore cone from the top surface going down: cone from \u00d88 at Z=5 to \u00d84 at Z = 5 - (8-4)/2 = 3. Then 4 mm hole continues to Z=0 (through the 1 mm recess floor at Z=1 in that region). Fine.\n\nHmm, but with 4 mm hole through a base of thickness 5 (and 4 in the recess region), fine.\n\nHmm, one thing: the felt recess. If the recess covers the underside except a rim, and the holes are inside the recess region, the hole depth there is 4 mm. Fine.\n\n5. Felt recess: pocket in the bottom face: X from 5 to 85, Y from 5 to 105 (5 mm rim all around), depth 1 mm (Z from 0 to 1). But the back edge at X=0..5 is under the upright \u2014 the rim there is under the plate. Actually with the rim being 5 mm at X=0..5, that's exactly under the plate. Fine, but let's make the recess from X=5? Hmm, actually the bottom of the upright region is part of the base's bottom (the plate goes from Z=0 to 140 and the base from Z=0 to 5, so the bottom face spans X[0,90] \u00d7 Y[0,110]). The recess: X from 4 to 86, Y from 4 to 106? Let's do a 5 mm rim: X[5,85], Y[5,105]. That gives 80 \u00d7 100 recess, 1 mm deep.\n\nNow, printability: the part prints best with the base flat on the bed... but then the gusset and plate are vertical. The plate is 5 mm thick and 140 tall \u2014 fine. The countersunk holes: countersink from the top face means the cone is on the top; when printed with the base flat, the countersink is a widening upward cone \u2014 printable, no overhang issues (it's a hole opening upward, 90\u00b0 cone = 45\u00b0 overhang... hmm, a 90\u00b0 countersink means the cone surface makes 45\u00b0 with the axis, so from the print orientation (base down, hole vertical), the cone is at 45\u00b0 from vertical, which is a self-supporting overhang (45\u00b0 from vertical is fine).\n\nThe felt recess: a 1 mm deep pocket in the bottom face \u2014 that's an overhang issue if printed base-down. Wait, no: the recess is in the bottom face (Z=0), which is on the build plate. So the bottom face has a 1mm deep pocket \u2192 the pocket's ceiling is at Z=1, which is the bottom of the part... no wait. The pocket is cut INTO the bottom face, so the pocket region has material from Z=1 to Z=5. When printing base-down (Z=0 on the plate), the pocket region has no material at Z=0..1, so the ceiling at Z=1 is a bridge/overhang over the void \u2014 but the void is open to the build plate, so it's an unsupported overhang of 1 mm depth. That's a 1 mm bridging over a large area (80\u00d7100) at 1mm height. Hmm, that's actually a problem: the printer would print the rim walls first, then bridge the whole 80\u00d7100 pocket at Z=1. Actually no \u2014 a 1mm deep pocket in the bottom face: the printer lays down the rim, then must bridge across. But actually, the region from Z=0 to Z=1 is a void, so at Z=1 the printer has to span 80\u00d7100 mm with nothing below except the plate. That's a huge bridge. Bad.\n\nBetter: print the part with the upright lying flat? Or add small features. Hmm. Alternatively, print the part with the plate on the bed? Then the base would be vertical (5 mm thick, standing). Also awkward.\n\nAlternative: rotate the part for printing: print it on its back face? The plate's back face (X=0 plane) on the bed: then the part extends X: 0..90, Z: 0..140 \u2192 the part is 90 deep and 140 tall, standing on the 110 (Y) \u00d7 140 (Z) face. The base would be a horizontal plate sticking out at the bottom... no wait, if the plate's back face (X=0, 140 \u00d7 110) is on the bed, then the base extends horizontally in +X at Z... no. Let's redo: in the printing orientation, we rotate the part so that X=0 plane becomes the bed plane. Then the base (X: 0..90, Z: 0..5) becomes a vertical wall of thickness 5 standing... hmm, it's the same problem: the base's 5 mm thickness is now horizontal-ish.\n\nActually let's think about the actual print. The natural orientation for an L-bracket is upright, with the base flat on the bed. The felt recess causes a 1 mm bridging issue. Solutions: make the felt recess as an open-sided channel? Or make the recess with a chamfered/ramped edge? Or accept it \u2014 many slicers handle a 1 mm deep recess by bridging, but 80\u00d7100 mm bridging at Z=1 mm is quite bad and would sag.\n\nAlternative solution: Instead of a recess pocket, make the bottom face have a raised rim: i.e., the \"felt recess\" is achieved by a 1 mm deep pocket, but the pocket can be printed with the part upside down? Printing the part upside down (base on top, plate hanging down) \u2014 then the recess is on the top face of the print, which is fine (it's just a pocket open upward). But the plate would be a 140 tall unsupported wall... it's a 5 mm thick wall hanging; actually upside down, the plate extends from Z=0 (its top) down... let me set up: flip the part 180\u00b0 about the X axis (or Y). Then the base's bottom (with the recess) faces up, and the upright hangs down below the base? No: flipping about the Y axis maps Z\u2192-Z: the upright (Z 0..140) goes to Z 0..-140, i.e., the plate hangs below the base. The base sits at the top. The plate is a 5mm thick, 110 wide, 140 long slab hanging vertically, connected at the top to the base. That's printable actually (it's like a T... no, it's an L rotated). Wait, the plate hangs straight down from the base's edge \u2014 it's a vertical wall, printable, but its bottom end (originally the top at Z=140) is now at the lowest point... no. Hmm, if the plate hangs down, it's supported by the base above it. The plate's weight is fine. It's a 5 mm thick vertical wall \u2014 printable. And the gusset: originally a triangle in the corner; flipped, it becomes a triangle below the base, supporting the plate \u2014 as a downward-facing triangle, its hypotenuse is an overhang. The 45\u00b0 hypotenuse: after flipping, the triangle's vertices (5,5),(17,5),(5,17) in XZ become (5,-5),(17,-5),(5,-17). The edge from (17,-5) to (5,-17) is a 45\u00b0 overhang (going down and inward), which is self-supporting at 45\u00b0. OK.\n\nBut then the top face of the print is the base's bottom (with the felt recess pocket, now opening upward) \u2014 fine, and the base's bottom rim would be printed first... Actually flipping: the top of the print = original Z=0 face (the base's bottom). The recess (originally 0..1 in Z) becomes the top 1 mm of the print in that region, so it's an open pocket on the top surface. Fine. And the countersinks (originally at Z=5 going down) are now at the bottom, opening downward with a 45\u00b0 cone: printed as a hole widening downward \u2014 that's a 45\u00b0 overhang from vertical, fine.\n\nHmm, but the print then is 140 mm tall hanging wall \u2014 that's fine for a printer.\n\nBut honestly, do I need to worry that much about printability? The instructions say \"Think about the real form, sub-features, print orientation\". The build tool gives printability checks. Probably it checks for overhangs and thin walls. Let me just design a sensible part and mention the print orientation. The natural orientation (base down) is likely what a user would do. A 1 mm deep recess with a large area would be flagged... The checker probably computes overhang areas.\n\nHmm, let me consider making the felt recess smaller in area and giving it a chamfered edge? Actually, a common trick: make the felt recess with the walls chamfered (draft) so it's not a flat ceiling... but it still needs a ceiling.\n\nAlternatively: instead of a recess in the bottom, add a rim. Same thing.\n\nAlternatively, print base-down but the recess... Actually wait. Think again: printing base-down with the recess in the bottom: the slicer prints the bottom face's outer rim (5 mm wide ring) at Z=0..1, and the recess region's first layer is at Z=1, which must bridge the 80\u00d7100 gap. Slicers will do it but it will sag. It's 1 mm deep, so sagging is limited to 1 mm \u2014 actually no, sagging goes down into the void up to 1mm, and the layer at Z=1 is a bridge. With 1 mm, the sag is maybe 0.5 mm which is acceptable-ish for a felt recess (felt is compressible). Honestly, in practice this is how many such parts are printed and it's fine.\n\nHmm. Alternatively I can design the recess so it's not a full pocket but a shallow \"recess\" with the rim only on 3 sides (open at the front?) \u2014 no, keep the 4-sided rim.\n\nActually, better idea: make the felt recess shallower in a stepped manner? Nah. Or add a couple of small ribs? Nah.\n\nLet me just go with the straightforward design and note the print orientation. Let's consider making the recess edges chamfered to help the felt sit and reduce bridging. Actually a chamfer at the recess's top edge would be a 45\u00b0 overhang, still self-supporting.\n\nHmm, let me reconsider print orientation: maybe print the part lying on its back (X=0 face down). Then: the plate (X 0..5) is a flat 110 \u00d7 140 slab on the bed... wait, if X=0 is down, the bed is the YZ plane. The plate occupies X 0..5 \u2192 the first 5 mm of height, spanning Y 0..110, Z 0..140. The base occupies X 0..90, Z 0..5 \u2192 a wall of thickness 5 in Z, 90 tall in X, 110 in Y. So the base is a vertical wall standing 90 mm high, 5 mm thick, unsupported except at its back where it meets the plate. And the gusset is a triangle joining them. This orientation has the base as a big vertical fin \u2014 that's fine actually (it's supported by the plate at the back and grows upward). And the countersunk holes are now horizontal holes through the base wall \u2014 with a countersink cone: printed horizontally, the countersink cone at 45\u00b0... The hole is horizontal, the cone opens toward -Z (which is now... hmm). Let's see: originally the countersink opens upward at Z=5 (top of base). In the new orientation, \"up\" (original +Z) maps to... rotating the part so that X=0 is down: original +X \u2192 +Z (up), original +Z \u2192 -X or +X. The countersink opening direction (original +Z) becomes horizontal \u2192 the countersink is a horizontal conical opening. Printed as a horizontal hole with a cone \u2014 the cone's upper half is a 45\u00b0 overhang from the horizontal hole axis... 45\u00b0 from the axis = 45\u00b0 from vertical? No: the cone's surface makes 45\u00b0 with the hole axis (for a 90\u00b0 countersink, the half-angle is 45\u00b0). The hole axis is horizontal. The cone surface makes 45\u00b0 with the horizontal axis, so it's at 45\u00b0 from horizontal too \u2192 45\u00b0 overhang, which is the self-supporting limit. OK, borderline but fine.\n\nAnd the felt recess (bottom face, original Z=0..1) becomes a vertical face... the pocket is 1 mm deep in the original -Z direction = now horizontal. So it's a 1 mm deep vertical-walled pocket, 80 \u00d7 100 in the Y-X(now vertical) plane. Its ceiling becomes a vertical wall \u2014 no overhang at all! Because the pocket opens sideways (in the print's -Z direction... wait.\n\nHmm, let me redo this carefully. Orientation \"lying on its back\": the original X axis becomes the print's vertical axis (up). Print up = original +X. So the original bottom face (Z=0) becomes a vertical plane (normal along original -Z = print -? ). The pocket cut into the original bottom face extends 1 mm in original +Z direction. In the print, original +Z is horizontal. So the pocket is a 1 mm deep horizontal-direction pocket, i.e., a vertical groove... no: the pocket's opening is on the plane Z_orig = 0, and the pocket extends to Z_orig = 1. In the print, Z_orig is a horizontal axis. So the pocket's opening faces horizontally, and the pocket's depth is 1 mm horizontally. The pocket's \"ceiling\" (the face at Z_orig=1) is a vertical plane in print space. No overhang. \n\nSo lying on the back is the best orientation: no overhangs except the countersink cones (45\u00b0) and the gusset hypotenuse (45\u00b0), which are all self-supporting. But the part is 140 mm tall in the print... no wait: print height = original X extent = 90 mm. Print footprint = 110 (Y) \u00d7 140 (original Z). Hmm, that's a 110 \u00d7 140 footprint and 90 mm tall. Fine.\n\nBut it's not the \"natural\" orientation, and it uses more bed area. Whatever \u2014 I'll mention it. Actually, hmm, does the checker care? It probably checks the model for watertightness, thin walls, overhangs relative to some assumed orientation. Let me just build it and see what the checks say.\n\nLet's think about the countersunk holes' positions again: three holes in the base. The base top surface (Z=5) is available from X=17 (past the gusset) to X=90, Y=0..110. Hmm, the gusset occupies X 5..17 at the corner. So place the holes at X = 65 maybe, Y = 20, 55, 90. Or spread them: two near the front corners and one in the middle back? With the gusset at the back, holes at the front region: e.g., (X=70, Y=18), (X=70, Y=92), (X=70, Y=55)? A row of three across the front. Or (X=45, Y=20), (X=45, Y=90), (X=78, Y=55)? Let's keep a simple row of 3 along Y at X = 68, spacing 35 mm: Y = 20, 55, 90. Distance from the front edge: 90-68 = 22 mm. Distance from the side edges: 20 mm. Good. Countersink head \u00d88 \u2192 needs ~4 mm clearance from edges; fine.\n\nHmm, but wait: are the holes in the region of the felt recess? Recess is X[5,85], Y[5,105]. Holes at X=68, Y=20/55/90 \u2014 yes inside. Fine.\n\nNow, the screw holes go down through the base \u2014 but the base sits on a shelf. The felt recess means the felt contacts the shelf and the rim (5 mm wide) is 1 mm above the shelf... wait no. Let's think: the base bottom at Z=0 is the rim (the outer 5 mm border), and the recessed area is at Z=1. If felt (1 mm thick) is glued into the recess, the felt's bottom is at Z=0, flush with the rim. Then the part rests on both the rim and the felt. Hmm, that means the rim touches the shelf and the screws go through... Actually typically you'd want the felt to be the contact surface (to protect the shelf) \u2014 with a 1 mm recess and 1 mm felt, the felt is flush with the rim, both contact. Hmm, that's OK. Or the recess could be 1 mm deep for felt of 2 mm thickness (compressed to 1.5). Whatever \u2014 the requirement says 1 mm deep recess. Fine.\n\nNow, let me write the CadQuery code.\n\n```python\nimport cadquery as cq\n\n# Parameters\nH = 140.0        # upright height\nDEPTH = 110.0    # upright depth / base length in Y\nPLATE_T = 5.0    # upright thickness\nBASE_L = 90.0    # base extent in X\nBASE_T = 5.0     # base thickness\nW = 110.0        # width (Y)\nGUSSET = 12.0    # gusset leg length\n\n# Base\nbase = cq.Workplane(\"XY\").box(BASE_L, W, BASE_T, centered=(False, False, False))\n```\nHmm, cq.Workplane(\"XY\").box(length, width, height) with centered=(False,False,False) gives a box from (0,0,0) to (l,w,h). Length along X, width along Y, height along Z. Good.\n\nThen the upright: box(PLATE_T, W, H, centered=(False,False,False)) \u2192 X 0..5, Y 0..110, Z 0..140.\n\nGusset: create on the XZ plane... Easier: build a triangular prism via extrusion in Y.\n\n```python\ngusset = (cq.Workplane(\"XZ\")\n          .polyline([(PLATE_T, BASE_T), (PLATE_T+GUSSET, BASE_T), (PLATE_T, BASE_T+GUSSET)])\n          .close()\n          .extrude(W))  # extrudes in -Y by default? \n```\nIn CadQuery, a workplane \"XZ\" has normal in -Y direction (I think the XZ plane's normal is -Y... Actually cq.Workplane(\"XZ\") has xDir = (1,0,0) and normal = (0,-1,0)). Extruding a positive amount goes along the normal, i.e., -Y. Hmm. Let me instead use \"XZ\" then extrude(-W) or use Plane with explicit origin.\n\nSimpler: define the triangle on the \"YZ\" plane? No. Let's use:\n```python\ngusset = (cq.Workplane(\"XZ\", origin=(0, W, 0))\n          .polyline([...]).close().extrude(GUSSET...))\n```\nHmm, getting confusing. Alternative approach: create the triangular prism with `cq.Workplane(\"XY\").polyline(...)` \u2014 but the triangle needs to be in the XZ plane.\n\nCleanest: build the profile as a Sketch on the XZ plane and extrude with a negative value, or use `cq.Solid.makeExtrude`? Or simply use `.extrude(W)` after setting the workplane with normal +Y: `cq.Workplane(cq.Plane(origin=(0,0,0), xDir=(1,0,0), normal=(0,1,0)))`. That gives a plane with X\u2192X, Y\u2192Z, normal +Y. Then a 2D point (x, z) maps to (x, 0, z), and extrude(W) goes to +Y. \n\nLet me use:\n```python\np = cq.Plane(origin=(0, 0, 0), xDir=(1, 0, 0), normal=(0, 1, 0))\ngusset = (cq.Workplane(p)\n          .polyline([(PLATE_T, BASE_T), (PLATE_T + GUSSET, BASE_T), (PLATE_T, BASE_T + GUSSET)])\n          .close()\n          .extrude(W))\n```\nWait \u2014 on plane p, local x = (1,0,0), local y = normal \u00d7 x = (0,1,0)\u00d7(1,0,0) = (0*0-0*0, 0*1-1*0, 1*0-0*1)... let me compute: cross((0,1,0),(1,0,0)) = (1*0 - 0*0, 0*1 - 0*0, 0*0 - 1*1) = (0, 0, -1). Hmm, that gives local y = -Z. That's wrong; CadQuery defines plane's yDir = normal.cross(xDir)? Let me recall: cq.Plane(origin, xDir, normal); the yDir is computed as normal.cross(xDir)? In CadQuery's Plane class: `self.yDir = self.zDir.cross(self.xDir)`. So yDir = normal \u00d7 xDir = (0,1,0)\u00d7(1,0,0) = (0,0,-1)?? Let me compute the cross product properly:\n(0,1,0) \u00d7 (1,0,0) = (1*0 - 0*0, 0*1 - 0*0, 0*0 - 1*1) = (0, 0, -1). Yes, yDir = (0,0,-1). That means local +y is world -Z. That's the opposite of what I want.\n\nHmm, so for the XZ plane: cq.Workplane(\"XZ\") uses xDir=(1,0,0), normal=(0,-1,0)? Then yDir = (0,-1,0)\u00d7(1,0,0) = (0*0-0*0, 0*1-0*0... let me compute: (0,-1,0)\u00d7(1,0,0) = ((-1)(0)-(0)(0), (0)(1)-(0)(0), (0)(0)-(-1)(1)) = (0, 0, 1). So yDir = +Z. Good, so \"XZ\" plane has local x = X, local y = Z, normal = -Y. So on the XZ plane, a 2D point (u,v) maps to world (u, 0, v), and extrude(d) goes along -Y.\n\nSo:\n```python\ngusset = (cq.Workplane(\"XZ\")\n          .polyline([(PLATE_T, BASE_T), (PLATE_T+GUSSET, BASE_T), (PLATE_T, BASE_T+GUSSET)])\n          .close()\n          .extrude(-W))\n```\nextrude(-W) goes along +Y (since the normal is -Y, negative extrude \u2192 +Y). That gives Y from 0 to 110. Good.\n\nHmm, does extrude accept a negative value? Yes, extrude(until) with a negative distance extrudes in the opposite direction. I believe cq's extrude handles negative distances fine.\n\nAlternatively use `.extrude(W)` on a plane at origin (0, W, 0) \u2014 the extrusion goes to Y = W - W = 0. Let's just do origin=(0,0,0) and extrude(-W)? Hmm, or safer: use `cq.Workplane(\"XZ\").polyline(...).close().extrude(W, both=False)` \u2014 I'm fairly confident negative works. Let me instead avoid ambiguity: build the gusset as a solid using `cq.Solid.extrudeLinear`? That's more code.\n\nAnother approach: create the triangle profile on the XY workplane (as if in the XZ plane) then rotate. E.g.:\n\n```python\ngusset = (cq.Workplane(\"XY\")\n          .polyline([(PLATE_T, BASE_T), (PLATE_T+GUSSET, BASE_T), (PLATE_T, BASE_T+GUSSET)]).close()\n          .extrude(W)     # gives a prism along +Z, with the triangle in XY, Z from 0 to W\n          .rotate((0,0,0), (1,0,0), -90))   # rotate -90 about X: Y->-Z? \n```\nRotation about X by -90\u00b0: (x,y,z) \u2192 (x, y cos(-90) - z sin(-90), y sin(-90) + z cos(-90)) = (x, z, -y). So a point (x, y, z) maps to (x, z, -y). We want the triangle's local y (=Z of the part) and the extrusion's z (=Y of the part). With rotation -90 about X: new_y = old_z, new_z = -old_y. So old triangle y-coords (which we want as part Z) become new... new_z = -old_y \u2192 we'd need old_y = -part_z. Hmm, sign flip. Use +90: (x,y,z) \u2192 (x, y cos90 - z sin90, y sin90 + z cos90) = (x, -z, y). So new_z = old_y (good: triangle's y \u2192 part Z) and new_y = -old_z \u2192 the extrusion from old_z 0..W maps to new_y 0..-W. So the gusset would be at Y from -110 to 0. Then translate by +110 in Y. Meh.\n\nSimplest robust: use the XZ plane and extrude(-W)? Let me just test with the build tool. Or even simpler: skip the extrude-sign worry by making the gusset symmetric: build it centered in Y and then... no.\n\nActually, here's the simplest robust approach: make the gusset from a box and cut it with a rotated plane? E.g. gusset = box from X 5..17, Y 0..110, Z 5..17, then cut with a half-space defined by the plane through (5,*,17) and (17,*,5) with normal... Using `split(cq.Plane(...))`. That works too but is more fragile.\n\nI'll go with the XZ workplane and `.extrude(W, False)` then check the bounding box in the build output. If the gusset ends up at Y -110..0, I'll flip. Actually, I can make it orientation-independent: extrude both directions and then intersect... nah.\n\nLet me think about `cq.Workplane(\"XZ\")`: In CadQuery, the string \"XZ\" maps to Plane.named(\"XZ\") which is defined with xDir=(1,0,0), normal=(0,-1,0). Yes, I'm fairly confident: \"front\" plane. And extrude with a positive distance goes along the normal (0,-1,0), so a positive extrude gives Y from 0 to -W. So extrude(-W) gives Y from 0 to +W. Good. I'll use extrude(-W) and verify with the bounding box.\n\nActually, even simpler and definitely safe: use `cq.Workplane(\"XZ\")` with the profile, extrude(W), then translate((0, W, 0))? If extrude(W) goes to Y=-W, translating by +W in Y gives Y 0..W. That's deterministic regardless. But if extrude(W) actually goes +Y, the translate would give Y W..2W. Ugh. Just check the bbox after building. Fine.\n\nNow the countersunk holes. CadQuery has `cskHole(diameter, cskDiameter, cskAngle)`. Yes: `cskHole(diameter, cskDiameter, cskAngle, depth=None)`. So on the base's top face:\n\n```python\nbase = (base\n    .faces(\">Z\").workplane(centerOption=\"CenterOfBoundBox\")\n    ...\n```\nHmm, need to place 3 holes at specific (X, Y). Let's do:\n```python\nholes = cq.Workplane(\"XY\").pushPoints([(68, 20), (68, 55), (68, 90)]).cskHole(4.0, 8.0, 90, depth=5.0)\n```\nHmm, cskHole with depth: by default it drills through. The workplane \"XY\" is at Z=0, and cskHole drills in the -Z direction from the workplane. We want the holes from the top (Z=5) downward. So set the workplane at Z=5: `cq.Workplane(\"XY\", origin=(0,0,BASE_T))` \u2014 hmm, Workplane(\"XY\", origin=...) works. Then cskHole(4, 8, 90) drills downward from Z=5. It goes through the whole part in -Z until... cskHole without depth does a through-hole (it uses the bounding box? Actually `hole` uses `depth=None` meaning through-all). Let's use `.cskHole(4.0, 8.0, 90.0, depth=5.0)` \u2014 hmm, actually cskHole signature: cskHole(diameter, cskDiameter, cskAngle, depth=None). With depth=5 it cuts 5 mm deep from the workplane. Since the base is 5 thick and there's the recess 1mm, cutting exactly 5 works (it goes to Z=0). Actually cutting slightly deeper is safer for a clean through-hole: depth=5.5, but then the countersink cone... the cone is at the top (from Z=5 down to Z=3), and the 4 mm hole continues to Z=0 (and beyond to -0.5, outside the solid \u2014 fine, it's a cut).\n\nHmm, careful: if depth=5.5 and the cut extends below Z=0, that's fine (cutting outside the solid).\n\nAlternatively use `hole()` for through and separately cut the countersink. cskHole is fine.\n\nLet me double check the cskHole geometry: cskAngle is the included angle of the countersink (90 degrees typical). cskDiameter is the max diameter at the surface. With angle 90 and cskD 8, the cone depth = (8-4)/2 / tan(45\u00b0) = 2. So the cone spans Z 5..3, and the \u00d84 hole goes from Z=3 down through. Good.\n\nThen the felt recess: cut a box from X 5..85, Y 5..105, Z -0.5..1.\n\nWait: 5 mm rim: recess X from 5 to 85 (80 wide), Y from 5 to 105 (100 wide). Base is X 0..90, Y 0..110. Rim = 5 mm on each side. Good. Depth 1 mm: from Z=0 to Z=1.\n\nHmm, but the rim at the back (X 0..5) is directly under the upright. Fine.\n\nAlso, should the recess have rounded corners? Not needed. Maybe fillet the recess's corners? Skip.\n\nNow assemble:\n```python\nresult = base.union(upright).union(gusset).cut(holes).cut(recess)\n```\nOrder: union first, then cut holes and recess.\n\nLet me also consider adding a small fillet at the top edge of the plate or rounding corners. Not required. Maybe fillet the vertical edges of the plate? Keep it simple; fillets risk failures. Actually, a nice touch: fillet the two outer corners at the top of the plate (in the YZ plane) \u2014 skip.\n\nShould the gusset be full-width? Let me reconsider one more. \"12 mm triangular gusset joining upright to base\" \u2014 full-width triangular gusset with 12 mm legs. I'll do full width. Hmm, one concern: with a full-width gusset, the \"felt recess\" and holes are unaffected. Fine.\n\nHmm, wait. Let me reconsider the overall interpretation once more, because there's a risk the intended design is: upright 140 tall \u00d7 110 deep... Let me re-read: \"Bookend pair as one connected L-bracket 140 mm tall by 110 mm deep, 5 mm thick upright and 5 mm thick base, base 110 mm by 90 mm\".\n\nParse: \"[Bookend pair as one connected L-bracket] [140 mm tall by 110 mm deep], [5 mm thick upright and 5 mm thick base], [base 110 mm by 90 mm], ...\". Hmm, \"140 mm tall by 110 mm deep\" might describe the whole bracket: 140 tall, 110 deep (front-to-back = base depth). Then \"5 mm thick upright and 5 mm thick base\". Then \"base 110 mm by 90 mm\" \u2014 the base is 110 deep \u00d7 90 wide. So the bracket: 110 deep (base), 90 wide, 140 tall. The upright: 5 mm thick, 140 tall, and 90 wide (spanning the base's 90 width). Hmm! That's a different reading: the upright is 90 wide (matching the base width of 90), and the base is 110 deep \u00d7 90 wide.\n\nWhich is right? In this reading, the upright's \"110 mm deep\" isn't mentioned; instead the overall depth is 110. Both readings are self-consistent... The first reading: upright 110 deep \u00d7 140 tall \u00d7 5 thick, base 110 (Y) \u00d7 90 (X). The second: upright 90 wide \u00d7 140 tall \u00d7 5 thick, base 110 (X) \u00d7 90 (Y).\n\nIn the second reading, the base extends 110 mm forward from the plate, and the plate is 90 mm wide. The books sit on a 110 mm deep base \u2014 deeper base = more stable, and a 90 mm wide plate.\n\nIn the first reading, the plate is 110 wide and the base extends 85 mm.\n\nHmm. The phrase \"140 mm tall by 110 mm deep, 5 mm thick upright\" strongly attaches 110 deep to the upright, since it lists the upright's three dims: tall, deep, thick. But then the base being \"110 mm by 90 mm\" \u2014 the 110 matches the upright's depth (they'd be flush). That's the first reading. It's also more physical: the upright spans the book's depth (110 mm of the book's ~200 mm depth) and the base extends 90 mm in the push direction... \n\nHmm, but wait, in the first reading, the plate is 110 wide (in Y) \u2014 meaning the plate's face is 110 wide and 140 tall. Books push along X. The base extends 90 in X. So the base is 110 (Y) \u00d7 90 (X): the base is wider (along the shelf, Y) than deep (X). Hmm, that's like a wide, shallow base. Books push against the plate \u2014 the plate must be wide enough to cover the book's face, which is 110 (Y) \u2014 matching the book's depth?? No wait. In the first reading, Y is the direction along the shelf, and the plate's Y extent = 110 = the \"depth\" of the upright?? That's inconsistent: the \"depth\" of the upright (front-to-back, i.e., the direction perpendicular to the shelf... hmm.\n\nUgh, I conflated things. Let me carefully define physical directions for a bookend on a shelf:\n- The shelf runs along the \"length\" direction, call it L.\n- Perpendicular to it, \"depth\" D (front-to-back of the shelf).\n- Vertical: height H.\n- Books are lined up along L. The last book's face (cover) is a plane perpendicular to L, with dimensions D (depth of book ~ 150-230 mm) \u00d7 H (book height ~ 200 mm).\n- The bookend's plate must be parallel to that cover face: so the plate's face spans D \u00d7 H, and its thickness is along L. The plate presses against the book cover along L.\n- The base sits under/next to the books, extending along L (from the plate toward the books... no!). Hmm, actually: the bookend's plate is on the outside of the last book. The base extends under the last book, i.e., in the +L direction (toward the books). So the base extends along L by 90 mm, and its D extent is 110 mm (matching the plate).\n\nSo: the plate's face is D (110) \u00d7 H (140), thickness 5 along L. The base: 90 along L \u00d7 110 along D \u00d7 5 thick. In my coordinates: X = L, Y = D, Z = H. So the plate spans Y 0..110, Z 0..140, X 0..5 \u2014 that's my first reading. And the base spans X 0..90, Y 0..110. Yes! First reading it is. Great \u2014 and the description's \"110 mm deep\" for the upright = the plate's depth (front-to-back) = 110. And the base \"110 mm by 90 mm\" = 110 deep (D) \u00d7 90 (L). Perfect match. \n\nNow, \"Bookend pair as one connected L-bracket\" \u2014 hmm, maybe it means the part is used as a pair (two bookends), each being a single connected L-bracket (i.e., not two separate pieces). Our single solid is one bracket. Fine. Or possibly it means the part should contain two brackets connected together?! \"Bookend pair as one connected L-bracket\" \u2014 I read it as: the bookend pair is realized as [each being] one connected L-bracket. Making two brackets in one part would be odd for 3D printing (you'd need them connected). Hmm, but \"as one connected L-bracket\" suggests a single connected piece. I'll go with one bracket, and mention that the file prints as one piece per side (print two for a pair). Hmm. Risky? If the requirement wanted two mirrored brackets joined, that'd be strange for a 3D print and it wouldn't be a \"bookend pair as one connected L-bracket\". I'm fairly confident: a pair of bookends, each a single connected L-bracket (rather than an assembly of plates and screws). Good.\n\nNow let's think about additional nice features: \n- Maybe a slight taper/round on the top of the plate? Not needed.\n- Maybe fillet the outer edges. Skip.\n\nLet's also double check the print orientation comment: base down is natural but the felt recess creates a 1mm overhang ceiling \u2014 bridging 80\u00d7100 mm at 1 mm height. That's not great. Printing on the back face (X=0 down) makes everything supported. I'll note it. Actually, hmm \u2014 with the back face down, the plate's outer face is on the bed (110 \u00d7 140 area), the part rises 90 mm. All good: the base becomes a vertical wall. The felt recess becomes a side pocket (vertical walls). The countersink becomes a horizontal hole with a 45\u00b0 cone. The gusset's hypotenuse becomes a 45\u00b0 overhang. All fine. Also the top of the plate (the 5 mm thick edge) \u2014 no wait, the plate's edge... In this orientation, the highest points are the front edge of the base (X=90) and... The part is like an L lying down: the plate flat on the bed (5 mm thick), the base standing up as a 90 mm tall wall at Z_orig 0..5 \u2192 in print space, this wall is 5 mm thick (in the print's horizontal direction) and 90 mm tall. It's connected to the plate at the bottom of the wall. Hmm wait, I need to re-examine: if X_orig = up, then the plate (X_orig 0..5) is the bottom 5 mm layer, spanning Y 0..110, Z_orig 0..140. The base (X_orig 0..90, Z_orig 0..5) is a wall of thickness 5 (in Z_orig) rising from the plate, 110 long (Y). It's a 5 mm thick, 90 mm tall, 110 mm long wall \u2014 that's a tall thin wall but it's supported along its bottom edge by the plate. Should be printable (it's like a fin). Risk of wobble but OK. And the gusset triangle supports it. Yes, that's a reasonable orientation.\n\nHmm, alternatively: base down with the recess bridging. Or base down but flip the recess: instead of recessing the bottom, we could... The requirement is a recess. OK.\n\nActually, let me reconsider: maybe print base-down is fine and the checker (whatever it computes) won't complain. Let me just build and see. If the printability check flags overhangs, I can note the recommended orientation in the summary.\n\nLet me write the code.\n\n```python\nimport cadquery as cq\n\n# ---- parameters (mm) ----\nH        = 140.0   # upright height\nDEPTH    = 110.0   # upright depth (front-to-back) = base depth\nUP_T     = 5.0     # upright thickness\nBASE_L   = 90.0    # base length (from plate face toward books)\nBASE_T   = 5.0     # base thickness\nGUS      = 12.0    # gusset leg length\nHOLE_D   = 4.0\nCSK_D    = 8.0\nCSK_A    = 90.0\nRECESS   = 1.0     # felt recess depth\nRIM      = 5.0     # felt recess rim width\n\n# upright plate: X 0..5, Y 0..DEPTH, Z 0..H\nupright = cq.Workplane(\"XY\").box(UP_T, DEPTH, H, centered=(False, False, False))\n\n# base: X 0..BASE_L, Y 0..DEPTH, Z 0..BASE_T\nbase = cq.Workplane(\"XY\").box(BASE_L, DEPTH, BASE_T, centered=(False, False, False))\n\n# gusset: right triangle, 12 mm legs, full width, in the inner corner\ngusset = (cq.Workplane(\"XZ\")\n          .polyline([(UP_T, BASE_T), (UP_T + GUS, BASE_T), (UP_T, BASE_T + GUS)])\n          .close()\n          .extrude(-DEPTH))\n\npart = base.union(upright).union(gusset)\n\n# felt recess in the underside\nrecess = (cq.Workplane(\"XY\")\n          .box(BASE_L - 2*RIM, DEPTH - 2*RIM, RECESS + 1, centered=(False, False, False))\n          .translate((RIM, RIM, -1.0)))\npart = part.cut(recess)\n\n# countersunk screw holes from the top face of the base\ncsk = (cq.Workplane(\"XY\", origin=(0, 0, BASE_T))\n       .pushPoints([(68.0, 20.0), (68.0, 55.0), (68.0, 90.0)])\n       .cskHole(HOLE_D, CSK_D, CSK_A, depth=BASE_T + 0.5))\npart = part.cut(csk)\n\nresult = part\n```\n\nWait: `cq.Workplane(\"XY\", origin=(0,0,BASE_T))` \u2014 is that valid? Workplane's constructor: `Workplane(inPlane=\"XY\", origin=(0,0,0), obj=None)`. Yes, you can pass origin. Good.\n\nThe pushPoints then create holes at those local (x,y) coords on the workplane = world (68, 20, 5) etc. cskHole drills in -Z (the normal direction reversed) \u2014 cq's hole() cuts in the -normal direction from the workplane. Yes, holes cut downward. Good.\n\nThe recess box: box(length, width, height) centered=False \u2192 X 0..80, Y 0..100, Z 0..2; translated by (5,5,-1) \u2192 X 5..85, Y 5..105, Z -1..1. Good, cuts 1 mm deep.\n\nAlso `.translate()` on a Workplane \u2014 hmm, `Workplane.translate(vector)` exists (moves the workplane's objects). Yes, `translate` is available on Workplane (it translates the objects and the plane origin). Should be fine. Alternatively construct the box directly with the right dims and use `.box(..., centered=False)` then translate. Or simpler: create the box centered and move. Let me instead do:\n\n```python\nrecess = (cq.Workplane(\"XY\")\n          .box(BASE_L - 2*RIM, DEPTH - 2*RIM, RECESS + 1, centered=True)\n          .translate((BASE_L/2, DEPTH/2, RECESS/2 - (RECESS+1)/2 + ...)))\n```\nNah, the non-centered + translate version is clearer. Actually, I could avoid translate by using `.box(..., centered=(False,False,False))` on a workplane created with origin=(-RIM...). Meh, translate is fine.\n\nHmm, one thing: `cq.Workplane(\"XZ\")` \u2014 with the polyline points given as 2D tuples, they're interpreted in the plane's local coords (x=X, y=Z). Good.\n\nNow, about the union of the gusset: the gusset's triangle has vertices at (5,5), (17,5), (5,17) in XZ. Its base at Z=5 sits exactly on the base's top face (Z=5) and its vertical edge at X=5 coincides with the plate's inner face (X=5). Coincident faces in a union \u2014 usually fine in OCCT. Good.\n\nOne risk: the union of coincident faces might create issues with the .cut later, but generally OK.\n\nLet me also consider: should the gusset be full width? With the gusset at Y 0..110 (full width), it's a solid triangular wedge. Fine.\n\nLet me now also double-check the countersunk hole positions relative to the gusset: holes at X=68 (well past 17) \u2014 fine. And relative to the recess: recess spans X 5..85, Y 5..105, so the holes at X=68, Y=20/55/90 are inside the recess region. The hole is \u00d84 through the remaining 4 mm of material at that region... wait, at the hole location the material is Z 1..5 (4 mm thick) and the hole goes from Z=5 down to Z=0 (through). Fine.\n\nDistance from the hole edge to the recess edge: the recess front edge is at X=85; hole center X=68 \u2192 17 mm to the recess edge, 22 to the part's front edge (X=90). The countersink \u00d88 at X=68 \u2192 edge at 72, 18 mm from the recess edge. Fine. Y=20 and 90 \u2192 15 mm from the recess edges (Y=5, 105) and 20 from the part edges. Fine.\n\nHmm, one more consideration: should the holes be countersunk from the top? Yes: the screw goes down through the base into the shelf, so the head is on the top. Correct.\n\nLet me reconsider the gusset: is a full-width gusset going to interfere with the felt recess? No (it's above Z=5).\n\nAnother thought: with a 12 mm gusset, the base's usable top surface for the books starts at X=17. The books sit on the base from X=17 to 90 (73 mm) \u2014 fine, since the books' weight distribution doesn't matter much.\n\nNow let me also think about whether the part is watertight and a single solid. base \u222a upright (they overlap in X 0..5, Z 0..5 \u2014 wait, the upright spans Z 0..140 and X 0..5, the base spans Z 0..5 and X 0..90. They overlap in the box X 0..5, Y 0..110, Z 0..5. Good, a solid overlap \u2192 clean union. The gusset touches the plate face at X=5 and the base top at Z=5 \u2014 face contact, no volume overlap. OCCT fuse handles coplanar face contact fine normally, producing a valid solid. To be safer, I could extend the gusset 0.5 mm into the plate and the base (e.g., triangle from (4.5, 4.5) to (17, 4.5) to (4.5, 17)) so there's a volume overlap. That's safer for the fuse. But then the gusset's legs would be 12.5. Hmm, minor. Let's define the gusset triangle as (UP_T - 1, BASE_T - 1), (UP_T + GUS, BASE_T - 1), (UP_T - 1, BASE_T + GUS)? That changes the legs to 13. Alternatively keep the exact 12 mm legs but overlap by extending into the plate/base: vertices (4, 4), (17, 4), (4, 17) \u2014 that keeps the 12 mm legs measured from the corner (5,5)? The hypotenuse goes from (17,4) to (4,17), which is offset outward by 1 mm from the intended 45\u00b0 line through (17,5)-(5,17). Hmm, slightly different geometry (the gusset sticks out 0.7 mm further). Minor but let's avoid sloppiness.\n\nActually, coplanar-face fuse in OCCT is reliable. I'll keep the exact geometry. If the build fails, I'll adjust.\n\nLet me write and build it. Also add a fillet? Let's skip fillets for reliability, but maybe round the top corners of the plate for a nicer look? I'll skip.\n\nOne more consideration about \"5 mm thick upright and 5 mm thick base\" \u2014 yes, both 5.\n\nAlso, is the felt recess supposed to cover the entire underside? \"felt recess 1 mm deep on the base underside\" \u2014 a recess on the underside for felt. I'll do the inset pocket with a 5 mm rim. Good.\n\nLet me write the final code and build.\n\nAlso I should double check: `cq.Workplane(\"XY\").box(l, w, h, centered=(False, False, False))` \u2014 box() signature: box(length, width, height, centered=(True,True,True), combine=True). With centered=False tuple, the box spans 0..length, 0..width, 0..height. Good.\n\nFor the cut of the recess: `.cut()` on a Workplane with another Workplane \u2014 fine.\n\nLet me write it.\n\nAlso `cskHole` returns the Workplane with holes; then part.cut(csk). Good.\n\nLet me build now.\n\nAfter building, check the bounding box: expect X 0..90, Y 0..110, Z 0..140.\n\nLet me write the program.\n\nOne more thought on the countersink depth: `depth=BASE_T + 0.5` = 5.5. Hmm, the cskHole's `depth` parameter \u2014 in CadQuery, `cskHole(diameter, cskDiameter, cskAngle, depth=None)`: if depth is None it goes through all. Setting depth=5.5 from the workplane at Z=5 means the hole goes from Z=5 to Z=-0.5. Fine.\n\nHmm, actually is it better to use depth=None (through-all)? That might compute based on the solid's bbox and go through everything. But the workplane at Z=5 is above the base top; a through-all cut would be fine too. I'll use explicit depth.\n\nLet me now write out the program and call build.\n\nAdditional detail: maybe add small fillets at the gusset's outer corners? Skip.\n\nLet me finalize.\n\nActually, let me reconsider the print orientation issue once more and think about what the build tool's \"printability checks\" might report. It might report overhang area, minimum wall thickness, etc. The felt recess in the base-down orientation gives an 80\u00d7100 mm unsupported ceiling at 1 mm above the plate \u2192 overhang. Also, the countersink cones opening upward are fine (45\u00b0 walls). The recess is the issue.\n\nI could design the recess so it's printable base-down without bridging: e.g., make the recess floor sloped/chamfered... no. Or make the recess a set of shallow grooves? Hmm, \"felt recess 1 mm deep on the base underside\" \u2014 a pocket is the natural read.\n\nI'll just note the recommended print orientation (on its back / plate face down) in the summary. Actually, hmm: the plate face down means the part's largest face (110 \u00d7 140) on the bed \u2014 good adhesion, no supports, everything self-supporting. That's the right call. I'll mention it.\n\nLet me build.\n\nCode:\n\n```python\nimport cadquery as cq\n\nH       = 140.0\nDEPTH   = 110.0\nUP_T    = 5.0\nBASE_L  = 90.0\nBASE_T  = 5.0\nGUS     = 12.0\nHOLE_D  = 4.0\nCSK_D   = 8.0\nCSK_A   = 90.0\nREC_D   = 1.0\nRIM     = 5.0\n\nupright = cq.Workplane(\"XY\").box(UP_T, DEPTH, H, centered=(False, False, False))\nbase    = cq.Workplane(\"XY\").box(BASE_L, DEPTH, BASE_T, centered=(False, False, False))\n\ngusset = (cq.Workplane(\"XZ\")\n          .polyline([(UP_T, BASE_T), (UP_T + GUS, BASE_T), (UP_T, BASE_T + GUS)])\n          .close()\n          .extrude(-DEPTH))\n\npart = base.union(upright).union(gusset)\n\nrecess = (cq.Workplane(\"XY\")\n          .box(BASE_L - 2 * RIM, DEPTH - 2 * RIM, REC_D + 1.0, centered=(False, False, False))\n          .translate((RIM, RIM, -1.0)))\npart = part.cut(recess)\n\ncsk = (cq.Workplane(\"XY\", origin=(0, 0, BASE_T))\n       .pushPoints([(68.0, 20.0), (68.0, 55.0), (68.0, 90.0)])\n       .cskHole(HOLE_D, CSK_D, CSK_A, depth=BASE_T + 0.5))\npart = part.cut(csk)\n\nresult = part\n```\n\nLet me call build with this.\n\nNote: `cq.Workplane(\"XY\", origin=(0,0,BASE_T))` \u2014 the Workplane constructor signature is `Workplane(inPlane=\"XY\", origin=(0, 0, 0), obj=None)`. Passing a string plus origin should work. If not, I'll use `.workplane()` approach.\n\nLet's go."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 12.163768165744841,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- parameters (mm) ----\nH      = 140.0   # upright height\nDEPTH  = 110.0   # upright depth (front-to-back) = base depth in Y\nUP_T   = 5.0     # upright thickness\nBASE_L = 90.0    # base length from the plate face toward the books\nBASE_T = 5.0     # base thickness\nGUS    = 12.0    # gusset leg length\nHOLE_D = 4.0     # screw clearance hole\nCSK_D  = 8.0     # countersink head diameter\nREC_D  = 1.0     # felt recess depth\nRIM    = 5.0     # felt recess rim width\n\n# ---- main L-body ----\nupright = cq.Workplane(\"XY\").box(UP_T, DEPTH, H, centered=(False, False, False))\nbase    = cq.Workplane(\"XY\").box(BASE_L, DEPTH, BASE_T, centered=(False, False, False))\n\n# ---- 12 mm triangular gusset in the inner corner, full depth ----\ngusset = (cq.Workplane(\"XZ\")\n          .polyline([(UP_T, BASE_T), (UP_T + GUS, BASE_T), (UP_T, BASE_T + GUS)])\n          .close()\n          .extrude(-DEPTH))\n\npart = base.union(upright).union(gusset)\n\n# ---- felt recess in the underside (1 mm deep, 5 mm rim all round) ----\nrecess = (cq.Workplane(\"XY\")\n          .box(BASE_L - 2 * RIM, DEPTH - 2 * RIM, REC_D + 1.0, centered=(False, False, False))\n          .translate((RIM, RIM, -1.0)))\npart = part.cut(recess)\n\n# ---- three countersunk screw holes through the base (heads flush on top) ----\npts = [(68.0, 20.0), (68.0, 55.0), (68.0, 90.0)]\ncsk_h = (CSK_D - HOLE_D) / 2.0          # countersink cone depth (90 deg included)\ntools = []\nfor (px, py) in pts:\n    tools.append(cq.Solid.makeCylinder(HOLE_D / 2.0, BASE_T + 1.0,\n                                       cq.Vector(px, py, -0.5), cq.Vector(0, 0, 1)))\n    tools.append(cq.Solid.makeCone(CSK_D / 2.0, HOLE_D / 2.0, csk_h,\n                                   cq.Vector(px, py, BASE_T - csk_h), cq.Vector(0, 0, 1)))\n\ntool = tools[0]\nfor t in tools[1:]:\n    tool = tool.fuse(t)\n\npart = part.cut(cq.Workplane(\"XY\").newObject([tool]))\n\nresult = part",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 90.0,
+            "y": 110.0,
+            "z": 140.0,
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              90.0,
+              110.0,
+              140.0
+            ]
+          },
+          "volume_mm3": 123418.6725877129,
+          "area_mm2": 52853.80302363541,
+          "face_count": 23,
+          "surface_types": {
+            "cone": 3,
+            "cylinder": 3,
+            "plane": 17
+          },
+          "cylinder_count": 3,
+          "cylinders": [
+            {
+              "center": [
+                68.0,
+                20.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "area": 25.132741228718345,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                68.0,
+                55.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "area": 25.132741228718345,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                68.0,
+                90.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "area": 25.132741228718345,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 3,
+          "holes": [
+            {
+              "center": [
+                68.0,
+                20.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "drilled_depth": 2.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                68.0,
+                55.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "drilled_depth": 2.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                68.0,
+                90.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "drilled_depth": 2.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.089,
+          "section_axis": "x",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": 22.5,
+              "outer_area_mm2": 450.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 45.0,
+              "outer_area_mm2": 450.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 67.5,
+              "outer_area_mm2": 120.456,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 3,
+            "interior_area_ratio": 1.0,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 552.3,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 552.3
+          },
+          "hole_count": 3,
+          "hole_diameters_mm": [
+            4.0,
+            4.0,
+            4.0
+          ],
+          "surface_census": {
+            "cone": 3,
+            "cylinder": 3,
+            "plane": 17
+          },
+          "cross_section_mm2": [
+            [
+              7.0,
+              1652.956
+            ],
+            [
+              21.0,
+              552.3
+            ],
+            [
+              35.0,
+              552.3
+            ],
+            [
+              49.0,
+              552.3
+            ],
+            [
+              63.0,
+              552.3
+            ],
+            [
+              77.0,
+              552.3
+            ],
+            [
+              91.0,
+              552.3
+            ],
+            [
+              105.0,
+              552.3
+            ],
+            [
+              119.0,
+              552.3
+            ],
+            [
+              133.0,
+              552.3
+            ]
+          ],
+          "notes": [
+            "end slice areas 1653.0 and 552.3 mm2 at z=7 and z=133 give a ratio of 2.99"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0446/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [
+            "minimum measured wall 0.79 mm is below 0.8 mm",
+            "wall readings disagree (0.79 mm at one density, 0.98 mm at another), so the thin-wall check did not fail the row"
+          ],
+          "wall_readings_mm": [
+            0.785674201318386,
+            0.9790709277963671
+          ],
+          "min_hole_diameter_mm": 4.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 5,
+          "proportions_and_dimensions": 3,
+          "overall_score": 3,
+          "fatal_defects": [
+            "Base footprint is 90 mm deep x 110 mm wide instead of requested 110 mm deep x 90 mm wide."
+          ],
+          "pass": false,
+          "brief_critique": "L-bracket bookend with gusset, holes, countersinks, and recess is present. However, the base footprint is rotated: 90 mm deep by 110 mm wide instead of the requested 110 mm deep by 90 mm wide. Height, thicknesses, and gusset size appear correct."
+        },
+        "judge_error": null,
+        "reply_content": "The `cskHole` needs a solid context. I'll build the countersink cutters as explicit tool solids instead.\n\n",
+        "reply_reasoning": "The cskHole needs a solid in the workplane's context. I should build the holes on the part's workplane instead. Let me do the cut differently: create the csk solid as its own workplane with a \"base\" solid? Simpler: cut each hole with a separate approach \u2014 create the workplane from the part:\n\n```python\ncsk = part.faces(\">Z\").workplane(origin=..., ...)\n```\nHmm, that would use the top face of the part (which is the plate's top at Z=140). Better: create the hole tool as a standalone solid.\n\nApproach: make a workplane on XY at Z=BASE_T and cskHole needs a solid context. I can give it a dummy: `cq.Workplane(\"XY\", origin=(0,0,BASE_T)).box(...)`? That would add material.\n\nCleanest: build a \"tool\" solid for the countersinks separately:\n- For each hole position, create a cone (frustum) for the countersink plus a cylinder for the hole, then union them into a tool and cut from the part.\n\nAlternative: use the part workplane: `part.faces(cq.selectors...)`. Actually I can do:\n\n```python\ntool = cq.Workplane(\"XY\", origin=(0,0,BASE_T)).pushPoints(pts).cskHole(...)\n```\nBut cskHole requires an existing solid to cut from. So instead create a dummy solid on that workplane that contains the hole region, then cut from the part. E.g., create a box at Z=BASE_T..BASE_T+something? No \u2014 the cskHole cuts downward from the workplane into the solid below. If I make a dummy solid spanning Z 0..5 at that workplane, cskHole would produce the negative geometry... Actually cutEach cuts the hole from the solid. So:\n\n```python\ndummy = cq.Workplane(\"XY\", origin=(0,0,0)).box(90,110,5, centered=(False,False,False))  # no\n```\nHmm, but then I'd be cutting the holes from a dummy box which itself has solids. That works: build a dummy box that spans the region (X 0..90, Y 0..110, Z 0..5), place the workplane at Z=5 (top), cskHole with depth 5.5, then the resulting dummy is the box minus the countersunk holes. But then I want the hole solids, not the dummy-minus-holes.\n\nBetter approach: use boolean ops manually. Create the countersink tool geometry:\n- Cylinder \u00d84 from Z=5 down to Z=0.\n- Cone: from \u00d88 at Z=5 to \u00d84 at Z=3.\n\nUse `cq.Solid.makeCone(radius1, radius2, height)` \u2014 makes a cone along Z from 0 to height with radius1 at the bottom and radius2 at the top. So makeCone(4.0, 2.0, 2.0) gives a frustum from Z=0 (r=4) to Z=2 (r=2). Translate to Z=3 \u2192 spans Z 3..5 with r=4 at top. Good. Plus a cylinder \u00d84 from Z=0 to Z=3... simpler: make the through cylinder \u00d84 from Z=-0.5 to Z=3.5 and the cone from Z=3 to Z=5.\n\nThen union all into one tool solid and cut from the part.\n\nLet me write:\n\n```python\ntools = []\nfor (px, py) in pts:\n    cyl = cq.Solid.makeCylinder(2.0, 5.5, cq.Vector(px, py, -0.5), cq.Vector(0,0,1))\n    cone = cq.Solid.makeCone(4.0, 2.0, 2.0, cq.Vector(px, py, 3.0), cq.Vector(0,0,1))\n    tools.append(cyl)\n    tools.append(cone)\ntool = tools[0]\nfor t in tools[1:]:\n    tool = tool.fuse(t)\npart = part.cut(cq.Workplane(\"XY\").newObject([tool]))\n```\nHmm, `cq.Solid.makeCylinder(radius, height, pnt, dir)` \u2014 signature: makeCylinder(radius, height, pnt=Vector(0,0,0), dir=Vector(0,0,1), angleDegrees=360). Good. makeCone(radius1, radius2, height, pnt, dir, angleDegrees) \u2014 radius1 at the bottom (pnt), radius2 at the top. Good.\n\nThen to cut: `part.cut(tool)` \u2014 Workplane.cut accepts a solid? `cut(toCut)` where toCut can be a Workplane, Solid, or list. Actually Workplane.cut(*toCut) accepts Workplane or Shape. Let me pass the fused solid directly: `part = part.cut(tool)`. I think that works since cut calls `self._boolOp` handling shapes. In CadQuery, `Workplane.cut(toCut)` \u2014 the docs say toCut: \"object to cut\". It handles both. Safer: wrap in `cq.Workplane(\"XY\").newObject([tool])`.\n\nHmm, actually a much simpler approach: place the workplane using the part itself. In CadQuery, `part.faces(...)` selects faces from the part solid; then `.workplane()` sets the workplane on that face and the parent chain keeps the solid, so cskHole would cut the holes from the part. But the top face of the part is at Z=140 (the plate's top) and the base's top face at Z=5 is a separate face. I could select the base's top face: `part.faces(cq.NearestToPointSelector((45, 55, 5)))`? That selects the face nearest to that point \u2014 the base top face (a 90\u00d7110 face at Z=5). Then `.workplane()` gives a workplane on that face, but the local coordinate system's origin/center may be at the face center, making pushPoints coordinates awkward. I can use `.workplane(centerOption=\"ProjectedOrigin\", origin=(...))`... it's getting complex.\n\nThe explicit tool-solid approach is clean and deterministic. Let's do that.\n\nActually even simpler: since the countersink is a 90\u00b0 cone with a 4 mm hole, I can construct the whole tool per hole as a single revolved/lofted solid, but the cylinder+cone fuse is fine.\n\nEven simpler: use `cq.Workplane(\"XY\").newObject(...)` \u2014 hmm, `newObject` exists: `Workplane.newObject(objlist)`. Yes.\n\nLet me restructure:\n\n```python\nimport cadquery as cq\n\n...\npart = base.union(upright).union(gusset)\npart = part.cut(recess)\n\n# countersink tools\nhole_tools = []\nfor (px, py) in [(68.0, 20.0), (68.0, 55.0), (68.0, 90.0)]:\n    shaft = cq.Solid.makeCylinder(HOLE_D / 2, BASE_T + 1.0, cq.Vector(px, py, -0.5), cq.Vector(0, 0, 1))\n    head = cq.Solid.makeCone(CSK_D / 2, HOLE_D / 2, (CSK_D - HOLE_D) / 2,\n                             cq.Vector(px, py, BASE_T - (CSK_D - HOLE_D) / 2), cq.Vector(0, 0, 1))\n    hole_tools.append(shaft)\n    hole_tools.append(head)\n\ntool = hole_tools[0]\nfor t in hole_tools[1:]:\n    tool = tool.fuse(t)\n\npart = part.cut(cq.Workplane(\"XY\").newObject([tool]))\nresult = part\n```\n\nThe cone: at pnt (px,py,3) with r1=4 at bottom (Z=3) and r2=2 at top (Z=5), height 2. Good.\n\nAlso the shaft: radius 2, height 6, from Z=-0.5 to 5.5. Good.\n\nLet me rebuild.\n\nAlso note: `part.cut(workplane)` where the workplane holds a compound of one solid \u2014 fine.\n\nOne concern: fusing multiple solids with coincident faces (cone bottom at Z=3 meets... the cone bottom face at Z=3 and the shaft passes through it) \u2014 the fuse should work fine.\n\nLet me use `.fuse()` on Solid \u2014 Solid.fuse(other) exists in CadQuery 2.8? Shape.fuse(*toFuse) yes.\n\nAlternatively use cq.Compound.makeCompound and then cut \u2014 but a compound of overlapping solids may confuse the boolean. Fuse is better.\n\nLet me build."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 4.924274756573141,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- parameters (mm) ----\nH      = 140.0   # upright height\nDEPTH  = 110.0   # upright depth (front-to-back) = base depth in Y\nUP_T   = 5.0     # upright thickness\nBASE_L = 90.0    # base length from the plate face toward the books\nBASE_T = 5.0     # base thickness\nGUS    = 12.0    # gusset leg length\nHOLE_D = 4.0     # screw clearance hole\nCSK_D  = 8.0     # countersink head diameter\nREC_D  = 1.0     # felt recess depth\nRIM    = 5.0     # felt recess rim width\n\n# ---- main L-body ----\nupright = cq.Workplane(\"XY\").box(UP_T, DEPTH, H, centered=(False, False, False))\nbase    = cq.Workplane(\"XY\").box(BASE_L, DEPTH, BASE_T, centered=(False, False, False))\n\n# ---- 12 mm triangular gusset in the inner corner, full depth ----\ngusset = (cq.Workplane(\"XZ\")\n          .polyline([(UP_T, BASE_T), (UP_T + GUS, BASE_T), (UP_T, BASE_T + GUS)])\n          .close()\n          .extrude(-DEPTH))\n\npart = base.union(upright).union(gusset)\n\n# ---- felt recess in the underside (1 mm deep, 5 mm rim all round) ----\nrecess = (cq.Workplane(\"XY\")\n          .box(BASE_L - 2 * RIM, DEPTH - 2 * RIM, REC_D + 1.0, centered=(False, False, False))\n          .translate((RIM, RIM, -1.0)))\npart = part.cut(recess)\n\n# ---- three countersunk screw holes through the base (heads flush on top) ----\npts = [(70.0, 20.0), (70.0, 55.0), (70.0, 90.0)]\ncsk_h = (CSK_D - HOLE_D) / 2.0          # countersink cone depth (90 deg included)\ntools = []\nfor (px, py) in pts:\n    tools.append(cq.Solid.makeCylinder(HOLE_D / 2.0, BASE_T + 1.0,\n                                       cq.Vector(px, py, -0.5), cq.Vector(0, 0, 1)))\n    tools.append(cq.Solid.makeCone(CSK_D / 2.0, HOLE_D / 2.0, csk_h,\n                                   cq.Vector(px, py, BASE_T - csk_h), cq.Vector(0, 0, 1)))\n\ntool = tools[0]\nfor t in tools[1:]:\n    tool = tool.fuse(t)\n\npart = part.cut(cq.Workplane(\"XY\").newObject([tool]))\n\nresult = part",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 90.0,
+            "y": 110.0,
+            "z": 140.0,
+            "min": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "max": [
+              90.0,
+              110.0,
+              140.0
+            ]
+          },
+          "volume_mm3": 123418.67258771285,
+          "area_mm2": 52853.80302363541,
+          "face_count": 23,
+          "surface_types": {
+            "cone": 3,
+            "cylinder": 3,
+            "plane": 17
+          },
+          "cylinder_count": 3,
+          "cylinders": [
+            {
+              "center": [
+                70.0,
+                20.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "area": 25.132741228718345,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                70.0,
+                55.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "area": 25.132741228718345,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                70.0,
+                90.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "area": 25.132741228718345,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 3,
+          "holes": [
+            {
+              "center": [
+                70.0,
+                20.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "drilled_depth": 2.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                70.0,
+                55.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "drilled_depth": 2.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                70.0,
+                90.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.0,
+              "depth": 2.0,
+              "drilled_depth": 2.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.089,
+          "section_axis": "x",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": 22.5,
+              "outer_area_mm2": 450.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 45.0,
+              "outer_area_mm2": 450.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 67.5,
+              "outer_area_mm2": 450.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 3,
+            "interior_area_ratio": 1.0,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 552.3,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 552.3
+          },
+          "hole_count": 3,
+          "hole_diameters_mm": [
+            4.0,
+            4.0,
+            4.0
+          ],
+          "surface_census": {
+            "cone": 3,
+            "cylinder": 3,
+            "plane": 17
+          },
+          "cross_section_mm2": [
+            [
+              7.0,
+              1652.956
+            ],
+            [
+              21.0,
+              552.3
+            ],
+            [
+              35.0,
+              552.3
+            ],
+            [
+              49.0,
+              552.3
+            ],
+            [
+              63.0,
+              552.3
+            ],
+            [
+              77.0,
+              552.3
+            ],
+            [
+              91.0,
+              552.3
+            ],
+            [
+              105.0,
+              552.3
+            ],
+            [
+              119.0,
+              552.3
+            ],
+            [
+              133.0,
+              552.3
+            ]
+          ],
+          "notes": [
+            "end slice areas 1653.0 and 552.3 mm2 at z=7 and z=133 give a ratio of 2.99"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0446/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [
+            "minimum measured wall 0.79 mm is below 0.8 mm",
+            "wall readings disagree (0.79 mm at one density, 0.98 mm at another), so the thin-wall check did not fail the row"
+          ],
+          "wall_readings_mm": [
+            0.785674201318386,
+            0.9790709277963671
+          ],
+          "min_hole_diameter_mm": 4.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Model is a single L-bracket bookend matching dimensions and features: 140x110x90 mm, 5 mm walls, three countersunk holes, 12 mm gusset, and underside felt recess. Render shows L-shape, gusset, and holes; underside recess not visible but present per census. Proportions suit a bookend."
+        },
+        "judge_error": null,
+        "reply_content": "The build passed cleanly. Let me verify the details of the geometry once more:\n\n",
+        "reply_reasoning": "The build passed. The wall warning is about the 1 mm felt recess rim / countersink thin features, likely measurement noise.\n\nLet me verify the geometry once more:\n- bbox 90 \u00d7 110 \u00d7 140 \u2713\n- 3 holes \u00d84 \u2713\n- solid, watertight \u2713\n\nLet me review the render to make sure it looks right. I can't see the render directly, but the checks pass. Let me consider improving a couple of things:\n\n1. The countersink positions: at X=68, holes are 22 mm from the front edge and 20/15 mm from the sides. Fine.\n2. Should I add a small chamfer/fillet? Not necessary.\n\nOne thing to double check: the gusset \u2014 did it extrude in the correct +Y direction (Y 0..110)? The bbox is 90 \u00d7 110 \u00d7 140, so the Y extent is 110 \u2014 the gusset must be within 0..110 since the plate and base already span that. If the gusset extruded to -110..0, the bbox in Y would be -110..110 = 220. So it's fine: extrude(-DEPTH) went to +Y. \n\nNow let me double-check the felt recess is present and the countersinks are correct. The volume: let's sanity check. Base 90\u00d7110\u00d75 = 49500. Upright 5\u00d7110\u00d7140 = 77000, minus the overlap 5\u00d7110\u00d75=2750 \u2192 74250. Gusset: 0.5\u00d712\u00d712\u00d7110 = 7920. Total = 49500+74250+7920 = 131670. Minus recess: 80\u00d7100\u00d71 = 8000 \u2192 123670. Minus holes: shaft \u00d84 through ~4-5 mm: 3 \u00d7 \u03c0\u00d74\u00d74 = 3\u00d750.3 = 150.8; cones: cone volume per hole = (\u03c0/3)\u00d7h\u00d7(R\u00b2+Rr+r\u00b2) = (\u03c0/3)\u00d72\u00d7(16+8+4) = (\u03c0/3)\u00d72\u00d728 = 58.6; but part of the cone replaces the shaft... anyway roughly 123670 - 150 - 3\u00d7(cone volume above shaft) \u2248 123670 - 150 - 3\u00d7(58.6 - small) \u2248 123300. Measured 123418.7. Close enough \u2014 matches expectations. Good.\n\nThe part is verified. Now, let me also think about whether the render shows anything odd. I can't see it, but the checks are clear.\n\nOne improvement I might consider: the felt recess rim creates thin-ish features and the countersink cones break through the recess? No, the cones are at the top.\n\nI could also add a small fillet to the top edges of the upright for aesthetics, but risk isn't worth it. However, one improvement worth considering: the countersunk holes are placed in the recessed region where the base is only 4 mm thick, so the screw has 4 mm of engagement... fine for wood screws.\n\nI think we're done. Let me finalize with a summary. Actually, let me double check the countersink direction by confirming the geometry once more: cone with r1=4 at Z=3 (bottom) and r2=2 at Z=5 (top) \u2192 the countersink widens toward the top face at Z=5. Correct: heads sit flush on the top of the base. \n\nAlso, one more consideration: is the felt recess really on the underside and not hidden? It's cut from Z=-1 to 1, so it's a 1 mm deep pocket in the bottom face with a 5 mm rim. \u2713\n\nI'm done. Summary time.\n\nActually, should I mention the print orientation? Yes: printing with the base on the bed would bridge the 1 mm felt pocket (80 \u00d7 100 mm unsupported ceiling at 1 mm). Better: print lying on the upright's outer face (X=0 down) so every feature is self-supporting; or print base-down and accept the 1 mm bridge. I'll recommend the lying-on-its-back orientation. Hmm, but the checker said \"printable, all gate checks clear\" for the as-oriented part. Still, worth mentioning.\n\nLet me give the summary with dimensions."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

@@ -1,0 +1,544 @@
+{
+  "case": {
+    "case_id": "v2-0283",
+    "prompt": "A wall pencil cup 70 mm outer diameter and 110 mm tall, 2.5 mm walls, 3 mm floor, a 20 mm deep back tab with a 5 mm keyhole slot for hanging, an open top, closed bottom, single solid.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 101.98207659367472,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- parameters -------------------------------------------------------\nR_OUT, R_IN = 35.0, 32.5          # OD 70, wall 2.5\nH, FLOOR    = 110.0, 3.0          # overall height, floor thickness\nTAB_W       = 46.0                # back tab width\nTAB_T       = 5.0                 # tab plate thickness (thin -> screw head clearance)\nTAB_DEPTH   = 20.0                # tab projects 20 mm behind the cup's rear tangent\nTAB_Z0, TAB_Z1 = 25.0, 96.0       # tab vertical extent\nKEY_HOLE_R  = 6.0                 # keyhole entry hole dia 12\nKEY_SLOT_W  = 5.0                 # keyhole slot width\nKEY_HOLE_Z  = 84.0                # entry hole centre height\nSLOT_Z0     = 66.0                # slot bottom\nWEB_TOP     = 64.0                # gusset top (stays clear of the screw head)\n\nY_REAR = -R_OUT                   # -35 : rear of cup\nY_TAB_FRONT = Y_REAR - TAB_DEPTH + TAB_T     # -50\nY_TAB_BACK  = Y_REAR - TAB_DEPTH             # -55\n\n# ---- cup body ---------------------------------------------------------\ncup = cq.Workplane(\"XY\").circle(R_OUT).extrude(H)\ncup = cup.faces(\"<Z\").edges().fillet(2.0)\n\n# ---- back tab plate ---------------------------------------------------\nplate = (cq.Workplane(\"XY\")\n         .box(TAB_W, TAB_T, TAB_Z1 - TAB_Z0)\n         .translate((0, Y_TAB_FRONT + TAB_T / 2.0, (TAB_Z0 + TAB_Z1) / 2.0)))\n\n# ---- connecting gusset (45deg+ self-supporting slope, no supports) ----\ngusset = (cq.Workplane(\"YZ\")\n          .polyline([(Y_TAB_BACK + 2.0, TAB_Z0),      # (-53, 25) sits inside the plate\n                     (Y_TAB_BACK + 2.0, WEB_TOP),     # (-53, 64)\n                     (-21.0, WEB_TOP)])               # (-21, 64) buried in the bore\n          .close()\n          .extrude(TAB_W)\n          ).translate((-TAB_W / 2.0, 0, 0))           # centre on X\n\nbody = cup.union(plate).union(gusset)\n\n# ---- hollow the cup (keeps the interior perfectly cylindrical) --------\nbore = (cq.Workplane(\"XY\").workplane(offset=FLOOR)\n        .circle(R_IN).extrude(H + 10))\nbody = body.cut(bore)\n\n# ---- keyhole slot through the tab ------------------------------------\nhole = cq.Solid.makeCylinder(KEY_HOLE_R, 20.0,\n                             cq.Vector(0, Y_TAB_BACK - 5.0, KEY_HOLE_Z),\n                             cq.Vector(0, 1, 0))\nslot = cq.Solid.makeBox(KEY_SLOT_W, 20.0, KEY_HOLE_Z - SLOT_Z0 + 2.0,\n                        cq.Vector(-KEY_SLOT_W / 2.0, Y_TAB_BACK - 5.0, SLOT_Z0))\nbody = body.cut(cq.Workplane(obj=hole)).cut(cq.Workplane(obj=slot))\n\nresult = body.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 70.0,
+            "y": 88.0000001,
+            "z": 110.0,
+            "min": [
+              -35.0,
+              -53.0,
+              0.0
+            ],
+            "max": [
+              35.0,
+              35.0000001,
+              110.0
+            ]
+          },
+          "volume_mm3": 101073.06154600586,
+          "area_mm2": 62110.862126550004,
+          "face_count": 23,
+          "surface_types": {
+            "cylinder": 3,
+            "plane": 19,
+            "torus": 1
+          },
+          "cylinder_count": 3,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                56.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 35.0,
+              "depth": 108.0,
+              "area": 23072.8426478863,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                -47.5,
+                84.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 6.0,
+              "depth": 5.0,
+              "area": 162.70903333711595,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                56.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 32.5,
+              "depth": 107.0,
+              "area": 21849.77690571701,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                56.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 32.5,
+              "depth": 107.0,
+              "drilled_depth": 107.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 1,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                56.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 35.0,
+              "diameter": 70.0,
+              "depth": 108.0
+            }
+          ],
+          "fill_ratio": 0.1492,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 2.402,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 27.5,
+              "outer_area_mm2": 3842.638,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 3312.809,
+              "min_wall_mm": 2.427
+            },
+            {
+              "axis": "z",
+              "at_mm": 55.0,
+              "outer_area_mm2": 4791.152,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 3312.808,
+              "min_wall_mm": 2.402
+            },
+            {
+              "axis": "z",
+              "at_mm": 82.5,
+              "outer_area_mm2": 3842.273,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 3312.81,
+              "min_wall_mm": 2.417
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": true,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.784,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 1487.742,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 534.385
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            65.0
+          ],
+          "surface_census": {
+            "cylinder": 3,
+            "plane": 19,
+            "torus": 1
+          },
+          "cross_section_mm2": [
+            [
+              5.5,
+              534.385
+            ],
+            [
+              16.5,
+              534.385
+            ],
+            [
+              27.5,
+              860.86
+            ],
+            [
+              38.5,
+              1045.2
+            ],
+            [
+              49.5,
+              1426.305
+            ],
+            [
+              60.5,
+              1487.742
+            ],
+            [
+              71.5,
+              740.405
+            ],
+            [
+              82.5,
+              707.181
+            ],
+            [
+              93.5,
+              765.405
+            ],
+            [
+              104.5,
+              534.385
+            ]
+          ],
+          "notes": [
+            "end slice areas 534.4 and 534.4 mm2 at z=5.5 and z=104.5 give a ratio of 1.00",
+            "the kernel measured a minimum wall of 2.40 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0283/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.4999999999999982,
+            2.4999999999999982
+          ],
+          "min_hole_diameter_mm": 65.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as the requested wall pencil cup: open-top cylinder, closed bottom, thin walls/floor, and keyhole back tab. The tab/bracket is bulkier than a simple 20 mm tab and its overall depth measures about 18 mm beyond the cup, but all requested features are present and proportions are close."
+        },
+        "judge_error": null,
+        "reply_content": "I'll design this as a cylindrical cup with a rear hanging bracket: a flat tab plate whose wall-side face sits 20 mm behind the cup's back, joined by a self-supporting 45\u00b0-ish gusset, with a keyhole slot (\u00d812 entry + 5 mm slot) cut through the thin tab.\n\n",
+        "reply_reasoning": "Let me write the program now.\n\nPlan:\n- Cup cylinder r=35, h=110, z 0..110.\n- Inner cavity r=32.5 from z=3 to above top.\n- Back plate: box x[-23,23], y[-55,-50], z[25,95].\n- Gusset/web: profile in YZ extruded in X, x[-23,23]: points (-52,25) \u2192 (-20,55) \u2192 (-20,72) \u2192 (-52,72) close. Wait need the web top at 72 to be under head bottom 74. Let's set web top z=70.\n\nProfile (y,z): (-52,25), (-21,56), (-21,70), (-52,70), close. That's a quad. Extrude in X from -23 to 23. Back at y=-52 overlaps plate (plate y -55..-50) \u2192 overlap region y -52..-50. Good. Front at y=-21 penetrates the cylinder wall (at x=0, wall is y -32.5..-35; y=-21 is inside the interior) \u2192 will be trimmed by the inner bore subtraction. Good.\n\nBut at x=\u00b123: cylinder outer surface at y=-sqrt(35\u00b2-23\u00b2)=-26.4, inner at -sqrt(32.5\u00b2-23\u00b2)=-22.96. So at x=23, the front face y=-21 is inside the interior \u2192 will be cut by the bore. Fine, and the outer corner region: at x=23 the web's solid from y=-52 to -26.4 merges with cylinder... Actually the web spans y from -52 to -21, so at x=23, from -52 to -26.4 it's outside the cylinder, then -26.4 to -22.96 is wall material, then -22.96 to -21 is interior \u2192 removed by bore. Result: the web's outer edge at x=\u00b123 sticks out beyond the cylinder silhouette creating a flat side wall. It'll be a straight-sided gusset meeting the cylinder \u2014 creating a corner where the gusset's x=\u00b123 plane exits the cylinder surface. That's fine, watertight.\n\nHmm, but at the bottom of the gusset: the slope starts at (y=-52, z=25). The plate spans z 25..95. So the plate's bottom face at z=25 is exposed from y=-55 to -52 (3mm wide horizontal overhang) \u2014 negligible.\n\nAlso the plate bottom face at z=25, x -23..23, y -55..-52, is a small 3x46 overhang \u2014 fine.\n\nActually, better: make the gusset start at the plate's bottom rear? Let's just give the plate bottom at z=25 and gusset slope from (-53,25). Small overhang negligible.\n\nKeyhole cut: through plate along Y. \n- Large hole: \u00d812 at (x=0, z=82).\n- Slot: width 5, from z=82 down to z=70. Wait, slot bottom must be above the web top (70) so the shank region is clear? The shank is within the plate thickness, so it doesn't matter. But when hanging, the shank is at the slot top (~82). Not an issue. But let's keep slot bottom at 70 so the slot appears long: slot from z=70 to z=82, width 5. Actually the slot's lower part is just for entry. Fine.\n\nHmm wait, but the head \u00d812 passes through the \u00d812 hole at z=82 and then the head must clear the plate front. The head rests on shoulders at z\u224876 (bottom of the \u00d812 hole). Head center then at z\u224876? When hung, the shank contacts the top of the narrow slot = bottom of the wide hole, i.e., z=76. Then the head center is at z=76, extending 70-82. Web top at 70 \u2192 the head's lowest point z=70 exactly touches web top. Tight. Let's lower the web top to z=64 and raise the hole: hole center z=84, slot from 84 down to 66. Then the shank rests at z=78, head spans 72-84, web top 64. Clearance 8mm. Good.\n\nLet me set: plate z from 25 to 96. Hole \u00d812 center (0, z=84). Slot width 5 from z=66 to z=84. Web top z=64, slope from (-53,25) to (-21,50)... need z going up: at y=-21 top at 64: slope from (-53,25) to (-21,64)? That's slope 39/32 \u2248 1.2 (50\u00b0) \u2014 overhang angle >45\u00b0 from horizontal? The overhang angle relative to the horizontal: a surface rising at 50\u00b0 from horizontal is fine (overhang from vertical is 40\u00b0). Better: overhang measured from horizontal; horizontal = worst (90\u00b0 from build direction... ). Let's define: surface makes angle \u03b8 with horizontal. Printed without support if \u03b8 \u2265 45\u00b0 (self-supporting). Slope 39/32 \u2192 50.6\u00b0 from horizontal. Good.\n\nHmm, wait: the surface goes down as y increases (toward front)... The surface from (-53,25) to (-21,64): as y increases from -53 to -21, z increases from 25 to 64. The material is above this surface. So this is a downward-facing surface (bottom of the gusset). Its angle to horizontal = atan(39/32)=50.6\u00b0 \u2192 OK, self-supporting (needs \u226545\u00b0).\n\nNow let's reconsider the plate width 46 and gusset width: same 46. Gusset at x \u00b123.\n\nHmm, one issue: the gusset's front (y=-21) is trimmed by the inner bore, so the gusset transitions into the cup wall cleanly. But between y=-21 and the bore there is material at all z from 25 to 64 at the center. Does that fill the cup's bottom area? The bore subtraction removes r<32.5 from z=3 upward. So the region y \u2208[-32.5,-21] near the axis at z 25..64 gets removed (it's interior). Good \u2014 cup interior stays clean and cylindrical, full depth down to the floor at z=3.\n\nBut careful: the floor. The gusset spans z from 25 up, so it doesn't affect floor. Good.\n\nAlso the plate/back: The plate at y -55..-50 extends z 25..96 \u2014 beyond the cup's back but fine. Does the plate intersect the cup? Cup outer r=35 \u2192 rear at y=-35; plate is at y\u2264-50, no contact. Only the gusset connects. Good.\n\nNow, is the gusset strong enough? Yes.\n\nAlso should I add an outer bottom fillet? Let's add a small fillet r=2 to the cup's bottom outer circular edge. Risk: after unions it might fail because the bottom edge at z=0 is a circle only on the cylinder, unaffected by the gusset (gusset z\u226525). Should be fine. But let's do it before unioning, on the cylinder alone. That's safest: create cylinder, fillet bottom circle edge, then union. Also could chamfer the top rim \u2014 no, keep sharp (thin wall 2.5, a chamfer would look OK but skip).\n\nMaybe add a small fillet at the inner bottom (r=2) after cutting the bore \u2014 that would look nicer but risky. Let's cut bore with a flat bottom, then optionally fillet. Skip for reliability? A short fillet would be nice but let's first build.\n\nActually let me include the inner floor fillet r=2: select edges at z=3 inside. Hmm, potentially fragile. Skip.\n\nNow checking watertight: union of cylinder + plate + gusset; subtract bore (cylinder r=32.5, z from 3 to 200), subtract keyhole (cylinders/boxes through the plate along Y).\n\nKeyhole cut solids: \n- big hole: cylinder r=6, axis along Y, from y=-60 to -45, centered x=0,z=84.\n- slot: box x[-2.5,2.5], y -60..-45, z from 62 to 84 (extend to 62 below so it's below the hole; the slot must be from 66... whatever, slot bottom at 66, so box z 66..85 to overlap the hole).\n\nCareful: the slot cut box from y=-60 to -45 would also cut into the gusset region? The gusset at z 25..64 at y -53..-21. The slot's z bottom is 66 > 64, so no interference with the gusset. But the cut box spans y -60..-45, gusset at those y values with z up to 64. Slot z from 66 \u2192 no overlap. Good, gap 2mm. So the screw shank travels in the slot between the plate \u2014 but behind the plate at z=66..? The gusset top is 64 \u2014 good.\n\nHmm, wait: the slot is a through-cut in the plate, and behind it (y > -50) at z 66..84 is open air (the head zone). Fine.\n\nNow the keyhole needs to be cut through the plate only: plate y -55..-50. Cut cylinders y from -60 to -45 covers it, but careful it doesn't cut the cup or gusset. At y=-45 to... the region y>-50 at z 66-96 is air except nothing. Fine. But the cut extends to y=-45, which is only in air. Fine.\n\nLet me also double check the wide hole \u00d812 at z=84: the plate top is at 96, so material above the hole from z=90 to 96 = 6mm. Fine. Below the hole: shoulders at z=78 each side of the slot (x from -6..-2.5 and 2.5..6): 3.5mm wide shoulders, resting on the screw head. That's a bit narrow but standard-ish. Fine.\n\nHmm, plate width 46 and gusset 46 wide \u2014 but maybe the plate should be narrower than the gusset for aesthetics? Keep same.\n\nAlso should the plate's top be rounded/angled? Nice touch: chamfer the plate's top corners. Skip or add simple chamfer? Could fillet the plate's top edges. Let's keep it simple.\n\nPrint orientation note: print standing on the base, no supports needed since the gusset slope is 50\u00b0 and the 3mm plate bottom overhang is small.\n\nLet me now write code.\n\n```python\nimport cadquery as cq\n\nH = 110.0\nR_OUT = 35.0\nR_IN = 32.5\nFLOOR = 3.0\n\n# cup body\ncup = cq.Workplane(\"XY\").cylinder(H, R_OUT)\n# bottom outer fillet\ncup = cup.edges(cq.selectors.NearestToPointSelector ...)\n```\nFillet: select the edge at z=0 circle: `cup.faces(\"<Z\").edges().fillet(2.0)`. The bottom face is a circle at z=0; its edges include the circle. Use `cup.faces(\"<Z\").edges().fillet(2.0)`. That should work.\n\nThen plate:\n```python\nplate = (cq.Workplane(\"XZ\")  # hmm\n```\nEasier: use boxes via `cq.Workplane(\"XY\").box(...)` with translate. Let's use:\n```python\nplate = cq.Workplane(\"XY\").box(46, 5, 71).translate((0, -52.5, 25+71/2))\n```\nbox(46,5,71): x -23..23, y -2.5..2.5, z -35.5..35.5. Translate y by -52.5 \u2192 y -55..-50. Translate z by 60.5 \u2192 z 25..96. Good (25+35.5=60.5).\n\nGusset: use a profile in YZ plane extruded along X. Using cq.Workplane(\"YZ\") and polyline points in local coords where the workplane's local x = global Y, local y = global Z. So polyline: (-53, 25) -> (-21, 25)? No, we want the slope from (-53,25) to (-21,64), then to (-21,70)? Wait I set the gusset top at 64. Let's define the profile: \n(0: y=-53,z=25) \u2192 (y=-21,z=25) \u2192 (y=-21,z=64) \u2192 (y=-53,z=64) \u2192 close. Then we need to remove the bottom-front triangle to make the slope: the solid between the slope and z=64. So profile: (-53,25) \u2192 (-21,64) \u2192 (-21,70)... \n\nLet me define: the gusset region: y from -53 to -21, z from the slope line up to 70. Slope line from (-53,25) to (-21,64)? Then at y=-21, z from 64 to 70. Hmm, or make the top at 64 uniformly and the slope reaching 64 at y=-21 (i.e., zero thickness at the top front). Profile points: A(-53,25) \u2192 B(-21,64) \u2192 C(-21,64)... degenerate.\n\nLet's make the top of the gusset at z=64 and the slope reaching z=64 exactly at y=-25 or so; then the profile: A(-53,25), B(-25,64), C(-20,64), D(-20,64)... Let's simplify:\n\nProfile: \nP1 = (-53, 25)\nP2 = (-26, 64)\nP3 = (-20, 64)   # small flat top then vertical front into the cylinder\nP4 = (-20, 25)?  no\u2014then the bottom wouldn't be sloped. \n\nJust do a triangle-ish: P1(-53,25) \u2192 P2(-24,64) \u2192 P3(-20,64) \u2192 P4(-20,20) \u2192 P5(-53,20)?? The bottom at z=20 is below plate bottom (25), horizontal overhang from y=-53 to -20 at z=20 \u2192 bad.\n\nCleanest: quad profile: A(-53,25) \u2192 B(-21,64) \u2192 C(-21,73)? Hmm.\n\nLet me just make the top surface of the gusset at z=64 flat and the slope from A(-53,25) to B(-27,64), then flat top B\u2192C where C=(-20,64), then down the front face C\u2192D(-20,25)? That front face at y=-20 from z=64 down to 25 \u2014 that's a vertical face, no overhang issue; it merges into the cylinder (y=-20 is inside the cylinder for |x|<... the inner bore will cut it). Actually y=-20 is inside the inner bore region only for |x| < sqrt(32.5\u00b2-20\u00b2)=25.6. Since the gusset is only |x|\u226423 < 25.6, y=-20 is inside the bore for all of it \u2192 gets removed. Good, so the front face disappears into the bore. So making the front face vertical from z=25 to 64 at y=-20 is fine (it's removed anyway).\n\nBut then the bottom of the gusset from... wait, if the profile is A(-53,25) \u2192 B(-27,64) \u2192 C(-20,64) \u2192 D(-20,25) \u2192 close back to A, that's the horizontal bottom from D(-20,25) to A(-53,25)! That's the overhang problem again. No: closing A\u2192D means a horizontal line at z=25 from y=-20 to -53. That's the bottom face = horizontal overhang.\n\nI want the bottom face to be the slope. So the profile should be: A(-53,25) \u2192 B(-21,64) [slope, this is the bottom face] \u2192 C(-21,70)?? \n\nOK think of the gusset as the region bounded below by the slope and above by z=64:\n- bottom boundary: slope from A(-53,25) to B(-21,64)... but then the region above the slope up to z=64: at y=-53, region from z=25 to 64; at y=-21, from 64 to 64 = zero. So it's a triangle: A(-53,25), C(-53,64), B(-21,64). That's a clean triangle! Bottom face = slope A\u2192B, right face = B\u2192C at z=64 (top, horizontal, upward-facing \u2014 fine), left face A\u2192C vertical at y=-53 (which overlaps the plate region? plate is y -55..-50, so y=-53 is inside the plate \u2192 good overlap).\nTop at z=64 horizontal, upward-facing. \n\nBut the triangle tip at y=-21 is a thin knife edge that gets trimmed by the bore (bore surface at x=0 is y=-32.5). Hmm! The triangle's tip at y=-21 is inside the bore (bore r=32.5, so interior is y > -32.5 at x=0). So the whole front part of the triangle from y=-32.5 to -21 is removed. The remaining gusset: from y=-53 to the bore surface -32.5, height at y=-32.5 is z from 25+(20.5/32)*(64-25)=25+25=50 to 64. So the gusset merges into the wall with a decent section. \n\nAlso at x=\u00b123, the bore is at y=-22.96, so more material remains, and the cylinder outer surface at y=-26.4. Hmm, at x=\u00b123 the triangle extends to y=-21 which is past the outer surface... wait at x=23, the cylinder outer surface is at y=-26.4, so the region y \u2208 [-26.4, -21] at x=23 is outside the cylinder (in air) but the gusset is there \u2192 sticks out. Actually no: at x=23, the gusset triangle at y=-24, z between the slope and 64 \u2192 this is outside the cylinder's outer surface (which is at y=-26.4 at x=23 \u2192 material exists for y < -26.4? no. The cylinder occupies points with sqrt(x\u00b2+y\u00b2) \u2264 35. At x=23, y=-24: sqrt(529+576)=33.2 <35 \u2192 inside the cylinder! Let me recompute: outer surface at x=23 \u2192 y = -sqrt(1225-529) = -sqrt(696) = -26.4. So the cylinder at x=23 extends from y=-26.4 to +26.4. Points with y=-24 (|y| < 26.4) are inside. Right \u2014 so y=-21 at x=23 is inside the cylinder (both outer and inner? inner: sqrt(529+441)=31.1 < 32.5 \u2192 inside inner bore \u2192 removed). Good, no protrusion. Great, the gusset tip is entirely trimmed by the bore for all |x|\u226423? At x=23, tip y=-21: radius 31.1 < 32.5 \u2192 inside bore \u2192 removed. Yes.\n\nSo the gusset is nicely absorbed. \n\nBut hold on: the gusset's top face at z=64 spans from y=-53 to the bore \u2014 and the keyhole head zone is z 72-84. Fine.\n\nAlso: does the gusset stick out on the sides (x=\u00b123) creating flat side walls beyond the cylinder silhouette? At x=23, the gusset spans y from -53 up to wherever; the cylinder at x=23 covers y from -26.4 to 26.4. So the gusset region between y=-53 and y=-26.4 at x=23 is outside the cylinder \u2192 it forms the plate-like side wall at x=23. That's fine \u2014 the gusset is a 46-wide slab, its side faces at x=\u00b123 are vertical planes. Watertight.\n\nNow plate: 46 wide, z 25..96, y -55..-50. Gusset from y=-53 (inside the plate \u2192 overlap of 3mm in y). Good, union solid.\n\nWait, at the plate's bottom z=25, and the gusset's lower-left corner at (-53,25) \u2014 consistent.\n\nEverything at z\u226525 except the cup. So the part prints on the cup's bottom face (z=0) \u2014 the cup's bottom is a circle \u00d870; the plate+gusset hang in the air attached to the cup's back. Center of mass offset \u2014 fine.\n\nNow the keyhole:\n- hole: cylinder r=6 along Y axis at (0, z=84), spanning y -60..-44.\n- slot: box x[-2.5,2.5], y[-60,-44], z[66,85].\n\nBoth cut only plate material (z 66..90 at y -55..-50), everything else is air. Good.\n\nAdd: maybe a chamfer on the plate's top edges for looks; skip.\n\nLet me also verify total height 110 and the bounding box: x -35..35 (cup) vs plate -23..23 \u2192 70. y: cup front 35 to plate -55 \u2192 90. z: 0..110. Good.\n\nLet me write the code.\n\n```python\nimport cadquery as cq\n\nR_OUT, R_IN, H, FLOOR = 35.0, 32.5, 110.0, 3.0\n\ncup = cq.Workplane(\"XY\").circle(R_OUT).extrude(H)\ncup = cup.faces(\"<Z\").edges().fillet(2.0)\n\nplate = cq.Workplane(\"XY\").box(46, 5, 71).translate((0, -52.5, 60.5))\n\ngusset = (cq.Workplane(\"YZ\")\n          .polyline([(-53, 25), (-53, 64), (-21, 64)])\n          .close()\n          .extrude(46, both=True))\n```\nWait, Workplane(\"YZ\") \u2014 local x is global Y, local y is global Z, and extrude goes along global X. extrude(46, both=True) \u2192 both directions 46? In CadQuery, `extrude(distance, both=True)` extrudes \u00b1distance. Let me instead extrude 23 with both=True \u2192 total 46. Actually `both=True` extrudes in both directions by `distance` each? In CQ, `extrude(until, both=False)`; if both, it extrudes `distance` in each direction, total 2*distance. Let me just do extrude(46, both=True) then... risky. Safer: extrude 23 both=True \u2192 spans -23..23. Hmm, but I'm not 100% sure of semantics. Alternative: create the profile on \"YZ\" and extrude 46, then translate x by -23. Let's do:\n\n```python\ngusset = (cq.Workplane(\"YZ\")\n          .polyline([(-53,25), (-53,64), (-21,64)]).close()\n          .extrude(46)).translate((23,0,0))\n```\nExtruding from the YZ plane along +X gives x 0..46; then translate x by -23 \u2192 -23..23. Good.\n\nWait: does Workplane(\"YZ\") have local x\u2192global Y and local y\u2192global Z? Standard: \"YZ\" plane origin (0,0,0), xDir = (0,1,0), normal = (1,0,0). So local x = global Y, local y = global Z, extrude along +global X. Yes.\n\nThen:\n```python\nbody = cup.union(plate).union(gusset)\nbore = cq.Workplane(\"XY\").workplane(offset=FLOOR).circle(R_IN).extrude(H + 10)\nbody = body.cut(bore)\n```\nNote: workplane(offset=3) then circle then extrude(110) \u2192 from z=3 to 113. Good, that tops out above 110. Wait but the plate top is at 96, below 110. Fine.\n\nHmm: cut the bore also removes any gusset within r<32.5. Good.\n\nThen keyhole:\n```python\nhole = cq.Workplane(\"XZ\").center(0, 84).circle(6).extrude(-60)\n```\nHmm, workplane \"XZ\": origin (0,0,0), xDir = (1,0,0), normal = (0,-1,0)? In CQ, \"XZ\" plane has normal (0,-1,0). Local x = global X, local y = global Z. So center(0,84) is at global (x=0,z=84). Extruding along the normal (0,-1,0) by 60 \u2192 y from 0 to -60. That covers y -60..0 which includes the plate. Good. Or use extrude(60, both=True) for safety. Let's use `.extrude(60, both=True)` \u2192 spans y -60..60. Does it hit the cup? At y=+... it's a \u00d812 cylinder at x=0,z=84 going through the whole cup! The cup at z=84: the cylinder passes through x 0, z 84, y -6..6 region \u2192 that's the cup interior (empty) so no cut of material? Actually at y=0, x=0: the interior is empty (bore). The \u00d812 cylinder at x=0, z=84 extends y from -60 to +60 \u2014 along the cup's axis region the material at that height is only the wall (r 32.5..35). The \u00d812 cylinder at x=0 covers y \u2208[-6,6] which is well inside r<32.5 \u2192 no material there. At y=-6, x=0: r=6, interior. So it only cuts the plate. But wait, does it cut through the cup's back wall? The \u00d812 cylinder extends along y at x=0: at y=-35 (the back wall), the cylinder's radial extent is |x| \u2264 6 \u2192 the wall there and z=84 in the cylinder's z-range (78..90) \u2192 YES it would cut a 12mm hole in the cup's back wall! Bad.\n\nSo restrict the cut to y from -60 to -44: `.extrude(16)` from a workplane at... Simpler: create the hole with `cq.Workplane(\"XZ\").center(0,84).circle(6).extrude(60)` (direction \u2212Y, y from 0 to \u221260) \u2014 that also passes through the whole cup. Same problem.\n\nSo use a bounded cylinder: build in \"XY\" as a cylinder along Z then rotate. Easier: use a box-difference? Let's do:\n\n```python\nhole = cq.Workplane(\"YZ\").center(-52, ...)\n```\nHmm. Use:\n```python\nhole = cq.Workplane(\"YZ\").workplane(offset=-23).center(0,84).circle(6).extrude(46)\n```\nWorkplane(\"YZ\") with offset: the offset moves along the normal (global +X). So offset=-23 puts the plane at x=-23, and extrude(46) along +X \u2192 x -23..23. But local coords: local x = global Y, local y = global Z. center(0,84) \u2192 global (y=0, z=84)?? No! I need the hole at y=-52.5, z=84. Local x = global Y, so center(-52.5, 84) \u2192 global y=-52.5, z=84. And the hole axis along X \u2014 WRONG. I need the axis along Y.\n\nSo the hole axis is along Y \u2192 the circle must be drawn on a plane whose normal is Y: the \"XZ\" plane. Workplane(\"XZ\") normal is -Y I think. The circle at local (0,84) = global (x=0, z=84), then extrude along normal.\n\nBounded: place the plane offset: `cq.Workplane(\"XZ\", origin=(0,-60,0))`? CQ supports `cq.Workplane(\"XZ\", origin=(0,-60,0))`. Then extrude along the normal (0,-1,0) would go away from the part. Use extrude(-10)? Better: extrude(30) in the direction... if normal is (0,-1,0) then extrude goes to y=-90. Use `.extrude(-20)` to go +y: y=-60..-40. Hmm, negative extrude works in CQ? `extrude` with negative distance does work generally (it extrudes in the reverse direction)? In CadQuery, `Workplane.extrude(distance)` with negative distance extrudes in the opposite direction \u2014 yes, it's supported (it uses `until` logic... for 'Wire'/'Face' extrusion, negative distance flips direction). I believe `extrude(-x)` works.\n\nSafer: extrude(20) then the solid formed, and then just intersect... Or simplest: use a bounded cylinder primitive:\n\n```python\nhole = cq.Solid.makeCylinder(6, 20, cq.Vector(0,-60,84), cq.Vector(0,1,0))\nslot = cq.Solid.makeBox(5, 20, 20, cq.Vector(-2.5,-60,66))\nkeyhole = cq.Workplane(obj=hole).union(cq.Workplane(obj=slot))\n```\nHmm, Solid.makeCylinder(radius, height, pnt, dir). That's clean and precise. And makeBox(width, length, height, pnt) creates a box with the corner at pnt extending in +x,+y,+z.\n\nLet's use:\n- hole cylinder: radius 6, height 20, base at (0,-60,84), direction (0,1,0) \u2192 spans y -60..-40, axis along Y at z=84. Good.\n- slot box: x from -2.5 to 2.5, y -60..-40, z 66..86 (extend up to 86 to overlap the hole? the hole spans z 78..90; overlap fine). makeBox(5,20,20, Vector(-2.5,-60,66)).\n\nThen cut. The slot box z up to 86 < 96 plate top. Good.\n\nCombine these into a Workplane: `body = body.cut(cq.Workplane(obj=hole)).cut(cq.Workplane(obj=slot))`. Or build a compound. Let's do `kw = cq.Workplane(obj=hole).union(cq.Workplane(obj=slot))` \u2014 hmm, union of a cylinder and a box, then cut. Or simply cut twice.\n\nActually simpler with Workplane: `body = body.cut(hole_solid).cut(slot_solid)` \u2014 cut accepts a Workplane or a solid? `Workplane.cut(toCut)` accepts a Workplane or a Solid. I think passing a Solid works (it handles `Solid`/`Compound`). To be safe, wrap in Workplane.\n\nNow assemble. Let me also double check the fillet on the cup bottom: `cup.faces(\"<Z\").edges().fillet(2.0)`. faces(\"<Z\") selects the bottom face (normal -Z) \u2014 the cylindrical side face has normal pointing outward (not -Z), so \"<Z\" picks the bottom disc. Its edges: the circle at z=0. fillet 2 \u2192 fine after extrusion.\n\nThen the union with the plate/gusset \u2014 those are at z\u226525 so no interference with the fillet.\n\nOne more: `translate` on Workplane exists (`.translate((x,y,z))`). Yes.\n\nAlso, must ensure the result is a single solid: `result = body` \u2014 union of the three then cuts. Also maybe do `.clean()`.\n\nLet me write it.\n\nPotential issue: `cq.Workplane(\"YZ\").polyline([...]).close().extrude(46)` \u2014 polyline with 2D points on the workplane: use `.polyline([(-53,25), (-53,64), (-21,64)])` then `.close()` makes it a wire, then `.extrude(46)` needs a face \u2014 extrude on a wire creates a face then extrudes. CQ handles `extrude` on a wire by making a face. Yes, `Workplane.extrude` calls `_extrude` which handles Wires by creating faces.\n\nLet's build.\n\nKeyhole head clearance check: The screw head \u00d812 sits in front of the plate. Front of plate at y=-50. Head center at z\u224878 (when hung, the shank rests on the slot top... wait, I need to recheck: the slot top is the bottom of the \u00d812 hole at z=84-6=78. When hung, the shank contacts z=78, and the head center is at the shank position? The head is coaxial with the shank, so head center at z=78, spanning z 72..84. The head protrudes from the wall to y \u2248 -50+something. Web/gusset top is z=64. Clearance 8mm. Good.\n\nEverything looks consistent. Write the code."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 7.125322251580656,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- parameters -------------------------------------------------------\nR_OUT, R_IN = 35.0, 32.5          # OD 70, wall 2.5\nH, FLOOR    = 110.0, 3.0          # overall height, floor thickness\nTAB_W       = 46.0                # back tab width\nTAB_T       = 5.0                 # tab plate thickness (thin -> screw head clearance)\nTAB_DEPTH   = 20.0                # tab projects 20 mm behind the cup's rear tangent\nTAB_Z0, TAB_Z1 = 25.0, 96.0       # tab vertical extent\nKEY_HOLE_R  = 6.0                 # keyhole entry hole dia 12\nKEY_SLOT_W  = 5.0                 # keyhole slot width\nKEY_HOLE_Z  = 84.0                # entry hole centre height\nSLOT_Z0     = 66.0                # slot bottom\nWEB_TOP     = 64.0                # gusset top (stays clear of the screw head)\n\nY_REAR = -R_OUT                   # -35 : rear of cup\nY_TAB_FRONT = Y_REAR - TAB_DEPTH + TAB_T     # -50\nY_TAB_BACK  = Y_REAR - TAB_DEPTH             # -55\n\n# ---- cup body ---------------------------------------------------------\ncup = cq.Workplane(\"XY\").circle(R_OUT).extrude(H)\ncup = cup.faces(\"<Z\").edges().fillet(2.0)\n\n# ---- back tab plate ---------------------------------------------------\nplate = (cq.Workplane(\"XY\")\n         .box(TAB_W, TAB_T, TAB_Z1 - TAB_Z0)\n         .translate((0, Y_TAB_BACK + TAB_T / 2.0, (TAB_Z0 + TAB_Z1) / 2.0)))\n\n# ---- connecting gusset (45deg+ self-supporting slope, no supports) ----\ngusset = (cq.Workplane(\"YZ\")\n          .polyline([(Y_TAB_BACK + 2.0, TAB_Z0),      # (-53, 25) sits inside the plate\n                     (Y_TAB_BACK + 2.0, WEB_TOP),     # (-53, 64)\n                     (-21.0, WEB_TOP)])               # (-21, 64) buried in the bore\n          .close()\n          .extrude(TAB_W)\n          ).translate((-TAB_W / 2.0, 0, 0))           # centre on X\n\nbody = cup.union(plate).union(gusset)\n\n# ---- hollow the cup (keeps the interior perfectly cylindrical) --------\nbore = (cq.Workplane(\"XY\").workplane(offset=FLOOR)\n        .circle(R_IN).extrude(H + 10))\nbody = body.cut(bore)\n\n# ---- keyhole slot through the tab ------------------------------------\nhole = cq.Solid.makeCylinder(KEY_HOLE_R, 20.0,\n                             cq.Vector(0, Y_TAB_BACK - 5.0, KEY_HOLE_Z),\n                             cq.Vector(0, 1, 0))\nslot = cq.Solid.makeBox(KEY_SLOT_W, 20.0, KEY_HOLE_Z - SLOT_Z0 + 2.0,\n                        cq.Vector(-KEY_SLOT_W / 2.0, Y_TAB_BACK - 5.0, SLOT_Z0))\nbody = body.cut(cq.Workplane(obj=hole)).cut(cq.Workplane(obj=slot))\n\nresult = body.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 70.0,
+            "y": 90.0000001,
+            "z": 110.0,
+            "min": [
+              -35.0,
+              -55.0,
+              0.0
+            ],
+            "max": [
+              35.0,
+              35.0000001,
+              110.0
+            ]
+          },
+          "volume_mm3": 103371.62404600604,
+          "area_mm2": 61999.33760648975,
+          "face_count": 19,
+          "surface_types": {
+            "cylinder": 3,
+            "plane": 15,
+            "torus": 1
+          },
+          "cylinder_count": 3,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                56.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 35.0,
+              "depth": 108.0,
+              "area": 23072.8426478863,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                -52.5,
+                84.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 6.0,
+              "depth": 5.0,
+              "area": 162.70903333711595,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                56.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 32.5,
+              "depth": 107.0,
+              "area": 21849.77690571701,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                56.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 32.5,
+              "depth": 107.0,
+              "drilled_depth": 107.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 1,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                56.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 35.0,
+              "diameter": 70.0,
+              "depth": 108.0
+            }
+          ],
+          "fill_ratio": 0.1492,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 2.402,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 27.5,
+              "outer_area_mm2": 3842.638,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 3312.809,
+              "min_wall_mm": 2.427
+            },
+            {
+              "axis": "z",
+              "at_mm": 55.0,
+              "outer_area_mm2": 4883.152,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 3312.808,
+              "min_wall_mm": 2.402
+            },
+            {
+              "axis": "z",
+              "at_mm": 82.5,
+              "outer_area_mm2": 3842.273,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 3312.81,
+              "min_wall_mm": 2.417
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": true,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.9563,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 1579.782,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 534.385
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            65.0
+          ],
+          "surface_census": {
+            "cylinder": 3,
+            "plane": 15,
+            "torus": 1
+          },
+          "cross_section_mm2": [
+            [
+              5.5,
+              534.385
+            ],
+            [
+              16.5,
+              534.385
+            ],
+            [
+              27.5,
+              765.405
+            ],
+            [
+              38.5,
+              1137.24
+            ],
+            [
+              49.5,
+              1518.345
+            ],
+            [
+              60.5,
+              1579.782
+            ],
+            [
+              71.5,
+              740.405
+            ],
+            [
+              82.5,
+              707.181
+            ],
+            [
+              93.5,
+              765.405
+            ],
+            [
+              104.5,
+              534.385
+            ]
+          ],
+          "notes": [
+            "end slice areas 534.4 and 534.4 mm2 at z=5.5 and z=104.5 give a ratio of 1.00",
+            "the kernel measured a minimum wall of 2.40 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0283/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.5,
+            2.5
+          ],
+          "min_hole_diameter_mm": 65.0,
+          "unmeasured": []
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "Build passes, but the tab plate landed at y \u221250\u2026\u221245 (only 10 mm projection) instead of \u221255\u2026\u221250. Fixing the placement so the tab is truly 20 mm deep.\n\n",
+        "reply_reasoning": "Build passed. Bbox 70 x 88 x 110. y span: front 35 to -55 = 90? It says 88 \u2014 because the plate's rear is at -55 and cup front at +35 \u2192 90. Hmm, 88. Let me check: plate translate y = Y_TAB_FRONT + TAB_T/2 = -50 + 2.5 = -47.5. Box with y length 5 \u2192 y from -50 to -45. Oops! I wanted -55..-50. The translation should be such that the box center is at -52.5. I used Y_TAB_FRONT + TAB_T/2 = -50+2.5 = -47.5 \u2192 center at -47.5 \u2192 spans -50..-45. Wrong.\n\nSo the plate is at y -50..-45, meaning tab depth from rear = 35-45 = 10, not 20. Need center at -52.5 = Y_TAB_BACK + TAB_T/2 = Y_TAB_FRONT - TAB_T/2. Fix.\n\nThen bbox y becomes 90. Also then the gusset upper-left at y=-53 inside plate (plate -55..-50) \u2713, and the gusset slope from (-53,25) to (-21,64) \u2014 good.\n\nLet me fix."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

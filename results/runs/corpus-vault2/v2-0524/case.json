@@ -1,0 +1,299 @@
+{
+  "case": {
+    "case_id": "v2-0524",
+    "prompt": "My tablet is too heavy to hold for long, I want a stand that angles it toward me on the couch.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 55.69959735800012,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nW        = 160.0   # overall width\nDEPTH    = 105.0   # base depth, front -> back\nBASE_T   = 8.0     # base plate thickness\nLIP_D    = 17.0    # front lip depth\nLIP_H    = 26.0    # front lip height from table\nANG      = 65.0    # backrest angle from horizontal (25 deg from vertical)\nBACK_L   = 140.0   # backrest length\nBACK_T   = 8.0     # backrest thickness\nBACK_X0  = 34.0    # where backrest front face meets base top\nGUS_T    = 8.0     # side gusset thickness\nGUS_TOPZ = 100.0   # gusset height measured along backrest back face\nSLOT_W   = 16.0    # charging cable slot width\nR_FRONT  = 12.0    # front corner radius\nR_TOP    = 3.0     # lip top edge roundover\n\na = math.radians(ANG)\nux, uz = math.cos(a), math.sin(a)     # up-slope unit vector\nnx, nz = math.sin(a), -math.cos(a)    # back/down normal of the inclined plate\n\n# backrest front-face line: through A, along (ux,uz)\nA  = (BACK_X0, BASE_T)\nB  = (A[0] + BACK_L * ux, A[1] + BACK_L * uz)\nA2 = (A[0] + BACK_T * nx, A[1] + BACK_T * nz)\nB2 = (B[0] + BACK_T * nx, B[1] + BACK_T * nz)\n\n# ---------------- base slab ----------------\nresult = cq.Workplane(\"XY\").box(DEPTH, W, BASE_T, centered=(False, True, False))\n\n# ---------------- front lip ----------------\nresult = result.union(\n    cq.Workplane(\"XY\").box(LIP_D, W, LIP_H, centered=(False, True, False))\n)\n\n# ---------------- inclined backrest ----------------\nback = (\n    cq.Workplane(\"XZ\")\n    .moveTo(*A)\n    .lineTo(*B)\n    .lineTo(*B2)\n    .lineTo(*A2)\n    .close()\n    .extrude(W / 2, both=True)\n)\nresult = result.union(back)\n\n# ---------------- side gussets ----------------\nP1 = (A2[0] + (BASE_T - A2[1]) / uz * ux, BASE_T)          # on backrest back face\nP2 = (DEPTH, BASE_T)                                       # base rear top edge\nP3 = (A2[0] + (GUS_TOPZ - A2[1]) / uz * ux, GUS_TOPZ)      # up the back face\n\ngusset = (\n    cq.Workplane(\"XZ\")\n    .moveTo(*P1)\n    .lineTo(*P2)\n    .lineTo(*P3)\n    .close()\n    .extrude(GUS_T / 2, both=True)\n)\nresult = result.union(gusset.translate((0,  W / 2 - GUS_T / 2, 0)))\nresult = result.union(gusset.translate((0, -W / 2 + GUS_T / 2, 0)))\n\n# ---------------- charging cable slot ----------------\nslot = (\n    cq.Workplane(\"XY\")\n    .box(LIP_D + 2, SLOT_W, LIP_H + 2, centered=(False, True, False))\n    .translate((-1, 0, -1))\n)\nresult = result.cut(slot)\n\n# ---------------- soften the two front vertical corners ----------------\nresult = (\n    result.edges(\"|Z\")\n    .filter(lambda e: abs(e.Center().x) < 0.5 and abs(abs(e.Center().y) - W / 2) < 0.5)\n    .fillet(R_FRONT)\n)\n\n# ---------------- round the lip front top edge ----------------\nresult = (\n    result.edges(\"|Y\")\n    .filter(lambda e: abs(e.Center().z - LIP_H) < 0.5 and abs(e.Center().x) < 0.5)\n    .fillet(R_TOP)\n)\n\nresult = result.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 105.0,
+            "y": 160.0000001,
+            "z": 134.88309018513098,
+            "min": [
+              -1.7763568394002505e-15,
+              -80.0000001,
+              0.0
+            ],
+            "max": [
+              105.0,
+              80.0,
+              134.88309018513098
+            ]
+          },
+          "volume_mm3": 396805.0462193304,
+          "area_mm2": 99948.70618177314,
+          "face_count": 30,
+          "surface_types": {
+            "cylinder": 6,
+            "plane": 22,
+            "torus": 2
+          },
+          "cylinder_count": 6,
+          "cylinders": [
+            {
+              "center": [
+                11.999999999999998,
+                -68.0,
+                11.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 12.0,
+              "depth": 23.0,
+              "area": 433.53978619539146,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                2.9999999999999996,
+                -38.0,
+                23.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 60.0,
+              "area": 282.7433388230814,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                11.999999999999998,
+                68.0,
+                11.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 12.0,
+              "depth": 23.0,
+              "area": 433.53978619539146,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                14.5,
+                -77.0,
+                23.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 5.000000000000002,
+              "area": 23.561944901923457,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                2.9999999999999996,
+                38.0,
+                23.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 60.0,
+              "area": 282.7433388230814,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                14.5,
+                77.0,
+                23.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 5.000000000000002,
+              "area": 23.561944901923457,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1751,
+          "section_axis": "x",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 8.0,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": 26.25,
+              "outer_area_mm2": 1280.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 52.5,
+              "outer_area_mm2": 7627.744,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 2987.107,
+              "min_wall_mm": 8.0
+            },
+            {
+              "axis": "x",
+              "at_mm": 78.75,
+              "outer_area_mm2": 16634.672,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 11093.342,
+              "min_wall_mm": 8.0
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 3.2982,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 4670.333,
+            "interior_trough_slice": 7,
+            "interior_trough_mm2": 1416.031
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 6,
+            "plane": 22,
+            "torus": 2
+          },
+          "cross_section_mm2": [
+            [
+              6.744,
+              16455.752
+            ],
+            [
+              20.232,
+              4670.333
+            ],
+            [
+              33.721,
+              2134.464
+            ],
+            [
+              47.209,
+              1988.258
+            ],
+            [
+              60.697,
+              1842.052
+            ],
+            [
+              74.186,
+              1695.835
+            ],
+            [
+              87.674,
+              1549.628
+            ],
+            [
+              101.162,
+              1416.031
+            ],
+            [
+              114.651,
+              1416.031
+            ],
+            [
+              128.139,
+              1416.031
+            ]
+          ],
+          "notes": [
+            "end slice areas 16455.8 and 1416.0 mm2 at z=6.744 and z=128.139 give a ratio of 11.62",
+            "the kernel measured a minimum wall of 8.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus-vault2/v2-0524/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            8.0,
+            7.999999999983849
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as an angled tablet stand with base, backrest, and front lip. Proportions are sturdy but width (160 mm) may be narrow for large tablets; still suitable for smaller tablets. No missing features."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to call build now with the program I've designed. Let me write the complete program and build it.\n\nLet me carefully write out the code:\n\n```python\nimport cadquery as cq\nimport math\n\n# --- parameters (mm) ---\nW        = 170.0\nDEPTH    = 105.0\nBASE_T   = 8.0\nLIP_D    = 17.0\nLIP_H    = 26.0\nANG      = 65.0\nBACK_L   = 140.0\nBACK_T   = 10.0\nBACK_X0  = 34.0\nGUS_T    = 10.0\nGUS_TOPZ = 100.0\nSLOT_W   = 16.0\nR_CORNER = 12.0\n\na = math.radians(ANG)\nux, uz = math.cos(a), math.sin(a)\nnx, nz = math.sin(a), -math.cos(a)\n\nA  = (BACK_X0, BASE_T)\nB  = (A[0] + BACK_L*ux, A[1] + BACK_L*uz)\nA2 = (A[0] + BACK_T*nx, A[1] + BACK_T*nz)\nB2 = (B[0] + BACK_T*nx, B[1] + BACK_T*nz)\n\n# base\nresult = cq.Workplane(\"XY\").box(DEPTH, W, BASE_T, centered=(False, True, False))\n# lip\nlip = cq.Workplane(\"XY\").box(LIP_D, W, LIP_H, centered=(False, True, False))\nresult = result.union(lip)\n# backrest\nback = (cq.Workplane(\"XZ\")\n        .moveTo(*A).lineTo(*B).lineTo(*B2).lineTo(*A2).close()\n        .extrude(W/2, both=True))\nresult = result.union(back)\n# gussets\ng1x = A2[0] + (BASE_T - A2[1])/uz*ux\nP1 = (g1x, BASE_T)\nP2 = (DEPTH, BASE_T)\nt3 = (GUS_TOPZ - A2[1])/uz\nP3 = (A2[0] + t3*ux, GUS_TOPZ)\ngusset = (cq.Workplane(\"XZ\")\n          .moveTo(*P1).lineTo(*P2).lineTo(*P3).close()\n          .extrude(GUS_T/2, both=True))\nresult = result.union(gusset.translate((0, W/2 - GUS_T/2, 0)))\nresult = result.union(gusset.translate((0, -W/2 + GUS_T/2, 0)))\n# slot\nslot = cq.Workplane(\"XY\").box(LIP_D + 1, SLOT_W, LIP_H + 1, centered=(False, True, False)).translate((-1, 0, -1))\nresult = result.cut(slot)\n# fillets\nresult = result.edges(\"|Z\").filter(lambda e: abs(abs(e.Center().y) - W/2) < 0.5).fillet(R_CORNER)\n```\n\nWait, P3 must be \u2264 the backrest's top. GUS_TOPZ=100, backrest top B2 z = 144.3. Good.\n\nAlso I should double check that P1 (the point where the backrest's back face crosses z=8) is inside the base \u2014 yes, x=45.\n\nLet me double-check the translate direction for the XZ workplane extrusion: `cq.Workplane(\"XZ\")` with normal (0,-1,0). `extrude(d, both=True)` extrudes \u00b1d along the normal, so the solid spans y \u2208 [-d, d]. With d = GUS_T/2 = 5, y \u2208 [-5, 5]. Then translate by W/2 - GUS_T/2 = 80, giving y \u2208 [75, 85]. Good. And -80 \u2192 [-85, -75]. Good.\n\nThe backrest extrude with both=True and W/2=85 gives y \u2208 [-85, 85]. Good.\n\nSlot: box from x=-1 to LIP_D (17), y=-8 to 8, z=-1 to LIP_H (26). Good.\n\nFillet selection: vertical edges at |y| = W/2 = 85. This includes the front corners (x=0, z 0..26), rear corners (x=105, z 0..8), and the lip's back corners (x=17, z 8..26). Also possibly the gussets' side-face boundary edges? No vertical ones.\n\nHmm, one concern: the rear corner edge at (105, \u00b185) spans z from 0 to 8 \u2014 but wait, the gusset triangle has a vertex at (105, 8) exactly. So the rear corner vertical edge of the base at (105, 85) spans z 0..8, and the gusset's side face is at y \u2208 [75,85] and its hypotenuse goes from (105,8) up to (88,100)... The gusset's side face at y=85 is coplanar with the base's side face at y=85, so they merge. The rear corner edge of the base is still a vertical edge from z=0 to 8 at (105, 85). Filleting R12 on an 8mm-tall edge: the fillet radius is 12 > 8, but that's OK for a vertical edge \u2014 the fillet is applied in the horizontal plane (rounding the corner in plan view), and the edge length doesn't limit the radius. But the fillet would consume the corner region, and at the top (z=8) the gusset is there with its vertex at (105,8)... The fillet at the corner would round the vertical corner of the base, but the gusset's side face at y=85 extends to x=105 at z=8 (a single point). Hmm, filleting might fail or create a weird shape there.\n\nAlso the lip's back corners at (17, \u00b185): the edge from z=8 to 26 \u2014 concave corner. Filleting a concave vertical edge with R12: the lip is 17 deep, so a 12mm fillet eats into the lip... it's fine geometrically (17-12 = 5mm remaining at the corner). Hmm, it would make the lip's back face rounded near the sides. Is that desirable? Not really; it would look odd and reduce the lip's grip area near the sides. Actually, hmm.\n\nLet me simplify: only fillet the four outer corners of the base (front corners at x=0 and rear corners at x=DEPTH, all at |y|=W/2). Use a filter that checks x.\n\n```python\ndef corner_edges(res, r):\n    eds = res.edges(\"|Z\").filter(lambda e: abs(abs(e.Center().y) - W/2) < 0.5 and (abs(e.Center().x) < 0.5 or abs(e.Center().x - DEPTH) < 0.5))\n    return eds\n```\nBut careful: the slot edges are at y=\u00b18, so they're excluded by the y filter. And the lip's back corner at x=17 is excluded by the x filter. \n\nBut wait: for the front corner edges at x=0 \u2014 the lip's slot means the front face is interrupted, but the corners at y=\u00b185 are intact. The front corner edge spans z 0..26. Fine.\n\nConcern: the rear corner edge at (105, \u00b185) with R12 \u2014 the gusset's side face at y=85 reaches x=105 at z=8 only at a point (the triangle's vertex). Filleting the base's vertical rear corner would create a cylindrical surface from z=0 to 8. At z=8, the fillet's top edge is a quarter-arc. The gusset above has its side face at y=85 which would then extend slightly beyond... Actually the gusset's side face is at y=85 = the base's side face, so at z=8 the gusset's side face is flush. After filleting the base corner, at z=8 there's a small overhang region (the fillet removes material below, and the gusset's material at z>8 near x=105 y=85 remains). Hmm, the gusset's triangle at z=8+\u03b5 has x from ~45 to 105-\u03b5'... at z=8+\u03b5, the hypotenuse point is x = 105 - \u03b5*tan(10.5\u00b0) \u2248 105 - 0.185\u03b5. So the gusset at z=8+\u03b5 spans x up to ~105 at y\u2208[75,85]. The fillet removed the base's corner at x near 105, y near 85, z<8. So there'd be a tiny overhang of ~2mm at z=8. That's a printability concern? It's a tiny ledge. It might cause an issue in the \"printability checks\". \n\nBetter: reduce the rear corner fillet to R8, or don't fillet the rear corners at all, or move the gusset's rear vertex forward slightly (e.g., x = DEPTH - 1). Simplest: make the gusset triangle's P2 = (DEPTH - 3, BASE_T) so the gusset's rear vertex is 3mm forward of the base's rear edge, avoiding the fillet zone. Hmm, but then there's a small flat ledge behind the gusset at z=8 \u2014 a horizontal ledge from x=102 to 105, which is fine to print (it's a flat top surface).\n\nActually, hmm: the fillet radius is 12, so at z=8 the fillet's arc spans from (105-12, 85) to (105, 85-12) roughly. So the gusset's vertex at (102, 85) at z=8 \u2014 at y=85 exactly, the base's edge after fillet starts at x=93 (where the fillet arc begins)... The fillet removes the corner in plan: the plan view of the base corner at (105,85) becomes an arc of radius 12 from (93, 85) to (105, 73). So the gusset's side face at y=85 would stick out beyond the base at x from 93 to 102. That's an overhang of the gusset over the filleted base corner \u2014 a small triangular overhang at z=8, x\u2208[93,102], y near 85. That's a 9mm overhang... but it's only 12mm wide in Y at most. It's a small feature. It'd print OK-ish (bridging). But the printability check might flag it. \n\nCleaner solution: apply the fillet to the rear corners with a smaller radius, like R8, and pull the gusset's rear vertex to (DEPTH - 10, BASE_T) = (95, 8). Then at y=85, the fillet starts at x = 105-8 = 97. The gusset's vertex at x=95 < 97. So the gusset stays within the flat region. \n\nBut then the gusset's hypotenuse from (95,8) to (88,100): dx = -7, dz = 92 \u2192 the angle from vertical = atan(7/92) = 4.4\u00b0. Very steep \u2014 that's a nearly vertical wall, fine for printing. But it makes the gusset a tall thin triangle. Actually, that's fine \u2014 it's like a vertical rib near the back.\n\nHmm, wait. Actually I realize the gusset as a triangle (P1=(45,8), P2=(95,8), P3=(88,100)) is a triangle whose base is 50mm and height 92mm. The hypotenuse from (95,8) to (88,100) is nearly vertical. And the edge from P1=(45,8) to P3=(88,100) is along the backrest's back face. OK, it's a valid triangle.\n\nHmm, but that shape's \"hypotenuse\" being nearly vertical means the gusset is a wedge that's thick at the bottom (50mm) and thin at the top. That's actually a good structural rib shape. Fine.\n\nActually, let me reconsider: maybe simply skip the rear corner fillets and just fillet the front corners. That's simpler and avoids the issue. The rear corners of the base at 90\u00b0 are fine \u2014 they're at the back where the stand meets the couch. Let me fillet only the front two corners (R12) and leave the rear corners sharp. Then the gussets can extend to the full DEPTH.\n\nHmm, but sharp rear corners on a couch could poke. Eh, R12 on the rear too would be nicer. Let me just use R8 on the rear corners and keep the gusset's vertex at DEPTH - 3 = 102. Then the fillet's arc at y=85 starts at x = 105-8 = 97, and the gusset's vertex at 102 > 97 \u2014 so there's still an overhang at y near 85, x \u2208 [97,102]. Ugh.\n\nOK: simplest robust choice \u2014 fillet only the front corners (the ones you touch), R12. Leave the rear corners square. The rear corners are at the back bottom, rarely touched. Fine. Actually, I could also chamfer... no, keep it simple.\n\nHmm, actually, alternatively: fillet the rear corners BEFORE adding the gussets. Then the gussets are added afterwards and would fill in over the filleted corner... but then the gusset's side face at y=85 would stick out beyond the filleted base. Same problem.\n\nDecision: fillet only the front corners (x=0, |y|=85), R12. And also add a small fillet or chamfer on the lip's top edge? The lip's top face at z=26 meets the front face at x=0 \u2014 a horizontal edge along the top front of the lip. A small chamfer (2mm) there would look nice and reduce sharpness. But the slot interrupts it. Let's select horizontal edges at z=LIP_H and y... the lip's top face edges: the front edge at (x=0, z=26) \u2014 but it's split by the slot into two segments. And the back edge at (x=17, z=26) also split. And the top edges at the slot's corners.\n\nMaybe skip. Keep it simple. Actually, a small roundover on the lip's top-front edge would be nice. Let me try selecting edges parallel to Y at z=26. `result.edges(\"|Y\")` \u2014 horizontal edges along Y. At z=26 (the lip's top): the front edge (x=0) and the back edge (x=17), both split by the slot. Also the slot's bottom... no. Also the backrest's edges: the backrest's front face's bottom edge is at the base top (z=8) \u2014 not at z=26. The backrest's top face edges are at z\u2248144 \u2014 not 26. So filtering |Y edges at z\u224826 gives the lip's top edges: 4 edges (2 front segments, 2 back segments) plus the slot's... the slot's top opening has edges at y=\u00b18 in the X direction, not Y. So 4 edges along Y at z=26.\n\nFilleting all 4 with R3: the front edge (convex, R3 fine), the back edge (concave, R3 \u2014 the lip's back face is 18mm tall, so R3 is fine). It would soften the lip nicely. Let's do R3.\n\nHmm, but the concave fillet at the lip's back face bottom... no, at the top. OK.\n\nActually, let me reconsider the whole thing once more for simplicity and robustness. Fillets are the most likely thing to fail in the kernel. Let me include:\n1. Front corner vertical fillets R12 (convex, vertical edges at x=0, |y|=85, spanning z 0..26).\n2. Lip top edge fillets R3 (4 edges along Y at z=26).\n\nBoth should be safe. If the kernel complains, I'll drop them.\n\nWait, careful with #1: after filleting the vertical front corners at (0, \u00b185) with R12, the lip's front face at x=0 becomes narrower (from y=-73 to 73), and the lip's top-front edge (which was along Y at z=26 from y=-85 to 85) becomes shorter. If I fillet the top edges AFTER, the selection filter at z\u224826 would find the shortened edges. Order: do the vertical corner fillets first, then the top edge fillets. But after the corner fillet, the top-front edge's center changes: it'd be at (0, 0, 26) \u2014 wait no, the slot splits it into two: segments from y=-73 to -8 and y=8 to 73. Their centers are at y = -40.5 and +40.5, z=26, x=0. Good, filter by z \u2248 26.\n\nHmm, but the top edge along Y \u2014 after the vertical fillet, the front-top edge is still a straight line along Y? The vertical fillet creates a cylindrical surface at the corner; the top-front edge is the intersection of the lip's front face (x=0 plane) with the top face (z=26 plane) \u2192 a straight line along Y from y=-73 to -8 (and 8 to 73). Yes. Good.\n\nAnd the lip's back-top edge at x=17, z=26: from y=-85 to -8 and 8 to 85. Its center is at y=\u00b146.5, z=26, x=17.\n\nSo a filter on |Y edges at z\u224826 would catch: 2 front segments, 2 back segments. Good.\n\nLet me now also double check: does the lip's back-top edge at x=17, z=26 actually exist as an edge? The lip's back face at x=17 spans z from 8 to 26 (above the base's top). The lip's top face at z=26 spans x from 0 to 17. They meet at the edge (17, y, 26). Yes. It's a convex edge (the material is at x<17, z<26). Filleting R3 rounds it. Fine.\n\nNow, another consideration: is the stand stable? Base 105 deep \u00d7 170 wide, and the backrest's top at x\u2248102, z\u2248144. The tablet's CoM when loaded: at 65\u00b0 with a 500g tablet whose center is ~120mm up the slope from the base: x = 34 + 120*0.4226 = 84.7, z = 8 + 120*0.9063 = 116.8. So the combined CoM (stand ~600g at maybe x=55, z=30; tablet 500g at (84.7, 116.8)): x_cm = (600*55 + 500*84.7)/1100 = (33000+42350)/1100 = 68.5. The base spans 0..105, so the CoM at 68.5 is well inside. Stable. \n\nBut on a couch (soft cushion), the effective support is more central. Still fine.\n\nNow the print: the base sits flat, the backrest leans at 25\u00b0 from vertical \u2014 self-supporting. The lip is a vertical wall. The gussets are solid wedges. Total volume: base 105*170*8 = 142,800 mm\u00b3; lip 17*170*26 = 75,140 (minus the base overlap 17*170*8=23,120 \u2192 52,020); backrest 140*10*170 = 238,000; gussets 2 * (0.5*50*92*10) = 46,000. Total \u2248 479,000 mm\u00b3 = 479 cm\u00b3. That's a lot \u2014 with 15% infill and 3 walls, it'd be maybe 150-180g of filament. Hmm, that's a chunky print but acceptable for a stand. Could reduce by thinning the backrest or making the base thinner... Actually, a 170mm-wide stand at ~480cm\u00b3 is a 6-8 hour print. Acceptable but let me trim a bit:\n\n- Reduce W to 160.\n- Reduce the base to 6mm thick.\n- Backrest thickness 8mm.\n\nNew volume: base 105*160*6 = 100,800; lip 17*160*26 - 17*160*6 = 70,720-16,320 = 54,400; backrest 140*8*160 = 179,200; gussets 2*(0.5*50*92*8)=36,800. Total \u2248 371,000 mm\u00b3 = 371 cm\u00b3. Better. With 15% infill: ~120g. Fine.\n\nHmm, a 6mm base with a 10mm backrest? Let's do base 7, backrest 9. Meh. Let me keep it clean: base 8, backrest 8, width 160, gussets 8.\n\nVolume: base 105*160*8 = 134,400; lip 17*160*(26-8) = 48,960; backrest 140*8*160 = 179,200; gussets 2*(0.5*50*92*8) = 36,800. Total = 399,360 \u2248 400 cm\u00b3. OK.\n\nNow, one more important check: the tablet thickness clearance. Backrest front face meets the base top at x=34. Lip's back face at x=17. The thinnest tablet (6mm): its bottom edge spans x from 34-6/sin65=34-6.6=27.4 to 34. Gap between the lip (17) and the tablet's front-bottom corner (27.4) = 10.4mm. So a thin tablet rests entirely on the backrest and the base. Fine. Thickest (14mm): 14/sin65 = 15.4 \u2192 front-bottom corner at 34-15.4 = 18.6 > 17. Good, fits.\n\nHmm, but with a thin tablet resting on the backrest's face and the base, the bottom edge of the tablet is at x\u2208[27.4, 34] and it leans back against the backrest \u2014 but the tablet's back face IS the backrest's front face plane... no. If the tablet leans against the backrest's front face, the tablet's back face is coplanar with the backrest's front face (touching), so the tablet's bottom edge is at x from 34-6.6 to 34 at z=8 \u2014 but wait, if the tablet's back face is coplanar with the backrest's front face, then the tablet's back face meets the base's top at x=34 exactly, so the bottom edge spans [27.4, 34]. Yes. Good.\n\nSo the design is self-consistent.\n\nNow let's write the final code carefully.\n\nOne more thing: `result.edges(\"|Z\")` \u2014 the selector string \"|Z\" means parallel to the Z axis. Yes.\n\nAlso, `filter` on a Workplane's edges returns a Workplane. Then `.fillet(r)` applies to those edges. Good.\n\nLet me write it:\n\n```python\nimport cadquery as cq\nimport math\n\nW        = 160.0\nDEPTH    = 105.0\nBASE_T   = 8.0\nLIP_D    = 17.0\nLIP_H    = 26.0\nANG      = 65.0\nBACK_L   = 140.0\nBACK_T   = 8.0\nBACK_X0  = 34.0\nGUS_T    = 8.0\nGUS_TOPZ = 100.0\nSLOT_W   = 16.0\nR_FRONT  = 12.0\nR_TOP    = 3.0\n\na = math.radians(ANG)\nux, uz = math.cos(a), math.sin(a)\nnx, nz = math.sin(a), -math.cos(a)\n\nA  = (BACK_X0, BASE_T)\nB  = (A[0] + BACK_L*ux, A[1] + BACK_L*uz)\nA2 = (A[0] + BACK_T*nx, A[1] + BACK_T*nz)\nB2 = (B[0] + BACK_T*nx, B[1] + BACK_T*nz)\n\nresult = cq.Workplane(\"XY\").box(DEPTH, W, BASE_T, centered=(False, True, False))\nresult = result.union(cq.Workplane(\"XY\").box(LIP_D, W, LIP_H, centered=(False, True, False)))\n\nback = (cq.Workplane(\"XZ\")\n        .moveTo(*A).lineTo(*B).lineTo(*B2).lineTo(*A2).close()\n        .extrude(W/2, both=True))\nresult = result.union(back)\n\nP1 = (A2[0] + (BASE_T - A2[1])/uz*ux, BASE_T)\nP2 = (DEPTH, BASE_T)\nP3 = (A2[0] + (GUS_TOPZ - A2[1])/uz*ux, GUS_TOPZ)\ngusset = (cq.Workplane(\"XZ\")\n          .moveTo(*P1).lineTo(*P2).lineTo(*P3).close()\n          .extrude(GUS_T/2, both=True))\nresult = result.union(gusset.translate((0,  W/2 - GUS_T/2, 0)))\nresult = result.union(gusset.translate((0, -W/2 + GUS_T/2, 0)))\n\nslot = (cq.Workplane(\"XY\")\n        .box(LIP_D + 2, SLOT_W, LIP_H + 2, centered=(False, True, False))\n        .translate((-1, 0, -1)))\nresult = result.cut(slot)\n\n# fillet front vertical corners\nresult = (result.edges(\"|Z\")\n          .filter(lambda e: abs(e.Center().x) < 0.5 and abs(abs(e.Center().y) - W/2) < 0.5)\n          .fillet(R_FRONT))\n\n# round the lip top edges\nresult = (result.edges(\"|Y\")\n          .filter(lambda e: abs(e.Center().z - LIP_H) < 0.5)\n          .fillet(R_TOP))\n\nresult = result.clean()\n```\n\nWait \u2014 the front vertical corner edges: after the slot cut, at x=0 the front face is split. The vertical edges at x=0: the two outer corners at (0, \u00b180) and the slot's edges at (0, \u00b18). My filter requires |y| \u2248 80, so only the 2 outer corners. Good.\n\nHmm, but wait: `e.Center().x < 0.5` \u2014 the front corner edge at x=0 spans z 0..26 and its center is at (0, \u00b180, 13). Good.\n\nFor the |Y edges at z=26: the lip's front-top edges (2 segments) and back-top edges (2 segments). But also \u2014 are there edges along Y at z=26 from the gussets or the backrest? The backrest's front face meets the base's top at z=8 \u2014 the edge is along Y at z=8. Not 26. Good. So 4 edges. But hold on \u2014 after the front corner fillet (R12), the lip's front-top edge at x=0 shrinks to y \u2208 [-68, -8] and [8, 68]. Fine.\n\nAlso, does the fillet on the back-top edge at (17, y, 26) conflict with the front corner fillet? The corner fillet at (0, \u00b180) with R12 creates a cylindrical surface from y=68 to 80 at the front. The lip's back-top edge ends at y=\u00b180. The fillet R3 on the back-top edge would run along the edge from y=-80 to -8 \u2014 and near y=80, it's close to the corner fillet's surface. The R3 fillet at the edge (17, y, 26): the edge is 17mm from the front face. The corner fillet removes material near x<12, y>68. The R3 fillet on the back-top edge is centered at x=17, affecting x \u2208 [14,17], y near \u00b180. Does it intersect the corner cylinder? The corner cylinder's axis is at (12, 68) (center of R12 arc in plan) and it's tangent to x=0 and y=80. Points within 12 of (12,68) are removed. The point (17, 80) is at distance sqrt(25+144)=13 from (12,68), so it's just outside the removed region. The R3 fillet near (17,80) affects points within 3 of the edge... Hmm, the R3 fillet on the concave-convex edge... \n\nActually wait. Is the lip's back-top edge at (17, y, 26) convex or concave? The material: the lip occupies x \u2208 [0,17], z \u2208 [0,26] (above the base). The lip's top face is z=26 for x \u2208 [0,17]. The lip's back face is x=17 for z \u2208 [8,26]. So at the edge (17, y, 26), the material is at x<17 and z<26. So it's a convex edge (a 90\u00b0 corner from above/behind). Rounding it with R3 removes material near the edge. The removed region near y=80 is bounded... the fillet surface is a cylinder along Y with its axis at (x=14, z=23). Points near (14, 23) to (17,26). Distance from the corner fillet's axis (12, 68) in plan: the point (14, 80) is at distance sqrt(4+144) = 12.17 > 12. So it's just outside the corner fillet's removed region. Barely. Risky but probably OK. Actually the corner fillet removes material where distance from (12,68) < 12 in plan, for all z from 0 to 26. The point (14,80) is at 12.17 \u2014 just outside. The fillet surface at (14, 80) would need to be at distance \u226512 from the axis. Marginal but OK since the R3 fillet is a tangent arc: at y=80 (the end of the edge), the R3 fillet's cross-section is a quarter circle from (14,26) to (17,23) with the center at (14,23). The point on the fillet closest to the plan-axis (12,68) is... The fillet surface points near y=80: the fillet is a cylinder along Y, so at y=80 the cross-section is the arc. Points on the arc: (14+3cos t, 23+3 sin t) for t \u2208 [0,90\u00b0]. The closest to (12,68) in plan is at t=0: (17, 23) \u2192 distance sqrt(25 + 2025) = 45. Or t=90: (14,26) \u2192 sqrt(4+1764)=42. Both far. Wait, I need the distance in the XY plane (plan view): the axis is at (12, 68) in (x,y). A fillet surface point has coordinates (x, y, z) where x \u2208 [14,17] and y \u2208 [-80, 80]. For y=80, x=14: plan distance = sqrt((14-12)\u00b2 + (80-68)\u00b2) = sqrt(4+144) = 12.17. OK so at y=80, x=14, the plan distance is 12.17 > 12. Just outside. Fine. It works.\n\nBut actually, will the R3 fillet even be applied near y=80 smoothly? The edge's endpoint at y=80 meets the corner fillet's cylindrical surface. The R3 fillet would need to terminate there. OCC usually handles this. There's a risk of failure. \n\nTo reduce risk, let me only fillet the front-top edge of the lip (not the back-top edge). The front-top edge is the one you'd touch. Filter: |Y edges at z\u224826 AND x\u22480.\n\nHmm, but the front-top edge after the corner fillet: it spans y \u2208 [-68,-8] \u222a [8,68] at x=0, z=26. Filleting R3 \u2014 the ends at y=\u00b168 meet the corner cylinder (tangentially? The corner cylinder is tangent to x=0 at y=68... no). The corner fillet arc in plan: center (12, 68), radius 12, tangent to x=0 at (0,68) and tangent to y=80 at (12,80). So the front face x=0 exists for |y| \u2264 68, and the front-top edge runs from y=-68 to 68 (split by the slot). At y=68, the edge meets the cylinder. The R3 fillet on the top-front edge would terminate on the cylinder surface. This is a common fillet case; OCC handles it as a \"blend\" that ends on a smooth surface. Usually works.\n\nAlternatively, do the top fillet BEFORE the corner fillet, so the edges are full-length. Then the corner fillet R12 would cut through the R3 rounded top edge. Hmm, also tricky.\n\nLet me just try it and see what the kernel says. If it fails, I'll drop the top fillet.\n\nActually, simplest robust approach: apply the top fillet first (R3 on the 4 lip top edges, before the corner fillets, when the edges are full width). Then apply the corner fillet R12 on the vertical edges. When filleting the vertical edge at (0, \u00b180, z 0..26), the edge's top end now meets the R3 rounded surface. OCC fillets on vertical edges typically propagate fine.\n\nHmm, both orders have risk. Let me try: corner fillets first, then the front-top edge fillet only. Actually, you know what \u2014 let me just do the corner fillets and skip the lip top fillets entirely, or use a small chamfer. A chamfer is more robust. Actually, fillets of R3 on a straight edge are usually fine.\n\nLet me just try both and see. I'll write it with the corner fillet first, then the lip top-front fillet.\n\nActually, I realize there might be an issue with `result.edges(\"|Y\")` \u2014 after filleting, the new cylindrical faces have edges... The corner fillet creates new vertical edges where the cylinder meets the front face and the side face \u2014 those are vertical, not Y-parallel. Fine.\n\nLet me write the code and build it.\n\nOne more consideration on the slot: the slot is 16mm wide, cut through the lip and base from z=-1 to 26. This leaves two lip segments of (160-16)/2 = 72mm each. Fine.\n\nAlso, I should double-check the union of the gusset with the base: the gusset's triangle P1=(45,8) to P2=(105,8) to P3=(88,100). Wait, P3 is on the backrest's back face. The gusset's edge P1\u2192P3 lies along the backrest's back face. Good. The gusset spans z from 8 to 100 \u2014 all above the base top. So the gusset sits on the base's top face and against the backrest's back face. \n\nNow the extrusion in the XZ workplane with both=True and distance GUS_T/2 = 4 gives y \u2208 [-4, 4], then translate by \u00b1(W/2 - GUS_T/2) = \u00b1(80-4) = \u00b176 \u2192 y \u2208 [72, 80] and [-80, -72]. Good.\n\nAlso: is the gusset's rear vertex at (105, 8) exactly at the base's rear edge and top? Yes, P2 = (DEPTH, BASE_T) = (105, 8). So the gusset's hypotenuse rises from the base's rear-top edge. Good.\n\nNow the rear vertical corner of the base at (105, \u00b180) \u2014 the gusset's side face at y=\u00b180 meets it at a point. Since we're not filleting the rear corners, no issue.\n\nLet me now also verify the backrest's position relative to the base's rear: B2 = (B[0] + BACK_T*nx, B[1] + BACK_T*nz). B = (34 + 140*0.4226, 8 + 140*0.9063) = (34+59.16, 8+126.88) = (93.16, 134.88). A2 = (34 + 8*0.9063, 8 - 8*0.4226) = (41.25, 4.62). B2 = (93.16+7.25, 134.88-3.38) = (100.41, 131.5). So the backrest's top-back corner is at x=100.4 < 105. Good, within the base footprint.\n\nThe overall bounding box: X from 0 to 105, Y from -80 to 80, Z from 0 to 134.88. Hmm, the backrest's top-front corner B is at z=134.88, which is the highest point. So the stand is 105 \u00d7 160 \u00d7 135 mm. Nice size.\n\nLet's write it out.\n\nAlso `result.clean()` at the end to remove redundant faces.\n\nLet me write the final program.\n\ndef filter lambdas: `lambda e: abs(e.Center().x) < 0.5` \u2014 e.Center() returns a Vector; .x works.\n\nLet me build.\n\nActually one more: should I add small non-slip feet? Like recesses for rubber pads in the base's bottom? Skip \u2014 keep it simple, and the print surface texture provides grip.\n\nLet me write the code now.\n\nPotential issue: `cq.Workplane(\"XY\").box(...)` with `centered=(False, True, False)` \u2014 the length is along X, width along Y, height along Z. With centered=(False, True, False): X from 0 to length, Y centered, Z from 0 to height. Yes.\n\nFinal code:\n\n```python\nimport cadquery as cq\nimport math\n\nW        = 160.0\nDEPTH    = 105.0\nBASE_T   = 8.0\nLIP_D    = 17.0\nLIP_H    = 26.0\nANG      = 65.0\nBACK_L   = 140.0\nBACK_T   = 8.0\nBACK_X0  = 34.0\nGUS_T    = 8.0\nGUS_TOPZ = 100.0\nSLOT_W   = 16.0\nR_FRONT  = 12.0\nR_TOP    = 3.0\n\na = math.radians(ANG)\nux, uz = math.cos(a), math.sin(a)\nnx, nz = math.sin(a), -math.cos(a)\n\nA  = (BACK_X0, BASE_T)\nB  = (A[0] + BACK_L * ux, A[1] + BACK_L * uz)\nA2 = (A[0] + BACK_T * nx, A[1] + BACK_T * nz)\nB2 = (B[0] + BACK_T * nx, B[1] + BACK_T * nz)\n\n# base slab + front lip\nresult = cq.Workplane(\"XY\").box(DEPTH, W, BASE_T, centered=(False, True, False))\nresult = result.union(\n    cq.Workplane(\"XY\").box(LIP_D, W, LIP_H, centered=(False, True, False))\n)\n\n# inclined backrest\nback = (\n    cq.Workplane(\"XZ\")\n    .moveTo(*A)\n    .lineTo(*B)\n    .lineTo(*B2)\n    .lineTo(*A2)\n    .close()\n    .extrude(W / 2, both=True)\n)\nresult = result.union(back)\n\n# side gussets\nP1 = (A2[0] + (BASE_T - A2[1]) / uz * ux, BASE_T)\nP2 = (DEPTH, BASE_T)\nP3 = (A2[0] + (GUS_TOPZ - A2[1]) / uz * ux, GUS_TOPZ)\ngusset = (\n    cq.Workplane(\"XZ\")\n    .moveTo(*P1)\n    .lineTo(*P2)\n    .lineTo(*P3)\n    .close()\n    .extrude(GUS_T / 2, both=True)\n)\nresult = result.union(gusset.translate((0, W / 2 - GUS_T / 2, 0)))\nresult = result.union(gusset.translate((0, -W / 2 + GUS_T / 2, 0)))\n\n# charging-cable slot through lip and base\nslot = (\n    cq.Workplane(\"XY\")\n    .box(LIP_D + 2, SLOT_W, LIP_H + 2, centered=(False, True, False))\n    .translate((-1, 0, -1))\n)\nresult = result.cut(slot)\n\n# soften the two front vertical corners\nresult = (\n    result.edges(\"|Z\")\n    .filter(lambda e: abs(e.Center().x) < 0.5 and abs(abs(e.Center().y) - W / 2) < 0.5)\n    .fillet(R_FRONT)\n)\n\n# round the front top edge of the lip\nresult = (\n    result.edges(\"|Y\")\n    .filter(lambda e: abs(e.Center().z - LIP_H) < 0.5 and abs(e.Center().x) < 0.5)\n    .fillet(R_TOP)\n)\n\nresult = result.clean()\n```\n\nWait \u2014 `A2[0]` is used before definition in P1? No, A2 is defined above. Fine.\n\nHmm, one thing: `.fillet()` on a Workplane returns a new Workplane. Good.\n\nLet me build this."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

@@ -1,0 +1,654 @@
+{
+  "case": {
+    "case_id": "v2-0116",
+    "prompt": "My tea bags keep spilling out of the box, can you make something to keep them tidy?",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 2.631871461868286,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW        = 189.6   # overall width  (3 bays)\nD        = 78.0    # overall depth\nH_BACK   = 90.0    # back wall height\nH_FRONT  = 40.0    # front wall height\nT        = 2.4     # wall thickness\nF_       = 2.0     # floor thickness\nR_OUT    = 5.0     # outer vertical corner radius\nR_IN     = R_OUT - T      # 2.6 -> keeps a constant 2.4 wall at corners\nDIV_T    = 2.4     # divider thickness\nDIV_DROP = 3.0     # dividers sit this far below the rim\nBAYS     = 3\n\ny0, y1 = -D/2, D/2\n\ndef rimz(y):\n    \"\"\"height of the sloped rim at depth y\"\"\"\n    return H_FRONT + (H_BACK - H_FRONT) * (y - y0) / D\n\n# ---------------- outer shell ----------------\nbody = (\n    cq.Workplane(\"XY\")\n    .rect(W, D)\n    .extrude(H_BACK)\n    .edges(\"|Z\")\n    .fillet(R_OUT)\n)\n\n# ---------------- sloped rim (low at front, tall at back) ----------------\nslope_pts = [\n    (y0 - 25, rimz(y0 - 25)),\n    (y1 + 25, rimz(y1 + 25)),\n    (y1 + 25, H_BACK + 50),\n    (y0 - 25, H_BACK + 50),\n]\nslope_tool = (\n    cq.Workplane(\"YZ\", origin=(-W/2 - 20, 0, 0))\n    .polyline(slope_pts)\n    .close()\n    .extrude(W + 40)\n)\nbody = body.cut(slope_tool)\n\n# ---------------- hollow it out (constant 2.4 wall, rounded inner corners) ----------------\npocket = (\n    cq.Workplane(\"XY\", origin=(0, 0, F_))\n    .rect(W - 2*T, D - 2*T)\n    .extrude(200)\n    .edges(\"|Z\")\n    .fillet(R_IN)\n)\nbody = body.cut(pocket)\n\n# ---------------- dividers ----------------\ninner_w = W - 2*T\nbay     = (inner_w - (BAYS - 1)*DIV_T) / BAYS\n\ndef divider(x):\n    pts = [\n        (y0 + 0.5, F_ - 1.0),\n        (y1 - 0.5, F_ - 1.0),\n        (y1 - 0.5, rimz(y1 - 0.5) - DIV_DROP),\n        (y0 + 0.5, rimz(y0 + 0.5) - DIV_DROP),\n    ]\n    return (\n        cq.Workplane(\"YZ\", origin=(x, 0, 0))\n        .polyline(pts)\n        .close()\n        .extrude(DIV_T)\n    )\n\ndiv_x = [-inner_w/2 + bay + i*(bay + DIV_T) for i in range(BAYS - 1)]\n\nresult = body\nfor x in div_x:\n    result = result.union(divider(x))\n\nresult = result.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 189.6,
+            "y": 78.0,
+            "z": 90.0,
+            "min": [
+              -94.8,
+              -39.0,
+              0.0
+            ],
+            "max": [
+              94.8,
+              39.0,
+              90.0
+            ]
+          },
+          "volume_mm3": 129100.58658274978,
+          "area_mm2": 113283.47427608143,
+          "face_count": 27,
+          "surface_types": {
+            "cylinder": 8,
+            "plane": 19
+          },
+          "cylinder_count": 8,
+          "cylinders": [
+            {
+              "center": [
+                89.8,
+                -34.0,
+                21.602564102564102
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 43.205128205128204,
+              "area": 323.30664239094244,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -89.8,
+                -34.0,
+                21.602564102564102
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 43.205128205128204,
+              "area": 323.30664239099883,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -89.8,
+                34.0,
+                45.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 90.0,
+              "area": 697.7109700251734,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                89.8,
+                34.0,
+                45.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 90.0,
+              "area": 697.7109700252034,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                89.8,
+                -34.0,
+                22.602564102564102
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.6,
+              "depth": 41.205128205128204,
+              "area": 163.95131314397082,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                89.8,
+                34.0,
+                45.23076923076923
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.6,
+              "depth": 86.46153846153847,
+              "area": 350.641563513953,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -89.8,
+                34.0,
+                45.23076923076923
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.6,
+              "depth": 86.46153846153847,
+              "area": 350.6415635139002,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -89.8,
+                -34.0,
+                22.602564102564102
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.6,
+              "depth": 41.205128205128204,
+              "area": 163.9513131439277,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.097,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 3,
+          "min_wall_mm": 2.397,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 22.5,
+              "outer_area_mm2": 14767.252,
+              "inner_loop_count": 3,
+              "inner_area_mm2": 13170.173,
+              "min_wall_mm": 2.397
+            },
+            {
+              "axis": "z",
+              "at_mm": 45.0,
+              "outer_area_mm2": 1075.598,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 67.5,
+              "outer_area_mm2": 738.64,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.6694,
+            "interior_slice_count": 4,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 1016.767,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 609.046
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 8,
+            "plane": 19
+          },
+          "cross_section_mm2": [
+            [
+              4.5,
+              1610.356
+            ],
+            [
+              13.5,
+              1610.356
+            ],
+            [
+              22.5,
+              1610.356
+            ],
+            [
+              31.5,
+              1610.356
+            ],
+            [
+              40.5,
+              1454.333
+            ],
+            [
+              49.5,
+              1016.767
+            ],
+            [
+              58.5,
+              880.86
+            ],
+            [
+              67.5,
+              744.953
+            ],
+            [
+              76.5,
+              609.046
+            ],
+            [
+              85.5,
+              473.388
+            ]
+          ],
+          "notes": [
+            "end slice areas 1610.4 and 473.4 mm2 at z=4.5 and z=85.5 give a ratio of 3.40",
+            "the kernel measured a minimum wall of 2.40 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0116/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.0,
+            2.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Open divided tray with three compartments reads as a tea-bag organizer; proportions suit standard tea bags. No lid or dispensing slot, but not requested. Overall form is plausible and complete for keeping bags tidy."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me write the program."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 3.666606285609305,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW        = 189.6   # overall width  (3 bays)\nD        = 78.0    # overall depth\nH_BACK   = 90.0    # back wall height\nH_FRONT  = 40.0    # front wall height\nT        = 2.4     # wall thickness\nF_       = 2.0     # floor thickness\nR_OUT    = 5.0     # outer vertical corner radius\nR_IN     = R_OUT - T      # 2.6 -> keeps a constant 2.4 wall at corners\nDIV_T    = 2.4     # divider thickness\nDIV_DROP = 3.0     # dividers sit this far below the rim\nBAYS     = 3\n\ny0, y1 = -D/2, D/2\n\ndef rimz(y):\n    \"\"\"height of the sloped rim at depth y\"\"\"\n    return H_FRONT + (H_BACK - H_FRONT) * (y - y0) / D\n\n# ---------------- outer shell ----------------\nbody = (\n    cq.Workplane(\"XY\")\n    .rect(W, D)\n    .extrude(H_BACK)\n    .edges(\"|Z\")\n    .fillet(R_OUT)\n)\n\n# ---------------- sloped rim (low at front, tall at back) ----------------\nslope_pts = [\n    (y0 - 25, rimz(y0 - 25)),\n    (y1 + 25, rimz(y1 + 25)),\n    (y1 + 25, H_BACK + 50),\n    (y0 - 25, H_BACK + 50),\n]\nslope_tool = (\n    cq.Workplane(\"YZ\", origin=(-W/2 - 20, 0, 0))\n    .polyline(slope_pts)\n    .close()\n    .extrude(W + 40)\n)\nbody = body.cut(slope_tool)\n\n# ---------------- hollow it out (constant 2.4 wall, rounded inner corners) ----------------\npocket = (\n    cq.Workplane(\"XY\", origin=(0, 0, F_))\n    .rect(W - 2*T, D - 2*T)\n    .extrude(200)\n    .edges(\"|Z\")\n    .fillet(R_IN)\n)\nbody = body.cut(pocket)\n\n# ---------------- dividers ----------------\ninner_w = W - 2*T\nbay     = (inner_w - (BAYS - 1)*DIV_T) / BAYS\n\ndef divider(x):\n    pts = [\n        (y0 + 0.5, F_ - 1.0),\n        (y1 - 0.5, F_ - 1.0),\n        (y1 - 0.5, rimz(y1 - 0.5) - DIV_DROP),\n        (y0 + 0.5, rimz(y0 + 0.5) - DIV_DROP),\n    ]\n    return (\n        cq.Workplane(\"YZ\", origin=(x, 0, 0))\n        .polyline(pts)\n        .close()\n        .extrude(DIV_T)\n    )\n\ndiv_x = [-inner_w/2 + bay + i*(bay + DIV_T) for i in range(BAYS - 1)]\n\nresult = body\nfor x in div_x:\n    result = result.union(divider(x))\n\nresult = result.clean()\n\n# tiny chamfer on the bed-contact edge to fight elephant's foot\ntry:\n    result = result.faces(\"<Z\").edges().chamfer(0.6)\nexcept Exception:\n    pass",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 189.6,
+            "y": 78.0,
+            "z": 90.0,
+            "min": [
+              -94.8,
+              -39.0,
+              -2.7755575615628914e-15
+            ],
+            "max": [
+              94.8,
+              39.0,
+              90.0
+            ]
+          },
+          "volume_mm3": 129006.0219106444,
+          "area_mm2": 113097.91513101711,
+          "face_count": 35,
+          "surface_types": {
+            "cone": 4,
+            "cylinder": 8,
+            "plane": 23
+          },
+          "cylinder_count": 8,
+          "cylinders": [
+            {
+              "center": [
+                89.8,
+                -34.0,
+                21.902564102564103
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 42.6051282051282,
+              "area": 318.59425341055777,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -89.8,
+                -34.0,
+                21.902564102564103
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 42.6051282051282,
+              "area": 318.5942534106141,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                89.8,
+                34.0,
+                45.3
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 89.4,
+              "area": 692.9985810448188,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -89.8,
+                34.0,
+                45.3
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 89.4,
+              "area": 692.9985810447888,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                89.8,
+                -34.0,
+                22.602564102564102
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.6,
+              "depth": 41.205128205128204,
+              "area": 163.95131314397082,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                89.8,
+                34.0,
+                45.23076923076923
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.6,
+              "depth": 86.46153846153847,
+              "area": 350.641563513953,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -89.8,
+                34.0,
+                45.23076923076923
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.6,
+              "depth": 86.46153846153847,
+              "area": 350.6415635139002,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -89.8,
+                -34.0,
+                22.602564102564102
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.6,
+              "depth": 41.205128205128204,
+              "area": 163.9513131439277,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.0969,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 3,
+          "min_wall_mm": 2.397,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 22.5,
+              "outer_area_mm2": 14767.252,
+              "inner_loop_count": 3,
+              "inner_area_mm2": 13170.173,
+              "min_wall_mm": 2.397
+            },
+            {
+              "axis": "z",
+              "at_mm": 45.0,
+              "outer_area_mm2": 1075.598,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 67.5,
+              "outer_area_mm2": 738.64,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 4,
+            "interior_area_ratio": 1.6694,
+            "interior_slice_count": 4,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 1016.767,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 609.046
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cone": 4,
+            "cylinder": 8,
+            "plane": 23
+          },
+          "cross_section_mm2": [
+            [
+              4.5,
+              1610.356
+            ],
+            [
+              13.5,
+              1610.356
+            ],
+            [
+              22.5,
+              1610.356
+            ],
+            [
+              31.5,
+              1610.356
+            ],
+            [
+              40.5,
+              1454.333
+            ],
+            [
+              49.5,
+              1016.767
+            ],
+            [
+              58.5,
+              880.86
+            ],
+            [
+              67.5,
+              744.953
+            ],
+            [
+              76.5,
+              609.046
+            ],
+            [
+              85.5,
+              473.388
+            ]
+          ],
+          "notes": [
+            "end slice areas 1610.4 and 473.4 mm2 at z=4.5 and z=85.5 give a ratio of 3.40",
+            "the kernel measured a minimum wall of 2.40 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0116/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.0,
+            2.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a three-compartment tea-bag organizer/caddy with a sloped back and open top. The divided sections and size suit standard tea bags and tidy storage. It lacks a lid or retention feature, so it may not fully prevent spills if knocked over, but the form matches the requested organizer."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Passed on first try. Let me look at the render? The tool returns a 4-view render presumably. I don't see it but the verdict is there. Let me consider enhancements: a small chamfer on the base for elephant foot, maybe not needed.\n\nOne thing: the divider top drop \u2014 3mm below rim, but is it visible/functional? Yes.\n\nShould I add rounded inner floor fillets? Not needed.\n\nMaybe I should improve usability: the front wall at 40mm tall, and a \"finger notch\" scallop in the front wall center? Not necessary since dividers exist.\n\nI could refine: give the rim a small flat (already 2.4 wide strip \u2014 fine).\n\nI'll consider adding a subtle chamfer on bottom perimeter for first-layer, but risk isn't worth it; the check passed. However, a nicer touch: fillet the outer bottom edge would also help. Skip.\n\nOne possible improvement: the render \u2014 I can't see it. Should I double check the dividers actually fused? solid=1, valid, watertight. Good.\n\nLet me also consider adding a small lid? No, keep it.\n\nActually, one improvement worth doing: reduce the \"knife edge\" look... not needed.\n\nLet me do one refinement for print quality/usability: add a 0.8mm chamfer on the bottom outer perimeter to combat elephant's foot, and check it still passes. Risk moderate. Also maybe increase front wall to 45 for better retention? 40 is fine.\n\nI'll try the chamfer edit; if it fails, revert.\n\nActually there's a risk the chamfer fails on the filleted corners. Let's test \u2014 the edit is cheap. If it fails I'll edit back.\n\nHmm, but a failing edit costs a round trip. Is it worth it? A 0.6mm chamfer helps first layer. I'll try.\n\nActually, let me reconsider one more design aspect: with bags 70-80mm tall and the front wall only 40mm, a lone bag leaning forward could flop out the front. But with a stack, bags lean back. It's a file organizer \u2014 fine.\n\nI'll do the chamfer attempt."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

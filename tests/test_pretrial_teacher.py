@@ -665,6 +665,40 @@ def test_a_regressed_repair_still_records_the_program_the_gate_accepted(tmp_path
     assert written["best_attempt_index"] == 1
 
 
+def test_a_part_larger_than_the_bed_is_accepted_and_not_sliced():
+    """A 520 mm riser is a legitimate request, so the gate must not reject the part that answers it.
+
+    The slice result is meaningless for a part that cannot be plated, so it is recorded as
+    unmeasured rather than failed -- otherwise one unbuildable request fails two checks.
+    """
+    import scripts.pretrial_teacher as harness
+
+    attempt = harness.Attempt(index=1, prompt_kind="generate", latency_s=0.0)
+    attempt.measurement = {
+        "solid_count": 1,
+        "valid": True,
+        "watertight": True,
+        "volume_mm3": 1000.0,
+    }
+    attempt.execution_error = None
+    outcome = type("Outcome", (), {"dfam": {
+        "fits_bed": False,
+        "min_wall_mm": 2.0,
+        "min_hole_diameter_mm": None,
+        "minimum_wall_threshold_mm": 0.8,
+        "minimum_hole_threshold_mm": 2.0,
+        "hard_warnings": [],
+    }})()
+
+    gate = harness._gate(attempt, outcome, None, stl_path=Path("/nonexistent.stl"),
+                              gcode_path=Path("/nonexistent.gcode"), slice_part=True)
+
+    assert gate["checks"]["fits_bed"] is False
+    assert gate["checks"]["sliced"] is None, "a part that cannot be plated is not sliced"
+    assert gate["passes"] is True, gate["checks"]
+    assert any("larger than the bed" in w for w in gate["warnings"])
+
+
 def test_a_dead_endpoint_leaves_the_case_unmarked(tmp_path):
     """No reply means no transcript: a case recorded as finished would never be retried."""
     import scripts.pretrial_teacher as harness

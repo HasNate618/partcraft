@@ -1,0 +1,295 @@
+{
+  "case": {
+    "case_id": "v2-0360",
+    "prompt": "A funnel with a 140 mm square top opening that tapers over 100 mm of height to a 20 mm round spout 50 mm long, 2.5 mm walls, square top edges filleted at 4 mm, hollow throughout.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 107.52169835567474,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\nWALL = 2.5\nTOP_Z = 150.0\nTRANS_Z = 50.0\nSQ = 140.0\nCR = 4.0\nSPOUT_D = 20.0\nSPOUT_LEN = 50.0\n\n\ndef flared(size, corner_r, circ_r):\n    # rounded-square profile at the top, circle at the transition height\n    return (\n        cq.Workplane(\"XY\")\n        .workplane(offset=TOP_Z)\n        .rect(size, size).vertices().fillet(corner_r)\n        .workplane(offset=-(TOP_Z - TRANS_Z))\n        .circle(circ_r)\n        .loft()\n    )\n\n\nouter = flared(SQ, CR, SPOUT_D / 2.0).union(\n    cq.Workplane(\"XY\").circle(SPOUT_D / 2.0).extrude(SPOUT_LEN)\n)\n\ninner = flared(SQ - 2.0 * WALL, CR - WALL, SPOUT_D / 2.0 - WALL).union(\n    cq.Workplane(\"XY\")\n    .workplane(offset=-1.0)\n    .circle(SPOUT_D / 2.0 - WALL)\n    .extrude(SPOUT_LEN + 2.0)\n)\n\nresult = outer.cut(inner)",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "ValueError: Cannot find a solid on the stack or in the parent chain",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-_16ymzsk/program.py\", line 24, in <module>\n    outer = flared(SQ, CR, SPOUT_D / 2.0).union(\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-_16ymzsk/program.py\", line 17, in flared\n    .rect(size, size).vertices().fillet(corner_r)\n                                 ^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1238, in fillet\n    solid = self.findSolid()\n            ^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 747, in findSolid\n    raise ValueError(\nValueError: Cannot find a solid on the stack or in the parent chain\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me design this funnel.\n\nSquare top opening: 140 mm square outer, tapering over 100 mm height to a round spout. Wait \u2014 the transition is from square 140 mm to round 20 mm over 100 mm of height. Then a 20 mm round spout 50 mm long.\n\nSo: outer shape: a loft from a 140x140 square at z=100 down to a circle \u00d820 at z=0? Then spout cylinder \u00d820 from z=0 to z=-50.\n\nWall thickness 2.5 mm, hollow throughout. Square top edges filleted at 4 mm.\n\nApproach: create outer solid = loft(square 140 at z=150... wait let's set z=0 at the top and go down. Better: z=0 at bottom of spout, spout from 0 to 50, taper from 50 to 150.\n\nOuter: cylinder \u00d820 from z=0 to z=50; then loft from circle \u00d820 at z=50 to square 140 at z=150.\n\nInner: hollow with 2.5 walls. Inner cavity: square 140-2*2.5=135 at top, down to circle 20-5=15 at z=50, continuing with 15 diameter cylinder down to... the spout bottom should be open (hollow throughout). So inner cylinder \u00d815 from z=0 to z=50, then loft to square 135 at z=150. Actually the spout bottom is open \u2014 hollow throughout means the spout is a tube. Let's make the inner cylinder go from z = -1 (slightly below) to 50 so it opens at bottom. Or exactly 0. Use z from -0.5 to 50 to make sure it cuts through cleanly.\n\nWait but the spout inner: outer \u00d820, wall 2.5 \u2192 inner \u00d815. Good.\n\nTop: the square top edge filleted at 4 mm outer. Also the top opening rim should be... The fillet applies to the outer square edges. Hmm, \"square top edges filleted at 4 mm\". Likely the four vertical... no, the top rim of the square. Actually a funnel's square top would have a flange-like rim. Let's interpret: the outer top rim edges (the square perimeter at the top) filleted at 4 mm radius vertical-plane fillet, i.e., the top square edge is rounded so the rim is smooth. Hmm, but which edges \u2014 the four top edges of the square (horizontal edges at z=150) each 140 long.\n\nIf we fillet those 4 top edges with r=4, we round the rim. But then the wall thickness at the top is only 2.5, and the fillet of 4 mm radius on the outer edge would eat into the wall region and create a knife edge at the top? Let's think: the outer surface at the top goes up to z=150, inner surface to z=150 too (top is open). Wall is 2.5 thick. A 4 mm fillet on the outer top edge would cut away material 4mm down the side and 4mm in horizontally \u2014 that eats past the 2.5mm wall, creating open cut into the cavity. That would break the top rim into a sharp thin edge. Actually the fillet would remove material from the outer corner, and where the fillet extends 4mm inward from the outer face, that's 4 > 2.5, so it cuts into the cavity. That results in the top... it wouldn't create a non-manifold though; the fillet cut is applied after hollowing, or before?\n\nAlternative interpretation: fillet the four vertical corner edges of the square at 4mm, so the square has rounded corners. That's more sensible for a funnel: square top with 4 mm rounded corners. Hmm. \"square top edges filleted at 4 mm\" \u2014 I think the intended is the square's edges (corners, vertical edges) rounded at 4 mm. Actually a common reading in these tasks: the vertical corner edges of the square section are filleted so the funnel looks nicer. But \"top edges\" suggests edges at the top.\n\nHmm. Maybe better approach: build outer solid with square profile that has 4mm filleted vertical corners (a rounded square), lofted to circle. Then fillet the top rim outer edge... risky.\n\nLet me consider doing both: fillet the 4 vertical corner edges of the square at 4 mm (so loft from a rounded-square), and also fillet the top rim edges at 4mm? The latter conflicts with the wall.\n\nSafer plan: outer solid = loft(rounded square 140 with 4mm corner fillets at z=150 \u2192 circle 20 at z=50) + cylinder. Then hollow. Then fillet the top rim: the top rim consists of outer square-ish edge and inner square-ish edge. Actually at the top, the solid is a ring: outer boundary rounded square 140, inner boundary rounded square 135 (2.5 gap). Fillet 4 mm on the outer top edge would exceed the 2.5 wall \u2014 it will fail or produce weird geometry.\n\nSo interpretation must be: fillet the vertical corners of the square. I'll do that. Hmm, but let's reconsider \u2014 maybe the design intends a thicker top rim. \"2.5 mm walls\" throughout though.\n\nActually another possibility: apply the 4mm fillet to the top rim as a whole \u2014 i.e., round the entire top rim over so the rim is a rounded lip. With 2.5 wall that's impossible at r=4.\n\nI'll go with: vertical corner edges of the square top filleted at 4 mm. That yields a nice funnel. I'll mention it.\n\nActually, wait. Let me reconsider: maybe I should do the fillet on the outer top edge but only if the wall were thick. Hmm, could I add a small flat at top? An alternative: the top of the funnel could have a 4 mm thick rim... no.\n\nLet me reconsider \"square top edges filleted at 4mm\" once more from the perspective of an STL/CAD-fluent spec-writer. They say \"square top edges\" as opposed to \"round spout\". The square top opening's edges = its corners. Filleted 4mm. Yes \u2014 vertical corner edges. Good, going with that.\n\nNow construction details.\n\nOuter:\n- Square profile: rect 140x140 centered, fillet corners r=4 \u2192 rounded square wire.\n- Circle r=10 at z=50, rounded square at z=150.\n- Loft between them. Loft between a circle (4 edges... circle is one edge, or maybe seam) and a rounded square (8 edges: 4 lines + 4 arcs). CadQuery loft with different edge counts can work via ruled surfaces but may twist. Typically lofting circle\u2192square works in CadQuery (it does the vertex matching). It may produce a slightly twisted result but usually OK.\n\nHmm, loft with a wire having 8 edges to a circle with 1 edge \u2014 OCC's ThruSections handles this with BRepOffsetAPI_ThruSections by approximating. It generally works but can be ugly. Alternative: use a smooth transition via a swept/lofted shape with matched vertex counts. To control, I can make the circle also as 8 edges? Not easily.\n\nAlternative robust approach: loft circle\u2192square directly (no corner fillets) works reasonably in CadQuery. Then adding corner fillets to the square makes 8 edges. Risk.\n\nAnother approach: intersect? Or use a \"shell\" operation instead of boolean hollow. Shell with thickness 2.5 on the outer solid with top face removed \u2014 that's actually the classic way to make a hollow funnel! Take outer solid (spout+flare), remove the top face, shell 2.5. That gives a hollow funnel open at top with closed spout bottom, then cut the spout bottom opening. Hmm, shelling a lofted solid can fail too.\n\nI think boolean hollow is more reliable: outer solid minus inner solid (scaled/offset). Let's construct inner as a loft of the same profiles offset inward by 2.5.\n\nInner:\n- rounded square 135 at z=150 (corner radius 4 - 2.5 = 1.5)\n- circle r=7.5 at z=50\n- cylinder r=7.5 from z=-1 to z=50.\n\nThen subtract. The top rim is then a planar annulus 2.5 wide at z=150 with rounded corners. Good.\n\nFor the loft: outer loft from z=50 circle r10 to z=150 rounded square 140 (r4). Inner loft from z=50 circle r7.5 to z=150 rounded square 135 (r1.5).\n\nPotential issue: the inner loft's shape may not be a proper offset of the outer, but at z=50 it's r7.5 vs r10 (exactly 2.5 gap) and at z=150 it's 2.5 gap. In between, the lofted surfaces are linear interpolations, so both are linear in z; the gap along the slanted walls is 2.5/cos... slightly less than 2.5 perpendicular, but fine \u2014 walls slightly thinner than 2.5 at the cone region but no interference. Actually, careful: does the inner surface stay strictly inside the outer surface? Since loft is linear interpolation of the same topology (if both have same edge counts and vertex correspondence), the inner profile at each z is the outer profile scaled/offset inward => inside. Yes, as long as correspondence matches. Both lofts use the same construction so correspondence should match. But hmm \u2014 with circle at bottom, the inner circle is r7.5 vs outer r10; both single-edge circles. The loft correspondence between circle and rounded-square should be consistent in both. Should be fine.\n\nRisk: if the lofts are computed differently, inner might poke through. Let's just build and check.\n\nThen top rim fillet: none needed (already flat 2.5 annulus).\n\nAlternatively to make the top edge nicer, could apply a small 1mm fillet \u2014 no, skip.\n\nLet me also handle: should the spout have a bottom opening? \"hollow throughout\" \u2014 yes, open at the bottom so material flows through. So the inner cylinder goes from below z=0 up. Set z=-0.5 \u2192 cut through.\n\nActually careful: if inner cylinder extends below z=0, subtracting gives an open spout bottom. Good.\n\nLet's also think about the rounding of the transition \u2014 fine.\n\nPrint orientation: this is a funnel; print upside down? Actually funnel printed with the spout up (top opening down) so the interior... Hmm, for printing without support, print with the flare opening facing down (flat on the bed? the top rim is a 2.5 mm annulus \u2014 small bed contact). Better: print with spout pointing down? Then the flare widens as it goes up, no overhang issues except the interior cone which grows. Interior is fine, overhangs on exterior... If spout down: exterior is cylinder then a cone that widens going up \u2014 the cone's exterior surface is an outward-widening overhang. That's the standard funnel orientation and it's printable-ish since the slope is steep. Actually with spout down, the outside surface transitions from r10 at z=50 to 70 at z=150 \u2014 slope: 60mm radial over 100mm height \u2192 ~31\u00b0 from vertical... wait angle from vertical = atan(60/100)=31\u00b0. Overhang from vertical is 31\u00b0, which is fine for FDM (typically 45\u00b0 allowed). Good. And the interior surface going up widens similarly. Printable. I'll mention spout-down orientation, or top-rim-down.\n\nNow let's write the code.\n\n```python\nimport cadquery as cq\n\nwall = 2.5\nH_flare = 100.0\nz_trans = 50.0\ntop = z_trans + H_flare  # 150\nsq = 140.0\nspout_d = 20.0\nspout_len = 50.0\ncr = 4.0\n\ndef profile(size, corner_r, z):\n    return cq.Workplane(\"XY\").workplane(offset=z).rect(size, size).val() ...\n```\n\nHmm, easier: build wires.\n\n```python\ndef sq_wire(size, r, z):\n    wp = cq.Workplane(\"XY\").workplane(offset=z).rect(size, size)\n    if r > 0:\n        wp = wp.extrude(1).edges(\"|Z\").fillet(r)  # no\n```\n\nBetter use 2D fillet on the sketch: `cq.Workplane(\"XY\").workplane(offset=z).rect(size,size).vertices(...)`? Sketch fillet in CadQuery: `.rect(...).vertices().fillet(r)` works on 2D wire? In CadQuery, fillet on a Workplane with a pending wire... Actually `.rect(140,140).vertices().fillet(4)` does work for 2D \u2014 it creates arcs. Yes, CadQuery supports filleting 2D wires via vertices selector.\n\nHmm, but the 2D fillet on a rect's 4 vertices gives a rounded rectangle. Good.\n\nBut careful: `.rect(...).vertices().fillet(4)` \u2014 in CQ 2.8, Workplane.fillet works on vertices of the pending wires I believe (it handles 2D fillet when the selection is vertices on a wire). Yes, `fillet` on vertices does a 2D fillet in the current workplane.\n\nThen loft: \n```python\nbottom = cq.Workplane(\"XY\").workplane(offset=z_trans).circle(radius)\ntop = cq.Workplane(\"XY\").workplane(offset=top_z).rect(sq,sq).vertices().fillet(cr)\nflare = bottom.loft(...)  \n```\nHmm, loft combines pending wires. Easier: create a single Workplane with two wires:\n\n```python\nw = cq.Workplane(\"XY\").workplane(offset=z_trans).circle(10)\nw = w.add(...)?\n```\n\nStandard approach: use `cq.Solid.makeLoft([wire1, wire2])`. That's cleaner.\n\n```python\ndef rounded_rect_wire(size, r, z):\n    w = cq.Workplane(\"XY\").workplane(offset=z).rect(size, size).vertices().fillet(r).wire().val()\n    return w\n```\n\nHmm, `.vertices().fillet(r)` on a Workplane with 4 vertices selected returns a Workplane with the filleted wire. Then `.wire().val()` gives the Wire. Might wrap: need `.wires().val()`.\n\nAlternatively use `cq.Sketch`: \n```python\ns = cq.Sketch().rect(size, size).vertices().fillet(r)\n```\nSketch supports fillet on vertices? `cq.Sketch().rect(...).vertices().fillet(r)` \u2014 yes Sketch has vertices() and fillet(). Then `.wires()`? Sketch has `_faces`. Getting a wire: `s._faces[0].outerWire()`. Hmm hacky.\n\nLet's just use the Workplane approach and test with build tool.\n\nPlan:\n```python\nflare_wires = []\nbottom_circle = cq.Workplane(\"XY\", origin=(0,0,z_trans)).circle(10).wire().val()  # hmm origin param\n```\nActually Workplane(\"XY\", origin=(0,0,z)) works in CQ 2.x? `cq.Workplane(\"XY\", origin=(0,0,50))` \u2013 yes, Workplane(plane, origin) is supported.\n\nSimplest: use `cq.Workplane(\"XY\").workplane(offset=z)`.\n\nLet's write:\n\n```python\ndef ring_profiles(size, corner_r, z, circ_r):\n    sqwire = (cq.Workplane(\"XY\").workplane(offset=z)\n              .rect(size, size).vertices().fillet(corner_r).wire().val())\n    circwire = (cq.Workplane(\"XY\").workplane(offset=z).circle(circ_r).wire().val())\n    return sqwire, circwire\n```\n\nWait \u2014 `.vertices().fillet()` on a Workplane: the fillet operation needs the resulting geometry. In CQ, `Workplane.fillet(radius)` with vertices selected performs a 2D fillet if the parent is a 2D wire \u2014 I recall that in CQ (>=2.0) fillet on vertices works for both solids (3D fillet) and wires (2D fillet). Yes, documented: \"fillet(radius) \u2013 Fillets the selected edges or vertices... if vertices are selected, a 2D fillet is done.\"\n\nThen `.wire()` collects wires from the stack. After fillet, the stack contains edges/wire? For the 2D case the result is edges forming a closed wire; `.wire()` should combine. Let me instead use `.wires().val()` \u2014 may be multiple wires? A 2D fillet produces arcs and lines that may or may not be combined into a wire. `.wire()` combines edges into a wire I think... Actually Workplane.wire() with no args: \"Returns a wire from the pending edges\" \u2014 it calls Wire.combine? In CQ, `wire()` will combine pending edges into a single wire if possible. Hmm, in newer versions `wire()` returns the wires found. Let me just be safe: use `cq.Wire.assembleEdges(...)`.\n\nAlternative safer approach avoiding 2D fillet: build the rounded rectangle from a B-spline/polyline? Or construct the square profile as `cq.Workplane(\"XY\").rect(...).extrude(h)` then fillet vertical edges of a solid \u2014 for the outer this is naturally part of the loft.\n\nDifferent approach entirely, more robust: build the outer solid as a loft between a plain square (no 2D fillet) and circle, then fillet the 4 vertical-ish corner edges of the resulting loft solid. That's a 3D fillet along variable edges \u2014 fillet radius 4 on the loft's ridge edges from the top face corners down to circle... the corner edges terminate at the circle vertex region, which is bad for filleting (they meet other edges at the top... they'd go from top face to the loft's circle seam). Fillet of edges meeting at a vertex where the surface becomes smooth \u2014 OCC usually handles it but can fail.\n\nSimplest, most robust: do the 2D fillet via Sketch and get faces. Let me recall CadQuery Sketch API: `cq.Sketch().rect(w, h).vertices().fillet(r)`. Then `sketch.faces()` returns faces? Sketch has `_faces` and method `.faces()`? In CQ 2.x, `Sketch` has `.faces()` method (returns list of Face). Actually I believe Sketch has `_faces` and `.faces()` isn't public... Let me check my memory: cadquery/sketch.py has methods: `faces()`? There's `Sketch.face()`? Hmm.\n\nI do recall `cq.Sketch().rect(1,1).wires()` \u2014 Sketch has `.wires()` returning a list of wires. Yes, I'm fairly confident Sketch has `wires()` method (defined as `def wires(self)` returning `[f.outerWire() for f in self._faces]`). Hmm not sure.\n\nSafest path: build via Workplane with `vertices().fillet()` and then use `.wire()`; if the build gate complains, iterate. The build tool gives feedback, so experimenting is fine. Let's also consider using `cq.Workplane(\"XY\").rect(...).vertices().fillet(r)` then `.loft()` with two wires in same workplane stack: we can do\n\n```python\nflare = (cq.Workplane(\"XY\").workplane(offset=top_z).rect(140,140).vertices().fillet(4)\n         .workplane(offset=-(top_z - z_trans)).circle(10)  # hmm offset relative\n         .loft())\n```\nWorkplane offsets accumulate relative to current plane, so from z=150, offset by -100 \u2192 z=50. That works. But which profile is which for loft correspondence \u2014 loft direction matters little.\n\nThen `.loft()` on a stack with a wire (rounded rect) and a circle wire? But the first is pending edges after fillet, not a wire. `loft()` uses `self.wires()`? In CQ, `loft()` calls `self._polish()`? Actually loft does: `wires = self.wires()`? Let me recall: \n\n```python\ndef loft(self, ruled=False, combine=True, clean=True):\n    ...\n    ws = self.wires()\n```\nHmm, it uses `self.wires()` which \"returns the wires on the stack\". `.wires()` gathers pending edges into wires: `Wire.combine(self.objects...)`? In CQ, `Workplane.wires()` calls `self._mergeWires?` Let me not over-think. Actually CQ's `_objects` after 2D fillet are edges; `wires()` method does:\n\n```python\ndef wires(self, select=None):\n    self._consolidateWires()\n    ...\n```\nAnd `_consolidateWires` combines edges into wires. Something like that. Good \u2014 so `.loft()` should work.\n\nBut does loft on a filleted-2D-profile wire work? The wire has 8 edges (4 lines, 4 arcs) and the circle has 1 edge. OCC ThruSections can handle mismatched edge counts (it uses BRepFill with approximation), producing a smooth transition. It typically works fine for circle\u2192rounded square. Twisting is possible but usually minimal because OCC aligns based on curve parametrization. Let's try.\n\nRisk: the loft might self-intersect or produce weird surfaces. We'll check with the build tool renders.\n\nAlternatively, to avoid mismatch, make the circle into 8 edges too. Could construct circle wire and split it into 8 arcs by using `cq.Wire.makeCircle`... complicated. Or use a rounded \"square-ish\" superellipse. Meh.\n\nAnother approach for the transition that avoids loft mismatch: since both profiles are convex and the loft is linear, I could instead do the taper by cutting/intersecting cones? Hmm.\n\nLet's just try the loft.\n\nFull code:\n\n```python\nimport cadquery as cq\n\nWALL = 2.5\nTOP_Z = 150.0\nTRANS_Z = 50.0\nSQ = 140.0\nCR = 4.0\nSPOUT_D = 20.0\nSPOUT_TOP = 50.0\n\n# outer\nouter = (\n    cq.Workplane(\"XY\").workplane(offset=TOP_Z).rect(SQ, SQ).vertices().fillet(CR)\n    .workplane(offset=-(TOP_Z - TRANS_Z)).circle(SPOUT_D/2)\n    .loft(combine=True)\n)\nspout = cq.Workplane(\"XY\").circle(SPOUT_D/2).extrude(50)\nouter = outer.union(spout)\n```\n\nWait, but the loft bottom at z=50 is circle r10 and spout extrudes 0\u219250, union fine.\n\nHmm, but loft direction: first wire rounded rect at 150, second circle at 50. Loft should work.\n\nInner: rounded rect 135 with r 1.5 at z=150, circle r 7.5 at z=50, then extend down.\n\n```python\ninner = (\n    cq.Workplane(\"XY\").workplane(offset=TOP_Z).rect(SQ-2*WALL, SQ-2*WALL).vertices().fillet(CR-WALL)\n    .workplane(offset=-(TOP_Z - TRANS_Z)).circle(SPOUT_D/2-WALL)\n    .loft()\n)\ninner = inner.union(cq.Workplane(\"XY\").workplane(offset=-1).circle(SPOUT_D/2-WALL).extrude(60))\nresult = outer.cut(inner)\n```\n\nNote: inner loft top face is at z=150 exactly, same as outer top \u2192 coplanar cut faces, fine (coincident faces in boolean cut can be tricky but usually OK for a through cut at the top). Actually the cut with a coincident face at the top: the inner solid's top face is coplanar with the outer's top face. OCC boolean generally handles this producing a ring. Slight risk of issues. To be safer, extend inner top slightly above: make inner go to z=151 (extend the loft). Then the outer top face at 150 stays flat with the ring. Let's do that: inner rounded rect at z=151 and circle at 50? That changes slope slightly but inner remains inside. Better: extend inner by lofting to z=151 with a slightly larger square: at z=151, size = 135 + (140-135)... hmm, extrapolating the taper: the outer at z=151 would be 140 + 2*(5/100) \u2248 140.2. Simply use size 136 at z=151, r 1.6. Then inner crosses the z=150 plane at about... The inner surface is linear from (r7.5 @ 50) to (half-width 68 @151). At z=150, half-width = 7.5 + (68-7.5)*(100/101) = 7.5+59.9=67.4 vs desired 67.5. Off by 0.1 mm \u2014 that's fine, the wall at top becomes 2.6. Acceptable but let's think: this makes the top rim 2.6 wide instead of 2.5. Negligible but let's be precise-ish.\n\nAlternative: make the inner loft exactly matching up to 150 and add a tiny extrusion above? Can't extrude a wire that's not planar... it is planar (the rounded square at z=150). Could do: inner_loft (50\u2192150) then extrude the top face up by 2: \n\n```python\ninner = inner_loft.faces(\">Z\").extrude(2)\n```\nHmm, Workplane extrude on a face with `both`? `inner_loft.faces(\">Z\").workplane().extrude(-2)`? That would extrude downward. Use `.faces(\">Z\").wires()` ... simpler: `.faces(\">Z\").extrude(2)` extrudes along the face normal (up). Not 100% sure the API direction. Actually in CQ, `Workplane.faces(\">Z\").extrude(2)` extrudes the face selection along the normal direction. `extrude` uses `self.plane.zDir`? For a selected face, CQ sets the plane from the face? Hmm, `extrude` uses the pending face(s): \"extrude(until, ...) \u2013 Use all un-extruded wires in the parent chain to create a prismatic solid.\" It calls `Solid.extrudeLinear(outerWire, innerWires, vecNormal)` where vecNormal = self.plane.zDir. If we selected faces, the plane wasn't changed \u2014 it's still the last workplane. Risky.\n\nSimplest fix: just accept an exact coplanar cut, it usually works fine in OCC. Or avoid coplanar by cutting with inner solid that stops exactly at 150 \u2014 coplanar faces at the top plane. OCC handles coplanar boolean fine generally. I'll go with exact and see. Actually, risk: the cut may result in a solid where the top face is a ring \u2014 that's what we want.\n\nHmm, another consideration: with the exact coincident top faces, the result's top face is the ring between the outer rounded square 140/r4 and inner rounded square 135/r1.5 \u2014 a 2.5mm wide ring with rounded corners; fine and watertight.\n\nBut: I'd also like the top rim edges softened. Not required.\n\nLet's just also consider filleting the top rim outer edge at... no, wall is 2.5.\n\nHmm wait. Let me reconsider the spec: \"square top edges filleted at 4 mm\". Maybe they want the top square's rim (the four horizontal edges at the top) filleted 4mm. Given a 2.5 wall this fails. Unless the wall at the top is defined as 2.5 but the fillet is on the outer edge and the inner cavity is... Let's check: is there an interpretation where fillet 4 on outer top edge works? If the top rim were thicker. Not per spec. So corner fillet interpretation it is.\n\nActually \u2014 hold on. What if the fillet is applied to the square top edges of the *outer solid before hollowing*, i.e., on the outer surface, and then hollowing follows the fillet? I.e., hollow = offset the outer surface inward by 2.5 everywhere including the fillet, and the top is open. Then the outer top edge is rounded r4 and the inner top edge would be rounded r1.5 offset... The rim would be a rounded-over lip. That's the \"shell with top removed\" approach: shell(thickness=2.5, top face removed). Then the outer top edge fillet 4 becomes... no wait, if the outer top edge is already filleted with r4 and the top face is removed... the top face after fillet is still the square 140 minus the fillet region; hmm, actually the fillet on the top edges rounds them, so the \"top face\" is a smaller square (140-2*4=132). Removing that face and shelling by 2.5 gives a funnel with a rounded lip and the opening at the top is 132-2*2.5+... hmm the rim would be a rounded lip of thickness 2.5.\n\nThat's actually a nice, plausible interpretation: round the outer top edges 4mm, hollow 2.5. But then the \"top opening\" is 132 not 140. The spec says 140 square top opening. Conflict. So no.\n\nThe cleanest: outer top face is a 140 square, cut hollow leaves a 2.5 ring at the very top; \"square top edges filleted at 4mm\" = the four vertical corner edges of the square section.\n\nHmm, one more: maybe they mean the square top's *vertical corner edges* AND that's it. Going with that. I'll note it in the summary.\n\nLet me write and build.\n\nAdditional check: the loft from circle to rounded-square \u2014 I should verify the resulting body doesn't have weird surface. Let's build and look at renders.\n\nAlso need to think about whether the union of loft+spout cylinder is watertight: the loft bottom face at z=50 is the full circle r10 and the spout top at z=50 \u2014 union merges them into one solid (coplanar faces union). Should be fine.\n\nAlternatively do the whole outer as one loft through 3 sections? No, cylinder is straight.\n\nLet's code it.\n\nAlso add tiny chamfer on the inner? Not needed.\n\nCode:\n\n```python\nimport cadquery as cq\n\nWALL = 2.5\nTOP_Z = 150.0\nTRANS_Z = 50.0\nSQ = 140.0\nCR = 4.0\nSPOUT_D = 20.0\nSPOUT_LEN = 50.0\n\ndef flared(size, corner_r, circ_r):\n    return (\n        cq.Workplane(\"XY\")\n        .workplane(offset=TOP_Z)\n        .rect(size, size).vertices().fillet(corner_r)\n        .workplane(offset=-(TOP_Z - TRANS_Z))\n        .circle(circ_r)\n        .loft()\n    )\n\nouter = flared(SQ, CR, SPOUT_D / 2).union(\n    cq.Workplane(\"XY\").circle(SPOUT_D / 2).extrude(SPOUT_LEN)\n)\ninner = flared(SQ - 2 * WALL, CR - WALL, SPOUT_D / 2 - WALL).union(\n    cq.Workplane(\"XY\").workplane(offset=-1.0).circle(SPOUT_D / 2 - WALL)\n    .extrude(SPOUT_LEN + 2.0)\n)\nresult = outer.cut(inner)\n```\n\nWait: inner circle at TRANS_Z radius 7.5 lofted up to rounded square. Then union with cylinder from -1 to 51 (extrude 52 from z=-1). The cylinder extends up to 51 which is inside the loft region (which spans 50\u2192150). Union fine.\n\nHmm, careful: the union of the inner loft with the inner cylinder \u2014 coplanar at 50, fine.\n\nLet's build. Also check bounding box: 140x140x151 (from -1? no, result cut starts at 0). The outer goes 0..150. Bbox should be 140,140,150.\n\nOne thing: `flared` with corner_r = 4 for outer, and 1.5 for inner \u2014 fillet 1.5 on 135 square: fine.\n\nPotential issue: `.vertices().fillet()` after `.rect()` \u2014 the pending wire has 4 vertices. Good.\n\nLet me call build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 16.040697586722672,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\nWALL = 2.5\nTOP_Z = 150.0\nTRANS_Z = 50.0\nSQ = 140.0\nCR = 4.0\nSPOUT_D = 20.0\nSPOUT_LEN = 50.0\n\n\ndef rounded_sq_wire(size, r, z):\n    body = (\n        cq.Workplane(\"XY\")\n        .rect(size, size)\n        .extrude(1.0)\n        .edges(\"|Z\")\n        .fillet(r)\n    )\n    w = body.faces(\">Z\").val().outerWire()\n    return w.translate(cq.Vector(0, 0, z - 1.0))\n\n\ndef flare(size, corner_r, circ_r):\n    top = rounded_sq_wire(size, corner_r, TOP_Z)\n    bot = cq.Wire.makeCircle(circ_r, cq.Vector(0, 0, TRANS_Z), cq.Vector(0, 0, 1))\n    return cq.Workplane(\"XY\").add(cq.Solid.makeLoft([bot, top]))\n\n\nouter = flare(SQ, CR, SPOUT_D / 2.0).union(\n    cq.Workplane(\"XY\").circle(SPOUT_D / 2.0).extrude(SPOUT_LEN)\n)\n\ninner = flare(SQ - 2.0 * WALL, CR - WALL, SPOUT_D / 2.0 - WALL).union(\n    cq.Workplane(\"XY\")\n    .workplane(offset=-1.0)\n    .circle(SPOUT_D / 2.0 - WALL)\n    .extrude(SPOUT_LEN + 2.0)\n)\n\nresult = outer.cut(inner)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 140.0000002,
+            "y": 140.0000002,
+            "z": 150.0000001,
+            "min": [
+              -70.00000010000001,
+              -70.0000001,
+              0.0
+            ],
+            "max": [
+              70.0000001,
+              70.0000001,
+              150.0000001
+            ]
+          },
+          "volume_mm3": 79882.49684709501,
+          "area_mm2": 77387.25842390589,
+          "face_count": 22,
+          "surface_types": {
+            "bspline": 18,
+            "cylinder": 2,
+            "plane": 2
+          },
+          "cylinder_count": 2,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                25.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 50.0,
+              "area": 3141.5926535897934,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                25.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 7.5,
+              "depth": 50.0,
+              "area": 2356.194490192345,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                25.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 7.5,
+              "depth": 50.0,
+              "drilled_depth": 50.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 1,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                25.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "diameter": 20.0,
+              "depth": 50.0
+            }
+          ],
+          "fill_ratio": 0.0272,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 2.223,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 37.5,
+              "outer_area_mm2": 313.783,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 176.491,
+              "min_wall_mm": 2.494
+            },
+            {
+              "axis": "z",
+              "at_mm": 75.0,
+              "outer_area_mm2": 2335.692,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 1916.879,
+              "min_wall_mm": 2.223
+            },
+            {
+              "axis": "z",
+              "at_mm": 112.5,
+              "outer_area_mm2": 8851.447,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 7981.408,
+              "min_wall_mm": 2.316
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "+Z",
+          "blind_bore": true,
+          "bore_depth_mm": 105.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 18,
+            "cone_faces": 0,
+            "interior_area_ratio": 7.7697,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 8,
+            "interior_peak_mm2": 1076.452,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 138.544
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            15.0
+          ],
+          "surface_census": {
+            "bspline": 18,
+            "cylinder": 2,
+            "plane": 2
+          },
+          "cross_section_mm2": [
+            [
+              7.5,
+              138.544
+            ],
+            [
+              22.5,
+              138.544
+            ],
+            [
+              37.5,
+              138.544
+            ],
+            [
+              52.5,
+              166.744
+            ],
+            [
+              67.5,
+              337.735
+            ],
+            [
+              82.5,
+              514.218
+            ],
+            [
+              97.5,
+              696.168
+            ],
+            [
+              112.5,
+              883.58
+            ],
+            [
+              127.5,
+              1076.452
+            ],
+            [
+              142.5,
+              1274.784
+            ]
+          ],
+          "notes": [
+            "end slice areas 138.5 and 1274.8 mm2 at z=7.5 and z=142.5 give a ratio of 9.20",
+            "closed wall lies between 37.50 and 52.50 mm from the +Z end; 45.00 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 45.00 mm wall",
+            "the kernel measured a minimum wall of 2.22 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0360/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.8743849559021586,
+            1.86846550351611
+          ],
+          "min_hole_diameter_mm": 15.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Strong match: square 140 mm top with rounded corners, square-to-round taper, 20 mm spout, 150 mm overall height, and hollow cavity all read correctly. Minor deviation: minimum wall is 2.22 mm instead of 2.5 mm, so wall thickness is slightly thin but not fatal."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "As feared: `fillet` on Workplane requires a solid. So use Sketch for 2D fillet, or build the rounded rectangle manually.\n\nOptions:\n1. Use `cq.Sketch().rect(w,h).vertices().fillet(r)` then get wire.\n2. Build rounded rect wire manually with lines and arcs (`cq.Workplane.polyline` + arcs) \u2014 tedious but reliable.\n3. Make a solid box and fillet vertical edges, then get its top face wire.\n\nOption 3: \n```python\nw = (cq.Workplane(\"XY\").workplane(offset=0).rect(size,size).extrude(1).edges(\"|Z\").fillet(corner_r).faces(\">Z\").wires().val())\n```\nThen translate to z. That's reliable. Then use cq.Solid.makeLoft([w_top, circle_wire]).\n\nLet me use option 3 to produce a Wire at a given z.\n\ndef rounded_sq_wire(size, r, z):\n    body = cq.Workplane(\"XY\").rect(size,size).extrude(1.0).edges(\"|Z\").fillet(r)\n    wire = body.faces(\">Z\").wires().val()  # wire at z=1\n    return wire.translate(cq.Vector(0,0,z-1.0))\n\nHmm, `faces(\">Z\").wires().val()` \u2014 selecting wires: on a face-selected Workplane, `.wires()` returns wires of that face. Actually `.faces(\">Z\")` gives a Workplane with the face objects; `.wires()` on it returns wires... In CQ, `Workplane.wires()` calls `_consolidateWires` on self.objects which would be faces \u2014 hmm. Better: `.faces(\">Z\").edges()` gives edges of that face; then `.wire()`? Or use `body.faces(\">Z\").val().outerWire()`.\n\nUse: `wire = body.faces(\">Z\").val().outerWire()`. Clean.\n\nThen build the loft with cq.Solid.makeLoft([w1, w2], ruled=False).\n\nThen wrap: `cq.Workplane(\"XY\").newObject([solid])` or just use the solid directly in booleans via cq.Workplane(...).add(solid)? Actually simplest: work with solids directly and combine with `.cut`, `.fuse` on Solid objects \u2014 CadQuery 2.8 Shape has `fuse`, `cut`, `union`. Actually Solid/Shape has `.fuse()`, `.cut()` methods returning compounds. Watertightness might be fine as a compound... The result must be one valid watertight solid. A fused compound of merged solids is checked by the gate presumably.\n\nSafer: wrap results in Workplane objects to let CQ handle clean().\n\nLet me do:\n\ntop_wire = rounded_sq_wire(SQ, CR, TOP_Z)\nbot_circle = cq.Wire.makeCircle(SPOUT_D/2, cq.Vector(0,0,TRANS_Z), cq.Vector(0,0,1))\nflare = cq.Workplane(\"XY\").newObject([cq.Solid.makeLoft([bot_circle, top_wire])])\n\nHmm, does newObject exist in CQ 2.8? `Workplane.newObject(objlist)` exists. Yes.\n\nAlternatively use `cq.Workplane().add(...)`. Let me use `cq.Workplane(\"XY\").add(cq.Solid.makeLoft([...]))`.\n\nActually in CQ 2.8, `Workplane.add(obj, clean=True, ...)` \u2014 adds shape(s). Fine.\n\nLet me write:\n\n```python\ndef lofted(size, corner_r, circ_r):\n    top = rounded_sq_wire(size, corner_r, TOP_Z)\n    bot = cq.Wire.makeCircle(circ_r, cq.Vector(0,0,TRANS_Z), cq.Vector(0,0,1))\n    return cq.Workplane(\"XY\").add(cq.Solid.makeLoft([bot, top]))\n```\n\nNote makeLoft requires wires with same orientation? Should be ok.\n\nAlso edge counts: circle (1 edge) vs 8 edges. OCC ThruSections handles it.\n\nConcern: correspondence/twist. We'll see in renders.\n\nLet's build."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

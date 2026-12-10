@@ -208,7 +208,10 @@ def census_text(measurement: dict | None, gate: dict | None, features: dict | No
     # Wall and hole size are measured but advisory: they do not decide the gate. Reporting them as
     # failures under a PASS verdict told the model its part had failed, and it spent repair attempts
     # on a number that rejected nothing. They are warnings, and they say what they are.
-    advisory = {"wall_printable", "holes_printable"}
+    # Bed fit joins wall and hole size as advisory: a 520 mm riser is a legitimate request, and a
+    # part built at 520 mm is the right answer to it. The model is told the part is too big for the
+    # bed, not that it failed -- there is nothing for it to repair.
+    advisory = {"wall_printable", "holes_printable", "fits_bed"}
     failed = [
         name for name, value in checks.items() if value is False and name not in advisory
     ]
@@ -229,6 +232,8 @@ def census_text(measurement: dict | None, gate: dict | None, features: dict | No
 
     if warned and gate.get("passes"):
         notes = []
+        if "fits_bed" in warned:
+            notes.append("larger than the bed, so it needs splitting to print")
         if "wall_printable" in warned and readings:
             notes.append(f"thinnest wall {min(readings):.2f}mm")
         if "holes_printable" in warned:

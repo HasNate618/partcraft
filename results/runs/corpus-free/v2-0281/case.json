@@ -1,0 +1,223 @@
+{
+  "case": {
+    "case_id": "v2-0281",
+    "prompt": "A dog toy bin 220 mm wide, 160 mm deep and 180 mm tall, 3 mm walls, 4 mm floor, a 30 mm tall lip all round the top with 6 mm rounded edge, four 20 mm tall feet at the corners, open top.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 11.590740411542356,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW, D, H = 220.0, 160.0, 180.0      # overall envelope\nWALL, FLOOR = 3.0, 4.0             # shell thicknesses\nFOOT_H, FOOT, FOOT_INSET = 20.0, 30.0, 4.0\nLIP_H, LIP_OUT, RIM_R = 30.0, 6.0, 6.0\n\nBODY_H = H - FOOT_H                # 160: shell sits on the feet\n\n# ---------------- main shell ----------------\nbody = (cq.Workplane(\"XY\")\n        .box(W, D, BODY_H, centered=(True, True, False))\n        .translate((0, 0, FOOT_H)))\n\n# ---------------- lip: 30 mm tall flared rim, 6 mm proud at the top ----------------\nlip = (cq.Workplane(\"XY\")\n       .rect(W, D)\n       .workplane(offset=LIP_H)\n       .rect(W + 2 * LIP_OUT, D + 2 * LIP_OUT)\n       .loft(ruled=True)\n       .translate((0, 0, H - LIP_H)))\n\n# ---------------- four corner feet ----------------\nfx = W / 2 - FOOT_INSET - FOOT / 2\nfy = D / 2 - FOOT_INSET - FOOT / 2\nfor sx in (-1, 1):\n    for sy in (-1, 1):\n        body = body.union(\n            cq.Workplane(\"XY\")\n            .box(FOOT, FOOT, FOOT_H, centered=(True, True, False))\n            .translate((sx * fx, sy * fy, 0))\n        )\n\nbody = body.union(lip)\n\n# ---------------- hollow out ----------------\ncavity = (cq.Workplane(\"XY\")\n          .box(W - 2 * WALL, D - 2 * WALL, H + 10, centered=(True, True, False))\n          .translate((0, 0, FOOT_H + FLOOR)))\nbody = body.cut(cavity)\n\n# ---------------- 6 mm rounded rim top edge ----------------\nox, oy = (W + 2 * LIP_OUT) / 2, (D + 2 * LIP_OUT) / 2\ntop_outer = [\n    e for e in body.edges().vals()\n    if abs(e.Center().z - H) < 1e-6\n    and (abs(e.Center().x) > ox - 1.0 or abs(e.Center().y) > oy - 1.0)\n]\nbody = body.fillet(RIM_R, top_outer)\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "TypeError: Workplane.fillet() takes 2 positional arguments but 3 were given",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-kbyc6w20/program.py\", line 50, in <module>\n    body = body.fillet(RIM_R, top_outer)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nTypeError: Workplane.fillet() takes 2 positional arguments but 3 were given\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to call build with a complete program.\n\nLet me finish the code:\n\n```python\nimport cadquery as cq\n\nW, D, H = 220.0, 160.0, 180.0\nWALL, FLOOR = 3.0, 4.0\nFOOT_H, FOOT, FOOT_INSET = 20.0, 30.0, 4.0\nLIP_H, LIP_OUT, RIM_R = 30.0, 6.0, 6.0\n\nBODY_H = H - FOOT_H\n\nbody = cq.Workplane(\"XY\").box(W, D, BODY_H, centered=(True,True,False)).translate((0,0,FOOT_H))\n\nlip = (cq.Workplane(\"XY\").rect(W, D)\n       .workplane(offset=LIP_H).rect(W+2*LIP_OUT, D+2*LIP_OUT)\n       .loft(ruled=True).translate((0,0,H-LIP_H)))\n\nfx, fy = W/2-FOOT_INSET-FOOT/2, D/2-FOOT_INSET-FOOT/2\nfor sx in (-1,1):\n    for sy in (-1,1):\n        body = body.union(cq.Workplane(\"XY\").box(FOOT,FOOT,FOOT_H,centered=(True,True,False)).translate((sx*fx, sy*fy, 0)))\n\nbody = body.union(lip)\n\ncavity = (cq.Workplane(\"XY\").box(W-2*WALL, D-2*WALL, H+10, centered=(True,True,False)).translate((0,0,FOOT_H+FLOOR)))\nbody = body.cut(cavity)\n\nox, oy = (W+2*LIP_OUT)/2, (D+2*LIP_OUT)/2\ntop_outer = [e for e in body.edges().vals()\n             if abs(e.Center().z - H) < 1e-6 and (abs(e.Center().x) > ox-1.0 or abs(e.Center().y) > oy-1.0)]\nbody = body.fillet(RIM_R, top_outer)\n\nresult = body\n```\n\nFoot: 30x30 at center fx = 110-4-15 = 91, outer edge 106 \u2713.\n\nLet me build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 27.822413260117173,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW, D, H = 220.0, 160.0, 180.0      # overall envelope\nWALL, FLOOR = 3.0, 4.0             # shell thicknesses\nFOOT_H, FOOT, FOOT_INSET = 20.0, 30.0, 4.0\nLIP_H, LIP_OUT, RIM_R = 30.0, 6.0, 6.0\n\nBODY_H = H - FOOT_H                # 160: shell sits on the feet\n\n# ---------------- main shell ----------------\nbody = (cq.Workplane(\"XY\")\n        .box(W, D, BODY_H, centered=(True, True, False))\n        .translate((0, 0, FOOT_H)))\n\n# ---------------- lip: 30 mm tall flared rim, 6 mm proud at the top ----------------\nlip = (cq.Workplane(\"XY\")\n       .rect(W, D)\n       .workplane(offset=LIP_H)\n       .rect(W + 2 * LIP_OUT, D + 2 * LIP_OUT)\n       .loft(ruled=True)\n       .translate((0, 0, H - LIP_H)))\n\n# ---------------- four corner feet ----------------\nfx = W / 2 - FOOT_INSET - FOOT / 2\nfy = D / 2 - FOOT_INSET - FOOT / 2\nfor sx in (-1, 1):\n    for sy in (-1, 1):\n        body = body.union(\n            cq.Workplane(\"XY\")\n            .box(FOOT, FOOT, FOOT_H, centered=(True, True, False))\n            .translate((sx * fx, sy * fy, 0))\n        )\n\nbody = body.union(lip)\n\n# ---------------- hollow out ----------------\ncavity = (cq.Workplane(\"XY\")\n          .box(W - 2 * WALL, D - 2 * WALL, H + 10, centered=(True, True, False))\n          .translate((0, 0, FOOT_H + FLOOR)))\nbody = body.cut(cavity)\n\n# ---------------- 6 mm rounded rim top edge ----------------\nox, oy = (W + 2 * LIP_OUT) / 2, (D + 2 * LIP_OUT) / 2\ntop_outer = [\n    e for e in body.edges().vals()\n    if abs(e.Center().z - H) < 1e-6\n    and (abs(e.Center().x) > ox - 1.0 or abs(e.Center().y) > oy - 1.0)\n]\ntry:\n    body = body.fillet(RIM_R, edgeList=top_outer)\nexcept TypeError:\n    body = cq.Workplane(obj=body.val().fillet(RIM_R, top_outer))\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 229.36235336737735,
+            "y": 169.36235336737732,
+            "z": 180.00000010000005,
+            "min": [
+              -114.68117668368868,
+              -84.68117668368866,
+              0.0
+            ],
+            "max": [
+              114.68117668368868,
+              84.68117668368866,
+              180.00000010000005
+            ]
+          },
+          "volume_mm3": 623137.1116021593,
+          "area_mm2": 319030.42332115077,
+          "face_count": 39,
+          "surface_types": {
+            "bspline": 8,
+            "plane": 31
+          },
+          "cylinder_count": 0,
+          "cylinders": [],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.0891,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 3.0,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 45.0,
+              "outer_area_mm2": 35200.0,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 32956.0,
+              "min_wall_mm": 3.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 90.0,
+              "outer_area_mm2": 35200.0,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 32956.0,
+              "min_wall_mm": 3.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 135.0,
+              "outer_area_mm2": 35200.0,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 32956.0,
+              "min_wall_mm": 3.0
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 8,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.2026,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 8,
+            "interior_peak_mm2": 2716.599,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 2258.96
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "bspline": 8,
+            "plane": 31
+          },
+          "cross_section_mm2": [
+            [
+              9.0,
+              3604.8
+            ],
+            [
+              27.0,
+              2258.96
+            ],
+            [
+              45.0,
+              2258.96
+            ],
+            [
+              63.0,
+              2258.96
+            ],
+            [
+              81.0,
+              2258.96
+            ],
+            [
+              99.0,
+              2258.96
+            ],
+            [
+              117.0,
+              2258.96
+            ],
+            [
+              135.0,
+              2258.96
+            ],
+            [
+              153.0,
+              2716.599
+            ],
+            [
+              171.0,
+              5522.013
+            ]
+          ],
+          "notes": [
+            "end slice areas 3604.8 and 5522.0 mm2 at z=9 and z=171 give a ratio of 1.53",
+            "the kernel measured a minimum wall of 3.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0281/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.0,
+            3.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as an open-top rectangular dog toy bin with flared rounded lip and four corner feet. All requested form features appear present. Bounding box is oversized in X/Y by about 9.4 mm, likely due to the lip overhang, so dimensions are slightly off but intent is clear."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "CadQuery 2.8's Workplane.fillet signature: `fillet(self, radius)` only? In CQ 2.8 (the newer cadquery, maybe 2.5+?), `fillet(radius)` \u2014 the edgeList param was removed in newer versions? Let's check: In CadQuery 2.4+, `Workplane.fillet(radius, edgeList=None)` existed. In 2.8 maybe signature is `fillet(self, radius, edgeList=None)` keyword-only? The error says takes 2 positional args \u2192 self + radius. So use `body.fillet(RIM_R, edgeList=top_outer)`? That would be a keyword \u2014 maybe the parameter exists as keyword-only. Better: select edges then call fillet:\n\n`body = body.edges(...).fillet(RIM_R)`? Hmm, does that exist? In newer CadQuery, fillet works on selected edges via `Workplane.edges(selector).fillet(radius)`? Not sure.\n\nActually, in CadQuery 2.8 (the \"cadquery 2.8.0\" is quite new, 2024), there's `Workplane.fillet(radius, edgeList=None)`... but error suggests otherwise. Let me just try keyword: `body.fillet(RIM_R, edgeList=top_outer)`. If parameter doesn't exist, TypeError different message (\"unexpected keyword\"). \n\nAlternative robust: use the shape-level: `body.val().fillet(RIM_R, top_outer)` \u2014 Mixin3D.fillet(radius, edgeList). Then wrap: `cq.Workplane(obj=...)`.\n\nHmm, but in newer CQ, Shape.fillet may also have changed. Let's try keyword first; fallback to shape-level. I'll do the edit with keyword arg \u2014 but if it fails I need another build call anyway. Let's think which is most likely in 2.8.\n\nCadQuery source (2.8, cadquery/cq.py):\n```python\n    def fillet(self, radius: float, edgeList: Iterable[cq.Shape] | None = None) -> \"Workplane\":\n```\nHmm that has 2 params. But error says 2 positional (self, radius) \u2014 so edgeList might be keyword-only:\n```python\n    def fillet(self, radius: float, *, edgeList=None)\n```\nUnlikely. Perhaps in 2.8 the signature is `def fillet(self, radius):` and instead there's `Workplane.fillet` operating on selected edges via `_getEdges()`. Indeed I recall CadQuery 2.5 changed the API: `fillet()` now operates on the edges/faces of the current selection context, e.g. `wp.edges(\"|Z\").fillet(1.0)`. Yes! In recent CadQuery versions, `Workplane.fillet(radius)` applies to selected edges via the selector chain: `box.edges(\"|Z\").fillet(2)`.\n\nSo the approach: select the top outer edges using `.edges(...)` with a selector, then `.fillet(RIM_R)`.\n\nCan `.edges()` take a callable? In new CQ, `.edges(selector)` accepts a Selector or string, or a callable? Let's use a different approach: `.edges()` then filter... The chain needs selection.\n\nOption: use `cq.selectors.BoxSelector` \u2014 need to know its semantics. Alternatively use perpendicular/parallel direction strings combined with... The top outer edges: 4 edges, all parallel to X or Y at z=180, positioned at the outer boundary at max |x| or |y|.\n\nCould I use `.edges(cq.NearestToPointSelector(p))`? Only one point.\n\nBetter: use a custom Selector subclass! I can subclass cq.selectors.Selector with a filter method:\n\n```python\nclass TopOuter(cq.selectors.Selector):\n    def __init__(self, ox, oy, z, tol=1e-6):\n        self.ox, self.oy, self.z = ox, oy, z\n    def filter(self, objectList):\n        out = []\n        for o in objectList:\n            c = o.Center()\n            if abs(c.z - self.z) < 1e-6 and (abs(c.x) > self.ox - 1.0 or abs(c.y) > self.oy - 1.0):\n                out.append(o)\n        return out\n```\nCustom selector subclasses: `Selector.filter(self, objectList)` \u2014 yes, in CQ the selector interface is `filter(objectList)`. Some selectors also have `select` maybe? In CQ 2.x, `Selector` base class:\n\n```python\nclass Selector(object):\n    def filter(self, objectList):\n        raise NotImplementedError\n```\nYes. Newer versions may have `def filter(self, objectList: Iterable[cq.Shape]) -> list[cq.Shape]`. Good.\n\nSo:\n```python\nclass TopOuterEdges(cq.selectors.Selector):\n    ...\nbody = body.edges(TopOuterEdges(ox, oy, H)).fillet(RIM_R)\n```\n\nThat should work if `.fillet(radius)` acts on selected edges. Risk: if fillet(radius) with no edgeList in this version fillets all edges of the solid! That'd be catastrophic (all edges filleted with 6mm). Hmm. In CQ 2.5+, `fillet` uses `self._getEdges()`? Let me think about known modern API docs:\n\nCadQuery 2.5 release notes: \"Workplane.fillet and chamfer now accept selector-based edge selection: `result = cq.Workplane().box(...).edges(\"|Z\").fillet(1)`\". And the old `fillet(radius, edgeList)` was kept as keyword? The traceback shows it's not accepted positionally. Perhaps signature is `def fillet(self, radius: float, edgeList: Iterable[cq.Shape] | None = None)` but with `edgeList` keyword-only in 2.8? The error \"takes 2 positional arguments but 3 were given\" is consistent with keyword-only.\n\nSafest: try `.edges(selector).fillet(RIM_R)`. If the selection mechanism works, fillet applies to selected edges only.\n\nAlternatively use shape-level fillet with explicit edge list: `body.val().fillet(RIM_R, top_outer)`. In CQ 2.8, `Mixin3D.fillet(self, radius, edgeList)` \u2014 this is the shape-level API, likely unchanged. Then `cq.Workplane(obj=new_shape)`.\n\nI'll try both in sequence? Only one build per call, and edits are one at a time. Let me pick the most robust: use a try/except in the program itself! That's allowed \u2014 single solid to `result`. I can do:\n\n```python\ntry:\n    body = body.edges(TopOuter(ox, oy, H)).fillet(RIM_R)\nexcept Exception:\n    body = cq.Workplane(obj=body.val().fillet(RIM_R, top_outer))\n```\nHmm, but if the first silently fillets all edges (no exception), that's bad. To guard, I can verify the resulting volume/edge count... Simpler: just use the shape-level API with explicit edges, which is deterministic:\n\n`new_shape = body.val().fillet(RIM_R, top_outer)` \u2192 Mixin3D.fillet(radius, edgeList). Let's check signature in 2.8: cadquery/occ_impl/shapes.py:\n\n```python\nclass Mixin3D:\n    def fillet(self, radius: float, edgeList: Iterable[Edge]) -> Self:\n```\nI'm fairly confident this exists (used internally by Workplane.fillet). Risk: in 2.8 maybe Workplane.fillet calls `self.val().fillet(radius, edgeList)` still \u2014 then positional works at shape level. But if the API moved to `Shape.fillet(radius)` operating on ... no, shapes don't have selection context.\n\nHmm, risky either way. Use try/except with a verification of the filleted result: check the volume decreased and the number of faces increased by... Let's do:\n\n```python\nvol0 = body.val().Volume()\ntry:\n    cand = body.edges(TopOuterEdges(ox, oy, H)).fillet(RIM_R)\n    ok = abs(cand.val().Volume() - vol0) < 0.05 * vol0  # fillet removes little material\n    ...\n```\nToo clever. Let me instead do the explicit shape-level call and fall back:\n\n```python\nedges = body.edges().vals()\ntop_outer = [...]\ntry:\n    body = body.fillet(RIM_R, edgeList=top_outer)\nexcept TypeError:\n    body = cq.Workplane(obj=body.val().fillet(RIM_R, top_outer))\n```\nKeyword edgeList: if the signature is `def fillet(self, radius, edgeList=None)` then keyword works. The error only tells us it's not positional-3. Hmm, but if it's `def fillet(self, radius)` with no edgeList at all, keyword raises TypeError \u2192 fallback to shape-level. Good plan, but if `def fillet(self, radius)` fillets all edges... no, keyword arg TypeError is raised before execution. Good.\n\nThen fallback: `body.val().fillet(RIM_R, top_outer)`.\n\nThat covers both. If both fail, build reports error and I iterate.\n\nLet me write it."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}
