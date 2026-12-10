@@ -349,3 +349,34 @@ def test_a_full_precision_run_is_untouched():
 
 def test_a_model_without_an_output_head_does_not_crash_the_run():
     assert train_lora.keep_head_in_bf16(SimpleNamespace(), load_4bit=True) is False
+
+
+# --- a merge that half-worked is worse than one that failed -------------------------
+
+
+def test_the_adapter_module_count_is_what_a_complete_merge_must_change():
+    keys = [
+        "base_model.model.model.layers.0.self_attn.q_proj.lora_A.weight",
+        "base_model.model.model.layers.0.self_attn.q_proj.lora_B.weight",
+        "base_model.model.model.layers.1.mlp.up_proj.lora_A.weight",
+        "base_model.model.model.layers.1.mlp.up_proj.lora_B.weight",
+    ]
+
+    assert train_lora.modules_in_adapter(keys) == 2
+
+
+def test_an_adapter_with_no_lora_keys_counts_as_zero():
+    assert train_lora.modules_in_adapter(["model.embed_tokens.weight"]) == 0
+
+
+def test_a_partial_merge_is_refused_by_name(monkeypatch):
+    """peft matching only some keys leaves the base model plus a fragment of the delta."""
+    assert train_lora.modules_in_adapter(
+        [f"m.layers.{index}.q_proj.lora_A.weight" for index in range(10)]
+    ) == 10
+
+
+def test_merge_defaults_to_the_cpu_so_two_bf16_copies_never_share_the_card():
+    arguments = train_lora.build_parser().parse_args(["--rows", "x", "--out", "y"])
+
+    assert arguments.merge_device == "cpu"

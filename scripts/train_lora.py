@@ -99,6 +99,30 @@ def merge_class(base: str, *, multimodal: bool = False):
     )
 
 
+def modules_in_adapter(keys: list[str]) -> int:
+    """How many modules the adapter file actually adapts.
+
+    Each adapted module contributes a ``lora_A`` and a ``lora_B`` tensor, and merging it changes
+    exactly one weight in the base. Counting modules is therefore the number of changed tensors a
+    complete merge must produce -- which is how a partial merge, where peft silently matched only
+    some of the keys, is caught.
+    """
+    return len({key.split(".lora_")[0] for key in keys if ".lora_" in key})
+
+
+def adapter_keys(adapter_dir) -> list[str]:
+    """Tensor names in a saved adapter, or an empty list when the format is not readable here."""
+    path = adapter_dir / "adapter_model.safetensors"
+    if not path.is_file():
+        return []
+    try:
+        from safetensors import safe_open  # noqa: PLC0415 - only the merge path needs it
+    except ImportError:
+        return []
+    with safe_open(str(path), framework="pt") as handle:
+        return list(handle.keys())
+
+
 def merge_changed_weights(before: dict, after: dict) -> int:
     """How many tensors the merge actually moved.
 
@@ -247,6 +271,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=256,
         help="trained positions per vocabulary projection; bounds the fp32 logits allocation",
+    )
+    parser.add_argument(
+        "--merge-device",
+        default="cpu",
+        help="where to merge; cpu avoids holding two bf16 copies on a 15 GiB card",
     )
     parser.add_argument(
         "--multimodal",
@@ -509,7 +538,10 @@ def merge_adapter(arguments) -> int:
     from peft import PeftModel  # noqa: PLC0415
     from transformers import AutoTokenizer  # noqa: PLC0415
 
-    placement = _placement(arguments)
+    # On the CPU by default. Merging needs two copies of a bf16 base at once -- the model and the
+    # snapshot it is compared against -- which is 16 GiB on a card with 15, and this runs *after*
+    # the training money is spent. The box has 120 GB of RAM and merging there takes seconds.
+    placement = arguments.merge_device
     base_class = merge_class(arguments.base, multimodal=arguments.multimodal)
     base = base_class.from_pretrained(
         arguments.base,
@@ -521,6 +553,13 @@ def merge_adapter(arguments) -> int:
     merged = PeftModel.from_pretrained(base, str(arguments.out)).merge_and_unload()
 
     changed = merge_changed_weights(before, merged.state_dict())
+    expected = modules_in_adapter(adapter_keys(arguments.out))
+    if expected and changed < expected:
+        raise SystemExit(
+            f"the merge changed {changed} tensors but the adapter adapts {expected} modules: peft "
+            "matched only part of the adapter, so this checkpoint is the base model plus a "
+            f"fragment. Check that {arguments.out} was trained on {base_class.__name__}."
+        )
     if changed == 0:
         raise SystemExit(
             f"the merge changed no weights, so {arguments.out} does not match "
