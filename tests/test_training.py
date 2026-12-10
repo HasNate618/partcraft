@@ -135,7 +135,7 @@ def test_the_packing_summary_states_the_cost_of_an_epoch(tmp_path):
     examples, dropped = build_examples(tokenizer, rows, max_length=4096)
     summary = packing_summary(examples, batch_size=2)
 
-    assert dropped == {"longer than the context": 0}
+    assert dropped == {"longer than the context": 0, "nothing to train on": 0}
     assert summary["examples"] == 2
     assert summary["optimizer_steps_per_epoch"] == 1
     assert 0 < summary["trained_fraction"] < 1
@@ -544,3 +544,18 @@ def test_a_tokenizer_without_offsets_still_produces_the_same_spans():
     without = _turn_spans(StubTokenizer(), messages, [2, 4], enable_thinking=False)
 
     assert with_offsets == without
+
+
+def test_a_dropped_row_says_why_so_the_fix_is_the_right_one():
+    """``check_drops`` shows this key, so it must not claim "too long" for every drop."""
+    rows = [{"case_id": "long", "messages": conversation(), "train_on": [4]}]
+
+    examples, dropped = build_examples(StubTokenizer(), rows, max_length=4)
+
+    assert examples == []
+    assert dropped == {"longer than the context": 1, "nothing to train on": 0}
+
+
+def test_a_negative_target_is_refused_instead_of_wrapping_to_the_last_turn():
+    with pytest.raises(ValueError, match="turn -1"):
+        build_example(StubTokenizer(), conversation(), [-1])

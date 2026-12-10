@@ -360,7 +360,9 @@ def _turn_spans(
             "this template rewrites earlier turns according to later ones and has no turn markers"
             " to place them; refusing to guess where the trainable turn begins"
         )
-    beyond = [index for index in train_on if not -len(offsets) <= index < len(offsets)]
+    # No negative indices: Python would wrap them onto the last turn and train the wrong message,
+    # which is the failure this whole function exists to prevent.
+    beyond = [index for index in train_on if not 0 <= index < len(offsets)]
     if beyond:
         raise ValueError(
             f"turn {beyond[0]} is a training target but this conversation has {len(offsets)} "
@@ -437,18 +439,24 @@ def build_examples(
 ) -> tuple[list[Example], dict[str, int]]:
     """Every example the rows can give, plus what was dropped and why."""
     examples: list[Example] = []
-    dropped = {"longer than the context": 0}
+    # "longer than the context" is the message ``check_drops`` shows when it refuses a run, so a row
+    # that was dropped for having no trainable tokens must not be counted there: raising
+    # --max-length would not bring it back.
+    dropped = {"longer than the context": 0, "nothing to train on": 0}
     for row in rows:
+        messages = row["messages"]
+        rendered = _render(tokenizer, messages, enable_thinking=enable_thinking)
+        too_long = rendered is not None and len(rendered) > max_length
         example = build_example(
             tokenizer,
-            row["messages"],
+            messages,
             row["train_on"],
             max_length=max_length,
             case_id=str(row.get("case_id", "")),
             enable_thinking=enable_thinking,
         )
         if example is None:
-            dropped["longer than the context"] += 1
+            dropped["longer than the context" if too_long else "nothing to train on"] += 1
             continue
         examples.append(example)
     return examples, dropped

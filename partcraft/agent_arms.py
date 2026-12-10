@@ -106,10 +106,18 @@ def run_conversation(
             result.stopped = "answered" if finished(message) else "empty_reply"
             break
 
+        # Every requested call is answered, even past the budget: a turn that ends with tool calls
+        # and no tool results is a shape the model never saw, and some servers reject it outright.
         for call in requested:
             if result.calls >= max_calls:
                 result.stopped = "call_budget"
-                break
+                messages.append(
+                    tool_turn(
+                        str(call.get("id") or ""),
+                        "not run: this case's tool-call budget is spent; answer with what you have",
+                    )
+                )
+                continue
             name = (call.get("function") or {}).get("name") or ""
             arguments = (call.get("function") or {}).get("arguments")
             try:
