@@ -312,3 +312,40 @@ def test_an_explicit_choice_to_drop_is_honoured():
 
 def test_an_empty_corpus_is_not_a_drop_problem():
     train_lora.check_drops(0, {}, allow=False)
+
+
+# --- the vocabulary head decides whether the loss runs on tensor cores ---------------
+
+
+class _Head:
+    def __init__(self, dtype: str, numel: int = 248_320 * 2_560):
+        self.weight = SimpleNamespace(dtype=dtype, numel=numel)
+
+
+class _Model:
+    def __init__(self, head):
+        self._head = head
+
+    def get_output_embeddings(self):
+        return self._head
+
+
+def test_the_head_wants_bf16_after_a_4bit_load():
+    """peft upcasts it to fp32 for sampling; during training that is 1.27 GiB and slow matmuls."""
+    assert train_lora.head_needs_bf16("torch.float32") is True
+
+
+def test_a_head_already_in_bf16_is_left_alone():
+    assert train_lora.head_needs_bf16("torch.bfloat16") is False
+
+
+def test_a_full_precision_run_is_untouched():
+    """Without 4-bit there is no upcast to undo, and casting would lose precision for nothing."""
+    head = _Head("float32")
+
+    assert train_lora.keep_head_in_bf16(_Model(head), load_4bit=False) is False
+    assert head.weight.dtype == "float32"
+
+
+def test_a_model_without_an_output_head_does_not_crash_the_run():
+    assert train_lora.keep_head_in_bf16(SimpleNamespace(), load_4bit=True) is False

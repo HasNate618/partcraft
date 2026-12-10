@@ -114,6 +114,39 @@ def merge_changed_weights(before: dict, after: dict) -> int:
     return changed
 
 
+def head_needs_bf16(dtype_name: str) -> bool:
+    """Whether a vocabulary head's dtype is one the chunked loss would have to upcast to.
+
+    Separate from the cast so the decision can be tested without a device: torch is a training
+    extra, and a test that skips locally is a test that never runs.
+    """
+    return not dtype_name.endswith("bfloat16")
+
+
+def keep_head_in_bf16(model, *, load_4bit: bool) -> bool:
+    """Leave the vocabulary head in bf16 after a 4-bit load, and say what it did.
+
+    ``prepare_model_for_kbit_training`` upcasts the output layer to fp32 so a quantised model can be
+    sampled without precision loss. For training it is the wrong trade: the head is
+    ``248320 x 2560``, so fp32 costs 2.54 GiB instead of 1.27, and the chunked loss casts its rows
+    to the weight's dtype, which turns the vocabulary projection into a slow SIMT matmul instead of
+    an Ampere bf16 Tensor Core one.
+
+    Returns whether the dtype was changed, so the caller can print it rather than assume it.
+    """
+    if not load_4bit:
+        return False
+    head = model.get_output_embeddings() if hasattr(model, "get_output_embeddings") else None
+    if head is None or not hasattr(head, "weight"):
+        return False
+    if not head_needs_bf16(str(head.weight.dtype)):
+        return False
+    import torch  # noqa: PLC0415 - the decision above is testable without a device
+
+    head.to(torch.bfloat16)
+    return True
+
+
 def _backbone_and_head(model):
     """Split a (possibly PEFT-wrapped, possibly 4-bit) causal LM into backbone and vocabulary head.
 
@@ -369,6 +402,13 @@ def main(argv: list[str] | None = None) -> int:
     else:
         model = AutoModelForCausalLM.from_pretrained(
             arguments.base, torch_dtype=torch.bfloat16, device_map=placement
+        )
+    if keep_head_in_bf16(model, load_4bit=arguments.load_4bit):
+        head = model.get_output_embeddings()
+        print(
+            f"vocabulary head kept in bf16 ({head.weight.numel() * 2 / 2**30:.2f} GiB instead of"
+            f" {head.weight.numel() * 4 / 2**30:.2f} GiB, and a Tensor Core matmul)",
+            flush=True,
         )
     model.config.use_cache = False  # no generation here, and the KV cache is pure waste
     model = get_peft_model(
