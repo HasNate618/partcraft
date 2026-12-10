@@ -1,0 +1,395 @@
+{
+  "case": {
+    "case_id": "v2-0098",
+    "prompt": "An oven-mitt wall hook: 55 mm round backplate, 4 mm thick, with a 50 mm projecting hook and a 20 mm wide flattened tip, two 3.5 mm screw holes, 6 mm hook body, one solid.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 24.052348791621625,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- dimensions (mm) ----------------\nPLATE_R = 27.5    # 55 mm backplate\nPLATE_T = 4.0\nROD_R   = 3.0     # 6 mm hook body\nBEND_R  = 10.0\nOUT_Y   = 41.0    # end of straight run / bend tangent point\nDROP    = 3.0     # short vertical between the two bends\nTIP_W   = 20.0    # 20 mm wide flattened tip\nTIP_T   = 4.0     # tip thickness\nSCREW_D = 3.5\nSCREW_Z = 17.0\n\n# ---------------- backplate ----------------\nwall_pl = cq.Plane(origin=(0, 0, 0), xDir=(1, 0, 0), normal=(0, 1, 0))\nplate = cq.Workplane(wall_pl).circle(PLATE_R).extrude(PLATE_T)\n\n# ---------------- hook path (in the YZ plane) ----------------\n# bend 1 centre = (OUT_Y, -BEND_R); bend 2 centre = (OUT_Y, -BEND_R-DROP)\nc1 = (OUT_Y, -BEND_R)\nc2 = (OUT_Y, -BEND_R - DROP)\nm1 = (c1[0] + BEND_R * math.cos(math.radians(45)),\n      c1[1] + BEND_R * math.sin(math.radians(45)))\nm2 = (c2[0] + BEND_R * math.cos(math.radians(-45)),\n      c2[1] + BEND_R * math.sin(math.radians(-45)))\n\npath = (cq.Workplane(\"YZ\")\n        .moveTo(0, 0)\n        .lineTo(OUT_Y, 0)\n        .threePointArc(m1, (OUT_Y + BEND_R, -BEND_R))\n        .lineTo(OUT_Y + BEND_R, -BEND_R - DROP)\n        .threePointArc(m2, (OUT_Y, -BEND_R - DROP - BEND_R))\n        .lineTo(38.0, -BEND_R - DROP - BEND_R))\n\nprof = cq.Workplane(cq.Plane(origin=(0, 0, 0), xDir=(1, 0, 0), normal=(0, 1, 0))).circle(ROD_R)\nrod = prof.sweep(path)\n\n# ---------------- flattened tip (loft circle -> 20 x 4 slot) ----------------\nz_tip = -BEND_R - DROP - BEND_R          # -23\ntip_pl = cq.Plane(origin=(0, 40.0, z_tip), xDir=(1, 0, 0), normal=(0, -1, 0))\ntip = (cq.Workplane(tip_pl)\n       .circle(ROD_R)\n       .workplane(offset=13.0)\n       .slot2D(TIP_W, TIP_T)\n       .loft(ruled=True))\n\n# ---------------- assemble ----------------\nbody = plate.union(rod).union(tip)\n\n# ---------------- screw holes ----------------\nfor zz in (SCREW_Z, -SCREW_Z):\n    hole = (cq.Workplane(cq.Plane(origin=(0, -1.0, zz), xDir=(1, 0, 0), normal=(0, 1, 0)))\n            .circle(SCREW_D / 2.0).extrude(7.0))\n    body = body.cut(hole)\n\n# ---------------- blend the rod into the plate face ----------------\nbody = body.edges(cq.selectors.BoxSelector((-4, 3.5, -4), (4, 4.5, 4))).fillet(2.0)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 55.0,
+            "y": 54.0000001,
+            "z": 55.0000002,
+            "min": [
+              -27.5,
+              0.0,
+              -27.5000001
+            ],
+            "max": [
+              27.5,
+              54.0000001,
+              27.5000001
+            ]
+          },
+          "volume_mm3": 12005.712189568043,
+          "area_mm2": 7145.877422592961,
+          "face_count": 18,
+          "surface_types": {
+            "bspline": 4,
+            "cylinder": 6,
+            "plane": 4,
+            "torus": 4
+          },
+          "cylinder_count": 6,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 27.5,
+              "depth": 2.0,
+              "area": 345.5751918948772,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                2.0,
+                -17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.75,
+              "depth": 4.0,
+              "area": 43.982297150257104,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                2.0,
+                17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.75,
+              "depth": 4.0,
+              "area": 43.982297150257104,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                23.5,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 35.0,
+              "area": 659.7344572538566,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                51.0,
+                -11.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 3.0,
+              "depth": 3.0,
+              "area": 56.548667764616276,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                39.5,
+                -23.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 3.0,
+              "depth": 3.0,
+              "area": 25.004058131223612,
+              "concave": false,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                2.0,
+                -17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.75,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                2.0,
+                17.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.75,
+              "depth": 4.0,
+              "drilled_depth": 4.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 4,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 27.5,
+              "diameter": 55.0,
+              "depth": 2.0
+            },
+            {
+              "center": [
+                0.0,
+                23.5,
+                0.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "diameter": 6.0,
+              "depth": 35.0
+            },
+            {
+              "center": [
+                0.0,
+                39.5,
+                -23.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 3.0,
+              "diameter": 6.0,
+              "depth": 3.0
+            },
+            {
+              "center": [
+                0.0,
+                51.0,
+                -11.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 3.0,
+              "diameter": 6.0,
+              "depth": 3.0
+            }
+          ],
+          "fill_ratio": 0.0735,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 13.5,
+              "outer_area_mm2": 28.227,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 27.0,
+              "outer_area_mm2": 76.546,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 40.5,
+              "outer_area_mm2": 28.237,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 4,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.4023,
+            "interior_slice_count": 5,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 218.106,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 155.54
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            3.5,
+            3.5
+          ],
+          "surface_census": {
+            "bspline": 4,
+            "cylinder": 6,
+            "plane": 4,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              -24.75,
+              248.854
+            ],
+            [
+              -19.25,
+              193.851
+            ],
+            [
+              -13.75,
+              218.106
+            ],
+            [
+              -8.25,
+              238.123
+            ],
+            [
+              -2.75,
+              360.929
+            ],
+            [
+              2.75,
+              316.893
+            ],
+            [
+              8.25,
+              209.179
+            ],
+            [
+              13.75,
+              189.557
+            ],
+            [
+              19.25,
+              155.54
+            ],
+            [
+              24.75,
+              92.222
+            ]
+          ],
+          "notes": [
+            "end slice areas 248.9 and 92.2 mm2 at z=-24.75 and z=24.75 give a ratio of 2.70"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0098/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.697649071905892,
+            3.612046536005666
+          ],
+          "min_hole_diameter_mm": 3.5,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as the requested oven-mitt wall hook: 55 mm round backplate with two 3.5 mm screw holes, 4 mm plate thickness, and a 6 mm hook projecting about 50 mm with a distinct 20 mm flattened tip. One solid, watertight, and proportions suit the object."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me write the program now and build it.\n\nI'll construct the hook as swept rod + lofted tip, union with plate, cut screw holes. Optionally a small fillet at the rod-plate junction.\n\nLet me write it carefully.\n\n```python\nimport cadquery as cq\nimport math\n\n# ---------- backplate ----------\nPLATE_R = 27.5\nPLATE_T = 4.0\n\nplate = (\n    cq.Workplane(\"XZ\")\n    .circle(PLATE_R)\n    .extrude(-PLATE_T)          # XZ plane normal is -Y -> extrude negative goes +Y? \n)\n```\nHmm, Workplane(\"XZ\"): normal is (0,-1,0) I believe (xDir=(1,0,0), normal=(0,-1,0)). Extruding by +4 goes along the normal \u2192 y = -4. To get y from 0 to 4, extrude(-4) or use .extrude(4, both=False) with the plane normal. Let me instead use `cq.Workplane(\"XZ\").circle(27.5).extrude(4)` then check bounding box. Actually to avoid sign confusion, use a cylinder via cq.Solid.makeCylinder? Simpler: build plate with Workplane(\"XY\") circle extruded then rotate. Hmm.\n\nSimplest deterministic: `plate = cq.Workplane(\"XY\").workplane(offset=0).circle(27.5).extrude(4)` gives a cylinder z 0..4, then rotate +90\u00b0 about X to map z\u2192? Rotating +90 about X: (x,y,z)\u2192(x, -z, y). So z axis \u2192 -y... it goes to y negative? Point (0,0,4) \u2192 (0,-4,0). Rotating -90\u00b0 about X: (x,y,z)\u2192(x,z,-y): (0,0,4)\u2192(0,4,0). Good, so rotate -90 about X maps the +Z cylinder into +Y, and z_old\u2192y_new, y_old\u2192-z_new.\n\nBut rather than rotate the whole thing, I could just build in a frame where the wall is the XY plane and the hook goes +Z, and then rotate at the end. Same thing. But my computed path coords are in the final frame (Y=projection, Z=down). Fine \u2014 I'll just build the plate in the final frame directly using `cq.Workplane(\"XZ\")` and determine the extrude sign empirically... risky. Instead use Plane explicitly:\n\n```python\nplate = cq.Workplane(cq.Plane(origin=(0,0,0), xDir=(1,0,0), normal=(0,1,0))).circle(27.5).extrude(4)\n```\nThis creates a circle in the plane through origin with normal +Y (so the plane contains X and Z: xDir=(1,0,0), yDir = normal \u00d7 xDir = (0,1,0)\u00d7(1,0,0) = (0*0-0*0, 0*1-0*0, 0*0-1*1) = (0,0,-1). Whatever \u2014 the circle is fine), extruded 4 along +Y \u2192 y 0..4. \n\nHmm, does `.circle()` on a workplane with a custom plane work? Yes.\n\nNow the path: I'll use `cq.Workplane(\"YZ\")` for the path. Workplane(\"YZ\"): xDir=(0,1,0), normal=(1,0,0), so yDir = normal \u00d7 xDir = (1,0,0)\u00d7(0,1,0) = (0,0,1). So local (u,v) = (Y, Z). \n\nPath points as computed:\n- (0,0) \u2192 (41,0)\n- arc through (48.071,-2.929) to (51,-10)\n- (51,-13)\n- arc through (48.071,-20.071) to (41,-23)\n\nProfile for sweep: circle r=3 in plane X=0? No \u2014 the profile must be perpendicular to the path start direction (+Y). So the profile plane is XZ at y=0: `cq.Workplane(cq.Plane(origin=(0,0,0), xDir=(1,0,0), normal=(0,1,0)))` then `.circle(3)`. Same plane as the plate! Good.\n\nBut careful: the profile for a sweep should be a closed wire at the path start; the sweep will sweep it along. The profile lies in the plane y=0, and the path starts at (0,0,0) which is in that plane. Good.\n\nSo:\n```python\nhook_path = (cq.Workplane(\"YZ\")\n    .moveTo(0,0)\n    .lineTo(41,0)\n    .threePointArc((48.071,-2.929),(51,-10))\n    .lineTo(51,-13)\n    .threePointArc((48.071,-20.071),(41,-23))\n)\nrod = cq.Workplane(cq.Plane(origin=(0,0,0), xDir=(1,0,0), normal=(0,1,0))).circle(3).sweep(hook_path)\n```\nHmm \u2014 `sweep` needs the path as a wire. Passing a Workplane works in CQ 2.x (it extracts .val()). Actually `Workplane.sweep(self, path, multisection=False, ...)`: if path is a Workplane it does `path = path.val()`. I think it uses `self._merge...`. Let's just pass `hook_path.wire()` maybe. Safer: `hook_path.val()`? Sweeping with a Wire works: `sweep(path=wire)`. Actually the signature: `sweep(self, path, multisection=False, makeSolid=True, isFrenet=False, combine=True, clean=True)`. It calls `path = path.val()` if it's a Workplane? Let me recall CQ source:\n\n```python\ndef sweep(self, path, multisection=False, makeSolid=True, isFrenet=False, combine=True, clean=True):\n    ...\n    if isinstance(path, Workplane):\n        path = path.val()\n    ...\n```\nYes, I'm fairly confident it handles Workplane.\n\nOne risk: the sweep with a wire containing arcs \u2014 the resulting solid should be fine, `makeSolid=True` by default.\n\nAlso the sweep profile must be positioned at the path start; if not, CadQuery sweeps along the path translating the profile. Fine.\n\nThen the tip loft:\n```python\npl = cq.Plane(origin=(0,41,0), xDir=(1,0,0), normal=(0,-1,0))\ntip = (cq.Workplane(pl).circle(3)\n       .workplane(offset=14)   # moves to y=27\n       .slot2D(20,4)\n       .loft())\n```\nCareful: `.loft()` in CQ lofts the pending wires from the stack (all pending wires). Since `.circle(3)` then workplane then slot2D gives two pending wires, loft should work. But `workplane(offset=14)` \u2014 after the first circle, the new workplane is created relative to the current one. Yes.\n\nNote: after `.circle(3)`, the local workplane's `.workplane(offset=14)` creates a new Workplane object; then `.slot2D(20,4)` adds the slot to the stack of that new workplane... but does the stack persist across workplane()? The stack carries over in CQ (`.workplane()` keeps pending wires, translating the \"pending\" edges? Actually `workplane()` calls `self.newObject` ... Hmm. In CQ, chaining `Workplane().circle(3).workplane(offset=10).rect(5,5).loft()` is the canonical loft example. Yes, that works.\n\nAlso, the loft's section orientation: circle starts at angle 0 along local x (X) and the slot starts at some point. Loft may twist but both are symmetric enough. Fine.\n\nNow union all:\n```python\nhook = rod.union(tip)\nbody = plate.union(hook)\n```\nOverlap: the rod starts at y=0 which coincides with the plate's back face at y=0. The tip starts exactly at the rod end at y=41 \u2014 coincident faces could create a non-manifold union issue. Better to overlap: start the loft at y=40 (inside the rod) \u2014 make the loft from y=40 to y=27, i.e., origin (0,40,0) offset 13. But then the section at y=40 is a circle r=3 only if the rod there is a circle... at y=40 the rod is still straight (bend starts at y=41). So at y=40 the rod cross-section is the circle r=3, and the loft from y=40 (circle r=3) to y=27 (slot) \u2014 the loft's start face is coincident with... no, the loft start face at y=40 is inside the rod (rod spans y=0..41+), so it's an internal face \u2014 union will merge properly since the solids overlap in the region y \u2208 [40,41] region? Actually the loft occupies y from 27 to 40 and the rod occupies y from 0 to 41 (in the straight part plus the arc). They overlap in y \u2208 [27,40]\u2229 rod region. The rod's straight part ends at y=41, and the arc continues. So in y \u2208 [27,40], the rod is the straight cylinder (radius 3, centered at z=0) \u2014 and the loft at y=40 has a circle r=3 cross-section, growing toward the slot. Wait, the loft's cross-section grows as it goes toward y=27, so at y=40 it's a circle r=3 exactly matching the rod, and near y=27 it's a 20\u00d74 slot centered at z=0... but the slot is centered at z=0, and the rod center is z=0. Good.\n\nThe union of the rod (which extends to y=41 via the arc) and the loft: they overlap in the region 27..40 where both exist. That's a proper overlapping union. \n\nHmm, but the loft's flare might stick out of the rod in that region \u2014 that's fine, it's a union.\n\nAlso the rod's path continues past y=41 through the arc \u2014 the arc goes down and around; the loft ends at y=27 which is where the second arc ends (E is at (41,-23)). Wait \u2014 the rod path ends at E=(41,-23) which is at y=41, z=-23. The loft goes from y=40 backwards to y=27, at z=0?! Wait, no. I said the loft is from the rod end, but the rod end at E is at (y=41, z=-23) with direction -Y. The loft should continue from there along -Y from y=41 to y=27 at z=-23, not z=0!\n\nI made an error. Let me redo: the loft plane origin should be (0, 41, -23) with normal (0,-1,0), and the circle at that origin, then offset 14 \u2192 (0, 27, -23). And to overlap with the rod, start the loft slightly inside the rod: at y=40 (one mm back along the rod, still in the straight part? The straight part before E: the arc D\u2192E ends at E=(41,-23). The rod near E is along -Y from D. Hmm, at E the arc ends; so the straight-line segment of the rod ending at E is the arc region D(51,-13)\u2192E(41,-23), which is curved. If I start the loft at y=40, that's inside... no: at y=40, along the arc D\u2192E, the point with y=40 has z = -13 - sqrt(100 - (40-41)\u00b2)= -13-9.95 = -22.95. So the arc's centerline at y=40 is at z\u2248-22.95, not -23. Close but the cross-section plane at y=40 would not be perpendicular to the arc there.\n\nSimplest: start the loft exactly at E=(41,-23) with the plane normal (0,-1,0). The circle at E: the arc at E has tangent along -Y exactly (since it's a 90\u00b0 arc ending), so the plane y=41 with normal -Y is perpendicular to the path at E, and the rod's cross-section there is exactly a radius-3 circle centered at (41,-23). The loft's start face is coincident with the rod's end face. Coincident-face union in OCC usually works (fuse handles it), producing a valid solid. It's usually OK. But to be safer, I could extend the rod path a bit further along -Y (e.g., add `.lineTo(38,-23)`) and put the loft from y=40 to y=27. Then overlap = 2 mm. Let's do that: path ends at (38,-23), loft from plane origin (0,40,-23) offset 13 \u2192 y=27. At y=40, the cross-section of the rod is exactly the circle r=3 centered (40,-23). And the loft's start circle at (0,40,-23) r=3 coincides with the rod's surface exactly in that plane... The loft start face is inside the rod? No: at y=40 the rod continues to y=38, so the loft start face at y=40 is inside the rod body \u2192 the solids overlap in y\u2208[38,40] where both exist? The rod occupies y from 38 to 41 (plus arc), the loft occupies y from 27 to 40. Overlap region: y \u2208 [38,40] \u2014 wait, the rod's straight portion after the arc is from y=41 down to y=38, so yes, both occupy y\u2208[38,40]. Good overlap. And the loft's cross-section exactly matches the rod's circle at y=40 and grows to a slot at y=27. All good. The union is clean.\n\nBut wait: does the loft at y=40 with circle r=3 and at y=27 with the slot, produce outward-flaring that starts immediately? Yes, gradual. Fine.\n\nHmm, one more: the slot at y=27 is centered at (z=-23) in the plane. So the paddle is horizontal at z=-23, spanning x \u00b110, z from -25 to -21, y from 27 to 40.\n\nNow the bottom of the part: paddle bottom z=-25, plate bottom z=-27.5. Good, within silhouette.\n\nTop of the arc: max z = ... the rod at the first bend: the arc's top is at B (z=0) region; rod radius 3 \u2192 max z = 3. Also, the plate spans z \u00b127.5. So total Z = 55. \n\nBounding box: X: -27.5..27.5 = 55. Y: 0..54 (max from the first bend outer surface: center (41,-10), radius 10 + 3 = 13 \u2192 max y = 41+13 = 54). Z: -27.5..27.5 = 55. \n\nProjection from the plate face (y=4): 54-4 = 50. \n\nScrew holes: at (x=0, z=\u00b117), \u00d83.5 through the plate (y from -1 to 5).\n\nCheck the top hole vs the plate: fine.\n\nAlso, should I add a small fillet at the rod-plate junction? Let's try adding a fillet of 2 mm on the circular edge where the rod meets the plate. Selecting it: after union, find edges that are circles with radius 3 and located at y=4. Use:\n\n```python\nresult = result.edges(cq.selectors.BoxSelector((\u22125,3.9,\u22125),(5,4.1,5)))...\n```\nHmm, the junction edge is a circle of radius 3 centered at (0,4,0) \u2014 actually the intersection of the cylinder (r=3, axis Y) with the plane y=4 (plate face). That edge lies in the plane y=4 and is a circle of radius 3. But wait, the plate's face at y=4 is the front face; the rod emerges from it. The edge is that circle.\n\nSelector: `cq.selectors.BoxSelector((-4,3.5,-4),(4,4.5,4))` would catch the circle edge (it's within the box). But it could also catch the plate's outer circle edge? The plate's front face circle at radius 27.5 is not within that box. Good. Also could catch the screw hole edges at z=\u00b117 \u2014 not within the box. Also new edges from the union... fine.\n\nRisk: filleting may fail or produce a weird result. It's a nice-to-have. I'll try including it; if the build fails, remove.\n\nActually, a fillet at the rod-plate junction is good for printing (avoids a weak sharp junction). Let's include with radius 2.0 and see.\n\nLet me write the code:\n\n```python\nimport cadquery as cq\n\n# ---- dimensions ----\nPLATE_R  = 27.5   # 55 mm backplate\nPLATE_T  = 4.0\nROD_R    = 3.0    # 6 mm hook body\nBEND_R   = 10.0\nOUT_Y    = 41.0   # straight run end (bend tangent point)\nTIP_W    = 20.0\nTIP_T    = 4.0\nSCREW_D  = 3.5\nSCREW_Z  = 17.0\n\nwall_plane = cq.Plane(origin=(0,0,0), xDir=(1,0,0), normal=(0,1,0))\n\nplate = cq.Workplane(wall_plane).circle(PLATE_R).extrude(PLATE_T)\n\nimport math\na = math.radians(45)\nm1 = (OUT_Y + BEND_R*math.cos(a), -BEND_R + BEND_R*math.sin(a))  # (48.07, -2.93)\n```\nCareful: for the first arc, center at (OUT_Y, -BEND_R) = (41,-10). Start B=(41,0) is at angle 90\u00b0 from center; end C=(51,-10) at angle 0\u00b0. Midpoint at 45\u00b0: center + R*(cos45, sin45) = (41+7.071, -10+7.071) = (48.071, -2.929). \u2713.\n\nSecond arc: center (OUT_Y, -BEND_R - drop) where drop=3 \u2192 (41,-13). Start D=(51,-13) at angle 0\u00b0, end E=(41,-23) at angle -90\u00b0. Midpoint at -45\u00b0: (41+7.071, -13-7.071) = (48.071, -20.071). \u2713\n\nPath:\n```python\npath = (cq.Workplane(\"YZ\")\n        .moveTo(0,0)\n        .lineTo(OUT_Y, 0)\n        .threePointArc((48.071, -2.929), (OUT_Y+BEND_R, -BEND_R))\n        .lineTo(OUT_Y+BEND_R, -BEND_R-3)\n        .threePointArc((48.071, -20.071), (OUT_Y, -23))\n        .lineTo(38.0, -23))\n```\nWait, E = (41,-23) then lineTo(38,-23). Good.\n\nHmm: careful with `moveTo` on Workplane(\"YZ\") \u2014 it starts a pending edge, and subsequent lineTo etc. build a wire. To sweep, the wire must be a single wire; `.lineTo` after threePointArc chains edges. Then `path.wire()` might complain about multiple... it'll be one wire since connected. Fine.\n\nrod = wall_plane-based workplane with circle(3).sweep(path).\n\nWait: the sweep profile workplane and the plate workplane are the same plane object; reuse is fine but I'd rather create separate instances to avoid mutation issues (Plane objects are immutable-ish; Workplane objects are separate).\n\n```python\nprof = cq.Workplane(cq.Plane(origin=(0,0,0), xDir=(1,0,0), normal=(0,1,0))).circle(ROD_R)\nrod = prof.sweep(path)\n```\n\nThen the tip:\n```python\ntip_pl = cq.Plane(origin=(0, 40.0, -23.0), xDir=(1,0,0), normal=(0,-1,0))\ntip = (cq.Workplane(tip_pl).circle(ROD_R)\n       .workplane(offset=13.0)\n       .slot2D(TIP_W, TIP_T)\n       .loft())\n```\nWait: start at y=40, offset 13 along normal (0,-1,0) \u2192 y=27. \u2713\n\nBut: the circle at the start and the slot at the end \u2014 the loft. Also should I add a straight paddle section after? The slot at y=27 is the end. Fine.\n\nHmm, one problem: the loft from y=40 to y=27, but the rod's straight portion after the arc is from y=41 to y=38. So the loft's start at y=40 is inside the rod \u2713 and the loft is a flaring tube. But between y=40 and y=38 the loft cross-section is only slightly bigger than the rod; the union will be fine.\n\nNow the union:\n```python\nbody = plate.union(rod).union(tip)\n```\nNote: `union` with `clean=True` default.\n\nScrew holes:\n```python\nbody = (body.faces(\">Y\")  # hmm\n        .workplane(origin=?)...\n```\nSimpler: cut with cylinders:\n```python\nfor zz in (SCREW_Z, -SCREW_Z):\n    hole = cq.Workplane(cq.Plane(origin=(0,-1,zz), xDir=(1,0,0), normal=(0,1,0))).circle(SCREW_D/2).extrude(7)\n    body = body.cut(hole)\n```\nThe hole cylinder: from y=-1 to y=6, through the plate (0..4). \u2713 And check that the hole at z=-17 doesn't intersect the hook (hook at z\u2248-3..3 near the plate and the paddle at z=-25,y=27..40). At y\u2208[0,6], the only hook material is the rod at z\u2208[-3,3]. Hole at z=-17 spans z\u2208[-18.75,-15.25] \u2014 no conflict. \u2713\n\nFillet:\n```python\ntry:\n    body = body.edges(cq.selectors.BoxSelector((-4,3.5,-4),(4,4.5,4))).fillet(2.0)\nexcept: pass\n```\nActually the box must be in global coords: x\u2208[-4,4], y\u2208[3.5,4.5], z\u2208[-4,4]. BoxSelector takes (xmin,ymin,zmin),(xmax,ymax,zmax)? Signature: BoxSelector(point0, point1, boundingbox=False). Yes.\n\nHmm \u2014 but the edge at the junction: the circle of radius 3 at y=4. Its points are x\u00b2+z\u00b2=9, y=4. All within x\u2208[-3,3], z\u2208[-3,3] \u2713 and y=4 \u2713.\n\nBut careful: after cutting the screw holes, and with the fillet \u2014 filleting a convex junction of a cylinder on a plane: works.\n\nThere's a risk the fillet radius 2 creates self-intersection with the flat plate face (r=3 rod, fillet 2 \u2192 the fillet rolls out to radius 5 on the plate face, well within the plate). Fine.\n\nAlso, maybe add a chamfer on the plate's outer edges? Not needed.\n\nLet's also double check `slot2D(20,4)`: signature `slot2D(length, diameter, angle=0)`. Overall length = length? In CadQuery source: \n```python\ndef slot2D(self, length, diameter, angle=0):\n    ...\n    r = diameter/2.0\n    lines = ...\n```\nI recall the slot has overall length = `length` and width = `diameter`. Let me check: In CQ's `slot2D`, the code is:\n\n```python\ndef slot2D(self, length, diameter, angle=0):\n    \"\"\"\n    Creates a slot shape in workplane X-axis\n    :param length: the length of the slot\n    :param diameter: the diameter of the slot\n    \"\"\"\n    r = diameter / 2.0\n    p1 = (length / 2.0 - r, 0)\n    p2 = (-length / 2.0 + r, 0)\n    ...\n```\nSo the arc centers are at \u00b1(length/2 - r), giving an overall length of `length`. \u2713 So slot2D(20,4) gives 20 overall \u00d7 4 wide. \u2713\n\nNow, `loft()` between a circle and a slot \u2014 both closed wires, single. Should be OK. There could be a twist since the wires' start vertices differ; CadQuery loft uses OCC's ThruSections which aligns... it may create a slightly twisted surface. Might be visible but acceptable. To reduce risk, I could loft between the circle and a rounded rect drawn with the same start point. Eh, let's just try.\n\nAlternative to reduce twist: use three sections? Or use `ruled=True`. I'll set `ruled=True` in loft for a straight flare. Actually for a 2-section loft, ruled doesn't matter much.\n\nLet me also double check the sweep's `isFrenet` \u2014 for a planar path, default False (corrected Frenet) is fine.\n\nLet me write out the final code and build.\n\nOne thing: the plate extrude direction. `cq.Workplane(cq.Plane(origin=(0,0,0), xDir=(1,0,0), normal=(0,1,0))).circle(27.5).extrude(4)` \u2192 extrudes along +normal = +Y \u2192 y 0..4. \u2713\n\nLet me write it.\n\nAlso I should double check that Workplane(\"YZ\")'s local coords map u\u2192Y, v\u2192Z. Workplane(\"YZ\") uses `Plane.named(\"YZ\")`: origin (0,0,0), xDir = (0,1,0), normal = (1,0,0). Then yDir = normal \u00d7 xDir? In CadQuery, `Plane` computes zDir (normal) and xDir given; yDir = zDir.cross(xDir). zDir=(1,0,0), xDir=(0,1,0) \u2192 yDir = (1,0,0)\u00d7(0,1,0) = (0,0,1). So local y \u2192 global Z \u2713.\n\nThen moveTo(0,0) \u2192 global (0,0,0); lineTo(41,0) \u2192 global (0,41,0) \u2713; arc through (48.071,-2.929) \u2192 global (0, 48.071, -2.929) \u2713.\n\nGood.\n\nLet me build."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

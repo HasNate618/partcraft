@@ -1,0 +1,880 @@
+{
+  "case": {
+    "case_id": "v2-0164",
+    "prompt": "A glasses rest for a bedside table: 80 mm long, 35 mm wide base 5 mm thick, two 25 mm tall curved arms 40 mm apart forming a saddle for the frame, 4 mm arm thickness, a 10 mm deep nose cut-out in the base centre, all edges rounded.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 35.61414438299835,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\nfrom cadquery import selectors\n\n# ---------------- parameters (mm) ----------------\nBASE_L, BASE_W, BASE_T = 80.0, 35.0, 5.0     # base plate\nARM_GAP, ARM_T, ARM_H, ARM_W = 40.0, 4.0, 25.0, 30.0  # saddle arms\nR_IN = 36.0                                   # inner radius of arm curvature\nR_OUT = R_IN + ARM_T\nCX = ARM_GAP / 2.0 - R_IN                     # centre of arm curvature (x)\n\n# ---------------- base plate ----------------\nbase = (cq.Workplane(\"XY\")\n        .box(BASE_L, BASE_W, BASE_T, centered=(True, True, False))\n        .edges(\"|Z\").fillet(6.0))\n\n# ---------------- nose cut-out: 20 mm wide, 10 mm deep, base centre ----------------\nnose = (cq.Workplane(\"XY\")\n        .moveTo(-10.0, 25.0)\n        .lineTo(-10.0, 11.5)\n        .threePointArc((-8.8284, 8.6716), (-6.0, 7.5))\n        .lineTo(6.0, 7.5)\n        .threePointArc((8.8284, 8.6716), (10.0, 11.5))\n        .lineTo(10.0, 25.0)\n        .close()\n        .extrude(BASE_T + 2.0)\n        .translate((0.0, 0.0, -1.0)))\nbase = base.cut(nose)\n\n# round the vertical edges left by the cut-out\ntry:\n    base = base.edges(\"|Z\").fillet(2.5)\nexcept Exception:\n    pass\n\n# round top and bottom perimeters\nfor f_sel in (\">Z\", \"<Z\"):\n    for r in (1.2, 0.8, 0.5):\n        try:\n            base = base.faces(f_sel).edges().fillet(r)\n            break\n        except Exception:\n            continue\n\n# ---------------- curved arm profile (built in the XZ plane) ----------------\nth_in = math.asin(ARM_H / R_IN)\nth_out = math.asin(ARM_H / R_OUT)\nA = (ARM_GAP / 2.0, BASE_T)                                   # inner foot\nB = (CX + R_IN * math.cos(th_in), BASE_T + ARM_H)             # inner top\nC = (CX + R_OUT * math.cos(th_out), BASE_T + ARM_H)           # outer top\nD = (ARM_GAP / 2.0 + ARM_T, BASE_T)                           # outer foot\nMi = (CX + R_IN * math.cos(th_in / 2.0), BASE_T + R_IN * math.sin(th_in / 2.0))\nMo = (CX + R_OUT * math.cos(th_out / 2.0), BASE_T + R_OUT * math.sin(th_out / 2.0))\n\nprof = (cq.Workplane(\"XZ\")\n        .moveTo(*A)                      # (x, z) -> global (x, 0, z)\n        .threePointArc(Mi, B)\n        .lineTo(*C)\n        .threePointArc(Mo, D)\n        .close())\narm_r = prof.extrude(ARM_W / 2.0, both=True)\n\n# round the arm (everything except the edges lying on the base top face)\nfor r in (1.0, 0.7, 0.4):\n    try:\n        arm_r = (arm_r.edges()\n                 .filter(lambda e: e.Center().z > BASE_T + 0.1)\n                 .fillet(r))\n        break\n    except Exception:\n        continue\n\narm_l = arm_r.mirror(\"YZ\")\n\n# ---------------- assembly ----------------\nresult = base.union(arm_r).union(arm_l)\n\n# round the concave joints where the arms meet the base\nfor box in (((19.0, -16.0, 4.3), (25.5, 16.0, 5.3)),\n            ((-25.5, -16.0, 4.3), (-19.0, 16.0, 5.3))):\n    for r in (1.5, 1.0, 0.6):\n        try:\n            result = result.edges(selectors.BoxSelector(box[0], box[1])).fillet(r)\n            break\n        except Exception:\n            continue\n\nresult = result.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 80.0000002,
+            "y": 35.0000002,
+            "z": 30.0,
+            "min": [
+              -40.0000001,
+              -17.5000001,
+              -2.220446049250313e-16
+            ],
+            "max": [
+              40.0000001,
+              17.5000001,
+              30.0
+            ]
+          },
+          "volume_mm3": 19224.709452882013,
+          "area_mm2": 9546.515800748419,
+          "face_count": 110,
+          "surface_types": {
+            "bspline": 20,
+            "cylinder": 40,
+            "plane": 18,
+            "sphere": 8,
+            "torus": 24
+          },
+          "cylinder_count": 40,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                -16.3,
+                3.8000000000000003
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 68.0,
+              "area": 127.587902764963,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -18.46737587922817,
+                0.0,
+                6.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 1.5,
+              "depth": 28.0,
+              "area": 67.80010849857051,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                18.46737587922817,
+                0.0,
+                6.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 1.5,
+              "depth": 28.0,
+              "area": 67.80010849857051,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -23.25,
+                16.3,
+                3.8000000000000003
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 21.5,
+              "area": 40.2308661483759,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                23.25,
+                16.3,
+                3.8000000000000003
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 21.5,
+              "area": 40.23086601705393,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -11.2,
+                13.25,
+                3.8000000000000003
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 3.5,
+              "area": 6.597344572538566,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                11.2,
+                13.25,
+                3.8000000000000003
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 1.2,
+              "depth": 3.5,
+              "area": 6.597344572538566,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                6.300000000000001,
+                3.8000000000000003
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 1.2,
+              "depth": 12.0,
+              "area": 22.619467105846514,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -25.472882706655437,
+                0.0,
+                6.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 1.5,
+              "depth": 28.0,
+              "area": 64.45504269908682,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -38.8,
+                0.0,
+                3.8000000000000003
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 23.0,
+              "area": 43.35397861953915,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                25.472882706655437,
+                0.0,
+                6.5
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 28.0,
+              "area": 64.45504269908682,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                38.8,
+                0.0,
+                3.8000000000000003
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 23.0,
+              "area": 43.35397861953915,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -34.0,
+                -11.5,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 2.6000000000000005,
+              "area": 24.50442269800039,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                -11.5,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 2.6000000000000005,
+              "area": 24.504422698000383,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -16.3,
+                1.1999999999999997
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 68.0,
+              "area": 128.17698026646357,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                16.00000000000002,
+                0.0,
+                4.999999999999995
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 36.00000000000002,
+              "depth": 28.0,
+              "area": 667.6140920226827,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -16.00000000000002,
+                0.0,
+                4.999999999999995
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 36.00000000000002,
+              "depth": 28.0,
+              "area": 667.6140920226827,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -12.5,
+                15.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 2.6000000000000005,
+              "area": 10.210176124166827,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                12.5,
+                15.0,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 2.600000000000001,
+              "area": 10.210176124166827,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -5.999907387735394,
+                11.500092612264606,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.00009261333671,
+              "depth": 2.600000000000001,
+              "area": 16.336178454282635,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                5.999907387735394,
+                11.500092612264606,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.00009261333671,
+              "depth": 2.600000000000001,
+              "area": 16.336178454282635,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -13.450553989268117,
+                -14.0,
+                29.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 2.5805966172213495,
+              "area": 4.0535916872706315,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                13.450553989268117,
+                -14.0,
+                29.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 2.5805966172213495,
+              "area": 4.0535916872706315,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                15.999999999999961,
+                0.0,
+                5.000000000000014
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 39.99999999999996,
+              "depth": 28.0,
+              "area": 701.9279351201802,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -15.999999999999961,
+                0.0,
+                5.000000000000014
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 39.99999999999996,
+              "depth": 28.0,
+              "area": 701.9279351201802,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -34.0,
+                11.5,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 2.6000000000000005,
+              "area": 24.50442269800039,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                34.0,
+                11.5,
+                2.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 2.6000000000000005,
+              "area": 24.50442269800039,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -12.160255680657446,
+                0.0,
+                29.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 1.0,
+              "depth": 28.0,
+              "area": 63.744908221899266,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                12.160255680657446,
+                0.0,
+                29.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 1.0,
+              "depth": 28.0,
+              "area": 63.744908221899266,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -23.25,
+                16.3,
+                1.1999999999999997
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 21.5,
+              "area": 40.52654523130833,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                23.25,
+                16.3,
+                1.1999999999999997
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 21.5,
+              "area": 40.52654523130833,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -11.2,
+                13.25,
+                1.1999999999999997
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 3.5,
+              "area": 6.597344572538566,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                11.2,
+                13.25,
+                1.1999999999999997
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 1.2,
+              "depth": 3.5,
+              "area": 6.597344572538566,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                6.300000000000001,
+                1.1999999999999997
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 1.2,
+              "depth": 12.0,
+              "area": 22.619467105846514,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -14.740852297878789,
+                0.0,
+                29.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 1.0,
+              "depth": 28.0,
+              "area": 25.421830088053365,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                14.740852297878789,
+                0.0,
+                29.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 28.0,
+              "area": 25.421830088053365,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -38.8,
+                0.0,
+                1.1999999999999997
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 23.0,
+              "area": 43.35397861953915,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                38.8,
+                0.0,
+                1.1999999999999997
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.2,
+              "depth": 23.0,
+              "area": 43.35397861953915,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -13.450553989268117,
+                14.0,
+                29.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 2.5805966172213495,
+              "area": 4.05359168727062,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                13.450553989268117,
+                14.0,
+                29.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 2.5805966172213495,
+              "area": 4.05359168727062,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2289,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 7.5,
+              "outer_area_mm2": 119.34,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 15.0,
+              "outer_area_mm2": 123.527,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 22.5,
+              "outer_area_mm2": 133.549,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 20,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.186,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 8,
+            "interior_peak_mm2": 284.8,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 240.131
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "bspline": 20,
+            "cylinder": 40,
+            "plane": 18,
+            "sphere": 8,
+            "torus": 24
+          },
+          "cross_section_mm2": [
+            [
+              1.5,
+              2575.624
+            ],
+            [
+              4.5,
+              2523.537
+            ],
+            [
+              7.5,
+              240.131
+            ],
+            [
+              10.5,
+              242.166
+            ],
+            [
+              13.5,
+              245.857
+            ],
+            [
+              16.5,
+              251.436
+            ],
+            [
+              19.5,
+              259.295
+            ],
+            [
+              22.5,
+              270.066
+            ],
+            [
+              25.5,
+              284.8
+            ],
+            [
+              28.5,
+              303.942
+            ]
+          ],
+          "notes": [
+            "end slice areas 2575.6 and 303.9 mm2 at z=1.5 and z=28.5 give a ratio of 8.47"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0164/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.000000000000003,
+            4.000000000000003
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as the requested glasses rest: rounded base, central nose cut-out, and two opposed curved arms forming a saddle. Dimensions and proportions match the brief, and all requested form features appear present."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to write out the complete program and call build. Let me carefully write the CadQuery code.\n\nProfile points for right arm:\n- cx = ARM_GAP/2 - R_IN = 20 - 36 = -16\n- cz = 5\n- R_IN = 36, R_OUT = 40\n- th_in = asin(25/36) = 43.6\u00b0, B = (cx + 36*cos(th), 30) = (-16 + 26.07, 30) = (10.07, 30)\n- th_out = asin(25/40) = 38.68\u00b0, C = (cx + 40*cos(th2), 30) = (-16 + 31.23, 30) = (15.23, 30)\n- A = (20, 5), D = (24, 5)\n\nBuild a face in the XZ plane. I'll use cq.Workplane(\"XZ\") and construct with moveTo/threePointArc. In XZ workplane, local coords (u,v) \u2192 global (u, 0, v)? I computed local y \u2192 global +Z, local x \u2192 global +X. But careful \u2014 extrude direction: normal of XZ plane is (0,-1,0), so `extrude(d)` goes in -Y. I'll use `extrude(ARM_W/2, both=True)` which extrudes both directions symmetric \u2192 -15 to +15 in Y. Good.\n\nHmm, wait: does `both=True` exist in extrude? Yes: `Workplane.extrude(until, both=False, taper=None)`. `both=True` extrudes both directions by the same distance. Good.\n\nNow build the wire:\n\n```python\ndef arm_solid(sign):\n    # sign = +1 for right arm (x>0), -1 mirrored\n```\n\nBetter: build right arm, then mirror for left. Mirroring: `left = right.mirror(\"YZ\")`. That gives a mirrored solid in the opposite X. Good.\n\nRight arm profile in local (u,v) = (global X, global Z):\n\n```python\ncx = 20 - R_IN   # -16\nth_in = math.asin(ARM_H/R_IN)\nth_out = math.asin(ARM_H/R_OUT)\nA = (ARM_GAP/2, BASE_T)                     # (20,5)\nB = (cx + R_IN*math.cos(th_in), BASE_T+ARM_H)   # (10.07,30)\nC = (cx + R_OUT*math.cos(th_out), BASE_T+ARM_H) # (15.23,30)\nD = (ARM_GAP/2 + ARM_T, BASE_T)             # (24,5)\nMi = (cx + R_IN*math.cos(th_in/2), BASE_T + R_IN*math.sin(th_in/2))\nMo = (cx + R_OUT*math.cos(th_out/2), BASE_T + R_OUT*math.sin(th_out/2))\n\nprof = (cq.Workplane(\"XZ\")\n        .moveTo(*A)\n        .threePointArc(Mi, B)\n        .lineTo(*C)\n        .threePointArc(Mo, D)\n        .close())\nright = prof.extrude(ARM_W/2, both=True)\n```\n\nCareful with threePointArc direction \u2014 it goes through the midpoint, fine.\n\nAlso, wait: the arcs \u2014 inner arc from A(20,5) via Mi to B(10.07,30). Mi is at angle th_in/2 = 21.8\u00b0: (cx + 36*cos21.8, 5+36*sin21.8) = (-16+33.42, 5+13.37) = (17.42, 18.37). The arc through A, Mi, B is the R=36 arc centred at (-16,5) \u2713.\n\nOuter arc from C(15.23,30) via Mo to D(24,5): Mo at th_out/2 = 19.34\u00b0: (-16+40*cos19.34, 5+40*sin19.34) = (-16+37.75, 5+13.26) = (21.75, 18.26) \u2713.\n\nNow fillets: I want rounded edges. Apply fillet to the arm solid: all edges R1.0. The radial-ish edges: bottom line AD length 4 mm, top line BC length 5.16 mm. Filleting all edges with R1 should be OK, but the corner where the arc meets the line at a shallow angle at C could be problematic. Let's try R0.8 to be safe but \"all edges rounded\" \u2014 use 1.0.\n\nActually there's a risk filleting all edges fails. Strategy: try fillet with decreasing radius via loop/try-except.\n\nThen union with base, then fillet concave joint edges. Actually, filleting the concave joint between the arm and the base top: after union, select edges at z=5 within the arm footprint... those are the edges where the arm's bottom face meets base top face. But if the arm bottom is already filleted, the joint is a tangent-ish transition \u2014 the arm's filleted bottom rim meets the base top plane. The intersection curve is a closed loop around the arm bottom. Filleting that would need care. Better: I could fillet the arm only on edges NOT at the bottom (i.e., keep bottom edges sharp) and then after union fillet the concave joint loop... that also may fail.\n\nSimpler: keep bottom of arm sharp, union, then fillet only the exposed convex edges. Actually the concave corner between arm sides and base top is an inside corner; leaving it sharp is acceptable visually (small). But \"all edges rounded\" \u2014 I'd like to fillet it.\n\nPlan: \n1. Build base (filleted).\n2. Build arm, fillet only the edges that are at z > 5.5 or so... hmm, the profile edges: after extrusion, edges are: per side face (y=\u00b115): 4 profile edges (2 arcs, 2 lines); and 4 lateral edges connecting the two side faces: inner arc surface \u00d7 top face, etc. Actually the lateral edges are: along the inner arc (from A to B on both y sides), along top line, along outer arc, along bottom line. So total edges = 4 (on +y face) + 4 (on -y face) + 4 (lateral) = 12.\n\nFor a rounded look: fillet the 4 lateral edges (running along the profile direction) with R1, and the 8 profile edges (on the side faces) with R1 \u2014 that's filleting everything. Filleting everything is the \"all edges rounded\" ideal. The bottom edges (in the base) would then be rounded, which is fine because they're buried... but the rounding means the arm meets the base plane only along a rounded rim; the union still works since the flat part of the bottom face contacts the base top.\n\nHmm, but with the bottom face filleted, the bottom face is a 4 mm strip with 1 mm fillets both sides \u2192 2 mm flat remaining, still contacting z=5 plane \u2713.\n\nThen after union, the concave junction: the arm's rounded bottom transition region intersects the base top plane creating a curve. There will be a concave edge where the arm's outer surface (already filleted, so the fillet surface is tangent-ish) crosses the base top plane. The intersection is a concave corner of some angle. Not filleting it leaves a visible seam but no sharp 90\u00b0 edge. Acceptable.\n\nLet me try a modest second fillet on the union: select edges at z \u2248 5 not on the base perimeter. Might fail. I'll wrap in try/except so failure doesn't kill the build. Actually, does the harness allow try/except? It's plain Python, yes. But a failed fillet exception might leave the object in a bad state \u2014 I'd just keep the unfilleted version. Use a copy.\n\nLet's write it:\n\n```python\nimport cadquery as cq\nimport math\n\nBASE_L, BASE_W, BASE_T = 80.0, 35.0, 5.0\nARM_GAP, ARM_T, ARM_H, ARM_W = 40.0, 4.0, 25.0, 30.0\nR_IN = 36.0\nR_OUT = R_IN + ARM_T\nCX = ARM_GAP/2 - R_IN\n\nbase = (cq.Workplane(\"XY\")\n        .box(BASE_L, BASE_W, BASE_T, centered=(True, True, False))\n        .edges(\"|Z\").fillet(6.0))\nbase = base.faces(\"<Z\").edges().fillet(1.2)\nbase = base.faces(\">Z\").edges().fillet(1.2)\n\n# nose notch: 20 wide (X) x 10 deep (Y) at centre of front edge (+Y)\nnotch = (cq.Workplane(\"XY\").box(20, 20, BASE_T+2, centered=(True, False, False))\n         .translate((0, BASE_W/2 - 10, -1)))\n```\n\nHmm, need the notch to be 10 mm deep from y=+17.5 inward \u2192 from y=7.5 to 17.5. Box centred in X (20 wide), spanning y from 7.5 to 27.5 (extends beyond the edge), z from -1 to 6. With rounded corners: fillet the two internal vertical edges? Since the notch's \"internal\" corners are the two vertical edges at (x=\u00b110, y=7.5). Let's create the notch box and fillet its vertical edges at y=7.5 with R4 \u2192 then subtract. But the notch box has 4 vertical edges; filleting the two at y_min gives rounded internal corners. Then also I could fillet the resulting edges after subtraction, but that gets complex. Simplest: fillet the notch's y-min vertical edges R4 before subtracting. Then the subtraction creates a notch with rounded internal corners.\n\nActually, better approach for the notch: use a rounded-rectangle profile: \n```python\nnotch2d = (cq.Workplane(\"XY\")\n           .center(0, BASE_W/2 - 10)\n           .rect(20, 20)  # hmm\n```\nSimpler: build slot shape via a box + fillet of the two vertical edges, as above. But box centred False in X? `box(w, d, h, centered=(True, False, False))` gives x from -10..10, y from 0..20, z from 0..1. Then translate to y=7.5, z=-1: y from 7.5 to 27.5 \u2713. Fillet the vertical edges at y=7.5: select `edges(\"|Z\")` \u2192 4 edges; need the two at y=7.5. Use a selector: `.edges(\"|Z\").edges(cq.selectors.NearestToPointSelector(...))` or filter by center y. Simplest:\n\n```python\nnotch = cq.Workplane(\"XY\").box(20, 20, BASE_T+2, centered=(True, False, False))\nnotch = notch.fillet? \n```\nI'll instead build the notch as an extruded rounded-rect profile in XY: create a Workplane, draw the notch outline with lines and arcs:\n\nOutline (a \"U\" shape opened at +Y): points (-10, 7.5+?) hmm. Actually since the notch extends beyond the base edge, I can just make a rectangle with rounded corners on the -Y side using a 2D sketch: \n\nUse `cq.Workplane(\"XY\").moveTo(-10, 20).lineTo(-10, 11.5).radiusArc? ` Let's do: \n- start (-10, 25) [beyond edge]\n- to (-10, 11.5)\n- arc R4 to (-6, 7.5): use `threePointArc` via midpoint (-10+4-4cos45 ... ) simpler: `radiusArc` or use tangentArc. Easiest: threePointArc((-10+4-4*cos45... \n\nLet me compute corner arc from (-10, 11.5) to (-6, 7.5) with radius 4 centred at (-6, 11.5): midpoint at 225\u00b0 from centre: (-6 - 4*0.7071, 11.5 - 4*0.7071) = (-8.83, 8.67).\n\nSo:\n```python\nnose = (cq.Workplane(\"XY\")\n        .moveTo(-10, 25)\n        .lineTo(-10, 11.5)\n        .threePointArc((-8.828, 8.672), (-6, 7.5))\n        .lineTo(6, 7.5)\n        .threePointArc((8.828, 8.672), (10, 11.5))\n        .lineTo(10, 25)\n        .close()\n        .extrude(BASE_T + 2))\n```\nextrude from z=0 upward; translate down: `.extrude(...)` then `.translate((0,0,-1))`. Or extrude -? Use Workplane at offset: `cq.Workplane(\"XY\", origin=(0,0,-1))`. Simpler: extrude then translate.\n\nThen `result = base.cut(nose)` then union arms.\n\nOrder: base \u2192 cut notch \u2192 union arms \u2192 fillet joint attempts. But if I cut the notch before filleting base top edges, the top fillet selection would include notch edges. Better: fillet base first, then cut notch, then fillet the notch's new edges? The notch cut through the filleted base creates vertical faces; the top edges of the notch would be sharp. Hmm.\n\nAlternative order: build base box, cut notch, then fillet everything on the base (edges(\"|Z\") all vertical edges \u2192 includes notch internal vertical edges? No \u2014 the notch's rounded profile means no sharp vertical edges except... the notch outline is rounded so the vertical edges are the corner arcs' ends? No: the notch profile is a closed 2D outline extruded; its vertical edges are at the two ends where it exits the front edge, i.e., at (x=\u00b110, y=17.5) \u2014 where the notch walls meet the base front face. Those are concave vertical edges. Filleting those concave edges would be nice (R2) but risky.\n\nLet me simplify: cut notch, then fillet:\n1. base box (with notch cut) vertical edges: the outer 4 corners \u2014 use `.edges(\"|Z\")` and select those whose distance from the Z axis is large (i.e., |x|>30). Filleting all |Z edges including the concave notch ones... a fillet on concave vertical edges actually works OK (adds material). Hmm, but the notch's vertical edges at x=\u00b110 are where the notch wall meets the front face \u2014 a concave 90\u00b0-ish corner. Fillet R2 there = nice. Let's just fillet all |Z edges with R6? No, R6 on the notch would eat too much. Use R4 for all vertical edges: base corners R4, notch edges R4. Notch is 20 wide with R4 corner arcs at the back \u2014 filleting those vertical exit edges at R4 is fine (they're 13 mm from the back of the notch? the notch wall from y=7.5 to 17.5 is 10 mm deep and its vertical exit edges... filleting R4 leaves 2 mm. Hmm, risky-ish. Use R3.\n\nHonestly, to reduce failure risk, let me do the fillets in a try/except with progressively smaller radii, and just make sure the final result is a valid solid.\n\nI'll structure:\n\n```python\ndef safe_fillet(solid, selector_fn, radii):\n    for r in radii:\n        try:\n            return selector_fn(solid).fillet(r), r\n        except Exception:\n            continue\n    return solid, 0.0\n```\nHmm, but each attempt needs a fresh copy of the solid (a failed fillet may not mutate the original since cq returns new objects; the original workplane object remains valid). Actually `solid.edges().fillet(r)` returns a new Workplane; on failure it raises and the original `solid` is unchanged (cadquery objects are mostly immutable \u2014 operations return new objects). Should be safe.\n\nLet me write the final program with modest, robust fillets:\n\n```python\nimport cadquery as cq\nimport math\n\nBASE_L, BASE_W, BASE_T = 80.0, 35.0, 5.0\nARM_GAP, ARM_T, ARM_H, ARM_W = 40.0, 4.0, 25.0, 30.0\nR_IN = 36.0\nR_OUT = R_IN + ARM_T\nCX = ARM_GAP / 2 - R_IN   # -16\n\n# ---------- base plate with rounded corners ----------\nbase = (cq.Workplane(\"XY\")\n        .box(BASE_L, BASE_W, BASE_T, centered=(True, True, False))\n        .edges(\"|Z\").fillet(6.0))\n\n# ---------- nose cut-out: 20 mm wide, 10 mm deep, in the centre of the +Y edge ----------\nnose = (cq.Workplane(\"XY\")\n        .moveTo(-10, 25)\n        .lineTo(-10, 11.5)\n        .threePointArc((-8.828, 8.672), (-6, 7.5))\n        .lineTo(6, 7.5)\n        .threePointArc((8.828, 8.672), (10, 11.5))\n        .lineTo(10, 25)\n        .close()\n        .extrude(BASE_T + 2)\n        .translate((0, 0, -1)))\n\nbase = base.cut(nose)\n```\n\nWait: after cutting, does the notched outline at y beyond the base get cleaned? The nose tool extends to y=25, beyond the base edge at 17.5, so the cut is clean \u2713.\n\nThen fillet the base:\n```python\nbase = base.edges(\"|Z\").fillet(...)  # no, already filleted the 4 corners before the cut\n```\nThe cut creates new vertical edges at x=\u00b110, y=17.5 (concave). Let me try filleting those with R3 in a try/except, after identifying them: edges parallel to Z with |x| around 10. Selector: `base.edges(\"|Z\").edges(cq.selectors.BoxSelector(...))` \u2014 messy. Alternative: fillet all |Z edges of the cut base with R3: the 4 outer corners were already filleted R6 (so they're now cylindrical surfaces, not sharp edges \u2014 no |Z edges there). So `edges(\"|Z\")` after the cut returns only the notch's 2 vertical concave edges \u2713. \n\nBut careful \u2014 filleting the outer corners first with R6 then cutting: the cut removes part of the front face, and the notch's edges at x=\u00b110 are within the flat front region \u2713 (base half-width 40, R6 corners, so flat region from x=-34 to 34 \u2713).\n\nThen top/bottom perimeter fillets:\n```python\nbase = base.faces(\">Z\").edges().fillet(1.2)\nbase = base.faces(\"<Z\").edges().fillet(1.2)\n```\nHmm \u2014 `faces(\">Z\")` picks the top face; its edges: outer perimeter (with the notch interrupting) \u2192 filleting all top edges including the notch edges \u2713 nice. Risk: at the notch's concave R3 vertical corners, the top edge fillet interacts. Radius 1.2 with corner radius 3 \u2192 fine.\n\nBut careful: after filleting the notch vertical edges (R3), the top face's edges include arcs at the corners \u2014 filleting a chain of edges including tangent arcs works fine usually.\n\nOrder matters: do the vertical fillets first, then top/bottom.\n\nArms:\n```python\nth_in = math.asin(ARM_H / R_IN)\nth_out = math.asin(ARM_H / R_OUT)\nA = (ARM_GAP/2, BASE_T)\nB = (CX + R_IN*math.cos(th_in), BASE_T + ARM_H)\nC = (CX + R_OUT*math.cos(th_out), BASE_T + ARM_H)\nD = (ARM_GAP/2 + ARM_T, BASE_T)\nMi = (CX + R_IN*math.cos(th_in/2), BASE_T + R_IN*math.sin(th_in/2))\nMo = (CX + R_OUT*math.cos(th_out/2), BASE_T + R_OUT*math.sin(th_out/2))\n\nprof = (cq.Workplane(\"XZ\")\n        .moveTo(*A)\n        .threePointArc(Mi, B)\n        .lineTo(*C)\n        .threePointArc(Mo, D)\n        .close())\narm_r = prof.extrude(ARM_W/2, both=True)\n```\nNote: on the \"XZ\" workplane, local coordinates map to global (x, 0, z)? I determined xDir=(1,0,0) and normal=(0,-1,0) giving local y \u2192 +Z. Let me double check with known CadQuery behavior: `cq.Workplane(\"XZ\")` \u2014 In CadQuery source, Plane.named: \"XZ\": (origin=(0,0,0), xDir=(1,0,0), normal=(0,-1,0)). Yes.\n\nWith xDir=(1,0,0), normal=(0,-1,0), yDir = normal.cross(xDir)? The convention: Plane has xDir and normal; yDir = normal \u00d7 xDir. normal \u00d7 xDir = (0,-1,0)\u00d7(1,0,0) = computed earlier = (0,0,1). So yDir = (0,0,1) \u2192 local y maps to global +Z \u2713. And extrude goes along normal = -Y for positive distance. With both=True, symmetric \u00b115 \u2713.\n\nThen fillet the arm: all edges R0.8 or 1.0.\n```python\nfor r in (1.0, 0.8, 0.6):\n    try:\n        arm_r = arm_r.edges().fillet(r)\n        break\n    except Exception:\n        continue\n```\nCareful: if `arm_r = arm_r.edges().fillet(r)` raises, arm_r keeps the old value (assignment doesn't happen on exception) \u2713.\n\nHmm, but on failure partway the workplane `arm_r` is unchanged since fillet raises before returning. \u2713\n\nThen mirror: `arm_l = arm_r.mirror(\"YZ\")`. Mirroring a Workplane: `.mirror(mirrorPlane)` operates on the current solid \u2713 (returns new workplane). Note: mirror about \"YZ\" plane maps x \u2192 -x \u2713.\n\nThen `result = base.union(arm_r).union(arm_l)`.\n\nFor union of Workplanes: `base.union(arm_r)` works.\n\nThen optional joint fillet: try to fillet the concave edges where arms meet base. Select edges at z\u22485. Hmm, after union, edges at z=5 not on the base perimeter. Selector: `result.edges().filter(lambda e: abs(e.Center().z - BASE_T) < 0.2 and abs(e.Center().x) > 15)`. Actually the concave junction curve: points around x from ~19 to ~24.5 near z=5. Let's filter: `abs(e.Center().z - 5) < 0.5 and 15 < abs(e.Center().x) < 30`. Hmm, could also catch base top edges elsewhere? The base top edges (filleted) are at the perimeter, |x| up to 40 or y \u00b117.5. The top face is at z=5 but its edges at z\u22485? After the top fillet, the top face boundary is an inner loop at z=5 \u2014 no, the top face at z=5 has a boundary loop (the perimeter, offset inward). Its center is at y\u2248\u00b117.5 or x\u2248\u00b140. So filter with |x| between 15 and 30 and |y| < 16 excludes them. But the arm junction curve is a small loop around x\u2208[19,25], y\u2208[-15,15]. Its edges: individual arcs/lines? The junction is a closed loop possibly split into edges at y=\u00b115 where the arm sides exit... Since arm width 30 < base width 35, the arm's side faces are inside the base top face; the junction loop is a closed curve on the top face around the arm footprint. Its centroid x \u2248 22, z=5. So filter: |z-5| < 0.3, 18 < |x| < 30, and |y| < 16. Fillet R1.5 in try/except.\n\nHmm, the fillet at the arm junction where the arm's rounded bottom transitions \u2014 the edges may be tangent/nearly so fillet could fail; wrap in try/except and ignore failure.\n\nActually there's a subtlety: if the arm's bottom edges are filleted R1, the arm meets the base with near-tangent fillet surface; the junction edges may be very shallow angle \u2192 fillet failure. Then we skip. But then there could be tiny slivers of the arm bottom face? No, the arm bottom face is flat at z=5 and unions cleanly.\n\nAlternatively, don't fillet the arm's bottom edges so the junction is a clean 90\u00b0 concave corner \u2014 better for the joint fillet. Let me do: fillet the arm's edges except the bottom face's edges. Selecting \"all except bottom\" is a filter: `arm_r.edges().filter(lambda e: e.Center().z > BASE_T + 0.5 or ...)`. But the lateral edges along the inner/outer arc surfaces start at z=5 and end at z=30 \u2014 their centers are around z\u224816, so they'd be included; filleting a lateral edge that touches the bottom face at its end creates a partial fillet near z=5 across the bottom... Actually the lateral edge along the inner arc runs the full length from bottom to top; filleting it rounds the two side faces' junction \u2014 that's fine, it doesn't affect the bottom face much (it terminates there).\n\nThen the bottom face's edges (the 8 profile edges at y=\u00b115 near z=5 and the bottom face boundary at z=5)... hmm, the bottom face boundary consists of 4 edges: 2 lines (A\u2192D at y=\u00b115? no). Let me recount the arm solid's edges:\n\nThe solid is an extrusion in Y of the profile. Edges:\n- 4 \"profile\" edges on the y=+15 face, 4 on the y=-15 face (2 arcs + 2 lines each).\n- 4 lateral edges connecting at the profile vertices? No \u2014 the lateral edges are at the profile vertices: A, B, C, D, each giving an edge running in Y on the respective surface. Actually the surfaces are: inner cylinder (from arc A-B), top plane (B-C), outer cylinder (C-D), bottom plane (D-A). Their intersections are 4 lateral edges running along Y at points A, B, C, D. So edges: 4 lateral at A,B,C,D + 8 profile edges (4 per side face) = 12.\n\nThe bottom plane face (extruded from D-A line) is bounded by: lateral edge at A, lateral edge at D, and the 2 profile edges (at y=\u00b115) \u2014 total 4 boundary edges.\n\nTo keep the bottom clean, exclude: the 2 lateral edges at A and D (z=5, running in Y) and the 2 profile edges at y=\u00b115 that lie at z=5 (i.e., the D\u2192A lines). The remaining: lateral edges at B and C (z=30), the 6 profile edges (2 arcs + top line at z=30 per side). Hmm, the profile arc edges span z from 5 to 30, so their centers are at z\u224816.\n\nFilter: exclude edges lying entirely in the plane z=5. `e.Center().z > BASE_T + 0.1` excludes the bottom lateral edges (center z=5) and the bottom profile lines (center z=5) \u2713, keeps everything else \u2713.\n\nSo: `arm_r = arm_r.edges().filter(lambda e: e.Center().z > BASE_T + 0.1).fillet(r)`.\n\nHmm, Careful: `.edges()` returns a Workplane with edges selected; `.filter` exists on the selector-based Workplane? `Workplane.filter(fn)` filters the current selection (yes, it works on edges/faces). \u2713\n\nThen union and try the junction fillet R1.5.\n\nAlright, also should I worry that the arm's bottom face is exactly at z=5 coplanar with the base top face \u2192 union works.\n\nLet me also double check the geometry of the arm versus base: arm x range: from 10.07 (top inner) to 24 (bottom outer). And mirrored: -24 to -10.07. Base x range \u00b140 \u2713. The arms are within the base in X.\n\nAlso, the \"saddle\" opening: the two arms' inner surfaces face each other and curve up/inward, leaving a 20 mm gap at the top (from -10 to +10) \u2014 glasses frame rests in there. Good.\n\nAlso check that the arms don't collide with the nose notch: notch spans x \u2208 [-10, 10], y from 7.5 to 17.5. Arms span y \u2208 [-15, 15]. In plan, the notch region x\u2208[-10,10] doesn't overlap arm x ranges (arms are at |x| \u2265 10.07 at the top... arm top inner corner at x=10.07!). Hmm, the arm at the top has its inner surface at x=10.07, y from -15 to 15. The notch is at x from -10 to 10, y 7.5..17.5. They just barely miss in x (10.07 > 10). But the arm at z=5 spans x from 20 to 24, so no overlap with the notch in 3D (the notch is in the base, z 0..5; the arm exists above z=5). So no interference \u2713. But the notch cut in the base at y up to 17.5 vs arm footprint y up to 15 \u2014 but the arm is above z=5 only, and the notch is the base material \u2014 cutting the base under the arm? The arm's footprint x\u2208[20,24] doesn't intersect the notch x\u2208[-10,10] \u2713.\n\nNow, printability: the arms lean inward at up to 43.6\u00b0 at the top for the inner surface. Wait, actually the inner surface normal... the overhang concern is the *underside*, which for the inner face is... hmm the inner face faces the gap; its normal points toward the gap and downward-tilted as \u03b8 increases? At the top the inner-surface normal is (-cos \u03b8, -sin \u03b8)\u00b7? For a cylindrical surface, the outward normal (away from material, into the gap) at angle \u03b8: the centre is at CX (-16), and the material is outside the inner circle (radius \u2265 36 from centre). So the normal pointing into the gap = direction from the point toward the centre = (-cos \u03b8, 0, -sin \u03b8) \u2192 at \u03b8=43.6\u00b0, normal = (-0.72, 0, -0.69) \u2014 pointing downward at 43.6\u00b0 from horizontal. So yes, the inner face is an overhang surface at 43.6\u00b0 above... In FDM terms, the overhang angle measured from vertical: surface tilted 90-43.6 = 46.4\u00b0 from horizontal? Let's think: a surface whose normal is at 43.6\u00b0 below horizontal is a downward-facing surface tilted... A downward-facing surface at angle \u03b2 from horizontal (\u03b2 = 43.6\u00b0 here, since normal is 43.6\u00b0 from horizontal \u2192 the surface makes 43.6\u00b0 with horizontal too... no. If the normal makes angle \u03c6 with the downward vertical (-Z), then the surface makes angle \u03c6 with horizontal. Here the normal (-0.72,0,-0.69): angle with -Z is acos(0.69) = 46.4\u00b0. So the surface makes 46.4\u00b0 with the horizontal, i.e., it's an overhang of 90-46.4 = 43.6\u00b0 from vertical. Standard FDM: overhang >45\u00b0 from vertical is problematic. We're at 43.6\u00b0 \u2014 just OK. Good, R=36 was a decent choice.\n\nThe rendered check may measure differently. Fine.\n\nLet me also double check the maximum: inner surface at bottom (\u03b8=0) is vertical \u2713.\n\nNow, is 46 mm of leg... fine.\n\nOne more: base thickness 5 with top/bottom fillets 1.2 leaves 2.6 flat \u2713.\n\nLet's write it fully with safe fillet helper functions, then build.\n\nI'll write the code now.\n\n```python\nimport cadquery as cq\nimport math\nfrom cadquery import selectors\n\nBASE_L, BASE_W, BASE_T = 80.0, 35.0, 5.0\nARM_GAP, ARM_T, ARM_H, ARM_W = 40.0, 4.0, 25.0, 30.0\nR_IN = 36.0\nR_OUT = R_IN + ARM_T\nCX = ARM_GAP / 2.0 - R_IN\n\ndef try_fillet(wp, edges_wp, radii):\n    for r in radii:\n        try:\n            return edges_wp(wp).fillet(r)\n        except Exception:\n            pass\n    return wp\n```\nHmm, passing a lambda for edge selection. Simpler to inline try/except blocks.\n\nLet me write:\n\n```python\nbase = cq.Workplane(\"XY\").box(BASE_L, BASE_W, BASE_T, centered=(True, True, False))\nbase = base.edges(\"|Z\").fillet(6.0)\n\nnose = (cq.Workplane(\"XY\")\n        .moveTo(-10.0, 25.0)\n        .lineTo(-10.0, 11.5)\n        .threePointArc((-8.8284, 8.6716), (-6.0, 7.5))\n        .lineTo(6.0, 7.5)\n        .threePointArc((8.8284, 8.6716), (10.0, 11.5))\n        .lineTo(10.0, 25.0)\n        .close()\n        .extrude(BASE_T + 2.0)\n        .translate((0.0, 0.0, -1.0)))\nbase = base.cut(nose)\n\n# notch vertical edges fillet\ntry:\n    base = base.edges(\"|Z\").fillet(2.5)\nexcept Exception:\n    pass\n\n# top and bottom perimeter rounds\nfor _f in (\">Z\", \"<Z\"):\n    for r in (1.2, 0.8):\n        try:\n            base = base.faces(_f).edges().fillet(r)\n            break\n        except Exception:\n            continue\n```\n\nCareful: `base.faces(_f)` where the face selection by direction. If the top face selection returns a face and `.edges()` gives its perimeter, `.fillet` returns a Workplane. Hmm \u2014 `workplane.faces(\">Z\")` returns Workplane; `.edges()` gives the edges of those faces? `Workplane.edges()` after a face selection returns edges of the selected faces \u2713 (yes, edges() operates on the current objects \u2014 it returns the edges of the selected faces... Actually `.edges()` selects all edges of the current shapes; if the current selection is faces, it gives their edges \u2014 I believe `.edges()` uses the objects' edges. In CadQuery, calling `.edges()` after `.faces()` returns the edges of the selected faces \u2713 (this is a standard idiom, e.g. `result.faces(\">Z\").edges().fillet(1)`).\n\nGood, that idiom is common.\n\nBut worry: filleting both top and bottom perimeter \u2014 after the top fillet, the bottom face selection still works.\n\nNow arms.\n\nThen result = base.union(arm_r).union(arm_l). Then attempt junction fillet.\n\nOne concern: does `.union` with a mirrored solid work? yes.\n\nLet me write final code and build.\n\nAlso need: after union, `result = ...` and `result.val()` should be a valid solid.\n\nFor the junction fillet, filter edges:\n```python\ntry:\n    jf = result.edges(selectors.BoxSelector((18, -16, 4.5), (26, 16, 5.6)))\n    ...\n```\nHmm, BoxSelector with two corner points selects edges within the box. But it also may select base top face edges? Those are at |x| up to 34 with y \u00b1... The top face perimeter edges of the base: e.g., the edge at y \u2248 +17.5-ish (after fillet, at z=5, y from ... ). Box y range \u00b116 excludes y=17.5 \u2713. But the base's top face inner boundary near x=... the top perimeter includes edges at x \u2248 \u00b1(40-1.2) = beyond 26 \u2713 excluded. So BoxSelector((18,-16,4.4),(26,16,5.6)) captures the arm-base junction edges around x 19-25.\n\nBut hmm, what about the mirrored arm? Need boxes for both: (-26,-16,4.4)-(-18,16,5.6). Let's select each separately or combine with union of selectors. I'll do two attempts.\n\nIs the junction edge within z 4.4..5.6? The junction curve lies exactly at z=5 \u2713.\n\nRisk: filleting the junction edges where the arm sides are filleted R1 from the profile edges... The lateral edge at A (x=20, z=5, along Y) is *not* filleted (we excluded bottom-in-plane edges). So the junction has a 90\u00b0 concave corner at the bottom meeting the base top \u2014 clean concave edges \u2713. But the profile edges at y=\u00b115 near the bottom: those are the side-face boundary lines D\u2192A at z=5 which we excluded from filleting \u2713. So the junction including the arm's side faces at y=\u00b115 meeting base top \u2192 concave corner. Fillet R1.5 should work, maybe. Wrap in try/except.\n\nLet's build it.\n\nOne more check on the arm profile orientation: on Workplane(\"XZ\") with local (u,v) \u2192 global (u, 0, v). Yes, and `.extrude(15, both=True)` gives y \u2208 [-15, 15] \u2713.\n\nWait: does extrude with both=True go from -d to +d? In CadQuery, `both=True` extrudes \"in both directions\" by the given distance each way. Yes: total distance 2*d.\n\nAlright, write it.\n\nAlso the base's `edges(\"|Z\")` after the notch cut: the notch creates 2 vertical edges (concave). Wait, does it? The notch profile has rounded corners, so the walls meet the front face at x=\u00b110 \u2014 the notch wall there is a plane meeting the base front face at 90\u00b0 \u2192 yes, a vertical concave edge at each side, from z=0 to 5 \u2713. Also the notch's bottom edges? The base bottom face gets a notch too. Filleting the 2 vertical concave edges R2.5: the notch's inner rounded corners are R4, and the wall length from the rounded corner to the front is 10-4 = 6 mm; the fillet R2.5 on the concave edge consumes 2.5 along the front face and 2.5 along the wall \u2014 leaves clearance \u2713.\n\nLet's go.\n\nAlso consider whether I should make the arm width 30 vs base 35 \u2014 2.5 mm margin each side. Fine.\n\nWrite the program."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

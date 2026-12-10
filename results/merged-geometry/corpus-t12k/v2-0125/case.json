@@ -1,0 +1,332 @@
+{
+  "case": {
+    "case_id": "v2-0125",
+    "prompt": "I need something to keep my cable tidy behind the telly.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 2.4509349428117275,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nPLATE_L, PLATE_W, PLATE_T, CORNER_R = 110.0, 32.0, 4.0, 5.0\n\nWALL_T = 2.0        # clip wall thickness\nCLIP_LEN = 12.0     # clip length along the cable direction (Y)\nGAP_CLEAR = 7.5     # clear gap between neighbouring clips\nCHAMFER = 0.8       # outer top edge chamfer on each wall\n\n# (channel inner width, wall height)  -- thickest -> thinnest cable\nCLIPS = [(8.5, 9.8), (6.5, 8.2), (4.5, 6.6), (3.5, 5.8)]\n\n# ---- lay the clips out along X with even clear gaps\nhalves = [w / 2.0 + WALL_T for w, h in CLIPS]\ntotal = 2.0 * sum(halves) + GAP_CLEAR * (len(CLIPS) - 1)\ncentres, cursor = [], -total / 2.0\nfor hw in halves:\n    centres.append(cursor + hw)\n    cursor += 2.0 * hw + GAP_CLEAR\n\n\ndef wall_profile(w, h):\n    \"\"\"Closed 2D profile of the +X wall of one clip (u = X, v = Z).\"\"\"\n    gw = max(0.35, 0.08 * w)      # rounded lip reach inward\n    c = min(2.5, 0.35 * w)        # lip height at its tip\n    inn, out = w / 2.0, w / 2.0 + WALL_T\n    return [\n        (inn, 0.0),\n        (inn, h - c),             # inner face\n        (inn - gw, h),            # lip tip\n        (out - CHAMFER, h),       # flat top\n        (out, h - CHAMFER),       # 45 deg lead-in chamfer\n        (out, 0.0),               # outer face\n    ]\n\n\ndef clip(w, h):\n    \"\"\"One flexible snap clip: two mirrored walls, open to the top.\"\"\"\n    right = cq.Workplane(\"XZ\").polyline(wall_profile(w, h)).close().extrude(CLIP_LEN / 2.0, both=True)\n    left = right.mirror(\"YZ\")\n    return right.union(left)\n\n\n# ---------------- base plate (adhesive pad + screws) ----------------\nresult = (\n    cq.Workplane(\"XY\")\n    .box(PLATE_L, PLATE_W, PLATE_T, centered=(True, True, False))\n    .edges(\"|Z\")\n    .fillet(CORNER_R)\n)\n\n# two countersunk screw holes on the centre line, outboard of the clips\nresult = (\n    result.faces(\">Z\").workplane()\n    .pushPoints([(-48.0, 0.0), (48.0, 0.0)])\n    .cskHole(4.2, 8.0, 90.0)\n)\n\n# ---------------- clips ----------------\nfor (w, h), xc in zip(CLIPS, centres):\n    result = result.union(clip(w, h).translate((xc, 0.0, PLATE_T)))\n\nresult = result.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 110.0,
+            "y": 32.0,
+            "z": 13.8,
+            "min": [
+              -55.0,
+              -16.0,
+              0.0
+            ],
+            "max": [
+              55.0,
+              16.0,
+              13.8
+            ]
+          },
+          "volume_mm3": 15296.350592719287,
+          "area_mm2": 9840.53571614782,
+          "face_count": 70,
+          "surface_types": {
+            "cone": 2,
+            "cylinder": 6,
+            "plane": 62
+          },
+          "cylinder_count": 6,
+          "cylinders": [
+            {
+              "center": [
+                -50.0,
+                -11.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 4.0,
+              "area": 31.415926535897935,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -50.0,
+                11.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 4.0,
+              "area": 31.415926535897935,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                50.0,
+                -11.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 4.0,
+              "area": 31.415926535897935,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                50.0,
+                11.0,
+                2.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.0,
+              "depth": 4.0,
+              "area": 31.415926535897935,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -48.0,
+                0.0,
+                1.0499999999999998
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 2.1,
+              "depth": 2.0999999999999996,
+              "area": 27.70884720466197,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                48.0,
+                0.0,
+                1.0499999999999998
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 2.1,
+              "depth": 2.0999999999999996,
+              "area": 27.70884720466197,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                -48.0,
+                0.0,
+                1.0499999999999998
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 2.1,
+              "depth": 2.0999999999999996,
+              "drilled_depth": 2.0999999999999996,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                48.0,
+                0.0,
+                1.0499999999999998
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 2.1,
+              "depth": 2.0999999999999996,
+              "drilled_depth": 2.0999999999999996,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.3149,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 3.45,
+              "outer_area_mm2": 3498.414,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 6.9,
+              "outer_area_mm2": 24.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 10.35,
+              "outer_area_mm2": 25.165,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 2,
+            "interior_area_ratio": 1.9304,
+            "interior_slice_count": 6,
+            "interior_peak_slice": 6,
+            "interior_peak_mm2": 196.963,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 102.031
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            4.2,
+            4.2
+          ],
+          "surface_census": {
+            "cone": 2,
+            "cylinder": 6,
+            "plane": 62
+          },
+          "cross_section_mm2": [
+            [
+              0.69,
+              3473.849
+            ],
+            [
+              2.07,
+              3473.849
+            ],
+            [
+              3.45,
+              3427.121
+            ],
+            [
+              4.83,
+              194.24
+            ],
+            [
+              6.21,
+              194.24
+            ],
+            [
+              7.59,
+              194.24
+            ],
+            [
+              8.97,
+              196.963
+            ],
+            [
+              10.35,
+              142.186
+            ],
+            [
+              11.73,
+              102.031
+            ],
+            [
+              13.11,
+              57.859
+            ]
+          ],
+          "notes": [
+            "end slice areas 3473.8 and 57.9 mm2 at z=0.69 and z=13.11 give a ratio of 60.04"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0125/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.5290477714985775,
+            1.3592948960032085
+          ],
+          "min_hole_diameter_mm": 4.2,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a screw-mounted cable guide/comb: rounded base, two mounting holes, and six repeating retention clips. Scale is reasonable for behind-TV use. The open-top clips may suit only a limited cable range, but no requested form is missing or replaced."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to output the full program and call build. Let me write it carefully and compactly."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

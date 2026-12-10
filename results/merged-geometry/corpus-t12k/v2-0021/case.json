@@ -1,0 +1,432 @@
+{
+  "case": {
+    "case_id": "v2-0021",
+    "prompt": "A sink-side sponge holder: 100 mm long, 60 mm wide, 40 mm tall, with a sloped draining floor and six 5 mm drainage holes, a 15 mm front lip, and a 20 mm over-the-sink hanging tab at the back, all one piece.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 2.7937665712088346,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nL       = 100.0   # overall length: front face (x=0) -> back of hanging tab\nW       = 60.0    # overall width\nH       = 40.0    # overall height\nBODY    = 80.0    # tray body length; the last 20 mm is the hanging tab\nWALL    = 3.0     # wall thickness\nLIP     = 15.0    # front lip height\nTAB_T   = 6.0     # hanging tab thickness (top of tab = 40)\nHOOK_T  = 4.0     # thickness of the small downturned hook at the far end\nHOOK_D  = 10.0    # how far that hook hangs down\nFL_F    = 5.0     # inner floor height at the front\nFL_B    = 10.0    # inner floor height at the back (slopes down to the front)\nSLOPE_X = 3.0     # x where the sloped rim starts (flat 15 mm lip in front of it)\n\n\ndef prism(pts, y0, y1):\n    \"\"\"Extrude a closed polygon given in the global XZ plane along +Y.\"\"\"\n    w = cq.Wire.makePolygon([cq.Vector(p[0], 0.0, p[1]) for p in pts], close=True)\n    f = cq.Face.makeFromWires(w)\n    s = cq.Solid.extrudeLinear(f, [], cq.Vector(0.0, y1 - y0, 0.0))\n    return s.translate(cq.Vector(0.0, y0, 0.0))\n\n\n# ---------------- outer silhouette (XZ) ----------------\ntab_under = H - TAB_T                 # 34\nhook_bot = tab_under - HOOK_D         # 24\n\nouter_pts = [\n    (0.0, 0.0),                       # front bottom\n    (BODY, 0.0),                      # back bottom\n    (BODY, tab_under),                # up the back face to the tab underside\n    (L - HOOK_T, tab_under),          # along the tab underside\n    (L - HOOK_T, hook_bot),           # down the hook inner face\n    (L, hook_bot),                    # hook bottom\n    (L, H),                           # up the hook outer face to the tab top\n    (BODY, H),                        # tab top back to the tray back face\n    (SLOPE_X, LIP),                   # sloped rim of the side walls\n    (0.0, LIP),                       # flat 15 mm front lip top\n]\n\n# ---------------- inner cavity silhouette (XZ) ----------------\ncav_pts = [\n    (WALL, FL_F),                     # inside of the front lip, at floor\n    (BODY - WALL, FL_B),              # sloped draining floor, at the back\n    (BODY - WALL, H + 5.0),           # up the inside of the back wall (open top)\n    (WALL, H + 5.0),                  # across the open top\n]\n\nblank = prism(outer_pts, -W / 2.0, W / 2.0)\ncavity = prism(cav_pts, -(W / 2.0 - WALL), W / 2.0 - WALL)\n\nsolid = blank.cut(cavity)\n\n# ---------------- six 5 mm drainage holes ----------------\nfor x in (20.0, 48.0):\n    for y in (-17.0, 0.0, 17.0):\n        drill = cq.Solid.makeCylinder(2.5, H, cq.Vector(x, y, -1.0), cq.Vector(0, 0, 1))\n        solid = solid.cut(drill)\n\nresult = cq.Workplane(obj=solid)",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "DispatchError: ('extrudeLinear: 0 methods found', (<class 'type'>, <class 'cadquery.occ_impl.shapes.Face'>, <class 'list'>, <class 'cadquery.occ_impl.geom.Vector'>), set())",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-f84bq9ok/program.py\", line 51, in <module>\n    blank = prism(outer_pts, -W / 2.0, W / 2.0)\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-f84bq9ok/program.py\", line 22, in prism\n    s = cq.Solid.extrudeLinear(f, [], cq.Vector(0.0, y1 - y0, 0.0))\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/multimethod/__init__.py\", line 373, in __call__\n    func = self.dispatch(*args)\n           ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/multimethod/__init__.py\", line 368, in dispatch\n    return self.select(types, matches)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/multimethod/__init__.py\", line 352, in select\n    raise DispatchError(f\"{self.__name__}: {len(keys)} methods found\", types, keys)\nmultimethod.DispatchError: ('extrudeLinear: 0 methods found', (<class 'type'>, <class 'cadquery.occ_impl.shapes.Face'>, <class 'list'>, <class 'cadquery.occ_impl.geom.Vector'>), set())\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me write the full program and call build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 1.1831204816699028,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nL       = 100.0   # overall length: front face (x=0) -> back of hanging tab\nW       = 60.0    # overall width\nH       = 40.0    # overall height\nBODY    = 80.0    # tray body length; the last 20 mm is the hanging tab\nWALL    = 3.0     # wall thickness\nLIP     = 15.0    # front lip height\nTAB_T   = 6.0     # hanging tab thickness (top of tab = 40)\nHOOK_T  = 4.0     # thickness of the small downturned hook at the far end\nHOOK_D  = 10.0    # how far that hook hangs down\nFL_F    = 5.0     # inner floor height at the front\nFL_B    = 10.0    # inner floor height at the back (slopes down to the front)\nSLOPE_X = 3.0     # x where the sloped rim starts (flat 15 mm lip in front of it)\n\n\ndef prism(pts, y0, y1):\n    \"\"\"Extrude a closed polygon given in the global XZ plane along +Y.\"\"\"\n    w = cq.Wire.makePolygon([cq.Vector(p[0], 0.0, p[1]) for p in pts], close=True)\n    s = cq.Solid.extrudeLinear(w, [], cq.Vector(0.0, y1 - y0, 0.0))\n    return s.translate(cq.Vector(0.0, y0, 0.0))\n\n\n# ---------------- outer silhouette (XZ) ----------------\ntab_under = H - TAB_T                 # 34\nhook_bot = tab_under - HOOK_D         # 24\n\nouter_pts = [\n    (0.0, 0.0),                       # front bottom\n    (BODY, 0.0),                      # back bottom\n    (BODY, tab_under),                # up the back face to the tab underside\n    (L - HOOK_T, tab_under),          # along the tab underside\n    (L - HOOK_T, hook_bot),           # down the hook inner face\n    (L, hook_bot),                    # hook bottom\n    (L, H),                           # up the hook outer face to the tab top\n    (BODY, H),                        # tab top back to the tray back face\n    (SLOPE_X, LIP),                   # sloped rim of the side walls\n    (0.0, LIP),                       # flat 15 mm front lip top\n]\n\n# ---------------- inner cavity silhouette (XZ) ----------------\ncav_pts = [\n    (WALL, FL_F),                     # inside of the front lip, at floor\n    (BODY - WALL, FL_B),              # sloped draining floor, at the back\n    (BODY - WALL, H + 5.0),           # up the inside of the back wall (open top)\n    (WALL, H + 5.0),                  # across the open top\n]\n\nblank = prism(outer_pts, -W / 2.0, W / 2.0)\ncavity = prism(cav_pts, -(W / 2.0 - WALL), W / 2.0 - WALL)\n\nsolid = blank.cut(cavity)\n\n# ---------------- six 5 mm drainage holes ----------------\nfor x in (20.0, 48.0):\n    for y in (-17.0, 0.0, 17.0):\n        drill = cq.Solid.makeCylinder(2.5, H, cq.Vector(x, y, -1.0), cq.Vector(0, 0, 1))\n        solid = solid.cut(drill)\n\nresult = cq.Workplane(obj=solid)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 100.0,
+            "y": 60.0,
+            "z": 40.0,
+            "min": [
+              0.0,
+              -30.0,
+              0.0
+            ],
+            "max": [
+              100.0,
+              30.0,
+              40.0
+            ]
+          },
+          "volume_mm3": 60540.29166115205,
+          "area_mm2": 26614.262954676753,
+          "face_count": 23,
+          "surface_types": {
+            "cylinder": 6,
+            "plane": 17
+          },
+          "cylinder_count": 6,
+          "cylinders": [
+            {
+              "center": [
+                20.0,
+                17.0,
+                3.158783783783784
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 6.317567567567568,
+              "area": 96.58274715522667,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                48.0,
+                17.0,
+                4.10472972972973
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 8.20945945945946,
+              "area": 126.30051549995517,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                20.0,
+                0.0,
+                3.158783783783784
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 6.317567567567568,
+              "area": 96.58274715523157,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                20.0,
+                -17.0,
+                3.158783783783784
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 6.317567567567568,
+              "area": 96.58274715522619,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                48.0,
+                0.0,
+                4.10472972972973
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 8.20945945945946,
+              "area": 126.30051549995895,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                48.0,
+                -17.0,
+                4.10472972972973
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 8.20945945945946,
+              "area": 126.30051549995524,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 6,
+          "holes": [
+            {
+              "center": [
+                20.0,
+                -17.0,
+                3.158783783783784
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 6.317567567567568,
+              "drilled_depth": 6.317567567567568,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                20.0,
+                0.0,
+                3.158783783783784
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 6.317567567567568,
+              "drilled_depth": 6.317567567567568,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                20.0,
+                17.0,
+                3.158783783783784
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 6.317567567567568,
+              "drilled_depth": 6.317567567567568,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                48.0,
+                -17.0,
+                4.10472972972973
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 8.20945945945946,
+              "drilled_depth": 8.20945945945946,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                48.0,
+                0.0,
+                4.10472972972973
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 8.20945945945946,
+              "drilled_depth": 8.20945945945946,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                48.0,
+                17.0,
+                4.10472972972973
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.5,
+              "depth": 8.20945945945946,
+              "drilled_depth": 8.20945945945946,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2523,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 3.0,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 10.0,
+              "outer_area_mm2": 4800.0,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 999.0,
+              "min_wall_mm": 3.0
+            },
+            {
+              "axis": "z",
+              "at_mm": 20.0,
+              "outer_area_mm2": 531.6,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 30.0,
+              "outer_area_mm2": 346.8,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": true,
+          "bore_depth_mm": 32.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 7.8213,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 3896.028,
+            "interior_trough_slice": 5,
+            "interior_trough_mm2": 498.132
+          },
+          "hole_count": 6,
+          "hole_diameters_mm": [
+            5.0,
+            5.0,
+            5.0,
+            5.0,
+            5.0,
+            5.0
+          ],
+          "surface_census": {
+            "cylinder": 6,
+            "plane": 17
+          },
+          "cross_section_mm2": [
+            [
+              2.0,
+              4685.933
+            ],
+            [
+              6.0,
+              3896.028
+            ],
+            [
+              10.0,
+              817.09
+            ],
+            [
+              14.0,
+              809.36
+            ],
+            [
+              18.0,
+              572.545
+            ],
+            [
+              22.0,
+              498.132
+            ],
+            [
+              26.0,
+              664.999
+            ],
+            [
+              30.0,
+              590.586
+            ],
+            [
+              34.0,
+              1475.733
+            ],
+            [
+              38.0,
+              1400.881
+            ]
+          ],
+          "notes": [
+            "end slice areas 4685.9 and 1400.9 mm2 at z=2 and z=38 give a ratio of 3.34",
+            "closed wall lies between 6.00 and 10.00 mm from the -Z end; 8.00 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 8.00 mm wall",
+            "the kernel measured a minimum wall of 3.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0021/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.0,
+            3.0
+          ],
+          "min_hole_diameter_mm": 5.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 3,
+          "proportions_and_dimensions": 5,
+          "overall_score": 3,
+          "fatal_defects": [
+            "Six 5 mm drainage holes are blind bores closed at -Z (32 mm deep) rather than through-holes, so they cannot drain."
+          ],
+          "pass": false,
+          "brief_critique": "Shape reads as a 100\u00d760\u00d740 sink-side caddy with sloped tray, six holes, front lip, and rear hook/tab. Main flaw: the six drainage holes are blind/closed, not through-holes, so water cannot drain. Other proportions and one-piece form look appropriate."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "extrudeLinear signature is (outerWire, innerWires, vecNormal, taper) \u2014 needs a Wire, not a Face. Let's pass the wire directly."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

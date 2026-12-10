@@ -1,0 +1,863 @@
+{
+  "case": {
+    "case_id": "v2-0774",
+    "prompt": "My bike light keeps slipping off the handlebars, can you make something to clamp it on?",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 72.48480483237654,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import sqrt\n\nV = cq.Vector\n\n# ---------------- parameters (mm) ----------------\nBORE_R   = 16.0          # 32.0 bore -> 31.8 oversize handlebar\nCOLLAR_R = 22.0          # 44 OD\nH        = 24.0          # clamp width along the bar (print Z)\nSLIT_HW  = 1.1           # half width of slit\nEAR_X0, EAR_X1 = 1.1, 9.0\nEAR_Y0, EAR_Y1 = -33.0, -17.0\nBOLT_Y, BOLT_Z = -25.0, 12.0\n\nSAD_X  = 13.0\nSAD_Y0, SAD_Y1 = 16.0, 27.0\nLIGHT_CY, LIGHT_CZ = 37.0, 12.0\nGROOVE_R = 13.2\nTIE_X, TIE_Y, TIE_R = 11.0, 21.5, 1.5\n\ndef wp(obj):\n    if isinstance(obj, cq.Workplane):\n        return obj\n    return cq.Workplane(\"XY\").newObject([obj])\n\n# ---------------- base solids (all vertical prisms, print Z = bar axis) -------------\ncollar = cq.Workplane(\"XY\").circle(COLLAR_R).extrude(H)\n\nsaddle = (cq.Workplane(\"XY\")\n          .box(2 * SAD_X, SAD_Y1 - SAD_Y0, H, centered=(True, True, False))\n          .translate((0, (SAD_Y0 + SAD_Y1) / 2.0, 0)))\n\nearA = (cq.Workplane(\"XY\")\n        .box(EAR_X1 - EAR_X0, EAR_Y1 - EAR_Y0, H, centered=(True, True, False))\n        .translate(((EAR_X0 + EAR_X1) / 2.0, (EAR_Y0 + EAR_Y1) / 2.0, 0)))\nearB = (cq.Workplane(\"XY\")\n        .box(EAR_X1 - EAR_X0, EAR_Y1 - EAR_Y0, H, centered=(True, True, False))\n        .translate((-(EAR_X0 + EAR_X1) / 2.0, (EAR_Y0 + EAR_Y1) / 2.0, 0)))\n\nbody = collar.union(saddle).union(earA).union(earB)\n\n# ---------------- cutters ----------------\ncuts = []\n# bar bore\ncuts.append(cq.Workplane(\"XY\").circle(BORE_R).extrude(H + 2).translate((0, 0, -1)))\n# lead-in chamfers on the bore\ncuts.append(cq.Solid.makeCone(BORE_R + 0.9, BORE_R, 1.2, V(0, 0, H - 1.2), V(0, 0, 1)))\ncuts.append(cq.Solid.makeCone(BORE_R + 0.9, BORE_R, 1.2, V(0, 0, 1.2), V(0, 0, -1)))\n# clamping slit\ncuts.append(cq.Workplane(\"XY\").box(2 * SLIT_HW, 11, H + 2, centered=(True, True, False))\n            .translate((0, -17.5, -1)))\n# M5 bolt: clearance hole, head counterbore, hex nut pocket\ncuts.append(cq.Solid.makeCylinder(2.65, 22.0, V(-11.0, BOLT_Y, BOLT_Z), V(1, 0, 0)))\ncuts.append(cq.Solid.makeCylinder(4.75, 6.0, V(3.5, BOLT_Y, BOLT_Z), V(1, 0, 0)))\ncuts.append(cq.Workplane(\"YZ\", origin=(-9.0, BOLT_Y, BOLT_Z)).polygon(6, 9.7).extrude(5.0))\n# light cradle groove (axis along X, shallow arc, lips at ~41 deg -> printable)\ncuts.append(cq.Solid.makeCylinder(GROOVE_R, 26.0, V(-13.0, LIGHT_CY, LIGHT_CZ), V(1, 0, 0)))\n# two zip-tie tunnels through the saddle\ncuts.append(cq.Solid.makeCylinder(TIE_R, H + 2, V(TIE_X, TIE_Y, -1), V(0, 0, 1)))\ncuts.append(cq.Solid.makeCylinder(TIE_R, H + 2, V(-TIE_X, TIE_Y, -1), V(0, 0, 1)))\n\nfor c in cuts:\n    body = body.cut(wp(c))\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 44.0,
+            "y": 60.000000000000064,
+            "z": 24.0,
+            "min": [
+              -22.0,
+              -33.0,
+              0.0
+            ],
+            "max": [
+              22.000000000000004,
+              27.000000000000064,
+              24.0
+            ]
+          },
+          "volume_mm3": 23042.222750396217,
+          "area_mm2": 10503.03826331844,
+          "face_count": 36,
+          "surface_types": {
+            "cone": 4,
+            "cylinder": 10,
+            "plane": 22
+          },
+          "cylinder_count": 10,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 22.0,
+              "depth": 24.0,
+              "area": 1102.4375136412423,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 22.0,
+              "depth": 24.0,
+              "area": 1102.4375136412423,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -11.0,
+                21.5,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 1.5,
+              "depth": 24.0,
+              "area": 226.1946710584651,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                11.0,
+                21.5,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 1.5,
+              "depth": 24.0,
+              "area": 226.1946710584651,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                37.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 13.2,
+              "depth": 26.0,
+              "area": 488.17122591567613,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 16.0,
+              "depth": 21.6,
+              "area": 1604.8228745105023,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -2.5500000000000007,
+                -25.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.65,
+              "depth": 2.9000000000000004,
+              "area": 48.28627908567513,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                6.25,
+                -25.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.75,
+              "depth": 5.5,
+              "area": 164.14821615006667,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 16.0,
+              "depth": 21.6,
+              "area": 519.0884534298701,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                2.3000000000000007,
+                -25.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.65,
+              "depth": 2.4000000000000004,
+              "area": 39.96105855366218,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 4,
+          "holes": [
+            {
+              "center": [
+                -11.0,
+                21.5,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 1.5,
+              "depth": 24.0,
+              "drilled_depth": 24.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -0.25,
+                -25.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.65,
+              "depth": 7.500000000000002,
+              "drilled_depth": 5.300000000000001,
+              "wall_face_count": 2
+            },
+            {
+              "center": [
+                6.25,
+                -25.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.75,
+              "depth": 5.5,
+              "drilled_depth": 5.5,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                11.0,
+                21.5,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 1.5,
+              "depth": 24.0,
+              "drilled_depth": 24.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.3637,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 6.0,
+              "outer_area_mm2": 1007.812,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 12.0,
+              "outer_area_mm2": 409.969,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 18.0,
+              "outer_area_mm2": 1007.812,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 4,
+            "interior_area_ratio": 1.2301,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 1037.98,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 843.794
+          },
+          "hole_count": 4,
+          "hole_diameters_mm": [
+            3.0,
+            5.3,
+            9.5,
+            3.0
+          ],
+          "surface_census": {
+            "cone": 4,
+            "cylinder": 10,
+            "plane": 22
+          },
+          "cross_section_mm2": [
+            [
+              1.2,
+              1043.186
+            ],
+            [
+              3.6,
+              1037.98
+            ],
+            [
+              6.0,
+              996.948
+            ],
+            [
+              8.4,
+              910.896
+            ],
+            [
+              10.8,
+              843.794
+            ],
+            [
+              13.2,
+              843.794
+            ],
+            [
+              15.6,
+              910.896
+            ],
+            [
+              18.0,
+              996.948
+            ],
+            [
+              20.4,
+              1037.98
+            ],
+            [
+              22.8,
+              1043.186
+            ]
+          ],
+          "notes": [
+            "end slice areas 1043.2 and 1043.2 mm2 at z=1.2 and z=22.8 give a ratio of 1.00"
+          ]
+        },
+        "montage_png": "results/runs/corpus-free2/v2-0774/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": false,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [
+            "minimum measured wall 0.56 mm is below 0.8 mm"
+          ],
+          "wall_readings_mm": [
+            0.5555555555555569,
+            0.5598556618994625
+          ],
+          "min_hole_diameter_mm": 3.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "The part reads as a split handlebar clamp with a tightening gap/bolt hole and additional mounting holes, consistent with securing a bike light. Proportions are plausible though somewhat chunky; the light-specific interface is implied rather than clearly keyed."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me finalize numbers and write the code now, quickly.\n\nParameters:\n- Collar: R_out 22, bore R 16.0, height 24 (z 0..24).\n- Slit at -Y: box x \u00b11.1, y -23..-12, z -1..25.\n- Ears: box 7.9 x (1.1..9.0) \u00d7 16 y (-33..-17) \u00d7 24 z.\n- Bolt hole M5 along X at (y=-25, z=12): r 2.65, x -11..11.\n- Counterbore r 4.75, x 3.5..9.5.\n- Hex pocket 9.7 circumscribed, x -9..-4.\n- Saddle: x \u00b112, y 16..27, z 0..24.\n- Groove: cylinder r 13.2, axis X at (y=37, z=12), x -13..13.\n- Tie tunnels: r 1.5 along Z at (\u00b110, 22).\n- Bore chamfers: cones at top and bottom.\n\nWait, the hex pocket: 8.4 A/F nut, in a pocket whose cross-section is in the YZ plane. The ear spans y -33..-17 (16) and z 0..24 \u2014 the hex 9.7 circumscribed fits \u2713 but it's centered at (y=-25, z=12): y from -29.85 to -20.15 \u2713, z from 7.15 to 16.85 \u2713.\n\nAlso, I should double-check the counterbore: r 4.75 in the YZ plane at (y=-25,z=12): y -29.75..-20.25 \u2713 within -33..-17; z 7.25..16.75 \u2713.\n\nNow for chamfering the bore: cone from (0,0,22.8) r=16.9 \u2192 r=16 at z=24? makeCone(radius1, radius2, height, pnt, dir): radius1 at the bottom (pnt), radius2 at the top. For the top chamfer: pnt=(0,0,22.8), dir=+Z, height=1.2, radius1=16.9 (at z=22.8), radius2=16.0 (at z=24) \u2014 that's a cone narrowing upward; cutting it removes a cone-shaped ring around the bore at the top \u2014 that produces a chamfer \u2713.\n\nBottom: pnt=(0,0,1.2), dir=(0,0,-1), height=1.2, r1=16.9 \u2192 at z=1.2 the radius is 16.9, at z=0 it's 16.0. \u2713\n\nAlso, add small grip grooves inside the bore? Let's add 12 longitudinal half-round grooves: cylinders r=0.8 along Z at radius 16.4, at 12 angles, but skip those near the slit? They'd cut 0.6mm deep into the bore wall. Cutting them is easy: for i in range(12): angle, x=16.4cos, y=16.4sin, cylinder r=0.8 z -1..25. But these grooves would cross the slit and the ear region \u2014 they're inside the bore, harmless. But at the slit, the groove would... fine.\n\nHmm, but do these grooves help? They give the clamp's bore some bite. But they also reduce contact area. Real anti-slip comes from friction; a rubber shim is better. I'll skip the grooves to keep it clean and instead note \"add a strip of old inner tube for extra grip\". Simpler = better. Actually, let's add 2 shallow circumferential grooves (1mm deep, 3mm wide) inside the bore as \"rubber band seats\"? That could help hold a rubber band. Eh \u2014 skip; keep the part clean.\n\nI'll include the 12 longitudinal ribs? No. Skip.\n\nLet me write the code with a workplane-based approach. I'll use cq.Workplane(\"XY\") for z-prisms and makeCylinder for the X-axis cuts.\n\nCode:\n\n```python\nimport cadquery as cq\nfrom math import cos, sin, radians\n\nV = cq.Vector\n\n# ---------------- parameters (mm) ----------------\nBAR_BORE_R   = 16.0     # 32.0 mm bore -> 31.8 mm oversize handlebar\nCOLLAR_R     = 22.0     # 44 mm outside diameter\nCOLLAR_H     = 24.0     # width of the clamp along the bar\nSLIT_HW      = 1.1      # half width of the clamping slit\nEAR_X0, EAR_X1 = 1.1, 9.0\nEAR_Y0, EAR_Y1 = -33.0, -17.0\nBOLT_Y, BOLT_Z = -25.0, 12.0\n\nSAD_X  = 12.0\nSAD_Y0, SAD_Y1 = 16.0, 27.0\nLIGHT_CY, LIGHT_CZ = 37.0, 12.0\nGROOVE_R = 13.2\nTIE_X, TIE_Y, TIE_R = 10.0, 22.0, 1.5\n\n# ---------------- base solids ----------------\ncollar = cq.Workplane(\"XY\").circle(COLLAR_R).extrude(COLLAR_H)\n\nsaddle = (cq.Workplane(\"XY\")\n          .box(2*SAD_X, SAD_Y1-SAD_Y0, COLLAR_H, centered=(True,True,False))\n          .translate((0, (SAD_Y0+SAD_Y1)/2, 0)))\n\nearA = (cq.Workplane(\"XY\").box(EAR_X1-EAR_X0, EAR_Y1-EAR_Y0, COLLAR_H, centered=(True,True,False))\n        .translate(((EAR_X0+EAR_X1)/2, (EAR_Y0+EAR_Y1)/2, 0)))\nearB = earA.mirror(\"YZ\")\n```\nCareful: mirror(\"YZ\") mirrors across the YZ plane (x=0) \u2713. Workplane.mirror returns a Workplane? `.mirror(mirrorPlane=\"YZ\")` exists on Workplane and returns a Workplane \u2713. But the mirror may union with existing? `Workplane.mirror` mirrors the current objects and I think it unions them by default (union=True param). Actually signature: `mirror(mirrorPlane='XY', union=False)`? Let me recall... In CadQuery, `Workplane.mirror(mirrorPlane, union=False)`? Hmm. Docs: `mirror(mirrorPlane='XY', union=False)` \u2014 I'm not certain. To avoid risk, I'll construct earB explicitly with translate (no mirror).\n\nbody = collar.union(saddle).union(earA).union(earB) \u2014 union of Workplanes works.\n\nCuts \u2014 build cutter list:\n```python\ncutters = []\n# bore\ncutters.append(cq.Workplane(\"XY\").circle(BAR_BORE_R).extrude(COLLAR_H+2).translate((0,0,-1)))\n# bore chamfers\ncutters.append(cq.Solid.makeCone(BAR_BORE_R+0.9, BAR_BORE_R, 1.2, V(0,0,COLLAR_H-1.2), V(0,0,1)))\ncutters.append(cq.Solid.makeCone(BAR_BORE_R+0.9, BAR_BORE_R, 1.2, V(0,0,1.2), V(0,0,-1)))\n# slit\ncutters.append(cq.Workplane(\"XY\").box(2*SLIT_HW, 11, COLLAR_H+2, centered=(True,True,False)).translate((0,-17.5,-1)))\n# bolt hole\ncutters.append(cq.Solid.makeCylinder(2.65, 22, V(-11, BOLT_Y, BOLT_Z), V(1,0,0)))\n# counterbore\ncutters.append(cq.Solid.makeCylinder(4.75, 6, V(3.5, BOLT_Y, BOLT_Z), V(1,0,0)))\n# hex nut pocket\nhexp = cq.Workplane(\"YZ\", origin=(-9.0, BOLT_Y, BOLT_Z)).polygon(6, 9.7).extrude(5.0)\ncutters.append(hexp)\n# light groove\ncutters.append(cq.Solid.makeCylinder(GROOVE_R, 26, V(-13, LIGHT_CY, LIGHT_CZ), V(1,0,0)))\n# zip tie tunnels\ncutters.append(cq.Solid.makeCylinder(TIE_R, COLLAR_H+2, V(TIE_X, TIE_Y, -1), V(0,0,1)))\ncutters.append(cq.Solid.makeCylinder(TIE_R, COLLAR_H+2, V(-TIE_X, TIE_Y, -1), V(0,0,1)))\n\nfor c in cutters:\n    body = body.cut(c)   # Workplane.cut accepts Workplane or Solid\n```\nHmm, body.cut(c) where c is a Solid and body is a Workplane \u2014 Workplane.cut(toCut) accepts a Workplane or a Shape? In CadQuery 2.x, `Workplane.cut(toCut)` accepts a Workplane or a solid/shape (it handles both: `if isinstance(toCut, Workplane): toCut = toCut.val()`). I believe it accepts a cq.Solid too. To be safe, wrap solids: I'll write a helper that converts to a Workplane: \n```python\ndef wp(obj):\n    if isinstance(obj, cq.Workplane):\n        return obj\n    return cq.Workplane(\"XY\").newObject([obj])\n```\nHmm, `newObject` exists: `Workplane.newObject(objlist)`. Yes, that's a valid method.\n\nSafer approach: build a single cutter union? Unioning a mixture of Solids and Workplanes can be messy. I'll cut one by one with the wrapper.\n\nActually simplest: use `body = body.cut(c)` for Workplane cutters and `body = body.cut(cq.Workplane(\"XY\").newObject([c]))` for solids. The helper handles it.\n\nThen result = body.\n\nAlso, the hex pocket as a Workplane: `cq.Workplane(\"YZ\", origin=(-9.0, BOLT_Y, BOLT_Z))` \u2014 does Workplane accept origin kwarg? Signature: `Workplane(inPlane=\"XY\", origin=(0,0,0), obj=None)`. Yes, origin is supported \u2713. And for \"YZ\", the local x-axis is +Y and local y-axis is +Z \u2713. polygon(6, 9.7) makes a hexagon centered at the origin in the local frame \u2713, extruded along the plane normal (+X) \u2713.\n\nOne issue: the hex pocket orientation \u2014 flat-to-flat vs. corner. Doesn't matter for a nut.\n\nCheck the counterbore: from x=3.5, length 6 \u2192 x 3.5..9.5 \u2713 (the ear's outer face is at x=9, so it protrudes 0.5 beyond \u2014 fine for a cut).\n\nBolt through-hole: from x=-11 to 11 (length 22) at (y=-25, z=12) \u2713.\n\nNow, does the bolt hole at (y=-25,z=12) r=2.65 with the bolt going along X pass through the gap between the ears? Yes, the gap is x \u2208 [-1.1,1.1] and the hole is empty there \u2713 (the material was never there).\n\nWait, one thing: the bolt hole diameter 5.3 in the ears \u2014 but the ears are 7.9 in x, and the hole passes along X \u2713.\n\nAlso the slit: it should extend radially from y=-23 to -12. The collar's bore at y=-16, OD at -22. So the slit spans y -23..-12 \u2713 (it cuts through the wall and a bit into the bore void).\n\nHmm, but the slit box is 11 long in y \u2014 from -23 to -12; the bore void is r<16 so the region y>-16 inside the bore is void anyway \u2713.\n\nNow the light groove cut: cylinder r=13.2, length 26 along X from x=-13. So it spans x -13..13, cutting the saddle (\u00b112) \u2713.\n\nInteraction between the groove cut and the collar: the groove cylinder at (y=37, z=12) r=13.2 \u2192 its surface closest to the origin is at y = 37-13.2 = 23.8 > 22 \u2713, so it doesn't cut the collar \u2713.\n\nTie tunnels: at (\u00b110, 22), r=1.5, from z=-1 to 25 \u2713. Distance from the bar axis: sqrt(100+484) = 24.17, minus 1.5 = 22.67 > 22 \u2713 clear of the collar. But is the tunnel inside the saddle? The saddle spans y 16..27. At y=22\u00b11.5 = 20.5..23.5 \u2713, and the groove void starts at y > 23.8 (the groove's lowest point is at y=23.8 at z=12) \u2014 so the tunnel's crown at y=23.5 < 23.8 \u2713 clear (0.3mm). Tight! Let's move the tunnel to y=21.5: spans 20..23 \u2713 0.8 clearance. But then the distance from the bar axis at (10, 21.5): sqrt(100+462.25)=23.71-1.5=22.21 > 22 \u2713 (0.2mm). Hmm, both tight.\n\nIncrease the saddle's x extent to \u00b113 and put the tunnels at x=\u00b111: then at (11, 21.5): sqrt(121+462.25)=24.14-1.5=22.64 \u2713, and y span 20..23 vs the groove void starting at 23.8 \u2713. And the tunnels at x=11 span x 9.5..12.5, inside \u00b113 \u2713.\n\nBut the saddle at \u00b113 in x... the collar's radius is 22, so the saddle (\u00b113) is within the collar's diameter \u2713.\n\nHmm, also the saddle's y from 16 to 27: at x=13, y=16, is it attached? The collar's material at x=13: y = \u00b1sqrt(484-169) = \u00b117.75 (outer), bore \u00b1sqrt(256-169)=\u00b19.33. So at x=13, the collar's wall spans y 9.33..17.75 \u2713, so the saddle's back face at y=16 is inside the collar at x=13 \u2713 good, it's attached across the full width.\n\nLet me finalize: SAD_X = 13, tunnels at x=\u00b111, y=21.5, r=1.5.\n\nHmm, but the tie at x=\u00b111 wraps around the light -- the light spans x \u00b1(length/2), typically 40-90mm, so at x=\u00b111 it's on the light's body \u2713.\n\nNow let me double check the groove lips: groove center y=37, r=13.2, saddle front face y=27 \u2192 the cylinder intersects y=27 at |z-12| = sqrt(174.24 - 100) = 8.62 \u2192 lips at z=3.38 and 20.62. The groove depth = 27-23.8 = 3.2mm and the lip arc half-angle = acos((37-27)/13.2) = acos(0.7576) = 40.7\u00b0. Overhang 40.7\u00b0 < 45\u00b0 \u2713 printable.\n\nThe saddle's front face (y=27) is a vertical plane (normal +Y) \u2713 not an overhang.\n\nThe saddle's top... the region above the light? No material.\n\nGreat, the design is fully printable without supports (all Z-prisms + horizontal round holes + a 40\u00b0 groove).\n\nOne more: the ears are 24 tall, from z=0 to 24, hanging out at -Y. They're vertical prisms sitting on the plate \u2713.\n\nNow overall appearance: collar \u00d844 \u00d7 24, with a bolt ear assembly at the bottom and a saddle on top with a cradle groove and two tie tunnels. \n\nLet me write the final code and build.\n\nActually \u2014 one more consideration on the collar's bore vs. the light: 32mm bore for a 31.8 bar. Good.\n\nAlso, should I add a second M5 hole option? No.\n\nLet me write it.\n\nFor the hex pocket, polygon(6, 9.7): In CadQuery, `polygon(nSides, diameter)` \u2014 \"diameter (float): diameter of the circumscribed circle\". I'll use 9.7 \u2192 8.4 across flats \u2713.\n\nCode writing now. I also want a sanity check on `cq.Solid.makeCone` argument names in 2.8: `makeCone(radius1, radius2, height, pnt=Vector(0,0,0), dir=Vector(0,0,1), angleDegrees=360)`. \u2713\n\nAnd `cq.Solid.makeCylinder(radius, height, pnt=Vector(0,0,0), dir=Vector(0,0,1), angleDegrees=360)` \u2713.\n\nLet me write it."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 21.874262917786837,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom math import sqrt\n\nV = cq.Vector\n\n# ---------------- parameters (mm) ----------------\nBORE_R   = 16.0          # 32.0 bore -> 31.8 oversize handlebar\nCOLLAR_R = 22.0          # 44 OD\nH        = 24.0          # clamp width along the bar (print Z)\nSLIT_HW  = 1.1           # half width of slit\nEAR_X0, EAR_X1 = 1.1, 9.0\nEAR_Y0, EAR_Y1 = -33.0, -17.0\nBOLT_Y, BOLT_Z = -25.0, 12.0\n\nSAD_X  = 14.0\nSAD_Y0, SAD_Y1 = 16.0, 28.0\nLIGHT_CY, LIGHT_CZ = 38.0, 12.0\nGROOVE_R = 13.2\nTIE_X, TIE_Y, TIE_R = 11.0, 22.0, 1.4\n\ndef wp(obj):\n    if isinstance(obj, cq.Workplane):\n        return obj\n    return cq.Workplane(\"XY\").newObject([obj])\n\n# ---------------- base solids (all vertical prisms, print Z = bar axis) -------------\ncollar = cq.Workplane(\"XY\").circle(COLLAR_R).extrude(H)\n\nsaddle = (cq.Workplane(\"XY\")\n          .box(2 * SAD_X, SAD_Y1 - SAD_Y0, H, centered=(True, True, False))\n          .translate((0, (SAD_Y0 + SAD_Y1) / 2.0, 0)))\n\nearA = (cq.Workplane(\"XY\")\n        .box(EAR_X1 - EAR_X0, EAR_Y1 - EAR_Y0, H, centered=(True, True, False))\n        .translate(((EAR_X0 + EAR_X1) / 2.0, (EAR_Y0 + EAR_Y1) / 2.0, 0)))\nearB = (cq.Workplane(\"XY\")\n        .box(EAR_X1 - EAR_X0, EAR_Y1 - EAR_Y0, H, centered=(True, True, False))\n        .translate((-(EAR_X0 + EAR_X1) / 2.0, (EAR_Y0 + EAR_Y1) / 2.0, 0)))\n\nbody = collar.union(saddle).union(earA).union(earB)\n\n# ---------------- cutters ----------------\ncuts = []\n# bar bore\ncuts.append(cq.Workplane(\"XY\").circle(BORE_R).extrude(H + 2).translate((0, 0, -1)))\n# lead-in chamfers on the bore\ncuts.append(cq.Solid.makeCone(BORE_R + 0.9, BORE_R, 1.2, V(0, 0, H - 1.2), V(0, 0, 1)))\ncuts.append(cq.Solid.makeCone(BORE_R + 0.9, BORE_R, 1.2, V(0, 0, 1.2), V(0, 0, -1)))\n# clamping slit\ncuts.append(cq.Workplane(\"XY\").box(2 * SLIT_HW, 11, H + 2, centered=(True, True, False))\n            .translate((0, -17.5, -1)))\n# M5 bolt: clearance hole, head counterbore, hex nut pocket\ncuts.append(cq.Solid.makeCylinder(2.65, 22.0, V(-11.0, BOLT_Y, BOLT_Z), V(1, 0, 0)))\ncuts.append(cq.Solid.makeCylinder(4.75, 6.0, V(3.5, BOLT_Y, BOLT_Z), V(1, 0, 0)))\ncuts.append(cq.Workplane(\"YZ\", origin=(-9.0, BOLT_Y, BOLT_Z)).polygon(6, 9.7).extrude(5.0))\n# light cradle groove (axis along X, shallow arc, lips at ~41 deg -> printable)\ncuts.append(cq.Solid.makeCylinder(GROOVE_R, 26.0, V(-13.0, LIGHT_CY, LIGHT_CZ), V(1, 0, 0)))\n# two zip-tie tunnels through the saddle\ncuts.append(cq.Solid.makeCylinder(TIE_R, H + 2, V(TIE_X, TIE_Y, -1), V(0, 0, 1)))\ncuts.append(cq.Solid.makeCylinder(TIE_R, H + 2, V(-TIE_X, TIE_Y, -1), V(0, 0, 1)))\n\nfor c in cuts:\n    body = body.cut(wp(c))\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 44.0,
+            "y": 61.0,
+            "z": 24.0,
+            "min": [
+              -22.000000000000004,
+              -33.0,
+              0.0
+            ],
+            "max": [
+              22.0,
+              28.0,
+              24.0
+            ]
+          },
+          "volume_mm3": 24220.332753178052,
+          "area_mm2": 10794.59951083753,
+          "face_count": 37,
+          "surface_types": {
+            "cone": 4,
+            "cylinder": 10,
+            "plane": 23
+          },
+          "cylinder_count": 10,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 22.0,
+              "depth": 24.0,
+              "area": 1072.0301245299322,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 22.0,
+              "depth": 24.0,
+              "area": 1072.0301245299318,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -11.0,
+                22.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 1.4,
+              "depth": 24.0,
+              "area": 211.1150263212341,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                11.0,
+                22.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 1.4,
+              "depth": 24.0,
+              "area": 211.1150263212341,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                38.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 13.2,
+              "depth": 26.0,
+              "area": 488.17122591567613,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 16.0,
+              "depth": 21.6,
+              "area": 1604.8228745105023,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -2.5500000000000007,
+                -25.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.65,
+              "depth": 2.9000000000000004,
+              "area": 48.28627908567513,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                6.25,
+                -25.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.75,
+              "depth": 5.5,
+              "area": 164.14821615006667,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 16.0,
+              "depth": 21.6,
+              "area": 519.0884534298701,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                2.3000000000000007,
+                -25.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.65,
+              "depth": 2.4000000000000004,
+              "area": 39.96105855366218,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 4,
+          "holes": [
+            {
+              "center": [
+                -11.0,
+                22.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 1.4,
+              "depth": 24.0,
+              "drilled_depth": 24.0,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -0.25,
+                -25.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.65,
+              "depth": 7.500000000000002,
+              "drilled_depth": 5.300000000000001,
+              "wall_face_count": 2
+            },
+            {
+              "center": [
+                6.25,
+                -25.0,
+                12.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 4.75,
+              "depth": 5.5,
+              "drilled_depth": 5.5,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                11.0,
+                22.0,
+                12.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 1.4,
+              "depth": 24.0,
+              "drilled_depth": 24.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.376,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 6.0,
+              "outer_area_mm2": 1055.212,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 12.0,
+              "outer_area_mm2": 478.747,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 18.0,
+              "outer_area_mm2": 1055.212,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 4,
+            "interior_area_ratio": 1.2173,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 1087.093,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 893.025
+          },
+          "hole_count": 4,
+          "hole_diameters_mm": [
+            2.8,
+            5.3,
+            9.5,
+            2.8
+          ],
+          "surface_census": {
+            "cone": 4,
+            "cylinder": 10,
+            "plane": 23
+          },
+          "cross_section_mm2": [
+            [
+              1.2,
+              1092.292
+            ],
+            [
+              3.6,
+              1087.093
+            ],
+            [
+              6.0,
+              1046.123
+            ],
+            [
+              8.4,
+              960.11
+            ],
+            [
+              10.8,
+              893.025
+            ],
+            [
+              13.2,
+              893.025
+            ],
+            [
+              15.6,
+              960.11
+            ],
+            [
+              18.0,
+              1046.123
+            ],
+            [
+              20.4,
+              1087.093
+            ],
+            [
+              22.8,
+              1092.292
+            ]
+          ],
+          "notes": [
+            "end slice areas 1092.3 and 1092.3 mm2 at z=1.2 and z=22.8 give a ratio of 1.00"
+          ]
+        },
+        "montage_png": "results/runs/corpus-free2/v2-0774/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [
+            "minimum measured wall 0.78 mm is below 0.8 mm",
+            "wall readings disagree (0.78 mm at one density, 0.82 mm at another), so the thin-wall check did not fail the row"
+          ],
+          "wall_readings_mm": [
+            0.7777777777777816,
+            0.8234209867081107
+          ],
+          "min_hole_diameter_mm": 2.8,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a split handlebar clamp: C-shaped collar, tightening lugs with a counterbored bolt hole, and a two-hole mounting tab for a light bracket. Open bore size and 24 mm clamp width are plausible for handlebars. The light interface is generic rather than a specific cradle, but the requested clamping form is present and printable."
+        },
+        "judge_error": null,
+        "reply_content": "Build passes cleanly. Let me refine the two tightest clearances (the tie tunnels were only ~0.6 mm from the collar and the cradle).\n\n",
+        "reply_reasoning": "The build passes. There's an advisory about a 0.56mm wall \u2014 likely where the groove meets the saddle front face (a thin sliver at the lip) or where the tie tunnels approach surfaces. Let me find it: the groove's lip at y=27 is a thin wedge? The groove cylinder intersects the front face at z=3.38 and 20.62; above that, the material from z=20.62..24 at y=27 \u2014 the lip is a wedge that gets thin toward the corners? At the corner (y=27, z=24): the distance to the groove center (37,12) = sqrt(100+144)=15.6 > 13.2, so material. The thin wall might be near the top/bottom of the groove where the arc approaches the front face tangentially \u2014 a very thin sliver at the lip where the arc meets the face. That's an inherent knife-edge in a groove cut into a flat face. It could chip. Let's improve: chamfer/round the lip or make the groove stop before the front face by using a slightly recessed front face? \n\nActually, more useful improvement: the thin sliver is where the cylindrical cut meets the flat front face at a shallow angle. To avoid, I can shift the groove center down (less lip angle) so the intersection is steeper, or add a chamfer on the saddle's front edges.\n\nAlternatively: it's just 0.56mm at a lip \u2014 acceptable, but \"knife edge\" is a real print concern. Let's fix by trimming: make the saddle's front face slanted? Simpler fix: reduce the groove depth so the lips sit further from the corners... no.\n\nAlternative: cut the groove with the cylinder centered slightly lower and reduce the front face... Hmm.\n\nActually the thin wall is probably between the tie tunnel (at y=21.5, r=1.5) and the saddle's rear-ish features? Distance from the tunnel to the groove surface: the tunnel's crown at y=23, groove lowest at 23.8 \u2192 0.8mm. Measured 0.56 \u2192 that's likely it, or the tunnel-to-collar: 22.64-22 = 0.64. Yeah, likely the tunnel to the collar OD is 0.64mm... and 0.56 could be tunnel-to-groove.\n\nLet's fix both by moving the tunnels: lower them slightly and outboard: TIE_X 11.5, TIE_Y 21.0, TIE_R 1.4. Then:\n- distance to bar axis: sqrt(132.25+441) = 23.94 - 1.4 = 22.54 \u2192 0.54 to the collar OD. Hmm, worse in that metric.\n\nWait: moving y down reduces the distance to the bar axis. Larger x helps. Let's instead keep clearances balanced: choose x=11.5, y=21.5, r=1.3: \n- to bar axis: sqrt(132.25+462.25)=24.39-1.3=23.09 \u2192 1.09mm from the collar \u2713\n- to groove surface (lowest point y=23.8 at z=12): tunnel top at y = 21.5+1.3 = 22.8 \u2192 1.0mm \u2713\n- to saddle rear face y=16: 21.5-1.3-16 = 4.2 \u2713\n- x: tunnel spans 10.2..12.8, saddle \u00b113 \u2192 0.2mm from the side face! Thin. Reduce x to 11.0: spans 9.7..12.3 \u2192 0.7mm. Hmm, and distance to the bar axis = sqrt(121+462.25)=24.17-1.3=22.87 \u2713 0.87.\n\nSo TIE_X=11, TIE_Y=21.5, TIE_R=1.3 \u2192 thin walls: 0.7 (side), 0.87 (collar), 1.0 (groove). Still 0.7. \n\nAlternatively widen the saddle to \u00b114 and keep the tunnel at 11: side clearance 14-12.3 = 1.7 \u2713. The saddle at \u00b114 is still within the collar (r=22) \u2713. Let's do SAD_X=14, TIE_X=11, TIE_Y=21.5, TIE_R=1.4:\n- side: 14-12.4 = 1.6 \u2713\n- collar: 24.17-1.4 = 22.77 \u2192 0.77\n- groove: 23.8-22.9 = 0.9 \u2713\n\nCollar clearance 0.77 still. Since the tunnel is a through-hole along Z, if it grazes the collar's OD it's not fatal, but let's push TIE_Y up to 22.0:\n- collar: sqrt(121+484)=24.6-1.4=23.2 \u2192 1.2 \u2713\n- groove: tunnel top 23.4, groove low 23.8 \u2192 0.4 \u2717. Hmm.\n\nConflict: the gap between the collar OD (22) and the groove bottom (23.8) is only 1.8mm, and the tunnel is 2.8mm tall. So a tunnel between them always encroaches. Solution: raise the light/groove. Set LIGHT_CY = 38 \u2192 groove bottom at 24.8, gap from the collar = 2.8mm. Then the tunnel at y=22 (spans 20.6..23.4): collar clearance = 24.6-1.4-22 = 1.2 \u2713; groove clearance = 24.8-23.4 = 1.4 \u2713. \n\nBut the saddle front face must still produce a lip: keep SAD_Y1 = 27 \u2192 the groove cylinder (center y=38, r=13.2) intersects y=27 at |z-12| = sqrt(174.24-121)=7.3 \u2192 lips at z 4.7 and 19.3; depth 27-24.8 = 2.2mm; lip angle = acos(11/13.2)=33.6\u00b0 \u2713 (more printable). But the groove is shallower (2.2mm deep). Shallow is fine with ties. Maybe extend the saddle front to 27.5 \u2192 depth 2.7.\n\nAlternatively raise the saddle front face too: SAD_Y1 = 28, groove bottom 24.8 \u2192 depth 3.2, lip angle acos(10/13.2) = 40.7\u00b0, lips at |z-12| = 8.6.\n\nLet's set: LIGHT_CY=38, SAD_Y1=28, SAD_Y0=16, SAD_X=14, TIE at x=\u00b111, y=22, r=1.4.\nCheck tie tunnel vs. the groove: tunnel top 23.4, the groove void at z=12 starts at y=24.8 \u2713 1.4mm.\nTunnel vs. collar: at (11,22) distance 24.6, minus 1.4 = 23.2 > 22 \u2713 1.2mm.\nTunnel vs. side face: 14 - (11+1.4) = 1.6 \u2713.\nTunnel bottom 20.6 vs. saddle back 16 \u2713.\n\nLight center at y=38, r=12.7 \u2192 bottom at 25.3, 0.5 above the groove bottom \u2713; top at 50.7. Collar OD 22 \u2192 light bottom clearance 3.3mm \u2713.\n\nNew bbox: X \u00b122 = 44, Y -33..28 = 61, Z 24.\n\nAlso fix any other thin wall. The 0.56 might also be at the groove lips? The lip is a wedge: where the cylinder meets the front face at 40\u00b0, near the tangency, the material near the lip forms an acute wedge that is thin in the region... At the exact intersection the material is continuous with material above it, so it's not thin \u2014 the \"thin wall\" measurement might be between the groove surface and the front face (i.e., the wedge thickness). Right at the lip, the wedge is zero-thickness by definition (the two surfaces meet). The measurement likely found 0.56 somewhere. That's inherent to a groove+flat face. I could add a small chamfer on the two front-face edges at the lips? Simply accept: it's a groove lip.\n\nActually a cleaner way to avoid the knife-edge: rotate the saddle's front face into a plane that is *parallel* to the groove's tangent? Not needed.\n\nLet me just adjust the tunnel/groove/collar spacing and rebuild, then check the thinnest wall again.\n\nAlso add: extend the ears? Fine as is.\n\nLet me make the edits."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

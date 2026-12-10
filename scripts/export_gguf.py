@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -124,7 +125,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--merged", type=Path, required=True, help="merged bf16 directory")
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--llama-cpp", type=Path, required=True, help="pinned llama.cpp checkout")
-    parser.add_argument("--mmproj", type=Path, default=None, help="stock vision projector to copy")
+    parser.add_argument(
+        "--mmproj",
+        type=Path,
+        default=None,
+        help="stock vision projector to copy into --out-dir beside the quants",
+    )
     parser.add_argument(
         "--apply-patches",
         action="store_true",
@@ -159,11 +165,18 @@ def main(argv: list[str] | None = None) -> int:
 
     if arguments.apply_patches:
         target = arguments.llama_cpp / "conversion" / "qwen.py"
-        if target.is_file():
-            text, changed = apply_patch(target.read_text())
-            if changed:
-                target.write_text(text)
-                print(f"patched {target} (split ssm_beta/ssm_alpha)", flush=True)
+        if not target.is_file():
+            # Silently doing nothing here looked identical to a successful patch.
+            raise SystemExit(
+                f"--apply-patches found no {target}; the llama.cpp layout changed, so check where "
+                "the converter moved before trusting the export"
+            )
+        text, changed = apply_patch(target.read_text())
+        if changed:
+            target.write_text(text)
+            print(f"patched {target} (split ssm_beta/ssm_alpha)", flush=True)
+        else:
+            print(f"{target} needs no patch", flush=True)
 
     arguments.out_dir.mkdir(parents=True, exist_ok=True)
     f16 = arguments.out_dir / "model-f16.gguf"
@@ -179,6 +192,30 @@ def main(argv: list[str] | None = None) -> int:
         ],
         dry=arguments.dry_run,
     )
+    # The dump is the only evidence that the two conversion traps were survived, and reading it is
+    # the step a reader skips when the conversion appears to have worked. It runs here, on the real
+    # file, and a wrong tensor layout stops the export instead of surfacing as a server that loads
+    # and then answers nonsense.
+    if not arguments.dry_run:
+        dump = subprocess.run(
+            [
+                sys.executable,
+                str(arguments.llama_cpp / "gguf-py" / "scripts" / "gguf_dump.py"),
+                str(f16),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        problems = verify_dump(dump.stdout) if dump.returncode == 0 else [
+            f"gguf_dump failed: {(dump.stderr or dump.stdout).strip()[:400]}"
+        ]
+        if problems:
+            raise SystemExit(
+                "\n".join([f"{f16} did not convert cleanly:"] + problems)
+            )
+        print(f"verified {f16}: block count and ssm tensors as expected", flush=True)
+
     for quant in QUANTS:
         _run(
             [
@@ -190,11 +227,23 @@ def main(argv: list[str] | None = None) -> int:
             dry=arguments.dry_run,
         )
 
+    # The stock mmproj is what makes the text-only export answer about images: without it the
+    # sidecar named in the manifest is a path the reader has to find themselves.
+    mmproj_out = None
+    if arguments.mmproj is not None:
+        mmproj_out = arguments.out_dir / arguments.mmproj.name
+        if arguments.dry_run:
+            print(f"would copy {arguments.mmproj} -> {mmproj_out}", flush=True)
+        elif arguments.mmproj.is_file():
+            shutil.copyfile(arguments.mmproj, mmproj_out)
+        else:
+            raise SystemExit(f"--mmproj {arguments.mmproj} does not exist")
+
     manifest = {
         "merged": str(arguments.merged),
         "llama_cpp_revision": revision,
         "quants": list(QUANTS),
-        "mmproj": str(arguments.mmproj) if arguments.mmproj else None,
+        "mmproj": str(mmproj_out) if mmproj_out else None,
         "verify": [
             f"block_count == {EXPECTED_BLOCKS}",
             f"{EXPECTED_SSM * 2} split ssm_beta/ssm_alpha tensors, no fused ones",

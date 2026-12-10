@@ -1,0 +1,590 @@
+{
+  "case": {
+    "case_id": "v2-0019",
+    "prompt": "A helmet wall hook: 80 mm tall, 50 mm wide backplate, 60 mm forward-curving hook arm with a 20 mm upturned tip, 6 mm thick arm, two 5 mm countersunk mounting holes 40 mm apart vertically.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 2.8307120194658637,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\nBW, BH, BT = 50.0, 80.0, 8.0      # backplate width, height, thickness\nARM_T, ARM_W = 6.0, 40.0          # arm thickness, arm width\nh = ARM_T / 2.0\n\n# ---------------- backplate ----------------\nplate = cq.Workplane(\"XY\").box(BW, BT, BH).translate((0, BT/2.0, BH/2.0))\nselR = cq.selectors.BoxSelector((BW/2-1.5, -1, BH-1.5), (BW/2+1.5, BT+1, BH+1.5))\nselL = cq.selectors.BoxSelector((-BW/2-1.5, -1, BH-1.5), (-BW/2+1.5, BT+1, BH+1.5))\nplate = plate.edges(selR).fillet(10).edges(selL).fillet(10)\n\n# ---------------- hook arm (swept curved band, YZ side profile) ----------------\nctrl = [(4.0, 44.0), (14.0, 40.5), (26.0, 37.6), (38.0, 37.2),\n        (48.0, 39.0), (56.0, 44.0), (62.0, 50.5), (65.5, 58.5)]\n\ndef catmull(pts, n=14):\n    P = [pts[0]] + list(pts) + [pts[-1]]\n    res = []\n    for i in range(len(P) - 3):\n        p0, p1, p2, p3 = P[i], P[i+1], P[i+2], P[i+3]\n        for j in range(n):\n            t = j / float(n)\n            t2 = t * t\n            t3 = t2 * t\n            def f(a, b, c, d):\n                return 0.5 * (2*b + (-a+c)*t + (2*a - 5*b + 4*c - d)*t2 + (-a + 3*b - 3*c + d)*t3)\n            res.append((f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])))\n    res.append(pts[-1])\n    return res\n\ncl = catmull(ctrl, 14)\ntop, bot = [], []\nfor i in range(len(cl)):\n    y0, z0 = cl[max(i-1, 0)]\n    y1, z1 = cl[min(i+1, len(cl)-1)]\n    ty, tz = y1 - y0, z1 - z0\n    L = math.hypot(ty, tz)\n    ny, nz = -tz / L, ty / L\n    top.append((cl[i][0] + h*ny, cl[i][1] + h*nz))\n    bot.append((cl[i][0] - h*ny, cl[i][1] - h*nz))\n\narm_wp = cq.Workplane(\"YZ\").moveTo(*top[0]).spline(top[1:], includeCurrent=True)\narm_wp = arm_wp.lineTo(*bot[-1]).spline(list(reversed(bot))[1:], includeCurrent=True).close()\narm = arm_wp.extrude(ARM_W/2.0, both=True)\n\nbody = plate.union(arm)\n\n# ---------------- countersunk mounting holes (on plate centreline) ----------------\nbody = body.cut(cq.Workplane(\"XY\").box(1, 1, 1))  # placeholder no-op removed below\nbody = plate.union(arm)\nfor zc in (20.0, 60.0):\n    thru = cq.Solid.makeCylinder(2.5, 14.0, cq.Vector(0, -3.0, zc), cq.Vector(0, 1, 0))\n    csk = cq.Solid.makeCone(5.0, 2.5, 2.5, cq.Vector(0, BT, zc), cq.Vector(0, -1, 0))\n    body = body.cut(thru)\n    body = body.cut(csk)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 50.0000002,
+            "y": 68.27111372326041,
+            "z": 80.00000019999999,
+            "min": [
+              -25.0000001,
+              0.0,
+              -1e-07
+            ],
+            "max": [
+              25.0000001,
+              68.27111372326041,
+              80.0000001
+            ]
+          },
+          "volume_mm3": 47532.03262881391,
+          "area_mm2": 16310.71862521568,
+          "face_count": 19,
+          "surface_types": {
+            "cone": 2,
+            "cylinder": 4,
+            "extrusion": 4,
+            "plane": 9
+          },
+          "cylinder_count": 4,
+          "cylinders": [
+            {
+              "center": [
+                -15.000000000000002,
+                4.0,
+                70.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 8.0,
+              "area": 125.66370614359174,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                15.000000000000002,
+                4.0,
+                70.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 8.0,
+              "area": 125.66370614359174,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                2.75,
+                20.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 5.5,
+              "area": 86.39379797371932,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                2.75,
+                60.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 5.5,
+              "area": 86.39379797371932,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                2.75,
+                20.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 5.5,
+              "drilled_depth": 5.5,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                2.75,
+                60.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 5.5,
+              "drilled_depth": 5.5,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1741,
+          "section_axis": "x",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": -12.5,
+              "outer_area_mm2": 1045.677,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 0.0,
+              "outer_area_mm2": 204.214,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 12.5,
+              "outer_area_mm2": 1045.678,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 2,
+            "interior_area_ratio": 4.4746,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 4,
+            "interior_peak_mm2": 1588.233,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 354.941
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            5.0,
+            5.0
+          ],
+          "surface_census": {
+            "cone": 2,
+            "cylinder": 4,
+            "extrusion": 4,
+            "plane": 9
+          },
+          "cross_section_mm2": [
+            [
+              4.0,
+              401.16
+            ],
+            [
+              12.0,
+              401.16
+            ],
+            [
+              20.0,
+              354.941
+            ],
+            [
+              28.0,
+              401.16
+            ],
+            [
+              36.0,
+              1588.233
+            ],
+            [
+              44.0,
+              975.824
+            ],
+            [
+              52.0,
+              672.944
+            ],
+            [
+              60.0,
+              354.941
+            ],
+            [
+              68.0,
+              401.16
+            ],
+            [
+              76.0,
+              369.12
+            ]
+          ],
+          "notes": [
+            "end slice areas 401.2 and 369.1 mm2 at z=4 and z=76 give a ratio of 1.09"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0019/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            5.999998451187014,
+            5.99999895745747
+          ],
+          "min_hole_diameter_mm": 5.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "The backplate reads as 50 x 80 mm with two 5 mm mounting holes spaced 40 mm vertically. The side profile shows a forward-curving hook arm with an upturned tip, consistent with the requested dimensions and usable helmet-hook form."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to call build with the complete program. Let me finish the code."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 2.101970102638006,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\nBW, BH, BT = 50.0, 80.0, 8.0      # backplate width, height, thickness\nARM_T, ARM_W = 6.0, 40.0          # arm thickness, arm width\nh = ARM_T / 2.0\n\n# ---------------- backplate ----------------\nplate = cq.Workplane(\"XY\").box(BW, BT, BH).translate((0, BT/2.0, BH/2.0))\nselR = cq.selectors.BoxSelector((BW/2-1.5, -1, BH-1.5), (BW/2+1.5, BT+1, BH+1.5))\nselL = cq.selectors.BoxSelector((-BW/2-1.5, -1, BH-1.5), (-BW/2+1.5, BT+1, BH+1.5))\nplate = plate.edges(selR).fillet(10).edges(selL).fillet(10)\n\n# ---------------- hook arm (swept curved band, YZ side profile) ----------------\nctrl = [(4.0, 44.0), (14.0, 40.5), (26.0, 37.6), (38.0, 37.2),\n        (48.0, 39.0), (56.0, 44.0), (62.0, 50.5), (65.5, 58.5)]\n\ndef catmull(pts, n=14):\n    P = [pts[0]] + list(pts) + [pts[-1]]\n    res = []\n    for i in range(len(P) - 3):\n        p0, p1, p2, p3 = P[i], P[i+1], P[i+2], P[i+3]\n        for j in range(n):\n            t = j / float(n)\n            t2 = t * t\n            t3 = t2 * t\n            def f(a, b, c, d):\n                return 0.5 * (2*b + (-a+c)*t + (2*a - 5*b + 4*c - d)*t2 + (-a + 3*b - 3*c + d)*t3)\n            res.append((f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])))\n    res.append(pts[-1])\n    return res\n\ncl = catmull(ctrl, 14)\ntop, bot = [], []\nfor i in range(len(cl)):\n    y0, z0 = cl[max(i-1, 0)]\n    y1, z1 = cl[min(i+1, len(cl)-1)]\n    ty, tz = y1 - y0, z1 - z0\n    L = math.hypot(ty, tz)\n    ny, nz = -tz / L, ty / L\n    top.append((cl[i][0] + h*ny, cl[i][1] + h*nz))\n    bot.append((cl[i][0] - h*ny, cl[i][1] - h*nz))\n\narm_wp = cq.Workplane(\"YZ\").moveTo(*top[0]).spline(top[1:], includeCurrent=True)\narm_wp = arm_wp.lineTo(*bot[-1]).spline(list(reversed(bot))[1:], includeCurrent=True).close()\narm = arm_wp.extrude(ARM_W/2.0, both=True)\n\nbody = plate.union(arm)\n\n# ---------------- countersunk mounting holes (on plate centreline) ----------------\nfor zc in (20.0, 60.0):\n    thru = cq.Solid.makeCylinder(2.5, 14.0, cq.Vector(0, -3.0, zc), cq.Vector(0, 1, 0))\n    csk = cq.Solid.makeCone(5.0, 2.5, 2.5, cq.Vector(0, BT, zc), cq.Vector(0, -1, 0))\n    body = body.cut(thru)\n    body = body.cut(csk)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 50.0000002,
+            "y": 68.27111372326041,
+            "z": 80.00000019999999,
+            "min": [
+              -25.0000001,
+              0.0,
+              -1e-07
+            ],
+            "max": [
+              25.0000001,
+              68.27111372326041,
+              80.0000001
+            ]
+          },
+          "volume_mm3": 47532.03262881391,
+          "area_mm2": 16310.71862521568,
+          "face_count": 19,
+          "surface_types": {
+            "cone": 2,
+            "cylinder": 4,
+            "extrusion": 4,
+            "plane": 9
+          },
+          "cylinder_count": 4,
+          "cylinders": [
+            {
+              "center": [
+                -15.000000000000002,
+                4.0,
+                70.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 8.0,
+              "area": 125.66370614359174,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                15.000000000000002,
+                4.0,
+                70.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 8.0,
+              "area": 125.66370614359174,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                2.75,
+                20.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 5.5,
+              "area": 86.39379797371932,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                2.75,
+                60.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 5.5,
+              "area": 86.39379797371932,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                2.75,
+                20.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 5.5,
+              "drilled_depth": 5.5,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                2.75,
+                60.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 5.5,
+              "drilled_depth": 5.5,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1741,
+          "section_axis": "x",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": -12.5,
+              "outer_area_mm2": 1045.677,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 0.0,
+              "outer_area_mm2": 204.214,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 12.5,
+              "outer_area_mm2": 1045.678,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 2,
+            "interior_area_ratio": 4.4746,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 4,
+            "interior_peak_mm2": 1588.233,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 354.941
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            5.0,
+            5.0
+          ],
+          "surface_census": {
+            "cone": 2,
+            "cylinder": 4,
+            "extrusion": 4,
+            "plane": 9
+          },
+          "cross_section_mm2": [
+            [
+              4.0,
+              401.16
+            ],
+            [
+              12.0,
+              401.16
+            ],
+            [
+              20.0,
+              354.941
+            ],
+            [
+              28.0,
+              401.16
+            ],
+            [
+              36.0,
+              1588.233
+            ],
+            [
+              44.0,
+              975.824
+            ],
+            [
+              52.0,
+              672.944
+            ],
+            [
+              60.0,
+              354.941
+            ],
+            [
+              68.0,
+              401.16
+            ],
+            [
+              76.0,
+              369.12
+            ]
+          ],
+          "notes": [
+            "end slice areas 401.2 and 369.1 mm2 at z=4 and z=76 give a ratio of 1.09"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0019/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            5.999998451187014,
+            5.99999895745747
+          ],
+          "min_hole_diameter_mm": 5.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a helmet wall hook: tall 50\u00d780 mm backplate, two vertically spaced 5 mm mounting holes with countersink geometry, broad forward-curving arm and upturned tip. Side and isometric views show the requested curvature, thickness, and proportions. No missing requested form or replacement object is evident."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The build passed. bbox 50 x 68.3 x 80. Forward extent 68.3 from the back face, i.e. 60.3 from the plate front face \u2014 matches \"60 mm forward\". Tip rises to z=58.5+3=61.5 area; low point 37.2-3=34.2. Tip rise above arm low = ~24. Hmm, \"20 mm upturned tip\". Let me check: the tip's upturn measured from the arm's low point to the tip's end = 58.5 - 37.2 = 21.3 in centerline. That's about 20mm of upturn. Reasonable.\n\nNow let me clean up the placeholder no-op cut code (it's ugly and does nothing but adds ops). Let me edit it out for cleanliness and rebuild to verify.\n\nAlso, consider adding a fillet where the arm meets the plate? It could improve strength. And maybe fillet the arm's side edges? Let's keep it simple but remove the placeholder.\n\nLet me edit."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

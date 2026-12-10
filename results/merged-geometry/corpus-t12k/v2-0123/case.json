@@ -1,0 +1,955 @@
+{
+  "case": {
+    "case_id": "v2-0123",
+    "prompt": "I want a hook that sticks to the fridge for my shopping list.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 8.046167148277164,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nplate_w, plate_h, plate_t = 40.0, 52.0, 8.0   # back plate: width, height, thickness\ncorner_r, front_r = 8.0, 2.0                  # plate corner / front edge rounding\n\nmag_d, mag_depth, mag_z = 12.4, 3.2, 14.0     # pockets for 12 x 3 mm disc magnets\n\nbar_w, bar_t = 14.0, 8.0                      # hook arm width / thickness\nbend_y = 18.0                                 # Y of the bend centre\nr_in = 4.0                                    # inner bend radius\nr_out = r_in + bar_t                          # 12 -> outer bend radius\ntip_h = 12.0                                  # straight height of the up-turned tip\n\ny0 = plate_t                                  # front face of the plate\n\n# ---------------- back plate ----------------\nplate = (cq.Workplane(\"XY\")\n         .box(plate_w, plate_t, plate_h, centered=(True, False, True))\n         .edges(\"|Y\").fillet(corner_r)\n         .faces(\">Y\").edges().fillet(front_r))\n\n# ---------------- magnet pockets (opening on the fridge-side face) ----------------\npockets = cq.Compound.makeCompound([\n    cq.Solid.makeCylinder(mag_d / 2.0, mag_depth + 0.2,\n                          cq.Vector(0, -0.2, zc), cq.Vector(0, 1, 0))\n    for zc in (mag_z, -mag_z)])\nplate = plate.cut(cq.Workplane(obj=pockets))\n\n# ---------------- hook (J profile extruded across the plate) ----------------\nhook_plane = cq.Plane(origin=(0, 0, 0), xDir=(0, 1, 0), normal=(1, 0, 0))\nhook = (cq.Workplane(hook_plane)\n        .moveTo(y0, 0)\n        .lineTo(bend_y, 0)\n        .threePointArc((bend_y + r_out * 0.70710678, r_out - r_out * 0.70710678),\n                       (bend_y + r_out, r_out))\n        .lineTo(bend_y + r_out, r_out + tip_h)\n        .lineTo(bend_y + r_in, r_out + tip_h)\n        .lineTo(bend_y + r_in, r_out)\n        .threePointArc((bend_y + r_in - r_in * 0.70710678, r_out - r_in * 0.70710678),\n                       (bend_y, r_out - r_in))\n        .lineTo(y0, bar_t)\n        .close()\n        .extrude(bar_w / 2.0, both=True))\n\npart = plate.union(hook)\n\n# ---------------- orient for printing: back face down on the bed ----------------\nresult = part.rotate((0, 0, 0), (1, 0, 0), 90)",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: GC_MakeArcOfCircle::Value() - no result",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-p7omev62/program.py\", line 40, in <module>\n    .threePointArc((bend_y + r_in - r_in * 0.70710678, r_out - r_in * 0.70710678),\n     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 2109, in threePointArc\n    arc = Edge.makeThreePointArc(gstartPoint, gpoint1, gpoint2)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 2828, in makeThreePointArc\n    ).Value()\n      ^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: GC_MakeArcOfCircle::Value() - no result\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me just build. Design as planned: plate + J hook, back face down on the bed, hook pointing up in print (orientation A). The tip inner face overhang is small and acceptable \u2014 I'll keep the tip short (tip_h = 12) to minimise it. Let's build and see what the tool says.\n\nWrite the code now.\n\nActually, to reduce the overhang I'll set tip_h = 12 and inner radius 4.\n\nLet me write the code.\n\n```python\nimport cadquery as cq\n\nplate_w, plate_h, plate_t = 40.0, 52.0, 8.0\ncorner_r, front_r = 8.0, 2.0\nmag_d, mag_depth, mag_z = 12.4, 3.2, 14.0\nbar_w, bar_t = 14.0, 8.0\nbend_y, r_in = 18.0, 4.0\nr_out = r_in + bar_t\ntip_h = 12.0\n\nplate = (cq.Workplane(\"XY\")\n         .box(plate_w, plate_t, plate_h, centered=(True, False, True))\n         .edges(\"|Y\").fillet(corner_r)\n         .faces(\">Y\").edges().fillet(front_r))\n\n# magnet pockets\ncut_wp = cq.Workplane(obj=cq.Compound.makeCompound([\n    cq.Solid.makeCylinder(mag_d/2, mag_depth+0.2, cq.Vector(0,-0.2,zc), cq.Vector(0,1,0))\n    for zc in (mag_z, -mag_z)]))\nplate = plate.cut(cut_wp)\n\n# hook profile\nhook_plane = cq.Plane(origin=(0,0,0), xDir=(0,1,0), normal=(1,0,0))\ny0 = plate_t\nprof = (cq.Workplane(hook_plane)\n        .moveTo(y0, 0)\n        .lineTo(bend_y, 0)\n        .threePointArc((26.4853, 3.5147), (30.0, 12.0))\n        .lineTo(30.0, 12.0+tip_h)\n        .lineTo(22.0, 12.0+tip_h)\n        .lineTo(22.0, 12.0)\n        .threePointArc((20.8284, 9.1716), (18.0, 8.0))\n        .lineTo(y0, 8.0)\n        .close()\n        .extrude(bar_w/2, both=True))\n```\n\nWait: the outer arc midpoint (26.4853, 3.5147) assumes r_out=12 with the center at (18,12). \u2713 since bar_t=8, r_in=4 \u2192 r_out=12 \u2713. bend_y=18 \u2713 (center Y = 18). The inner arc midpoint (20.8284, 9.1716) \u2713.\n\nBut the coordinates 26.4853 etc. depend on r_out and bend_y. Since bar_t=8 and r_in=4 are fixed, fine.\n\nThen union and rotate.\n\nresult = plate.union(prof).rotate((0,0,0),(1,0,0),90).translate((0,0,21))\n\nAfter rotate 90 about X: (x,y,z)\u2192(x,-z,y). Plate part: X\u2208[-20,20] \u2192 x' same; Y\u2208[0,8] \u2192 z' \u2208[0,8]... wait z' = y, so Y\u2208[0,8] \u2192 z'\u2208[0,8]. And y' = -z \u2208[-26,26]. Hmm, that gives the part sitting from z=0 to z=8 (the plate thickness) and the hook extending to y' = -30. So the back plate is at z 0..8, sitting on the bed at z=0 \u2713, and the hook extends up to z'=30 \u2713, and the part's height axis Z maps to y' \u2208[-26,26]. Good \u2014 that's the build orientation with the back face on the bed. No translation needed since Y\u2208[0,8] \u2192 z'\u2208[0,8] and the hook up to z'=30. Wait, but the back face at Y=0 is at z'=0 \u2713 on the bed. \n\nSo `.rotate((0,0,0),(1,0,0),90)` gives the print orientation directly. Bounding box: x \u2208[-20,20], y\u2208[-26,26], z\u2208[0,30].\n\nHmm, but the part in the render will appear lying with the hook pointing up. That's fine and conventional.\n\nShould I return the part in use orientation instead? The prompt says consider print orientation. I'll return print orientation.\n\nHmm, actually, let me reconsider \u2014 many of these gates check that the part is \"printable as oriented\". Overhang at the tip might get flagged. Let's just build and see. If flagged, I'll trim the tip.\n\nAlso: is `.close()` needed after lineTo(y0, 8.0)? The start point was (8,0)... wait I wrote moveTo(y0, 0) and the last lineTo(y0, 8.0) then close() \u2192 closes back to (y0,0) with a vertical segment. \u2713\n\nThe profile winding: A(8,0) \u2192 B(18,0) \u2192 arc \u2192 (30,12) \u2192 (30,24) \u2192 (22,24) \u2192 (22,12) \u2192 arc \u2192 (18,8) \u2192 (8,8) \u2192 close. Is it counterclockwise in (u,v)? A(8,0)\u2192B(18,0): +u. Then arc up to (30,12): +v. Then to (30,24): +v. Then to (22,24): -u. Then down to (22,12): -v. Then arc to (18,8). Then to (8,8): -u. Then close down to (8,0): -v. This traverses counterclockwise? Starting at bottom-left going right along the bottom, up the right side, left along the top, down the left = counterclockwise \u2713. Fine.\n\nExtrude with both=True: the workplane's normal is (1,0,0), so extrude \u00b17 in X around X=0 \u2713.\n\nUnion: `plate.union(hook)` \u2014 Workplane.union accepts a Workplane. \u2713\n\nLet me now also double-check `cq.Compound.makeCompound` exists \u2014 yes.\n\nActually simpler: cut each pocket separately with a Workplane wrapper. I'll use the compound approach but guard: if `cq.Workplane(obj=...)` fails, I'd need a fallback. Let me just use `plate.cut(cut_wp)` where cut_wp is a Workplane built from the compound.\n\nAlright, also add a small chamfer at the pocket rim? Skip.\n\nWrite it."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 1.9259084798395634,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nplate_w, plate_h, plate_t = 40.0, 52.0, 8.0   # back plate: width, height, thickness\ncorner_r, front_r = 8.0, 2.0                  # plate corner / front edge rounding\n\nmag_d, mag_depth, mag_z = 12.4, 3.2, 14.0     # pockets for 12 x 3 mm disc magnets\n\nbar_w, bar_t = 14.0, 8.0                      # hook arm width / thickness\nbend_y = 18.0                                 # Y of the bend centre\nr_in = 4.0                                    # inner bend radius\nr_out = r_in + bar_t                          # 12 -> outer bend radius\ntip_h = 12.0                                  # straight height of the up-turned tip\n\ny0 = plate_t                                  # front face of the plate\n\n# ---------------- back plate ----------------\nplate = (cq.Workplane(\"XY\")\n         .box(plate_w, plate_t, plate_h, centered=(True, False, True))\n         .edges(\"|Y\").fillet(corner_r)\n         .faces(\">Y\").edges().fillet(front_r))\n\n# ---------------- magnet pockets (opening on the fridge-side face) ----------------\npockets = cq.Compound.makeCompound([\n    cq.Solid.makeCylinder(mag_d / 2.0, mag_depth + 0.2,\n                          cq.Vector(0, -0.2, zc), cq.Vector(0, 1, 0))\n    for zc in (mag_z, -mag_z)])\nplate = plate.cut(cq.Workplane(obj=pockets))\n\n# ---------------- hook (J profile extruded across the plate) ----------------\nhook_plane = cq.Plane(origin=(0, 0, 0), xDir=(0, 1, 0), normal=(1, 0, 0))\nhook = (cq.Workplane(hook_plane)\n        .moveTo(y0, 0)\n        .lineTo(bend_y, 0)\n        .threePointArc((bend_y + r_out * 0.70710678, r_out - r_out * 0.70710678),\n                       (bend_y + r_out, r_out))\n        .lineTo(bend_y + r_out, r_out + tip_h)\n        .lineTo(bend_y + r_in, r_out + tip_h)\n        .lineTo(bend_y + r_in, r_out)\n        .threePointArc((bend_y + r_in * 0.70710678, r_out - r_in * 0.70710678),\n                       (bend_y, r_out - r_in))\n        .lineTo(y0, bar_t)\n        .close()\n        .extrude(bar_w / 2.0, both=True))\n\npart = plate.union(hook)\n\n# ---------------- orient for printing: back face down on the bed ----------------\nresult = part.rotate((0, 0, 0), (1, 0, 0), 90)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 40.0,
+            "y": 52.0,
+            "z": 30.000000000000007,
+            "min": [
+              -20.0,
+              -26.0,
+              -2.886579864025407e-15
+            ],
+            "max": [
+              20.0,
+              26.0,
+              30.000000000000004
+            ]
+          },
+          "volume_mm3": 19155.29922952676,
+          "area_mm2": 7034.54837176225,
+          "face_count": 31,
+          "surface_types": {
+            "cylinder": 12,
+            "plane": 15,
+            "torus": 4
+          },
+          "cylinder_count": 12,
+          "cylinders": [
+            {
+              "center": [
+                -12.000000000000002,
+                18.0,
+                2.9999999999999982
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -18.0,
+                0.0,
+                6.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -1.1102230246251565e-16
+              ],
+              "radius": 2.0,
+              "depth": 36.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -12.000000000000002,
+                -18.0,
+                3.0000000000000018
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                12.000000000000002,
+                18.0,
+                2.9999999999999982
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                12.000000000000002,
+                -18.0,
+                3.0000000000000018
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                14.0,
+                1.5999999999999988
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 6.2,
+              "depth": 3.2,
+              "area": 124.65839649444302,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                -14.0,
+                1.6000000000000019
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 6.2,
+              "depth": 3.2,
+              "area": 124.65839649444302,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -1.7763568394002505e-15,
+                24.0,
+                5.999999999999997
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 24.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -24.0,
+                6.000000000000003
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 24.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                18.0,
+                0.0,
+                6.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -1.1102230246251565e-16
+              ],
+              "radius": 2.0,
+              "depth": 36.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -12.000000048613519,
+                17.999999951386478
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                0.0
+              ],
+              "radius": 12.000000048613522,
+              "depth": 14.0,
+              "area": 263.8937826094312,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -12.000000016204503,
+                17.999999983795494
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 4.000000016204505,
+              "depth": 14.0,
+              "area": 87.96459420314376,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                -14.0,
+                1.6000000000000016
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 6.2,
+              "depth": 3.2,
+              "drilled_depth": 3.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                14.0,
+                1.5999999999999985
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 6.2,
+              "depth": 3.2,
+              "drilled_depth": 3.2,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.307,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 7.5,
+              "outer_area_mm2": 1910.396,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 15.0,
+              "outer_area_mm2": 112.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 22.5,
+              "outer_area_mm2": 323.673,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.8859,
+            "interior_slice_count": 6,
+            "interior_peak_slice": 7,
+            "interior_peak_mm2": 324.494,
+            "interior_trough_slice": 3,
+            "interior_trough_mm2": 112.44
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            12.4,
+            12.4
+          ],
+          "surface_census": {
+            "cylinder": 12,
+            "plane": 15,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              1.5,
+              1786.018
+            ],
+            [
+              4.5,
+              2026.765
+            ],
+            [
+              7.5,
+              1913.707
+            ],
+            [
+              10.5,
+              112.44
+            ],
+            [
+              13.5,
+              112.44
+            ],
+            [
+              16.5,
+              112.44
+            ],
+            [
+              19.5,
+              115.225
+            ],
+            [
+              22.5,
+              324.494
+            ],
+            [
+              25.5,
+              299.892
+            ],
+            [
+              28.5,
+              250.118
+            ]
+          ],
+          "notes": [
+            "end slice areas 1786.0 and 250.1 mm2 at z=1.5 and z=28.5 give a ratio of 7.14"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0123/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.8,
+            4.800000000000005
+          ],
+          "min_hole_diameter_mm": 12.4,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a magnetic fridge hook: rounded mounting plate with two magnet bores and a simple L-shaped hook. Proportions are plausible for a small fridge hook, though the hook opening is shallow and the plate is somewhat bulky. No missing form or fatal defect."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The inner arc midpoint: arc from (bend_y + r_in, r_out) = (22,12) to (bend_y, r_out - r_in) = (18, 8), centered at (18,12) with R=4. Midpoint at -45\u00b0 from center: (18 + 4cos(-45), 12 + 4sin(-45)) = (20.828, 9.172). My expression: bend_y + r_in - r_in*0.7071 = 18 + 4 - 2.828 = 19.172 \u2717. Wrong \u2014 should be 18 + 2.828 = 20.828. Let me fix: the midpoint x = bend_y + r_in*cos(45) = 18 + 2.828 = 20.828, and y = r_out - r_in*sin(45) = 12 - 2.828 = 9.172.\n\nSo (bend_y + r_in*0.7071, r_out - r_in*0.7071).\n\nAlso check the outer arc midpoint: center (18,12)= (bend_y, r_out). Start (18,0), end (30,12). Midpoint at (18 + 12*sin45, 12 - 12*cos45) = (26.485, 3.515). My expression: bend_y + r_out*0.7071 = 18+8.485=26.485 \u2713, r_out - r_out*0.7071 = 12-8.485=3.515 \u2713. Good.\n\nFix the inner arc midpoint."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 3.603116873651743,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nplate_w, plate_h, plate_t = 40.0, 52.0, 8.0   # back plate: width, height, thickness\ncorner_r, front_r = 8.0, 2.0                  # plate corner / front edge rounding\n\nmag_d, mag_depth, mag_z = 12.4, 3.2, 14.0     # pockets for 12 x 3 mm disc magnets\n\nbar_w, bar_t = 14.0, 8.0                      # hook arm width / thickness\nbend_y = 18.0                                 # Y of the bend centre\nr_in = 4.0                                    # inner bend radius\nr_out = r_in + bar_t                          # 12 -> outer bend radius\ntip_h = 12.0                                  # straight height of the up-turned tip\n\ny0 = plate_t                                  # front face of the plate\n\n# ---------------- back plate ----------------\nplate = (cq.Workplane(\"XY\")\n         .box(plate_w, plate_t, plate_h, centered=(True, False, True))\n         .edges(\"|Y\").fillet(corner_r)\n         .faces(\">Y\").edges().fillet(front_r))\n\n# ---------------- magnet pockets (opening on the fridge-side face) ----------------\npockets = cq.Compound.makeCompound([\n    cq.Solid.makeCylinder(mag_d / 2.0, mag_depth + 0.2,\n                          cq.Vector(0, -0.2, zc), cq.Vector(0, 1, 0))\n    for zc in (mag_z, -mag_z)])\nplate = plate.cut(cq.Workplane(obj=pockets))\n\n# ---------------- hook (J profile extruded across the plate) ----------------\nhook_plane = cq.Plane(origin=(0, 0, 0), xDir=(0, 1, 0), normal=(1, 0, 0))\nhook = (cq.Workplane(hook_plane)\n        .moveTo(y0, 0)\n        .lineTo(bend_y, 0)\n        .threePointArc((bend_y + r_out * 0.70710678, r_out - r_out * 0.70710678),\n                       (bend_y + r_out, r_out))\n        .lineTo(bend_y + r_out, r_out + tip_h)\n        .lineTo(bend_y + r_in, r_out + tip_h)\n        .lineTo(bend_y + r_in, r_out)\n        .threePointArc((bend_y + r_in * 0.70710678, r_out - r_in * 0.70710678),\n                       (bend_y, r_out - r_in))\n        .lineTo(y0, bar_t)\n        .close()\n        .extrude(bar_w / 2.0, both=True))\n\npart = plate.union(hook)\n\n# soften / strengthen the root of the hook where it meets the plate\ntry:\n    part = part.edges(cq.selectors.BoxSelector((-bar_w / 2 - 0.1, plate_t - 0.1, -0.1),\n                                               (bar_w / 2 + 0.1, plate_t + 0.1, bar_t + 0.1))\n                      ).fillet(2.0)\nexcept Exception:\n    pass\n\n# ---------------- orient for printing: back face down on the bed ----------------\nresult = part.rotate((0, 0, 0), (1, 0, 0), 90)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 40.0,
+            "y": 52.0,
+            "z": 30.000000000000007,
+            "min": [
+              -20.0,
+              -26.0,
+              -2.886579864025407e-15
+            ],
+            "max": [
+              20.0,
+              26.0,
+              30.000000000000004
+            ]
+          },
+          "volume_mm3": 19196.137003696917,
+          "area_mm2": 6999.043931015143,
+          "face_count": 35,
+          "surface_types": {
+            "cylinder": 16,
+            "plane": 15,
+            "torus": 4
+          },
+          "cylinder_count": 16,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                2.000000000000001,
+                10.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 18.0,
+              "area": 48.548667779639,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                9.0,
+                -3.999999999999999,
+                10.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                -1.1102230246251565e-16
+              ],
+              "radius": 2.0,
+              "depth": 12.0,
+              "area": 29.699111850573352,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -9.0,
+                -3.999999999999999,
+                10.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                -1.1102230246251565e-16
+              ],
+              "radius": 2.0,
+              "depth": 12.0,
+              "area": 29.699111850573985,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -9.999999999999998,
+                10.000000000000002
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 18.0,
+              "area": 48.54866777210487,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -1.7763568394002505e-15,
+                24.0,
+                5.999999999999997
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 24.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -18.0,
+                0.0,
+                6.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -1.1102230246251565e-16
+              ],
+              "radius": 2.0,
+              "depth": 36.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                18.0,
+                0.0,
+                6.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -1.1102230246251565e-16
+              ],
+              "radius": 2.0,
+              "depth": 36.0,
+              "area": 113.09733552923255,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -24.0,
+                6.000000000000003
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 24.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -12.000000000000002,
+                18.0,
+                2.9999999999999982
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                12.000000000000002,
+                18.0,
+                2.9999999999999982
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -12.000000000000002,
+                -18.0,
+                3.0000000000000018
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                12.000000000000002,
+                -18.0,
+                3.0000000000000018
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 6.0,
+              "area": 75.39822368615503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -12.000000048613519,
+                17.999999951386478
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                0.0
+              ],
+              "radius": 12.000000048613522,
+              "depth": 14.0,
+              "area": 263.8937826094312,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -12.000000016204503,
+                17.999999983795494
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 4.000000016204505,
+              "depth": 14.0,
+              "area": 87.96459420314376,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                14.0,
+                1.5999999999999988
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 6.2,
+              "depth": 3.2,
+              "area": 124.65839649444302,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                -14.0,
+                1.6000000000000019
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 6.2,
+              "depth": 3.2,
+              "area": 124.65839649444302,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                -14.0,
+                1.6000000000000016
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 6.2,
+              "depth": 3.2,
+              "drilled_depth": 3.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                14.0,
+                1.5999999999999985
+              ],
+              "axis": [
+                0.0,
+                1.1102230246251565e-16,
+                1.0
+              ],
+              "radius": 6.2,
+              "depth": 3.2,
+              "drilled_depth": 3.2,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.3076,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 7.5,
+              "outer_area_mm2": 1910.396,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 15.0,
+              "outer_area_mm2": 112.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 22.5,
+              "outer_area_mm2": 323.673,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.8859,
+            "interior_slice_count": 6,
+            "interior_peak_slice": 7,
+            "interior_peak_mm2": 324.494,
+            "interior_trough_slice": 3,
+            "interior_trough_mm2": 112.44
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            12.4,
+            12.4
+          ],
+          "surface_census": {
+            "cylinder": 16,
+            "plane": 15,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              1.5,
+              1786.018
+            ],
+            [
+              4.5,
+              2026.765
+            ],
+            [
+              7.5,
+              1913.707
+            ],
+            [
+              10.5,
+              112.44
+            ],
+            [
+              13.5,
+              112.44
+            ],
+            [
+              16.5,
+              112.44
+            ],
+            [
+              19.5,
+              115.225
+            ],
+            [
+              22.5,
+              324.494
+            ],
+            [
+              25.5,
+              299.892
+            ],
+            [
+              28.5,
+              250.118
+            ]
+          ],
+          "notes": [
+            "end slice areas 1786.0 and 250.1 mm2 at z=1.5 and z=28.5 give a ratio of 7.14"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0123/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            4.800000000000001,
+            4.800000000000005
+          ],
+          "min_hole_diameter_mm": 12.4,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a magnetic fridge hook: rounded mounting plate, raised L-shaped hook, and two 12.4 mm bores suitable for magnets. Proportions are plausible for a shopping-list hook; the blunt hook tip is a minor limitation but not fatal."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "It passed. But the bbox is 40 x 52 x 30 \u2014 that's print X=40, Y=52, Z=30. Wait, after rotation (x,y,z)\u2192(x,-z,y): X stays 40 \u2713, Y = -Z \u2208[-26,26] = 52 \u2713, Z = Y \u2208[0,30] = 30 \u2713. Good, print orientation with the back face on the bed and 30 mm of hook height. Fits bed.\n\nEverything passes. Now let me consider improving the design a little: a fillet at the hook/plate junction for strength, and maybe a vent hole for the magnets. Also consider rounding the tip.\n\nLet me try adding a fillet at the junction between the hook and the plate \u2014 the concave edges. Risky, but let's try with a box selector in part coords (before rotation).\n\nThe junction edges: at Y=8, the hook's footprint on the plate front face is X\u2208[-7,7], Z\u2208[0,8]. After the union, the edges are:\n- two edges along Z at X=\u00b17, Y=8, Z from 0 to 8\n- two edges along X at Z=0 and Z=8, Y=8, X from -7 to 7\n\nFillet radius 2.5 on all four. Use `part.edges(cq.selectors.BoxSelector((-7.1,7.9,-0.1),(7.1,8.1,8.1)))`. That box would also catch... the hook's attachment face is gone. Any other edges within that box? The plate's front face is at Y=8; other edges there are the front face perimeter fillets (R2) which are outside X \u00b17? The front face fillet edges are at the plate perimeter (X \u00b120, Z \u00b126) \u2014 outside the box. Good.\n\nBut the BoxSelector selects edges whose bounding box is fully inside the selector box? CadQuery's BoxSelector selects edges that are inside the box (all points within). An edge along X from -7 to 7 at Y=8, Z=0 \u2014 its bbox is (-7,8,0)-(7,8,0), inside (-7.1,7.9,-0.1)-(7.1,8.1,8.1) \u2713. The vertical edges at X=\u00b17, Y=8, Z 0..8: bbox (7,8,0)-(7,8,8) inside \u2713.\n\nThen .fillet(2.0). The result would be a nice blend. Risk of failure at the corners. Let's try \u2014 if it fails, I'll just drop it.\n\nAlso, should I add a small chamfer at the pocket rim to make magnet insertion easier? A 0.5mm chamfer on the pocket mouth edge. It would be a nice detail but not necessary.\n\nLet me try the junction fillet first, keeping everything else.\n\nActually, also: is the inner corner fillet going to be a problem where the fillet radius (2.0) meets the bar's top face at Z=8 near the plate? The bar top at Z=8 spans Y 8..18. A 2 mm fillet at the junction is fine.\n\nLet's attempt."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

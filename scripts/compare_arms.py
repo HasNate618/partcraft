@@ -36,11 +36,10 @@ from partcraft.compare import (
 )
 from partcraft.evaluation import load_cases
 
-DEFAULT_CASES = (
-    "data/cases/eval.jsonl",
-    "data/cases/eval_open_ended.jsonl",
-    "data/cases/eval_sampled.jsonl",
-)
+# The v2 bank, which is held out from the v2 corpus. The Run 1 files are still on disk and still
+# scored by their own scripts, but defaulting to them compared a v2 model against v1 cases. The 11
+# refusal cases inside this file are reported by refusal_report.py; they are not wins or losses.
+DEFAULT_CASES = ("data/cases/eval-v2/prompts.jsonl",)
 
 
 def metrics_of(verdicts: dict[str, CaseVerdict]) -> dict[str, float | None]:

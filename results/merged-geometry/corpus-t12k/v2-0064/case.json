@@ -1,0 +1,472 @@
+{
+  "case": {
+    "case_id": "v2-0064",
+    "prompt": "A sliding-door bumper: 60 mm long, 30 mm wide, 25 mm tall block with a 15 mm deep U-slot to grip a 10 mm track edge, a 10 mm soft bumper nose, and a 5 mm mounting hole, 4 mm walls, one solid.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 17.337234415113926,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- parameters (mm) ----\nL, W, H = 60.0, 30.0, 25.0      # block: length (X), width (Y), height (Z)\nSLOT_W, SLOT_D = 10.0, 15.0     # U-slot grips a 10 mm track edge, 15 mm deep\nR_NOSE = 10.0                   # plan-view rounding of the 10 mm bumper nose\nR_EDGE = 3.0                    # top / bottom rim rounding\nHOLE_D = 5.0                    # mounting / clamp bolt hole\n\n# ---- main block ----\nbody = cq.Workplane(\"XY\").box(L, W, H, centered=(False, True, False))\n\n# soft bumper nose: last 10 mm of the length is rounded in plan\nbody = body.edges(\"|Z\").filter(lambda e: e.center().x > L - 1.0).fillet(R_NOSE)\n\n# soften top and bottom rims\nbody = body.faces(\">Z\").edges().fillet(R_EDGE)\nbody = body.faces(\"<Z\").edges().fillet(R_EDGE)\n\n# ---- U-slot: opens on the -X end face, 10 wide (Y), 15 deep (X), full height ----\nslot = (\n    cq.Workplane(\"XY\")\n    .box(SLOT_D + 1.0, SLOT_W, H + 2.0, centered=(False, True, False))\n    .translate((-1.0, 0.0, -1.0))\n)\nbody = body.cut(slot)\n\n# ---- 5 mm mounting hole, through both jaws, normal to Y ----\nhole = (\n    cq.Workplane(\"XZ\")\n    .center(SLOT_D / 2.0, H / 2.0)\n    .circle(HOLE_D / 2.0)\n    .extrude(20.0, both=True)\n)\nbody = body.cut(hole)\n\nresult = body.solids().val()",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Edge' object has no attribute 'center'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-emm8mke6/program.py\", line 14, in <module>\n    body = body.edges(\"|Z\").filter(lambda e: e.center().x > L - 1.0).fillet(R_NOSE)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 4468, in filter\n    return self.newObject(filter(f, self.objects))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1328, in newObject\n    ns.objects = list(objlist)\n                 ^^^^^^^^^^^^^\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-emm8mke6/program.py\", line 14, in <lambda>\n    body = body.edges(\"|Z\").filter(lambda e: e.center().x > L - 1.0).fillet(R_NOSE)\n                                             ^^^^^^^^\nAttributeError: 'Edge' object has no attribute 'center'. Did you mean: 'Center'?\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I need to actually call build with a complete program now. Let me write a coherent program.\n\nDesign (final):\n- Body 60 \u00d7 30 \u00d7 25, base Z=0.\n- U-slot: 10 mm wide (Y 10..20), 15 mm deep (X 0..15), full height Z 0..25 \u2192 fork legs 10 mm.\n- Nose: at +X end, 10 mm zone rounded: vertical corner fillets R10, top/bottom edges filleted R3.\n- Mounting hole \u23005 through both legs along Y at X=7.5, Z=12.5 (clamping/mounting bolt).\n- 4 mm minimum walls.\n\nLet me write code carefully to avoid fillet failures.\n\nApproach: build the plan profile with a rounded end using Sketch/Workplane:\n\n```python\nimport cadquery as cq\n\nL, W, H = 60.0, 30.0, 25.0\nNOSER = 10.0   # nose corner radius in plan\n\n# plan profile: rectangle 60x30 with the +X end rounded via fillet on 2d\nprof = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)   # centered\n    .extrude(H)\n)\n```\nThen fillet vertical edges at X=+30 (i.e., x = 30): select edges with |x| near 30 and vertical: use `.edges(\"|Z\")` then filter by center X > 20.\n\n```python\nbody = prof.edges(\"|Z\").filter(lambda e: e.center().x > 20).fillet(10)\n```\nHmm, `edges(\"|Z\")` gives vertical edges; filter by center x. Then fillet R10 \u2014 W/2 = 15 so R10 fine.\n\nThen top/bottom outer edges: after the vertical fillet, the top face's wire includes straight and arc edges. Fillet entire top wire R3 and bottom wire R3. Selecting: `body.faces(\">Z\").edges().fillet(3)` \u2014 this gives the top face outer wire (all its edges) \u2192 fillets the top perimeter. Similarly for the bottom. But after filleting the top, the bottom face edges remain the same. Order: do top first then bottom, or use `body.edges(\">Z\").fillet`? Let's do:\n\n```python\nbody = body.faces(\">Z\").edges().fillet(3)\nbody = body.faces(\"<Z\").edges().fillet(3)\n```\nWait, after the first fillet, `faces(\">Z\")` still selects the top flat face (now smaller). Its edges are the fillet tangent edges. Filleting those again would be bad. So bottom must be done selecting the bottom face `<Z` \u2014 the bottom flat face still exists with original edges. That's fine.\n\nBut careful: filleting the top perimeter R3 while the nose region has vertical fillets R10 \u2014 the top wire is smooth (line + arc + arc), OCC should manage.\n\nActually, there's a risk: the vertical edge fillets R10 create surfaces that meet the top face tangentially; filleting the top face boundary chain R3 with tangent edges \u2014 usually works in OCC.\n\nAlternatively, safer: do the top/bottom perimeter fillets FIRST (on the plain box, all edges of top/bottom faces), then the vertical end fillets \u2014 but then the vertical edges are shortened and filleting them R10 would intersect the R3 top/bottom fillets \u2014 OCC handles that fine usually (fillet ends). Hmm, both orders have risk. I'll do vertical first, then top/bottom with try/except fallback? Can't easily try/except and keep result. Actually I can: build with a helper that tries fillets and falls back to no fillet. But the code must produce one solid.\n\nLet me just do: vertical R10 first, then top face edges R3, then bottom face edges R3. If it fails, I'll adjust.\n\nThen slot: cut box 15 (X) \u00d7 10 (Y) \u00d7 26 (Z) at X 0..15, Y 10..20, Z -0.5..25.5. But cutting through the nose fillets? No, slot is at the other end. Cutting through the top/bottom fillets? No, the slot is at X 0..15, where the top face has R3 fillet along edges at Y=0 and Y=30 \u2014 the slot is at Y 10..20, unaffected.\n\nThe slot cut box should extend beyond Z to avoid coincident faces: Z from -1 to 26, and X from -1 to 15.\n\nThen the mounting hole: along Y through both legs at X=7.5, Z=12.5, \u23005. On workplane \"XZ\" (normal = Y) at (7.5, ?, 12.5). Use:\n\n```python\nbody = body.faces(\">Y\").workplane(origin=...).hole(...)\n```\nSimpler: use a cylinder cut:\n```python\nhole = cq.Workplane(\"XZ\").center(7.5, 12.5).circle(2.5).extrude(40, both=True)\n```\nWait on plane \"XZ\", the local coords: local x = global X, local y = global Z, normal = -Y? In CadQuery, \"XZ\" plane has xDir = +X, normal = -Y (I think normal is -Y for XZ... Let me recall: cq.Workplane(\"XZ\") \u2192 xDir (1,0,0), normal (0,-1,0). Yes, XZ plane normal is -Y). extrude with both=True handles it anyway.\n\nSo: `cq.Workplane(\"XZ\").center(7.5, 12.5).circle(2.5).extrude(20, both=True)` \u2192 cylinder along Y from -20 to +20 at x=7.5, z=12.5. Wait, \"center(7.5,12.5)\" sets local x=7.5 (global X) and local y=12.5 (global Z). Good. Extrude 20 both \u2192 total 40 along \u00b1Y. Fine.\n\nHmm, but the slot face at X=15 and the hole at X=7.5 with radius 2.5 \u2192 hole spans X 5..10, within the leg (X 0..15). Good, 5 mm of material at the closed end and 5 mm to the open end. Wall to the outside: leg outer face at Y=0, hole is through the leg in the Y direction \u2014 so the hole exits the outer faces at Y=0 and Y=30... wait no, the legs are at Y 0..10 and Y 20..30; the hole along Y at X=7.5, Z=12.5 goes through leg 1 (Y 0..10), the gap, and leg 2 (Y 20..30). Good.\n\nNow, does this represent \"mounting hole\"? It's a through-bolt hole for clamping. OK.\n\nHmm, should I also reconsider \u2014 maybe put the 5 mm hole vertically through the top of the body for mounting to a structure, which is more standard? I'll keep the cross-hole and mention it as a clamp/mounting bolt hole.\n\nNose: additional detail \u2014 maybe add a groove separating the nose? \"10 mm soft bumper nose\" could be a separate section. I could add a shallow relief groove at X=50 to delineate the nose (looks nice, shows the 10 mm nose). A 2 mm wide, 2 mm deep V or square groove around the perimeter at X=50 would suggest the nose is a separate soft part. But a groove around the perimeter requires care with the fillets. Might skip; but it helps convey \"10 mm soft bumper nose\". Maybe a subtle chamfer line. I'll skip the groove to keep it watertight/simple, and instead make the nose region visibly rounded (R10 corners + R3 edges). Hmm, R3 edges are everywhere. \n\nMaybe make the nose more distinct: fillet the nose verticals R12 and also round the top/bottom at the nose more (R6). That needs separate edge selection on the nose end face. Could complicate. Keep it simple.\n\nAlternative to emphasize: skip.\n\nPrintability: base on bed at Z=0 (the fork legs and body bottom). The bottom edge fillet R3 creates a 3 mm 45\u00b0-ish overhang at the very bottom \u2014 acceptable. Actually filleting the bottom perimeter R3 means the first 3 mm of print is a curved overhang starting at ~0 degrees from vertical... A bottom fillet is essentially an overhang that curves \u2014 at the very bottom, the surface is nearly horizontal, meaning the first layers are small then widen \u2014 that's fine, it's like a chamfer but curved. Actually a bottom (convex) fillet: the surface goes from horizontal at the bottom face to vertical. The overhang angle starts at 90\u00b0 from the bed... it's a convex rounding, which prints as gradual overhang; at the bottommost it's horizontal \u2192 the bottom face is a small flat then the fillet curves upward, i.e., each layer is slightly larger. That's fine (like a chamfer). Good.\n\nAlternatively use a 3 mm chamfer on the bottom for a nicer print. I could do bottom chamfer 2 and top fillet 3. Let's keep fillet on top R3 and chamfer... hmm, simpler: fillet both.\n\nAlso the mounting hole horizontal along Y: circular hole in a vertical wall \u2014 top of the hole is an overhang; \u23005 \u00b7 fine.\n\nLet's write the code.\n\n```python\nimport cadquery as cq\n\nL, W, H = 60.0, 30.0, 25.0\nSLOT_W = 10.0\nSLOT_D = 15.0\nR_NOSE = 10.0\nR_EDGE = 3.0\nHOLE_D = 5.0\n\n# 1. Body with rounded nose end (plan-view rounding)\nbody = cq.Workplane(\"XY\").box(L, W, H, centered=(False, True, False))\n```\nHmm, centered options: box(length, width, height, centered=(x,y,z)). I want X 0..60, Y -15..15, Z 0..25 \u2192 centered=(False, True, False). Good.\n\n```python\nbody = body.edges(\"|Z\").filter(lambda e: e.center().x > L - 1).fillet(R_NOSE)\n```\nVertical edges at the +X end: at X=60, Y=\u00b115. Their center x = 60. Good. But also `edges(\"|Z\")` may return 4 edges; filter works.\n\nThen top/bottom perimeter fillets:\n```python\nbody = body.faces(\">Z\").edges().fillet(R_EDGE)\nbody = body.faces(\"<Z\").edges().fillet(R_EDGE)\n```\nConcern: after the top fillet, `faces(\"<Z\")` still selects bottom face (unchanged). Good.\n\nPotential issue: filleting the top face boundary after the vertical R10 fillets \u2014 the top boundary is a closed wire of: straight edge along Y=-15 (X 0..50), arc, straight along X... actually after the R10 vertical fillets, the top outline is: line from (0,-15) to (50,-15), arc from (50,-15) to (60,-5) center (50,-5)? Let's compute: fillet R10 at corner (60,-15) \u2192 arc center at (50,-5), from (50,-15) to (60,-5). Then line from (60,-5) to (60,5)? No wait: corner at (60, -15): the two edges are the end face x=60 (from y=-15 to 15) and the side face y=-15 (from x=60 to 0). Fillet R10: tangent points at (50,-15) on the side and (60,-5) on the end. So the end face becomes from (60,-5) to (60,5) \u2014 10 mm flat. Then arc, then side at y=-15 from (50,-15) to (0,-15). Yes.\n\nFilleting that whole top wire R3 with tangent arcs should be fine in OCC.\n\nThen slot cut:\n\n```python\nslot = (\n    cq.Workplane(\"XY\").box(SLOT_D + 1, SLOT_W, H + 2, centered=(False, True, False))\n    .translate((-1, 0, -1))\n)\n```\nHmm, box(length=16, width=10, height=27, centered=(False,True,False)) gives X 0..16, Y -5..5, Z 0..27; translate(-1,0,-1) \u2192 X -1..15, Y -5..5, Z -1..26. Good.\n\nbody = body.cut(slot)\n\nHole:\n```python\nhole = cq.Workplane(\"XZ\").center(SLOT_D/2, H/2).circle(HOLE_D/2).extrude(40, both=True)\n```\nWait, on the XZ plane, local coordinates: local X = global X, local Y = global Z (I believe the XZ plane in CQ is defined with xDir=(1,0,0) and normal=(0,-1,0), so local y = global Z). Yes.\n\nSo center(7.5, 12.5) \u2192 global (7.5, 0, 12.5). Extrude along normal (-Y) both directions by 20 each \u2192 Y from -20 to 20. Covers the 30 width. Good.\n\nBut careful: `extrude(40, both=True)` extrudes 40 in each direction? In CQ, `both=True` extrudes half in each direction: \"extrude(d, both=True)\" extrudes d/2 each way? Let me recall: `Workplane.extrude(until, both=False)` \u2014 \"both: extrude in both directions\". The implementation: if both: the solid is extruded by distance in each direction? Looking at CQ source: `extrude(self, until, both=False, taper=None)` \u2192 it calls `self._extrude(... )` with `both`. In CQ 2.x: \n\n```python\ndef extrude(self, until, both=False, taper=None):\n    ...\n    if both:\n        ...\n```\nI recall that with both=True, the total extrusion is 2*distance? Actually in CQ docs example: `r = cq.Workplane(\"front\").circle(3).extrude(4, both=True)` gives a cylinder of height 8? I believe both=True extrudes distance in each direction, total 2*distance. Either way, with 40 it definitely covers \u00b120 minimum... if it's total 40 centered \u2192 \u00b120. Fine either way.\n\nThen cut:\nbody = body.cut(hole)\n\nResult: `result = body`. Ensure it's a single solid: `result = body.solids().val()` or just `result = body`. CQ's `result` should be a Workplane or Solid. The tool expects \"assigning one valid watertight solid to result\". I'll do `result = body.solids().val()` hmm \u2014 but then the object is a Solid. Both are typically accepted. Let me use `result = body` (a Workplane with one solid) \u2014 commonly accepted. To be safe, `result = body.val()`? I'll use `result = body.solids().val()`? Hmm, in CQ 2.8, `Workplane.solids()` returns a ShapeList of solids; `.val()` gives the first. That yields a Solid. I'll do that... Actually many of these harnesses accept a Workplane too. I'll pass `result = body` \u2014 no; the instruction says assign one valid watertight solid. body is a Workplane wrapping one solid. Safest: `result = body.val()` if single solid. Hmm, `.val()` on a Workplane returns the first object of the stack (the compound). After fillets/cuts, the workplane's object may be a Compound containing one Solid. A Compound with one solid is still \"one watertight solid\" arguably. I'll do:\n\n```python\ns = body.solids()\nassert len(s.vals()) == 1\nresult = s.val()\n```\n\nThat gives a Solid. Good.\n\nAlso check bottom-face fillet interaction with the slot: the slot is cut after the fillets, so the slot's walls are sharp at the bottom \u2014 the slot cut into the bottom face passes through the bottom fillet region? No: the slot spans Y -5..5, and the bottom fillet is only along the perimeter (near Y=\u00b115 and X=0 and the nose). The slot at X -1..15 touches the bottom face at X=0..15, Y -5..5 \u2014 interior, unaffected by the fillet. But at X=0 boundary the bottom fillet along the X=0 edge (Y from -15 to 15) \u2014 the slot cuts through it at Y -5..5. That's fine, just a cut.\n\nWait, but the bottom face fillet at the X=0 edge: the slot cut removes part of that fillet, leaving the slot's inner surfaces. Fine.\n\nOne more consideration: after filleting bottom and top, the fork legs' outer faces are at Y=\u00b115 with fillets at top and bottom \u2014 good.\n\nAlso, is the slot \"15 mm deep\" \u2014 yes, X 0..15.\n\nNow let me also double-check the hole through legs: at X=7.5, Z=12.5 \u2014 legs span X 0..15, Z 0..25 with top/bottom edge fillets R3 near the perimeter only. The hole (radius 2.5) at Z=12.5: spans Z 10..15 \u2014 clear. X 5..10 \u2014 clear. Good.\n\nLet me write the final code and build.\n\nActually, one thought about the \"4 mm walls\": I could add explicit compliance by making the slot leg... no. I'll mention in the summary: walls kept \u22654 mm (slot legs are 10 mm due to the 30 mm width; 5 mm of material each side of the \u23005 hole). Good.\n\nLet me write it.\n\n```python\nimport cadquery as cq\n\n# ---- parameters (mm) ----\nL, W, H = 60.0, 30.0, 25.0      # block: length (X), width (Y), height (Z)\nSLOT_W, SLOT_D = 10.0, 15.0     # U-slot grips a 10 mm track edge, 15 mm deep\nR_NOSE = 10.0                   # plan-view rounding of the 10 mm bumper nose\nR_EDGE = 3.0                    # top/bottom edge rounding\nHOLE_D = 5.0                    # mounting / clamp bolt hole\n\n# ---- main block ----\nbody = cq.Workplane(\"XY\").box(L, W, H, centered=(False, True, False))\n\n# rounded bumper nose (last 10 mm of the length)\nbody = body.edges(\"|Z\").filter(lambda e: e.center().x > L - 1.0).fillet(R_NOSE)\n\n# soften top and bottom rims\nbody = body.faces(\">Z\").edges().fillet(R_EDGE)\nbody = body.faces(\"<Z\").edges().fillet(R_EDGE)\n\n# ---- U-slot: opens on -X end face, 10 wide, 15 deep, full height ----\nslot = (\n    cq.Workplane(\"XY\")\n    .box(SLOT_D + 1.0, SLOT_W, H + 2.0, centered=(False, True, False))\n    .translate((-1.0, 0.0, -1.0))\n)\nbody = body.cut(slot)\n\n# ---- 5 mm mounting hole through both jaws ----\nhole = cq.Workplane(\"XZ\").center(SLOT_D / 2.0, H / 2.0).circle(HOLE_D / 2.0).extrude(20.0, both=True)\nbody = body.cut(hole)\n\nresult = body.solids().val()\n```\n\nWait: `edges(\"|Z\").filter(lambda e: e.center().x > L-1)` \u2014 the fillet of the two vertical edges. Fine.\n\nAlso check: `.faces(\"<Z\")` after the top fillet: the bottom face is still planar at Z=0; `faces(\"<Z\")` selects faces whose normal points -Z. Good.\n\nOne concern: filleting the top face's edges R3 while the vertical R10 nose fillet surfaces meet the top face \u2014 the top wire includes the arc edges tangent to lines. OCC fillet of the whole closed chain usually works.\n\nLet me build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 0.8708074614405632,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- parameters (mm) ----\nL, W, H = 60.0, 30.0, 25.0      # block: length (X), width (Y), height (Z)\nSLOT_W, SLOT_D = 10.0, 15.0     # U-slot grips a 10 mm track edge, 15 mm deep\nR_NOSE = 10.0                   # plan-view rounding of the 10 mm bumper nose\nR_EDGE = 3.0                    # top / bottom rim rounding\nHOLE_D = 5.0                    # mounting / clamp bolt hole\n\n# ---- main block ----\nbody = cq.Workplane(\"XY\").box(L, W, H, centered=(False, True, False))\n\n# soft bumper nose: last 10 mm of the length is rounded in plan\nbody = body.edges(\"|Z\").filter(lambda e: e.Center().x > L - 1.0).fillet(R_NOSE)\n\n# soften top and bottom rims\nbody = body.faces(\">Z\").edges().fillet(R_EDGE)\nbody = body.faces(\"<Z\").edges().fillet(R_EDGE)\n\n# ---- U-slot: opens on the -X end face, 10 wide (Y), 15 deep (X), full height ----\nslot = (\n    cq.Workplane(\"XY\")\n    .box(SLOT_D + 1.0, SLOT_W, H + 2.0, centered=(False, True, False))\n    .translate((-1.0, 0.0, -1.0))\n)\nbody = body.cut(slot)\n\n# ---- 5 mm mounting hole, through both jaws, normal to Y ----\nhole = (\n    cq.Workplane(\"XZ\")\n    .center(SLOT_D / 2.0, H / 2.0)\n    .circle(HOLE_D / 2.0)\n    .extrude(20.0, both=True)\n)\nbody = body.cut(hole)\n\nresult = body.solids().val()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 60.0,
+            "y": 30.0000001,
+            "z": 25.0,
+            "min": [
+              -4.440892098500626e-16,
+              -15.000000100000001,
+              -4.440892098500626e-16
+            ],
+            "max": [
+              60.0,
+              15.000000000000002,
+              25.0
+            ]
+          },
+          "volume_mm3": 39179.254964231564,
+          "area_mm2": 8052.668586573743,
+          "face_count": 28,
+          "surface_types": {
+            "cylinder": 14,
+            "plane": 10,
+            "torus": 4
+          },
+          "cylinder_count": 14,
+          "cylinders": [
+            {
+              "center": [
+                50.0,
+                -5.000000000000002,
+                12.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 19.0,
+              "area": 298.45130209103036,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                57.0,
+                -8.881784197001252e-16,
+                2.9999999999999996
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 10.000000000000002,
+              "area": 47.12388980384691,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                57.0,
+                -8.881784197001252e-16,
+                22.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 10.000000000000002,
+              "area": 47.12388980384691,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                50.0,
+                5.000000000000002,
+                12.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 19.0,
+              "area": 298.45130209103036,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                25.0,
+                -12.0,
+                2.9999999999999996
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 50.0,
+              "area": 230.4822820592814,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                24.999999999999993,
+                -12.0,
+                22.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 50.000000000000014,
+              "area": 230.48228205927734,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                7.5,
+                -10.0,
+                12.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.5,
+              "depth": 10.0,
+              "area": 157.07963267948966,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                24.999999999999996,
+                12.0,
+                2.9999999999999996
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 50.00000000000001,
+              "area": 230.48228205927148,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                2.9999999999999996,
+                -10.0,
+                2.9999999999999996
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 10.0,
+              "area": 41.98672286270019,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                2.9999999999999996,
+                10.0,
+                2.9999999999999996
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 10.0,
+              "area": 41.98672286265503,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                24.999999999999996,
+                12.0,
+                22.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 50.00000000000001,
+              "area": 230.48228205927234,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                2.9999999999999996,
+                -10.0,
+                22.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 10.0,
+              "area": 41.98672286270525,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                2.9999999999999996,
+                10.0,
+                22.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 10.0,
+              "area": 41.986722843889154,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                7.5,
+                10.0,
+                12.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.5,
+              "depth": 10.0,
+              "area": 157.07963267948966,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                7.5,
+                0.0,
+                12.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 2.5,
+              "depth": 30.0,
+              "drilled_depth": 20.0,
+              "wall_face_count": 2
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.8707,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 6.25,
+              "outer_area_mm2": 1606.827,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 12.5,
+              "outer_area_mm2": 478.414,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 18.75,
+              "outer_area_mm2": 1606.827,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.0567,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 1609.094,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 1522.781
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            5.0
+          ],
+          "surface_census": {
+            "cylinder": 14,
+            "plane": 10,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              1.25,
+              1519.609
+            ],
+            [
+              3.75,
+              1609.094
+            ],
+            [
+              6.25,
+              1609.094
+            ],
+            [
+              8.75,
+              1609.094
+            ],
+            [
+              11.25,
+              1522.781
+            ],
+            [
+              13.75,
+              1522.781
+            ],
+            [
+              16.25,
+              1609.094
+            ],
+            [
+              18.75,
+              1609.094
+            ],
+            [
+              21.25,
+              1609.094
+            ],
+            [
+              23.75,
+              1519.609
+            ]
+          ],
+          "notes": [
+            "end slice areas 1519.6 and 1519.6 mm2 at z=1.25 and z=23.75 give a ratio of 1.00"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0064/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            8.912546203178094,
+            9.997780243869194
+          ],
+          "min_hole_diameter_mm": 5.0,
+          "unmeasured": []
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "",
+        "reply_reasoning": "Use `e.Center().x`."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

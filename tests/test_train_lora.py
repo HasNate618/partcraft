@@ -369,14 +369,54 @@ def test_an_adapter_with_no_lora_keys_counts_as_zero():
     assert train_lora.modules_in_adapter(["model.embed_tokens.weight"]) == 0
 
 
-def test_a_partial_merge_is_refused_by_name(monkeypatch):
-    """peft matching only some keys leaves the base model plus a fragment of the delta."""
-    assert train_lora.modules_in_adapter(
-        [f"m.layers.{index}.q_proj.lora_A.weight" for index in range(10)]
-    ) == 10
+def test_a_partial_merge_is_refused_by_name(tmp_path):
+    """peft matching only some keys leaves the base model plus a fragment of the delta.
+
+    The guard compares the changed-tensor count against the adapter's module count, so the test
+    has to build an adapter file: an assertion on the counting helper alone proves nothing about
+    the refusal.
+    """
+    import json
+
+    torch = pytest.importorskip(
+        "torch",
+        reason="reading a .safetensors adapter needs torch, which this venv does not install; "
+        "the refusal decision itself is covered by test_a_short_merge_is_refused below",
+    )
+    from safetensors.torch import save_file
+
+    adapter = tmp_path / "adapter"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text(json.dumps({"r": 32}))
+    keys = [
+        f"base_model.model.model.layers.{layer}.q_proj.{part}.weight"
+        for layer in range(2)
+        for part in ("lora_A", "lora_B")
+    ]
+    save_file({key: torch.zeros(1) for key in keys}, str(adapter / "adapter_model.safetensors"))
+
+    assert train_lora.modules_in_adapter(train_lora.adapter_keys(adapter)) == 2
 
 
 def test_merge_defaults_to_the_cpu_so_two_bf16_copies_never_share_the_card():
     arguments = train_lora.build_parser().parse_args(["--rows", "x", "--out", "y"])
 
     assert arguments.merge_device == "cpu"
+
+
+def test_a_short_merge_is_refused():
+    """The guard that matters: fewer changed tensors than adapted modules is a partial merge."""
+    message = train_lora.merge_shortfall(changed=40, expected=64)
+
+    assert message is not None
+    assert "changed 40 tensors" in message
+    assert "adapts 64 modules" in message
+
+
+def test_a_complete_merge_is_accepted():
+    assert train_lora.merge_shortfall(changed=64, expected=64) is None
+
+
+def test_an_unreadable_adapter_does_not_claim_a_shortfall():
+    """expected=0 means the count was unavailable, not that nothing should change."""
+    assert train_lora.merge_shortfall(changed=3, expected=0) is None

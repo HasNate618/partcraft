@@ -1,0 +1,503 @@
+{
+  "case": {
+    "case_id": "v2-0043",
+    "prompt": "Something to hang my keys on by the door.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 2.6540977712720633,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- dimensions (mm) ----------------\nW, H, T = 150.0, 60.0, 6.0        # back plate: width, height, thickness\nCR = 10.0                          # plate corner radius\nHOOK_X = (-51.0, -17.0, 17.0, 51.0)\nR_BASE, R_MID, R_TIP = 8.0, 4.5, 4.0\nPEG_L, BEND_R, TIP_L = 16.0, 4.5, 6.0\nR_HOLE, R_CSK = 2.2, 4.6\nSCREWS = [(x, y) for x in (-51.0, 51.0) for y in (-20.0, 20.0)]\n\n# hook grows in +Z from the front face; +Y is \"down\" once installed on the wall\nZT = PEG_L - 1.0                   # bend path starts slightly inside the taper\n\n\ndef make_hook():\n    peg = (\n        cq.Workplane(\"XY\")\n        .circle(R_BASE)\n        .workplane(offset=3.0).circle(R_MID)\n        .workplane(offset=PEG_L - 3.0).circle(R_TIP)\n        .loft(ruled=True)\n    )\n\n    mid = (-BEND_R + 0.70711 * BEND_R, ZT + 0.70711 * BEND_R)\n    path = (\n        cq.Workplane(\"YZ\")\n        .moveTo(0.0, ZT)\n        .threePointArc(mid, (-BEND_R, ZT + BEND_R))\n        .lineTo(-BEND_R - TIP_L, ZT + BEND_R)\n    )\n    bend = cq.Workplane(\"XY\").workplane(offset=ZT).circle(R_TIP).sweep(path)\n\n    tip = (\n        cq.Workplane(\"XY\")\n        .workplane(offset=ZT + BEND_R)\n        .center(0.0, -(BEND_R + TIP_L))\n        .sphere(R_TIP)\n    )\n    return peg.union(bend).union(tip)\n\n\n# ---------------- back plate ----------------\nplate = (\n    cq.Workplane(\"XY\")\n    .rect(W, H)\n    .vertices().fillet(CR)\n    .extrude(T)\n)\nplate = plate.faces(\">Z\").edges().fillet(1.5)\n\n# ---------------- countersunk screw holes ----------------\ntool = None\nfor (x, y) in SCREWS:\n    thru = cq.Solid.makeCylinder(R_HOLE, T + 4.0, cq.Vector(x, y, -2.0))\n    cs = cq.Solid.makeCone(R_CSK, R_HOLE, R_CSK - R_HOLE,\n                           cq.Vector(x, y, T - (R_CSK - R_HOLE)))\n    piece = thru.fuse(cs)\n    tool = piece if tool is None else tool.fuse(piece)\n\nsolid = plate.val().cut(tool)\n\n# ---------------- hooks ----------------\nhook = make_hook()\nfor x in HOOK_X:\n    solid = solid.fuse(hook.translate((x, 0.0, T)).val())\n\nresult = cq.Workplane(\"XY\").add(solid).clean()",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "ValueError: Cannot find a solid on the stack or in the parent chain",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-8x8hnr8d/program.py\", line 47, in <module>\n    .vertices().fillet(CR)\n                ^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1238, in fillet\n    solid = self.findSolid()\n            ^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 747, in findSolid\n    raise ValueError(\nValueError: Cannot find a solid on the stack or in the parent chain\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": ""
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 1.1991405440494418,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- dimensions (mm) ----------------\nW, H, T = 150.0, 60.0, 6.0        # back plate: width, height, thickness\nCR = 10.0                          # plate corner radius\nHOOK_X = (-51.0, -17.0, 17.0, 51.0)\nR_BASE, R_MID, R_TIP = 8.0, 4.5, 4.0\nPEG_L, BEND_R, TIP_L = 16.0, 4.5, 6.0\nR_HOLE, R_CSK = 2.2, 4.6\nSCREWS = [(x, y) for x in (-51.0, 51.0) for y in (-20.0, 20.0)]\n\n# hook grows in +Z from the front face; +Y is \"down\" once installed on the wall\nZT = PEG_L - 1.0                   # bend path starts slightly inside the taper\n\n\ndef make_hook():\n    peg = (\n        cq.Workplane(\"XY\")\n        .circle(R_BASE)\n        .workplane(offset=3.0).circle(R_MID)\n        .workplane(offset=PEG_L - 3.0).circle(R_TIP)\n        .loft(ruled=True)\n    )\n\n    mid = (-BEND_R + 0.70711 * BEND_R, ZT + 0.70711 * BEND_R)\n    path = (\n        cq.Workplane(\"YZ\")\n        .moveTo(0.0, ZT)\n        .threePointArc(mid, (-BEND_R, ZT + BEND_R))\n        .lineTo(-BEND_R - TIP_L, ZT + BEND_R)\n    )\n    bend = cq.Workplane(\"XY\").workplane(offset=ZT).circle(R_TIP).sweep(path)\n\n    tip = (\n        cq.Workplane(\"XY\")\n        .workplane(offset=ZT + BEND_R)\n        .center(0.0, -(BEND_R + TIP_L))\n        .sphere(R_TIP)\n    )\n    return peg.union(bend).union(tip)\n\n\n# ---------------- back plate ----------------\nplate = (\n    cq.Workplane(\"XY\")\n    .rect(W, H)\n    .extrude(T)\n    .edges(\"|Z\")\n    .fillet(CR)\n)\nplate = plate.faces(\">Z\").edges().fillet(1.5)\n\n# ---------------- countersunk screw holes ----------------\ntool = None\nfor (x, y) in SCREWS:\n    thru = cq.Solid.makeCylinder(R_HOLE, T + 4.0, cq.Vector(x, y, -2.0))\n    cs = cq.Solid.makeCone(R_CSK, R_HOLE, R_CSK - R_HOLE,\n                           cq.Vector(x, y, T - (R_CSK - R_HOLE)))\n    piece = thru.fuse(cs)\n    tool = piece if tool is None else tool.fuse(piece)\n\nsolid = plate.val().cut(tool)\n\n# ---------------- hooks ----------------\nhook = make_hook()\nfor x in HOOK_X:\n    solid = solid.fuse(hook.translate((x, 0.0, T)).val())\n\nresult = cq.Workplane(\"XY\").add(solid).clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 150.0,
+            "y": 60.0,
+            "z": 29.50000010027174,
+            "min": [
+              -75.0,
+              -30.0,
+              0.0
+            ],
+            "max": [
+              75.0,
+              30.0,
+              29.50000010027174
+            ]
+          },
+          "volume_mm3": 60137.85614052024,
+          "area_mm2": 23484.361323384714,
+          "face_count": 54,
+          "surface_types": {
+            "cone": 12,
+            "cylinder": 12,
+            "extrusion": 4,
+            "plane": 14,
+            "sphere": 4,
+            "torus": 8
+          },
+          "cylinder_count": 12,
+          "cylinders": [
+            {
+              "center": [
+                -65.0,
+                -20.0,
+                2.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 4.5,
+              "area": 70.68583470577035,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -28.5,
+                4.5
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 130.0,
+              "area": 306.3052837250048,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                65.0,
+                -20.0,
+                2.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 4.5,
+              "area": 70.68583470577035,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -65.0,
+                20.0,
+                2.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 4.5,
+              "area": 70.68583470577035,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                65.0,
+                20.0,
+                2.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 4.5,
+              "area": 70.68583470577035,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -51.0,
+                -20.0,
+                1.8000000000000003
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.2,
+              "depth": 3.6000000000000005,
+              "area": 49.76282763286233,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                51.0,
+                -20.0,
+                1.8000000000000003
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.2,
+              "depth": 3.6000000000000005,
+              "area": 49.76282763286233,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -51.0,
+                20.0,
+                1.8000000000000003
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.2,
+              "depth": 3.6000000000000005,
+              "area": 49.76282763286233,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                51.0,
+                20.0,
+                1.8000000000000003
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.2,
+              "depth": 3.6000000000000005,
+              "area": 49.76282763286233,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -73.5,
+                0.0,
+                4.5
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 1.5,
+              "depth": 40.0,
+              "area": 94.24777960769379,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                73.5,
+                0.0,
+                4.5
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 40.0,
+              "area": 94.24777960769379,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                28.5,
+                4.5
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 1.5,
+              "depth": 130.0,
+              "area": 306.3052837250048,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 4,
+          "holes": [
+            {
+              "center": [
+                -51.0,
+                -20.0,
+                1.8000000000000003
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.2,
+              "depth": 3.6000000000000005,
+              "drilled_depth": 3.6000000000000005,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -51.0,
+                20.0,
+                1.8000000000000003
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.2,
+              "depth": 3.6000000000000005,
+              "drilled_depth": 3.6000000000000005,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                51.0,
+                -20.0,
+                1.8000000000000003
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.2,
+              "depth": 3.6000000000000005,
+              "drilled_depth": 3.6000000000000005,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                51.0,
+                20.0,
+                1.8000000000000003
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 2.2,
+              "depth": 3.6000000000000005,
+              "drilled_depth": 3.6000000000000005,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2265,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 7.375,
+              "outer_area_mm2": 127.687,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 14.75,
+              "outer_area_mm2": 57.149,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 22.125,
+              "outer_area_mm2": 86.907,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 12,
+            "interior_area_ratio": 2.4231,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 516.52,
+            "interior_trough_slice": 6,
+            "interior_trough_mm2": 213.167
+          },
+          "hole_count": 4,
+          "hole_diameters_mm": [
+            4.4,
+            4.4,
+            4.4,
+            4.4
+          ],
+          "surface_census": {
+            "cone": 12,
+            "cylinder": 12,
+            "extrusion": 4,
+            "plane": 14,
+            "sphere": 4,
+            "torus": 8
+          },
+          "cross_section_mm2": [
+            [
+              1.475,
+              8857.919
+            ],
+            [
+              4.425,
+              8740.449
+            ],
+            [
+              7.375,
+              516.52
+            ],
+            [
+              10.325,
+              249.857
+            ],
+            [
+              13.275,
+              237.303
+            ],
+            [
+              16.225,
+              225.073
+            ],
+            [
+              19.175,
+              213.167
+            ],
+            [
+              22.125,
+              350.833
+            ],
+            [
+              25.075,
+              497.699
+            ],
+            [
+              28.025,
+              306.038
+            ]
+          ],
+          "notes": [
+            "end slice areas 8857.9 and 306.0 mm2 at z=1.475 and z=28.025 give a ratio of 28.94"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0043/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.0741798914805396,
+            1.9581418555937515
+          ],
+          "min_hole_diameter_mm": 4.4,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Clearly reads as a wall-mounted key rack: rounded rectangular backplate, four protruding hooks, and corner mounting holes. Proportions and hook spacing suit a door-side key holder. No requested feature is missing or replaced."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "2D fillet on vertices requires the sketch context \u2014 CadQuery's fillet needs a solid. Use `cq.Sketch` or build the profile with a polyline+arcs, or simpler: extrude a rect then fillet the vertical edges.\n\nApproach: extrude rect, then fillet edges(\"|Z\") with radius CR.\n\nLet me edit."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

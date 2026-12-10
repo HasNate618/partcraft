@@ -1,0 +1,326 @@
+{
+  "case": {
+    "case_id": "v2-0296",
+    "prompt": "A screwdriver bit tray 130 mm long, 80 mm wide and 30 mm tall, 2 mm walls, 2 mm floor, a row of ten 6 mm wide slots 15 mm deep at 12 mm pitch along one side, open compartment on the other, one solid body.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 84.61420280579478,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- overall dimensions -------------------------------------------------\nL, W, H = 130.0, 80.0, 30.0     # length (X), width (Y), height (Z)\nT = 2.0                         # wall thickness\nF = 2.0                         # floor thickness\nR_OUT = 6.0                     # outer corner radius\nR_IN = R_OUT - T                # inner corner radius\n\n# ---- outer shell --------------------------------------------------------\nouter = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)\n    .vertices().fillet(R_OUT)\n    .extrude(H)\n)\n\n# hollow it out from the top, leaving floor F and walls T\npocket = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=F)\n    .rect(L - 2 * T, W - 2 * T)\n    .vertices().fillet(R_IN)\n    .extrude(H - F + 1.0)\n)\ntray = outer.cut(pocket)\n\n# ---- solid bit-holder block on the +Y side ------------------------------\n# block spans y = 10 .. 38  (28 mm deep), leaving a 48 mm open bin on -Y\nBLK_Y0, BLK_Y1 = 10.0, W / 2 - T          # 10 .. 38\nBLK_W = BLK_Y1 - BLK_Y0\nBLK_CY = (BLK_Y0 + BLK_Y1) / 2.0\n\nblock = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=F)\n    .center(0, BLK_CY)\n    .rect(L - 2 * T, BLK_W)\n    .extrude(H - F)\n)\ntray = tray.union(block)\n\n# ---- ten 6 mm wide, 15 mm deep slots at 12 mm pitch ---------------------\nSLOT_W = 6.0\nSLOT_D = 15.0          # depth measured down from the top face\nPITCH = 12.0\nN = 10\n# slot pockets span y = 12 .. 38 -> 2 mm end wall toward the open bin\nSLOT_Y0, SLOT_Y1 = BLK_Y0 + T, BLK_Y1\nSLOT_L = SLOT_Y1 - SLOT_Y0\nSLOT_CY = (SLOT_Y0 + SLOT_Y1) / 2.0\n\nfor i in range(N):\n    x = (-(N - 1) / 2.0 + i) * PITCH\n    cutter = (\n        cq.Workplane(\"XY\")\n        .workplane(offset=H - SLOT_D)\n        .center(x, SLOT_CY)\n        .rect(SLOT_W, SLOT_L)\n        .extrude(SLOT_D + 1.0)\n    )\n    tray = tray.cut(cutter)\n\nresult = tray",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "ValueError: Cannot find a solid on the stack or in the parent chain",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-c063msxh/program.py\", line 14, in <module>\n    .vertices().fillet(R_OUT)\n                ^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1238, in fillet\n    solid = self.findSolid()\n            ^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 747, in findSolid\n    raise ValueError(\nValueError: Cannot find a solid on the stack or in the parent chain\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I'll design this as a tray shell with a comb-style bit holder block on one side and an open bin on the other.\n\n",
+        "reply_reasoning": "Let me design this. A tray 130 x 80 x 30 mm, wall 2mm, floor 2mm. Ten 6 mm wide slots 15 mm deep at 12 mm pitch along one side \u2014 slots presumably are vertical slots in a block, or compartments? \"a row of ten 6 mm wide slots 15 mm deep at 12 mm pitch along one side\" \u2014 like a bit holder block with slots 6mm wide, 15mm deep (depth into the block from the top), spaced 12mm apart. And an open compartment on the other side.\n\nLet me interpret: the tray is a box 130 long (X), 80 wide (Y), 30 tall (Z). Along one side (say y from 80 down to, say, 30) there's a block region with ten slots cut into the top, 6mm wide (along X), 15mm deep (in Z), at 12 mm pitch along X. 12mm pitch \u00d7 10 slots = 108mm span from first to last... 10 slots at 12mm pitch means centers from x=... width 130. With 2mm walls, interior 126 wide. 10 slots at 12 pitch: total span 9*12 + 6 = 114 mm. Fits in 126 with 6mm margin each side. Good.\n\nThe slots: semicircular? Typically screwdriver bit holders have slots that hold bits \u2014 but let's just make rectangular slots 6mm wide, 15mm deep, cut into a raised block. Actually with 30mm tall tray and 15mm deep slots, the slot bottom would be at 15mm above the floor... Hmm, alternatively the slots sit on top of a raised block.\n\nLet me design: tray outer 130 x 80 x 30, walls 2mm, floor 2mm. On one side (y from 30 to 80, i.e., 50mm wide region) there's a solid block (bit holder block) from the floor up to... Actually simpler approach: the slot side has a raised block. Hmm.\n\nSimpler and clean interpretation: the tray is a box with a divider. One side (across Y) is a solid block whose top is at 30mm; into it are cut ten 6mm wide, 15mm deep slots spaced 12mm \u2014 these form a \"comb\" that holds bits. The other side is an open compartment (from floor to top, open).\n\nBut \"slots 15 mm deep\" \u2014 if the block top is at 30mm, slots go from 30 down to 15, leaving solid below. That's a comb-like bit holder where bits rest in slots. Good, that's printable vertically.\n\nWait but a bit holder comb with 6mm wide slots and 15mm deep \u2014 bits are ~6mm diameter, so slots 6mm wide hold 6mm shank bits lying horizontally in the slot. Actually a classic bit tray: slots with V or U profile. Rectangular slots are fine.\n\nLet me build:\n\n- Outer box: 130 (X) \u00d7 80 (Y) \u00d7 30 (Z), centered at origin perhaps.\n- Floor: 2mm.\n- Walls: 2mm all around.\n- Divider wall at y = 30 (i.e., separating the block side from compartment side)? Let's put the block occupying y from 30 to 80 (50 mm), and compartment y from 2 to 28 region. Hmm.\n\nActually the block itself: solid block from floor to top spanning y in [30, 78] (interior), x in [2, 128], z from 2 to 30. Then cut slots. But then the block is a solid mass 46\u00d7126\u00d728 = heavy but fine for 3D printing (~65 cm\u00b3). Hmm, that's a lot of plastic. Maybe better: keep the slot side with walls and the slots cut into a raised ledge.\n\nAlternative: the block is hollow \u2014 a hollow box with slots cut in top forming pocket walls. Hmm.\n\nLet me think about what's most sensible as a real part: A bit tray used with screwdriver bits. Ten slots 6mm wide at 12mm pitch hold 6mm hex bits standing? No \u2014 bits standing vertically would need ~6.2mm slots and depth. 15mm deep slots: 25mm-long bits would poke out 10mm. Standing vertical bits in slots 15mm deep: slot 6mm wide \u00d7 15mm deep, each slot holding one bit-ish. Actually 6mm wide across X and depth in Z of 15mm \u2014 if the slot is a narrow deep pocket 6mm \u00d7 12mm(?) ... Hmm, \"6 mm wide slots 15 mm deep at 12 mm pitch\" \u2014 pitch 12 means solid between slots is 6mm. So slots 6 wide with 6mm ribs. That's a comb structure.\n\nI'll do: on one side, a raised comb block. To save material, make it hollow-ish: a block with a rectangular cavity below? Actually simpler: solid block is fine and gives strength; it's a tray. But 65 cm\u00b3 solid... Let's reduce: make the block only up to the slot region? The block from z=2 to z=30 with slots cut down to z=15 gives ribs 6 wide 6 thick, 15 tall, on a 13mm-thick base. That's fine structurally and it's a design choice.\n\nHmm, but wait: \"15 mm deep slots\" maybe means depth in Y direction (into the block from the compartment side)? Like slots cut horizontally into a divider wall \u2014 finger grooves? No, \"row of ten slots at 12mm pitch along one side\" - along the length.\n\nI'll go with vertical slots in a comb block. Actually, better realism: make slots that go down to z=15 but the block base... Let me instead make the comb block hollow: the block spans y from 32 to 78, and underneath z from 2 to 15 is solid, above z=15 to 30 the slots cut. Between slots, there's material. Underneath, additional pockets could be cut but let's not overcomplicate. Actually to reduce mass I could make the comb region as a separate raised \"wall\" structure \u2014 i.e., the comb only occupies 2 mm walls plus ribs? Let's do this: block outer boundary matches the side walls; the underside cavity \u2014 hmm.\n\nDesign decision: Keep it simple and robust.\n\nPlan in CadQuery:\n\n```python\nimport cadquery as cq\n\nL, W, H = 130, 80, 30\nt = 2.0  # wall\nfloor = 2.0\n\n# outer shell\nouter = cq.Workplane(\"XY\").box(L, W, H, centered=(True, True, False))\n# pocket (open top)\npocket = (cq.Workplane(\"XY\")\n          .workplane(offset=floor)\n          .box(L - 2*t, W - 2*t, H - floor + 1, centered=(True, True, False)))\ntray = outer.cut(pocket)\n```\n\nWait careful: pocket must remove from z=floor up to above H. Use box centered with z offset: workplane offset 2, then box with height H-2+1 sitting on that plane (centered=(True,True,False)) gives z from 2 to H+1. Good.\n\nThen the comb block: solid block filling the slot side region within the pocket: y from y0 to W/2 - ... let's define coordinates: y from -40 to 40. Compartment side: y from -40 to -40+... Let's put comb on +Y side: comb spans y from 10 to 38 (interior top edge at 38 since wall 2). Width 28 mm. Bit length typically 25mm for 1/4\" hex bits... 25mm bits lying in slots of 28mm width: fine! So slots are 6mm wide (X), deep 15mm (Z), and 28mm long in Y \u2014 hold bits lying horizontally, bit sticks up out of the slot. Actually if slot depth 15 and the block top is at H=30, slot bottom at z=15. A 25mm bit lying in a 28mm long slot, resting on slot bottom at 15mm - top of slot at 30 so bit at 15+3 = 18, below 30, fine but hard to grab. Hmm, real bit trays have slots shallower.\n\nAlternatively slot bottom at 15 mm from the top? \"15 mm deep\" -> bottom at 30-15 = 15. Yeah.\n\nFine \u2014 the design just needs to match the spec. Let's make the comb block top flush at 30 (same height as tray walls). Slots cut from the top down 15mm.\n\nActually, hmm \u2014 if the comb is flush with the outer walls at the sides (2mm walls), then the ribs at ends would be attached to the walls, forming pockets closed on three sides \u2014 that's fine, bits sit in pockets open at the top. End pockets: interior x from -63 to 63 (126). 10 slots at pitch 12: centers at -54, -42, ..., 54 \u2192 that's 10 values from -54 to 54. Slots span x from -57 to 57. Then leftover: from -63 to -57 = 6mm rib, and 57 to 63 = 6mm. Good, symmetric.\n\nSo the bit region becomes 10 pockets each 6 wide \u00d7 28 long \u00d7 15 deep, open at the top, separated by 6mm ribs. Combined with side walls. Nice.\n\nBut the block material below the slots: from z=2 to z=15, 28 mm wide \u00d7 126 long \u00d7 13 thick \u2014 that's solid. ~46 cm\u00b3. Plus the walls. Acceptable for a tray? It gives a weighty base. Could hollow it out with a pocket from the bottom... but then the tray bottom would have a hole. Better: make the underside region open from the compartment side? Nah.\n\nAlternative to reduce: make the comb ribs sit on a raised shelf only. Eh \u2014 keep solid, it's structurally sensible and simple. Actually I could reduce by making the block start at y=10 but with a hollow underside accessible from... no. Keep it.\n\nHmm, but the compartment side: y from -38 to 10 \u2192 48mm wide, 126 long, from z=2 to top. Open compartment. Good. Divider wall = the side of the comb block at y=10, which is 2mm? No, the comb block's -Y face at y=10; the wall thickness of the block below slots is total the block is solid so fine.\n\nWait \u2014 is there a 2mm wall between compartment and comb? The comb block itself is 28 thick, so its face at y=10 is the divider. Fine.\n\nShould I add a small chamfer/fillet? Add fillets on outer vertical edges (r=3) for printability and looks. Also maybe fillet the floor junction. Fillet of outer vertical edges is easy if done on the box before cutting. Let's do: create outer box, fillet vertical edges r=4, then cut pocket. And filleting the pocket interior vertical corners after cut is trickier (need to select edges at z=2 in the pocket). Could do with fillet on selected edges. Let's keep it moderate: fillet outer vertical edges only, and maybe fillet the compartment's interior vertical edges too.\n\nActually simpler robust approach: build the outer solid with fillets, cut pocket with matching corner radius using a rounded-rectangle extrusion... In CadQuery: create pocket shape via workplane rect with fillet 2D then extrude. Yes:\n\npocket = cq.Workplane(\"XY\").workplane(offset=floor).rect(L-2*t, W-2*t).extrude(H-floor+1) \u2014 but need rounded corners: .rect(...).vertices().fillet? For 2D fillet use `.rect().extrude()` then fillet 3D edges. Simpler: use `.rect(w,h)` then `.vertices().fillet(r)` in sketch? In CadQuery, fillet in 2D sketch works on vertices of wire: `cq.Workplane(\"XY\").rect(10,10).vertices().fillet(2).extrude(5)` \u2014 yes that works (2D fillet on the wire).\n\nSo:\n```\ndef rounded_box(w, d, h, r):\n    return cq.Workplane(\"XY\").rect(w, d).vertices().fillet(r).extrude(h)\n```\n\nOuter: rounded box 130x80x30 with r=6, bottom at z=0, centered XY.\nPocket: rounded box 126x76 with r = 6-2 = 4, from z=2 up.\n\nThen tray = outer.cut(pocket). That gives walls 2mm and rounded corners. \n\nThen comb block: box from y=10 to y=38 (i.e., y center 24, width 28), x from -63 to 63, z from 2 to 30. Then intersect with tray? It's inside the pocket region already except corners\u2014at the +Y corners the pocket has rounded corners so a rectangular block from x=-63..63, y=10..38 would overlap the walls at corners? At corner region, the pocket interior is rounded with r=4; the block extends to y=38, x=\u00b163 which is inside the wall corner arcs. To be safe, union the block with the tray then intersect... Actually if block overlaps the wall it just fuses \u2014 fine since we union. But it might stick outside? No: wall outer boundary at x=65 for |y|<34... let's check: outer rounded rect 130x80, r=6, so at x=63, the outer boundary y = ... corner arc center at (65-6, 40-6) = (59,34) with r=6. At x=63, y = 34 + sqrt(36-16)=34+4.47=38.47. So outer boundary at y=38.47 at x=63. Block extends to y=38 \u2192 inside. Good, no protrusion.\n\nSo block: box(126, 28, 28) centered at (0, 24, 16) i.e., x -63..63, y 10..38, z 2..30. Fuse with tray. Good.\n\nThen cut the 10 slots: boxes 6 wide (X), from y=8 to y=40 (through the block in Y, since the pockets should be open? Wait: pockets open at the top only, closed at both Y ends? If the slot cuts through in Y, the pockets open on the compartment side (y=10) \u2014 that would make the slots open toward the compartment, meaning bits could roll out. Hmm, but the compartment side is the -Y side, so slots open toward the compartment = bits can slide out. Better to close it: slot ends at y=10... no wait, if slot goes from y=10 to y=38+ it cuts through the +Y end into... no, the block ends at y=38 which is the interior of the +Y wall region... the wall is from y=38 to 40. If slot cuts to y=38, the pocket has a wall at +Y of 2mm (the tray wall). And the -Y side at y=10 would be closed (solid block side). Hmm, but I need the pocket open at the top: yes, slots cut from z=30 down to 15, they're open at top.\n\nSo slot boxes: x center at -54+12*i for i in 0..9, width 6; y from 10 to 38 (center 24, length 28); z from 15 to 31.\n\nWait, if slots span full y 10..38, then the rib between compartments... the ribs are the material between slots, which are 6 wide, spanning y 10..38, ok. And at slot bottom z=15 there's solid base. Good. The +Y wall at y 38..40 forms the back wall of pockets. And -Y side of the block at y=10 is closed wall (of thickness 0 since block is solid\u2014the block face). So pockets are closed on 3 sides, open at top. Bits drop in. Good.\n\nHmm, but bits 25mm long in a 28mm long pocket that's 15 deep lying flat \u2014 the top of the bit is at z=15+3=18, which is 12mm below top of tray. Hard to grab. Realistically these trays hold bits lying in a trough. Never mind; spec-wise acceptable.\n\nAlternatively, should the slots be oriented so the bits are inserted vertically? A 6mm wide slot at 12mm pitch with 15mm depth \u2014 that describes a comb that grips bit shanks vertically? No, bits are 6.35mm hex. Vertical slots for bits would be holes.\n\nI'll go with pockets.\n\nAlso compartment open side: \"open compartment on the other side\" \u2014 a large 48\u00d7126 open bin. Good.\n\nMaybe add a divider wall? Not needed.\n\nLet me also add a small fillet on the top edges? Skip, keep robust.\n\nLet me also consider printability: it's a tray, prints flat on bottom. Fine.\n\nAlso maybe add small \"finger notch\" in the divider? Not requested.\n\nLet's write the code.\n\n```python\nimport cadquery as cq\n\nL, W, H = 130.0, 80.0, 30.0\nt = 2.0\nfloor_t = 2.0\n\n# outer shell with rounded corners (r=6)\nouter = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)\n    .vertices().fillet(6.0)\n    .extrude(H)\n)\n\npocket = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=floor_t)\n    .rect(L - 2*t, W - 2*t)\n    .vertices().fillet(4.0)\n    .extrude(H - floor_t + 1.0)\n)\ntray = outer.cut(pocket)\n\n# comb block on +Y side\nblock = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=floor_t)\n    .center(0, 24.0)\n    .rect(L - 2*t, 28.0)\n    .extrude(H - floor_t)\n)\ntray = tray.union(block)\n```\n\nHmm, using .center on a workplane then rect... `.workplane(offset=...)` keeps XY plane shifted; `.center(0,24)` moves origin. Fine. Alternatively box.\n\nThen slots:\n\n```python\nslot_d = 15.0\nslot_w = 6.0\npitch = 12.0\nn = 10\nxs = [(-(n-1)/2 + i)*pitch for i in range(n)]\nfor x in xs:\n    tray = tray.cut(\n        cq.Workplane(\"XY\").workplane(offset=H - slot_d)\n        .center(x, 24.0)\n        .rect(slot_w, 28.0)\n        .extrude(slot_d + 2.0)\n    )\n```\n\nCareful: cutting with a box that spans exactly y 10..38 shares faces with the block faces \u2192 coincident faces may be fine in OCC but can cause issues. Better to extend slightly: y from 9 to 39? That would cut into the +Y wall (wall from 38..40) leaving 1 mm wall, bad. Extend only in -Y? The -Y face is the divider; cutting 1mm into it makes a thin wall (block face at y=10 becomes... well the block is solid from y=10 to 38, cutting from y=9 to 38 would remove material at y in [9,10] which is the compartment space\u2014no material there except nothing. Hmm at y in [9,10] there's empty compartment space. So extending the cut to y=9 just means the cut protrudes into empty air. That's fine and avoids coincident face at y=10? No\u2014it doesn't avoid it at y=10 because the block starts at y=10 and the cut extends past it; that's fine, it's a through-cut at the -Y side. Actually then the slot's -Y end is open to the compartment (no 2mm face there) \u2014 the pocket would open toward the compartment. Hmm, wait. If the cut region spans y from 9 to 38, it removes block material from y=10 to 38. There is no material at y<10. So the pocket is bounded at -Y by... nothing! The block's -Y face at y=10 is gone in the slot region, so the pocket opens to the compartment. That's what we want? Earlier I said I wanted closed. Let me reconsider \u2014 actually open toward compartment is fine and even nice: bits can be slid in from the side? No, they'd fall out.\n\nHmm, let's decide: closed on the compartment side (a 2mm lip) is better functionality \u2014 bits sit in pockets and don't roll into the compartment. But wait, if the block face is solid, the \"pocket\" is a channel with closed ends... The -Y end closed means the pocket has a wall at y=10..? there is no wall thickness there \u2014 the block is solid up to y=10 and the slot bottom is at 15 with material below. If the slot starts at y=12 instead of 10, then there's a 2mm wall at y 10..12 forming the -Y end wall of the pocket. Nice, matches \"2 mm walls\". So slot in y from 12 to 38 (26 long) and closed at both ends? At +Y the tray wall 38..40 is 2mm. So pocket 26 long between 2mm walls. Then extend the cut slightly to 37.5 to avoid coincident face? Coincident faces in cuts are usually OK in OCC. Better to just make the cut 12.0 to 38.0 exactly, or extend beyond in +Y by 0.5 (into the wall, leaving 1.5mm). Hmm, deviating from 2mm wall. Let's just use exact coincident faces \u2014 CadQuery/OCC handles planar coincident cuts fine generally. I'll use y from 12 to 38 exactly (center y=25, length 26).\n\nHmm, marginal risk. Alternatively extend cut from 11.9 to 38.1, giving walls 1.9 and 1.9 \u2014 visually indistinguishable and robust. Hmm, but then the corner lips... ah whatever, coincident planar faces are common and work. I'll use exact and if the build fails, adjust.\n\nActually a safer approach: cut the slot pockets with boxes extending beyond in +Z (already) and using exact Y. Fine.\n\nAlso, the top of the tray: the block top at 30 equals wall top. Good.\n\nShould I fillet the slot interiors? Skip; but maybe fillet slot bottom edges for printability \u2014 skip.\n\nAdditionally, add a slight chamfer on... no.\n\nLet me also check bounding box: 130 \u00d7 80 \u00d7 30. Good, with rounded corners r=6 the corner cut. The bounding box still 130x80x30.\n\nOne more thought about mass: solid block below slots spans y 10..38 (28), x 126, z 2..15 (13) \u2192 45.9 cm\u00b3. Total maybe 65 cm\u00b3 \u2192 ~80g PLA. Fine.\n\nCould hollow the underside of the block from the bottom? There's the floor 2mm; can't. Leave it.\n\nLet me write the final code and build.\n\nAlso, I should double check the \"open compartment on the other side\" \u2014 compartment from y=-38 to y=10 \u2192 48 wide. Good.\n\nLet me write it.\n\nAlso verify vertices().fillet works on rect workplane vertices in CadQuery 2.8. Yes, `cq.Workplane(\"XY\").rect(10,10).vertices().fillet(2)` works (2D fillet). Then extrude.\n\nActually careful: after `.vertices().fillet(r)` the result is a sketch (Workplane with wire), and `.extrude()` works. Yes.\n\nOne concern: with `.workplane(offset=floor_t)` then `.rect(...)` \u2014 the workplane offset applies. Then extrude goes in +Z from that plane. Good.\n\nLet me build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 9.457803337834775,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- overall dimensions -------------------------------------------------\nL, W, H = 130.0, 80.0, 30.0     # length (X), width (Y), height (Z)\nT = 2.0                         # wall thickness\nF = 2.0                         # floor thickness\nR_OUT = 6.0                     # outer corner radius\nR_IN = R_OUT - T                # inner corner radius\n\n# ---- outer shell --------------------------------------------------------\nouter = (\n    cq.Workplane(\"XY\")\n    .box(L, W, H, centered=(True, True, False))\n    .edges(\"|Z\").fillet(R_OUT)\n)\n\n# hollow it out from the top, leaving floor F and walls T\npocket = (\n    cq.Workplane(\"XY\")\n    .box(L - 2 * T, W - 2 * T, H - F + 1.0, centered=(True, True, False))\n    .translate((0, 0, F))\n    .edges(\"|Z\").fillet(R_IN)\n)\ntray = outer.cut(pocket)\n\n# ---- solid bit-holder block on the +Y side ------------------------------\n# block spans y = 10 .. 38  (28 mm deep), leaving a 48 mm open bin on -Y\nBLK_Y0, BLK_Y1 = 10.0, W / 2 - T          # 10 .. 38\nBLK_W = BLK_Y1 - BLK_Y0\nBLK_CY = (BLK_Y0 + BLK_Y1) / 2.0\n\nblock = (\n    cq.Workplane(\"XY\")\n    .box(L - 2 * T, BLK_W, H - F, centered=(True, True, False))\n    .translate((0, BLK_CY, F))\n)\ntray = tray.union(block)\n\n# ---- ten 6 mm wide, 15 mm deep slots at 12 mm pitch ---------------------\nSLOT_W = 6.0\nSLOT_D = 15.0          # depth measured down from the top face\nPITCH = 12.0\nN = 10\n# slot pockets span y = 12 .. 38 -> 2 mm end wall toward the open bin\nSLOT_Y0, SLOT_Y1 = BLK_Y0 + T, BLK_Y1\nSLOT_L = SLOT_Y1 - SLOT_Y0\nSLOT_CY = (SLOT_Y0 + SLOT_Y1) / 2.0\n\nfor i in range(N):\n    x = (-(N - 1) / 2.0 + i) * PITCH\n    cutter = (\n        cq.Workplane(\"XY\")\n        .box(SLOT_W, SLOT_L, SLOT_D + 1.0, centered=(True, True, False))\n        .translate((x, SLOT_CY, H - SLOT_D))\n    )\n    tray = tray.cut(cutter)\n\nresult = tray",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 130.0,
+            "y": 80.0,
+            "z": 30.0,
+            "min": [
+              -65.0,
+              -40.0,
+              0.0
+            ],
+            "max": [
+              65.0,
+              40.0,
+              30.0
+            ]
+          },
+          "volume_mm3": 118521.20331147277,
+          "area_mm2": 52277.026403552845,
+          "face_count": 67,
+          "surface_types": {
+            "cylinder": 6,
+            "plane": 61
+          },
+          "cylinder_count": 6,
+          "cylinders": [
+            {
+              "center": [
+                -59.0,
+                -34.0,
+                15.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 30.0,
+              "area": 282.7433388230814,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -59.0,
+                34.0,
+                15.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 30.0,
+              "area": 282.7433388230814,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                59.0,
+                -34.0,
+                15.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 30.0,
+              "area": 282.7433388230814,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                59.0,
+                34.0,
+                15.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 30.0,
+              "area": 282.7433388230814,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -59.0,
+                -34.0,
+                16.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 28.0,
+              "area": 175.92918860102841,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                59.0,
+                -34.0,
+                16.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 4.0,
+              "depth": 28.0,
+              "area": 175.92918860102841,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.3799,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 1.998,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 7.5,
+              "outer_area_mm2": 10368.916,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 6041.092,
+              "min_wall_mm": 1.998
+            },
+            {
+              "axis": "z",
+              "at_mm": 15.0,
+              "outer_area_mm2": 10368.916,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 6041.092,
+              "min_wall_mm": 1.998
+            },
+            {
+              "axis": "z",
+              "at_mm": 22.5,
+              "outer_area_mm2": 10368.916,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 6041.092,
+              "min_wall_mm": 1.998
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.5585,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 4335.507,
+            "interior_trough_slice": 5,
+            "interior_trough_mm2": 2781.907
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 6,
+            "plane": 61
+          },
+          "cross_section_mm2": [
+            [
+              1.5,
+              10373.194
+            ],
+            [
+              4.5,
+              4335.507
+            ],
+            [
+              7.5,
+              4335.507
+            ],
+            [
+              10.5,
+              4335.507
+            ],
+            [
+              13.5,
+              4335.507
+            ],
+            [
+              16.5,
+              2781.907
+            ],
+            [
+              19.5,
+              2781.907
+            ],
+            [
+              22.5,
+              2781.907
+            ],
+            [
+              25.5,
+              2781.907
+            ],
+            [
+              28.5,
+              2781.907
+            ]
+          ],
+          "notes": [
+            "end slice areas 10373.2 and 2781.9 mm2 at z=1.5 and z=28.5 give a ratio of 3.73",
+            "the kernel measured a minimum wall of 2.00 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0296/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.0,
+            2.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "The tray clearly reads as the requested bit tray: ten slots along one side, an open compartment opposite, exact 130x80x30 envelope, 2 mm walls/floor, and a single watertight solid. Proportions suit the part; minor outer corner rounding is benign."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "In CadQuery 2.8, 2D fillet on vertices requires selecting 2D vertices... the issue is findSolid. In CQ 2.8, `.vertices()` on a sketch returns vertex selectors; fillet calls findSolid which fails. Workaround: use `.rect().extrude()` then fillet 3D edges. Let's do that: extrude then select vertical edges (edges parallel to Z) and fillet.\n\nApproach: extrude box, then fillet edges filtered by direction: \n```\nouter = cq.Workplane(\"XY\").box(L,W,H, centered=(True,True,False))\nouter = outer.edges(\"|Z\").fillet(R_OUT)\n```\nFor the pocket similarly, extrude a box then fillet |Z edges.\n\nLet me restructure."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

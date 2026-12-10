@@ -1,0 +1,961 @@
+{
+  "case": {
+    "case_id": "v2-0326",
+    "prompt": "Need a box for keeping seeds organised.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 128.98334285896271,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nT       = 2.5      # wall thickness\nBASE    = 2.5      # floor thickness\nW, D    = 160.0, 120.0\nH_BACK  = 130.0    # height at the back (packets are ~120 mm tall)\nH_FRONT = 60.0     # low front so packet labels stay visible\nN_SLOTS = 5        # number of packet slots\n\n# ---------------- outer blank with softened corners ----------------\nblank = (\n    cq.Workplane(\"XY\")\n    .box(W, D, H_BACK, centered=(True, True, False))\n    .edges(\"|Z\").fillet(8.0)\n    .faces(\"<Z\").edges().fillet(1.5)\n)\n\n# ---------------- inner cavity (open top) ----------------\ncavity = (\n    cq.Workplane(\"XY\")\n    .box(W - 2*T, D - 2*T, 400, centered=(True, True, False))\n    .translate((0, 0, BASE))\n)\n\nbody = blank.cut(cavity)\n\n# ---------------- sloped top rim ----------------\n# line through front top edge (y=-D/2, z=H_FRONT) and back top edge (y=+D/2, z=H_BACK)\nm = (H_BACK - H_FRONT) / D\ny0, y1 = -300.0, 300.0\nz0 = H_FRONT + (y0 + D/2) * m\nz1 = H_FRONT + (y1 + D/2) * m\n\nwedge = (\n    cq.Workplane(\"YZ\")\n    .polyline([(y0, z0), (y1, z1), (y1, z1 + 600.0), (y0, z0 + 600.0)])\n    .close()\n    .extrude(600.0)\n    .translate((-300.0, 0, 0))\n)\n\n# ---------------- vertical dividers -> slots ----------------\nslot = (W - 2*T - (N_SLOTS - 1) * T) / N_SLOTS          # clear slot width\nx_start = -(W/2 - T)                                    # inner left wall\ndividers = []\nfor i in range(1, N_SLOTS):\n    xc = x_start + i * slot + (i - 0.5) * T\n    plate = (\n        cq.Workplane(\"XY\")\n        .box(T, D - 2*T, 400, centered=(True, True, False))\n        .translate((xc, 0, BASE))\n        .intersect(cavity)\n    )\n    dividers.append(plate)\n\nresult = body.union(*dividers).cut(wedge).clean()",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "TypeError: SetFuzzyValue(): incompatible function arguments. The following argument types are supported:\n    1. (self: OCP.OCP.BRepAlgoAPI.BRepAlgoAPI_Algo, theFuzz: float) -> None\n\nInvoked with: <OCP.OCP.BRepAlgoAPI.BRepAlgoAPI_Fuse object at 0x7fffb95736b0>, <cadquery.cq.Workplane object at 0x7fffb9330770>",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-qqtwbjn0/program.py\", line 57, in <module>\n    result = body.union(*dividers).cut(wedge).clean()\n             ^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 3345, in union\n    r = solidRef.fuse(*newS, glue=glue, tol=tol)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 4911, in fuse\n    fuse_op.SetFuzzyValue(tol)\nTypeError: SetFuzzyValue(): incompatible function arguments. The following argument types are supported:\n    1. (self: OCP.OCP.BRepAlgoAPI.BRepAlgoAPI_Algo, theFuzz: float) -> None\n\nInvoked with: <OCP.OCP.BRepAlgoAPI.BRepAlgoAPI_Fuse object at 0x7fffb95736b0>, <cadquery.cq.Workplane object at 0x7fffb9330770>\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I'll design an open seed-packet organiser: a sloped-front file box with vertical dividers so packets stand upright with their labels readable.\n\n",
+        "reply_reasoning": "Need a box for keeping seeds organised. A seed packet storage box / organiser. Let's design something practical: a compartmented tray/organiser box with dividers, maybe a lid.\n\nLet's think about real form: seed packets are typically ~90 x 120 mm paper envelopes. A seed organiser box could be a box with vertical slots like a file holder, or a drawer-style organiser with compartments.\n\nA common design: an open-top box with divider tabs that hold seed packets standing upright, grouped into categories. Or a grid of compartments.\n\nI'd make: an open box 160 x 120 mm footprint, 100 mm tall, with internal dividers creating ~5 slots for seed packets standing upright, plus label tabs. Print orientation: open top up, no supports needed. Wall thickness 2.4mm (3 perimeters at 0.8? no, 2mm). Let's use 2mm walls, 2mm base.\n\nActually to make it more \"organised\", maybe a box with 4 vertical compartments side by side and a stepped front (lower front wall) so you can read packet tops. Hmm.\n\nLet me design a practical seed packet organiser:\n- Outer footprint: 170 mm wide x 130 mm deep x 105 mm tall.\n- Base 2.5 mm, walls 2.5 mm.\n- 6 vertical dividers spaced along width creating 5 slots ~ 30 mm wide each \u2014 packets fit upright, front-facing labels.\n- Actually seed packets typically 90x120mm; standing upright in slots, slot width should be ~ packet thickness * many. Let's have slots 32mm wide, 130mm deep... wait, packets are 120mm tall so box must be >120 tall if standing.\n\nAlternative: a box with a hinged lid maybe too complex. Let's do a two-part print? Instruction says one valid watertight solid to result. So one solid.\n\nSimplest robust: compartmented open tray. Box 180 x 130 x 70 tall, with a grid of compartments 3x2 = 6 compartments, plus finger notches in compartment walls for easy grabbing, plus label tab. That's an organiser for seeds packets laid flat.\n\nActually let me make it a nice design: an open-top box with 6 vertical slots, printed upright, with a front wall lower (45mm) and back wall taller (120mm) so packets stick out at the front for reading labels. Sloped top on side walls. That's a nice form, but sloping walls need careful construction.\n\nLet me do this: \n- Outer: width 170 (X), depth 130 (Y), back height 130, front height 55.\n- Cut the top with a sloped plane to create a ramp: cut everything above a plane through the front top edge (y=0? depends orientation) and back top edge. Side walls follow ramp. Back stays full. That gives an open top where the packets lean... hmm, they'd fall.\n\nBetter simple approach with dividers, all compartments same depth: \n\nDesign: \"seed packet file box\"\n- footprint 160 x 120 mm\n- height: back wall 130mm, front wall 60mm, side walls sloping between the two (ramp down from back to front).\n- Inside, 5 divider walls parallel to the sides? no \u2014 dividers parallel to the Y axis (depth) creates slots along X. Each slot 28mm wide, with packets standing with their labels facing front.\n\nWait, if packets stand in slots and the front is 60mm, packets of 120mm height would stick out over the front, visible tops tilted? They'd be vertical and the front is only 60 so upper part of packets exposed \u2014 labels visible. Good. Like a file sorter.\n\nDivider walls: full depth, heights ramp too.\n\nImplementation with CadQuery:\n- Create base solid: box 160x120x130 centered at origin XY.\n- Cut ramp: use a wedge cut for the region above a plane. Easier: cut with a large box that is rotated about X axis. Plane passing through front top (y = -60, z = 60) and back top (y = +60, z = 130). The slope angle = atan(70/120) = 30.3\u00b0.\n\nThen the resulting shape: walls all cut, back wall full 130, front 60, side walls triangular-ish trapezoid. Sides need to remain solid walls of thickness 2. But if the whole solid is cut, the interior cavity must be cut first, then the ramp applies to both walls and cavity \u2014 good, the cavity cut also gets cut by ramp so the top opening is a ramp shape.\n\nBut then the dividers: also ramp cut.\n\nThen the interior cavity: cut a box from inside walls, from base top up beyond top. If I cut cavity first then ramp, the ramp cut removes the top of walls and cavity uniformly. But the ramp cut would also cut through the back wall? The ramp plane passes through back top at z=130, so the back wall stays full height at back. The cut plane region above the plane includes points with y > 60? Actually the plane through (y=-60,z=60) and (y=60,z=130) extended: for y beyond 60 z above 130 is cut but the box only goes to 130. Fine, but the cut solid must be big enough in y. Use a cut box that spans y from -200 to 200 etc.\n\nCareful: A rotated box cut may not fully cut. Better use a half-space approach: build a big box and cut with a plane? CadQuery: use `cq.Workplane.cut()` with a solid created from a large box rotated around X.\n\nLet's compute: I want to remove all material above the plane containing line front-top \u2192 back-top. In XZ... plane normal? The plane contains direction X and the direction (0, 120, 70) normalized. Normal = (0, 70, -120)/norm \u2014 pointing... Let's define cut solid as a big box (size 400 x 400 x 200) whose bottom face lies on that plane, then rotated. Approach: create box centered at origin with height 200 (z from 0 to 200 in local), then rotate about X by angle so that bottom face aligns with slope, then translate.\n\nSimpler: use `cq.Workplane(\"YZ\")` sketch of the cut profile polygon and extrude along X. That's clean! Draw in YZ plane the region above the line. In YZ plane work, coordinates map: in cq.Workplane(\"YZ\"), local x = global Y, local y = global Z. So sketch a polygon: (-65, 60) \u2192 (65, 130) \u2192 (65, 300) \u2192 (-65, 300) \u2192 close. Extrude along global X by \u00b1. Use `cq.Workplane(\"YZ\").polyline([...]).close().extrude(200)` \u2014 extrude direction is normal to plane = global X. And center it: I'll just extrude symmetric with both=True or make box X from -100 to 100.\n\nHmm, simpler: get the profile in the YZ plane and extrude 200, then move -100 in X.\n\nActually even easier: build the whole body as an extrusion of the side profile! I.e., the outer solid = extrusion along X of the profile: a polygon in YZ that is the trapezoid (front height 60, back height 130). Then the cavity = extrusion of a smaller trapezoid. Dividers = thin extrusions.\n\nBut wall thickness inside: if I offset the profile inward... An easier way: cavity polygon = profile shrunk by wall thickness (bottom 2.5, front/back 2.5, sides handled by X lengths). Since the top is sloped, interior \"wall\" of the slope also needs 2.5mm offset along the slope. Doing that manually by offsetting the polygon: cq has offset2D. Could just construct trapezoid polygon manually with an inward offset \u2014 reasonably easy.\n\nAlternative approach: boolean approach \u2014 build outer block 160x120x130, cut interior block 155x115x300 (open top), then cut the ramp wedge. Then interior cavity top edge is slanted but walls' slant cut also from the wedge. But the wedge cut removes material from the walls too, so front wall becomes 60 tall and the cavity opening... Let's think: after interior cut, we have a box with walls up to 130 everywhere. Now cut the wedge above slope plane. This cuts wall tops to slope and also creates a slanted opening. Interior cavity is unaffected below slope. Fine. The result is a proper open box with sloped top rim: front wall 60 tall, back 130 tall, side walls trapezoid. Good and simple. But the wedge cut through the side walls leaves them at the slope - fine, they're solid walls of thickness 2.5 at outer X extents... wait no, side walls are part of the solid between outer X face and cavity; wedge cuts them so their top is sloped. Good.\n\nThen dividers: after making the box, add divider plates inside: thickness 2.5, spanning interior depth and from base to sloped top. To create a divider that fits exactly, I can build the divider as a plate in YZ profile (same trapezoid as interior, offset inward 2.5) extruded 2.5 in X, then intersect with the cavity solid. Or simply add the plate and then intersect with a \"cavity\" solid then union.\n\nEasier: build dividers as part of the extrusion approach: create the whole part as union of:\n1. outer solid minus cavity minus wedge \u2192 walls box\n2. divider plates intersected with cavity region.\n\nLet me define geometry with numbers:\n- Outer X: -80..80 (W=160)\n- Outer Y: -60..60 (D=120)\n- Base: z=0..2.5\n- Back (y=+60) height H_back = 130\n- Front (y=-60) height H_front = 60\n- Wall thickness t = 2.5\n\nInterior: X -77.5..77.5, Y -57.5..57.5.\nCavity polygon in YZ (interior): from (-57.5, 2.5) up to... The interior cavity is bounded by bottom (z=2.5) and by the sloped plane offset? If I cut the cavity as a full rectangular prism from z=2.5 up to z=200, then cut wedge (slope plane through front-top-outer to back-top-outer), the walls' top rim is one sloped plane and the interior cavity is open with the sloped rim - fine, no offset needed, since the wedge cut spans whole part.\n\nSo: part = (block - cavity) - wedge, then add dividers intersected with cavity, then the divider also needs to be cut by the wedge (it will be if I make the divider full height and intersect with cavity, then cut wedge at the end).\n\nYes! Order: \nbox = block - cavity  (walls + base)\ndividers: for each x position, plate(xi, thickness t) intersect cavity \u2192 gives plates that fit inside cavity from z=2.5 to top (200 clipped by cavity which goes to 200, so high) \u2014 need to clip with the box outer top too; but then wedge cut handles it.\nsolid = box.union(dividers) then cut wedge.\n\nWait, union of box and dividers: dividers occupy cavity region so they overlap the base? Divider plate from z=2.5 up, intersect cavity \u2192 exactly cavity region. So union gives solid connected. Then cut wedge applies to everything. \n\nFinger notches: add small semicircular/rect cuts at the top front of each divider to grab packets? Since the front opening is already low (60), packets stick out \u2014 fine, no need. But maybe add notches on dividers to make grabbing easier? Skip; but add label areas? Hmm.\n\nBetter feature: front wall lower means the front view is open. But maybe make front wall with a lip? Since the front is 60 tall and packets 120 tall, they'd lean forward against the front wall and be visible. Good \u2014 like a file sorter.\n\nNumber of slots: interior width 155. With 4 dividers at spacing 31 mm creating 5 slots of 31, or 6 slots: interior 155 / 6 = 25.8. Packets ~ 5-10mm thick each; a slot holds maybe 8 packets. Let's do 5 slots of ~30mm: dividers at x = -80+ t + 31*k... Let's compute: interior from -77.5 to 77.5, width 155. 5 slots of 31 each = 155. Dividers at boundaries: x = -46.5, -15.5, 15.5, 46.5 (4 dividers), each 2.5 thick \u2192 then slots would be 31-2.5 = 28.5. Fine.\n\nHmm 4 dividers \u00d7 155 width, slots ~28.5. Good for seed packets.\n\nAlso, a \"seed organised\" nice touch: a stepped top? No.\n\nPrintability: open box printed with opening up; large flat base. Overhangs: the sloped top rim on side walls: the top rim is a slanted surface, that's fine (it's a top face). Dividers are vertical plates - fine. No overhangs. Base 2.5 thick. \n\nActually should the whole thing be printed opening up, height 130mm \u2014 fine.\n\nLet me also consider drainage / weight reduction: not needed.\n\nMaybe add small feet? No.\n\nOne more: a label tab at the front? Add a small tab at the front top with holes? Skip.\n\nLet's also add rounded outer vertical corners for nicer look? Could fillet outer vertical edges r=6, but the sloped top rim... filleting vertical edges then the top rim would become complex; better fillet after cutting the wedge on the 4 vertical edges \u2014 those edges exist on the side walls. Actually the vertical corner edges: after ramp cut, the vertical edges run full height along the corners. Fillet with r=5 might cause issues at the top where the slanted face meets. Let's skip fillets at first and maybe add if safe. Actually nicer aesthetics: fillet outer vertical corner edges r=6. Let's try, and if the kernel complains, remove.\n\nAlso base exterior edges could be filleted slightly \u2014 skip.\n\nLet's write the code.\n\n```python\nimport cadquery as cq\n\nT = 2.5            # wall thickness\nW = 160.0          # outer width (X)\nD = 120.0          # outer depth (Y)\nH_BACK = 130.0     # height at back\nH_FRONT = 60.0     # height at front\nBASE = 2.5\n\n# outer block\nblank = cq.Workplane(\"XY\").box(W, D, H_BACK, centered=(True, True, False))\n\n# cavity (open top)\ncavity = (cq.Workplane(\"XY\")\n          .box(W - 2*T, D - 2*T, 300, centered=(True, True, False))\n          .translate((0, 0, BASE)))\n```\nCareful: box centered z=False gives z from 0..300; translate up by BASE \u2192 2.5..302.5. Good.\n\n```python\nbody = blank.cut(cavity)\n```\nNow wedge:\n```python\nwedge = (cq.Workplane(\"YZ\")\n         .polyline([(-D/2 - 10, H_FRONT), (D/2 + 10, H_BACK), (D/2+10, 400), (-D/2-10, 400)])\n         .close()\n         .extrude(W/2 + 20, both=True))\n```\nHmm in \"YZ\" workplane, local coordinates: cq.Workplane(\"YZ\") origin at global origin, local x\u2192global Y, local y\u2192global Z. extrude direction = plane normal = global +X. `both=True` extrudes symmetric. Let me check cq API: `extrude(until, both=False, taper=None)` \u2014 yes both exists in 2.x? In CadQuery 2.8, `Workplane.extrude(until=None, both=False, taper=None)` I believe `both` is supported. Safer: extrude 400 then translate -200 in X. Actually direction sign: extrude goes along the normal of the plane, which for YZ plane is +X. So extrude(W/2+20) then translate((-W/2-20)/... ) let's just do extrude(400).translate((-200,0,0))? that gives X from -200 to 200. Fine.\n\nHmm, but does extrude on a closed wire produce a solid? Yes.\n\nThen dividers:\n```python\ndiv_xs = [-46.5, -15.5, 15.5, 46.5]\ndividers = []\nfor x in div_xs:\n    p = (cq.Workplane(\"XY\").box(T, D-2*T, 300, centered=(True,True,False))\n         .translate((x, 0, BASE)))\n    dividers.append(p.intersect(cavity))\n```\nWait intersect with cavity: cavity spans X -77.5..77.5 etc. Fine. But thickness: dividers at x=\u00b115.5 etc, box centered gives x from x-T/2 to x+T/2. Slot widths then: interior from -77.5 to 77.5. First divider at -46.5 spans -47.75..-45.25 \u2192 slot1 from -77.5 to -47.75 = 29.75. Between dividers: -45.25 to -17.75 = 27.5. Hmm ~ let's recompute: dividers at -46.5 and -15.5: gap = -15.5-2.5/2... between them: -45.25 to -16.75 = 28.5. And -16.75 to 14.25 = 31... wait let me just space evenly: total interior 155, 4 dividers of 2.5, total divider material 10, remaining 145 for 5 slots = 29 each. Positions: slot boundaries starting at -77.5: slot1 -77.5..-48.5, divider1 -48.5..-46, slot2 -46..-17, divider2 -17..-14.5, slot3 -14.5..14.5, divider4 14.5..17, slot4 17..46, divider5 46..48.5, slot5 48.5..77.5. So dividers centered at -47.25, -15.75, 15.75, 47.25. And slot3 is 29 wide too. \n\nDivider plate should also possibly not extend all the way to the top? They'll be cut by wedge. Fine.\n\nAlso, a nice touch: shorten the dividers near the front to allow easier grabbing? No.\n\nUnion: result = body.union(*dividers) then cut wedge.\n\nHmm careful: dividers intersect cavity which has top at 302.5, so dividers go up to 302.5 which is above the block. Then cut wedge removes above slope. Good.\n\nThen fillet outer vertical edges: the 4 vertical corner edges of body after wedge cut. Selecting them: `result.edges(\"|Z\")` would select all vertical edges including divider edges. Instead use `.edges(cq.selectors.BoxSelector(...))`? Simpler: fillet before cutting? Vertical outer edges: after building body (before adding dividers), select edges \"|Z\" on body \u2014 that includes the outer 4 vertical edges and the inner 4 cavity vertical edges (cavity corner edges). Filleting outer corners r=6 and inner not needed. Use `.edges(\"|Z\").filter(...)`? Hmm.\n\nAlternative approach: fillet the outer vertical edges of the blank block before cutting cavity. I.e., blank = box then fillet 4 vertical edges r=8, then cut cavity (cavity has sharp inner corners - fine), then cut wedge. The wedge cut on the filleted corner will leave the top rim shape - fine, the sloped plane cutting a rounded corner. That works well! And the outer bottom edges: also maybe fillet r=2 along base bottom perimeter? Let's do a small bottom fillet r=2 before cutting cavity \u2014 but filleting bottom face edges before cavity cut: select edges on z=0 face: `.faces(\"<Z\").edges()`. Fillet r=2. That's fine.\n\nThen after wedge cut, the top rim of walls: could add a small chamfer to make it prettier? Skip.\n\nLet's write:\n\n```python\nimport cadquery as cq\n\nT = 2.5\nW, D = 160.0, 120.0\nH_BACK, H_FRONT = 130.0, 60.0\nBASE = 2.5\n\nblank = (\n    cq.Workplane(\"XY\")\n    .box(W, D, H_BACK, centered=(True, True, False))\n    .edges(\"|Z\").fillet(8)\n    .faces(\"<Z\").edges().fillet(1.5)\n)\n```\nHmm, filleting vertical edges r=8 then bottom face edges fillet 1.5 \u2014 the vertical fillets create vertical faces at corners; the bottom face edge loop includes the arc segments. Should be fine.\n\nWait, order: after vertical fillet, the \"<Z\" face edges loop includes 4 lines + 4 arcs. Filleting that loop with 1.5 should be OK.\n\nThen cavity: box W-2T x D-2T. With corner fillets r=8 outer, wall thickness at corners is fine.\n\n```python\ncavity = cq.Workplane(\"XY\").box(W-2*T, D-2*T, 400, centered=(True,True,False)).translate((0,0,BASE))\nbody = blank.cut(cavity)\n```\n\nWedge cut. Then dividers. Then cut wedge on whole.\n\nLet me also consider: should there be a lid? Not requested. A box for keeping seeds organised \u2014 an open organiser is fine.\n\nLet me also add a couple of finger notch cuts at the front wall top? The front wall is 60 tall, no.\n\nMaybe add small V notches in dividers near the front top for easier grabbing? skip.\n\nLet's write full program and build.\n\nOne concern: `both=True` in extrude \u2014 I'll avoid and use explicit extrude + translate.\n\nYZ plane: `cq.Workplane(\"YZ\").polyline([...]).close().extrude(400)` \u2014 extrusion along +X from x=0 to 400; then translate(-200,0,0). Good.\n\nPoints in YZ local coords: local x = global Y, local y = global Z.\n\nWedge polygon (region above the slope line, extended beyond the part):\n(-70, H_FRONT) \u2192 (70, H_BACK) \u2192 (70, 400) \u2192 (-70, 400). Where the line from y=-70,z=60 to y=70,z=130 has slope 70/140=0.5. But the actual slope should be from front face y=-60 at z=60 to back face y=+60 at z=130 \u2014 the line is the same (linear), extended. slope = 70/120 = 0.5833. At y=-70: z = 60 - 10*0.5833 = 54.17. So using (-70,60)\u2192(70,130) gives different slope. Just use points exactly on the line: at y=-140, z = 60 - 80*0.5833 = 13.33; at y=140, z=130+80*0.5833=176.67. Let's parametrize: use points (y=-200, z=60 + (-140)*0.58333 = -21.67) and (y=200, z=130+140*0.58333=211.67). Simpler: compute in code.\n\nLet me do it explicitly:\n```\nzb = H_BACK; zf = H_FRONT\nm = (zb - zf) / D\ny0, y1 = -300.0, 300.0\nz0 = zf + (y0 + D/2) * m\nz1 = zf + (y1 + D/2) * m\n```\nThen polyline [(y0,z0),(y1,z1),(y1,z1+500),(y0,z0+500)] closed.\n\nGood. Let's write the code and build.\n\nAlso need `result` = the final solid. Maybe `.clean()`.\n\nWall/base thicknesses: base 2.5 \u2192 good for printing.\n\nAlso consider overall stiffness: 160 wide open box with 2.5 walls \u2014 fine.\n\nHeight 130 for 120mm packets; hmm, seed packets are typically 90x120mm or 110x160. Front 60 lets labels show. Fine.\n\nLet me write the code.\n\nAlso for the divider plates: they must touch the base and the side walls to be connected. Divider at x=\u00b147.25 \u2192 its outer X face at 48.5 which is within interior (77.5). So it spans Y from -57.5..57.5 (touching front and back walls interior), and bottom at z=2.5 (touching base). Good, connected.\n\nWait, but the front wall interior: cavity Y from -57.5..57.5; front wall from -60..-57.5. Divider Y range -57.5..57.5 exactly touches interior faces. Union of touching solids \u2014 CadQuery union should fuse them since they touch at faces. Yes, face-contact union works.\n\nNow the divider tops: cut by wedge gives a slanted top following the rim slope. Nice.\n\nLet's code it.\n\nAdditional nice touch: put a small notch in each divider's front edge? skip.\n\nBuild now."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 19.31870248913765,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nT       = 2.5      # wall thickness\nBASE    = 2.5      # floor thickness\nW, D    = 160.0, 120.0\nH_BACK  = 130.0    # height at the back (packets are ~120 mm tall)\nH_FRONT = 60.0     # low front so packet labels stay visible\nN_SLOTS = 5        # number of packet slots\n\n# ---------------- outer blank with softened corners ----------------\nblank = (\n    cq.Workplane(\"XY\")\n    .box(W, D, H_BACK, centered=(True, True, False))\n    .edges(\"|Z\").fillet(8.0)\n    .faces(\"<Z\").edges().fillet(1.5)\n)\n\n# ---------------- inner cavity (open top) ----------------\ncavity = (\n    cq.Workplane(\"XY\")\n    .box(W - 2*T, D - 2*T, 400, centered=(True, True, False))\n    .translate((0, 0, BASE))\n)\n\nbody = blank.cut(cavity)\n\n# ---------------- sloped top rim ----------------\n# line through front top edge (y=-D/2, z=H_FRONT) and back top edge (y=+D/2, z=H_BACK)\nm = (H_BACK - H_FRONT) / D\ny0, y1 = -300.0, 300.0\nz0 = H_FRONT + (y0 + D/2) * m\nz1 = H_FRONT + (y1 + D/2) * m\n\nwedge = (\n    cq.Workplane(\"YZ\")\n    .polyline([(y0, z0), (y1, z1), (y1, z1 + 600.0), (y0, z0 + 600.0)])\n    .close()\n    .extrude(600.0)\n    .translate((-300.0, 0, 0))\n)\n\n# ---------------- vertical dividers -> slots ----------------\nslot = (W - 2*T - (N_SLOTS - 1) * T) / N_SLOTS          # clear slot width\nx_start = -(W/2 - T)                                    # inner left wall\ndividers = []\nfor i in range(1, N_SLOTS):\n    xc = x_start + i * slot + (i - 0.5) * T\n    plate = (\n        cq.Workplane(\"XY\")\n        .box(T, D - 2*T, 400, centered=(True, True, False))\n        .translate((xc, 0, BASE))\n        .intersect(cavity)\n    )\n    dividers.append(plate)\n\nresult = body\nfor d in dividers:\n    result = result.union(d)\nresult = result.cut(wedge).clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 160.0000001,
+            "y": 120.0,
+            "z": 130.0,
+            "min": [
+              -80.0000001,
+              -60.0,
+              -2.220446049250313e-16
+            ],
+            "max": [
+              80.0,
+              60.0,
+              130.0
+            ]
+          },
+          "volume_mm3": 276080.6332894099,
+          "area_mm2": 223422.19292725454,
+          "face_count": 43,
+          "surface_types": {
+            "cylinder": 8,
+            "plane": 31,
+            "torus": 4
+          },
+          "cylinder_count": 8,
+          "cylinders": [
+            {
+              "center": [
+                -72.0,
+                -52.0,
+                33.08333333333333
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 63.16666666666666,
+              "area": 756.442410473402,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -72.0,
+                52.0,
+                65.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 128.5,
+              "area": 1593.468894410062,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -78.5,
+                0.0,
+                1.4999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 104.0,
+              "area": 245.04422698000386,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                72.0,
+                52.0,
+                65.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 128.5,
+              "area": 1593.4688944106563,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                72.0,
+                -52.0,
+                33.08333333333333
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 63.16666666666666,
+              "area": 756.442410473056,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -58.5,
+                1.4999999999999998
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 144.0,
+              "area": 339.29200658769764,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                58.5,
+                1.4999999999999998
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 144.0,
+              "area": 339.29200658769764,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                78.5,
+                0.0,
+                1.4999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 104.0,
+              "area": 245.04422698000386,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1106,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 5,
+          "min_wall_mm": 0.218,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 32.5,
+              "outer_area_mm2": 19144.84,
+              "inner_loop_count": 5,
+              "inner_area_mm2": 16675.0,
+              "min_wall_mm": 0.218
+            },
+            {
+              "axis": "z",
+              "at_mm": 65.0,
+              "outer_area_mm2": 2006.359,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 97.5,
+              "outer_area_mm2": 1170.649,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.1984,
+            "interior_slice_count": 4,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 1854.38,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 843.5
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 8,
+            "plane": 31,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              6.5,
+              2489.925
+            ],
+            [
+              19.5,
+              2489.925
+            ],
+            [
+              32.5,
+              2489.925
+            ],
+            [
+              45.5,
+              2489.925
+            ],
+            [
+              58.5,
+              2489.925
+            ],
+            [
+              71.5,
+              1854.38
+            ],
+            [
+              84.5,
+              1517.42
+            ],
+            [
+              97.5,
+              1180.46
+            ],
+            [
+              110.5,
+              843.5
+            ],
+            [
+              123.5,
+              506.54
+            ]
+          ],
+          "notes": [
+            "end slice areas 2489.9 and 506.5 mm2 at z=6.5 and z=123.5 give a ratio of 4.92",
+            "the kernel measured a minimum wall of 0.22 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0326/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.9314214457062884,
+            1.9686358933239907
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 3,
+          "overall_score": 3,
+          "fatal_defects": [
+            "Minimum wall thickness of 0.22 mm is too thin for reliable 3D printing."
+          ],
+          "pass": false,
+          "brief_critique": "Reads as a sloped, compartmented seed-packet organizer with five bays and a closed base. Proportions are plausible for seed packets, though the pronounced wedge reduces usable capacity. The 0.22 mm minimum wall is a fatal printability defect."
+        },
+        "judge_error": null,
+        "reply_content": "Single-argument union only \u2014 I'll chain the divider fuses.\n\n",
+        "reply_reasoning": "The union with workplanes failed due to a bug (tol passed a Workplane?). Probably because union(*dividers) where dividers are Workplanes \u2014 the tol default issue? Weird: SetFuzzyValue got a Workplane as fuzzy value... Actually the signature issue is the fuse with multiple objects. Let me instead fuse using `.union()` on shapes via `cq.Compound` or combine differently: use `body.union(d1).union(d2)...` one at a time, or build dividers as shapes and use `body.fuse(...)`. Simplest: iterate.\n\nActually the bug: `union(*newS, glue=..., tol=...)` \u2014 hmm it passes tol. The error indicates SetFuzzyValue invoked with a Workplane, meaning the varargs parsing shifted. Let me just chain unions individually, or better: create dividers as one Workplane by unioning them together first? Same API.\n\nAlternative: build dividers as a Compound of solids: `cq.Compound.makeCompound([...])` then `body.union(comp)`. Or simpler: fuse via `body.newObject(dividers).combine()`? Let's just chain: \n\nres = body\nfor d in dividers: res = res.union(d)\n\nSame API call with one arg... the failing call had multiple args maybe. With a single arg it may work. Let's try chaining individually but risk. Safer: use shapes: `body.val().fuse(*[d.val() for d in dividers])` -> returns Shape, then wrap. Hmm fuse on Shape with tol default? Shape.fuse(*others, glue=False, tol=None) probably same code. Use tol explicitly? Let's do:\n\ns = body.val().fuse(*[d.val() for d in dividers])\n\nThen result = cq.Workplane(\"XY\").newObject([s]) ... messy. Actually valid: result = cq.Workplane(obj=s). Then cut wedge: need Workplane operations \u2192 .cut requires workplane. `cq.Workplane(\"XY\").newObject(s).cut(wedge)`.\n\nHmm newObject takes a list of objects. `cq.Workplane().add(s)`? .add accepts Workplane or Shape? Cleaner approach: avoid multiple union args entirely \u2014 union all plates into one solid by building a single extrusion for the dividers? I could construct dividers as one Workplane by using `.push()`/multiple boxes... \n\nSimplest robust: fuse iteratively with single-arg unions:\nres = body\nfor d in dividers: res = res.union(d)\nIf single-arg union works, fine. The error came from fuse(*newS) with tol \u2014 maybe the tol default None handled... The traceback shows fuse_op.SetFuzzyValue(tol) where tol was a Workplane \u2014 that means the positional arg parsing in `union(*newS, glue=False, tol=None)`: with multiple newS, maybe... hmm no, SetFuzzyValue(tol) got a Workplane, so tol=one of the dividers?? That suggests union signature is `union(*toUnion, glue=False, tol=None)` and my positions: body.union(d1,d2,d3,d4) \u2192 toUnion = all, tol default. Why would tol be a Workplane...\n\nUnless Workplane.union signature is (self, toUnion, glue=False, tol=None) \u2014 single arg only! Then body.union(d1,d2,d3,d4) \u2192 toUnion=d1, glue=d2, tol=d3. Yes! That's it. So only one arg allowed. Chain individually.\n\nAlso note glue parameter position. So chain: res = res.union(d).\n\nLet me edit."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 30.367993048392236,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nT       = 2.5      # wall thickness\nBASE    = 2.5      # floor thickness\nW, D    = 160.0, 120.0\nH_BACK  = 130.0    # height at the back (packets are ~120 mm tall)\nH_FRONT = 60.0     # low front so packet labels stay visible\nN_SLOTS = 5        # number of packet slots\n\n# ---------------- outer blank with softened corners ----------------\nblank = (\n    cq.Workplane(\"XY\")\n    .box(W, D, H_BACK, centered=(True, True, False))\n    .edges(\"|Z\").fillet(8.0)\n    .faces(\"<Z\").edges().fillet(1.5)\n)\n\n# ---------------- inner cavity (open top) ----------------\ncavity = (\n    cq.Workplane(\"XY\")\n    .box(W - 2*T, D - 2*T, 400, centered=(True, True, False))\n    .translate((0, 0, BASE))\n)\n\nbody = blank.cut(cavity)\n\n# ---------------- sloped top rim ----------------\n# line through front top edge (y=-D/2, z=H_FRONT) and back top edge (y=+D/2, z=H_BACK)\nm = (H_BACK - H_FRONT) / D\ny0, y1 = -300.0, 300.0\nz0 = H_FRONT + (y0 + D/2) * m\nz1 = H_FRONT + (y1 + D/2) * m\n\nwedge = (\n    cq.Workplane(\"YZ\")\n    .polyline([(y0, z0), (y1, z1), (y1, z1 + 600.0), (y0, z0 + 600.0)])\n    .close()\n    .extrude(600.0)\n    .translate((-300.0, 0, 0))\n)\n\n# ---------------- vertical dividers -> slots ----------------\nslot = (W - 2*T - (N_SLOTS - 1) * T) / N_SLOTS          # clear slot width\nx_start = -(W/2 - T)                                    # inner left wall\ndividers = []\nfor i in range(1, N_SLOTS):\n    xc = x_start + i * slot + (i - 0.5) * T\n    plate = (\n        cq.Workplane(\"XY\")\n        .box(T, D - 2*T, 400, centered=(True, True, False))\n        .translate((xc, 0, BASE))\n        .intersect(cavity)\n    )\n    # rounded lightening window through the divider\n    window = (\n        cq.Workplane(\"YZ\", origin=(0, 0, 44.0))\n        .rect(76.0, 44.0)\n        .extrude(20.0)\n        .translate((-10.0, 0, 0))\n        .edges(\"|X\").fillet(10.0)\n        .translate((xc, 0, 0))\n    )\n    dividers.append(plate.cut(window))\n\nresult = body\nfor d in dividers:\n    result = result.union(d)\nresult = result.cut(wedge).clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 160.0000001,
+            "y": 120.0,
+            "z": 130.0,
+            "min": [
+              -80.0000001,
+              -60.0,
+              -2.220446049250313e-16
+            ],
+            "max": [
+              80.0,
+              60.0,
+              130.0
+            ]
+          },
+          "volume_mm3": 243499.04063582042,
+          "area_mm2": 199585.23733510054,
+          "face_count": 75,
+          "surface_types": {
+            "cylinder": 24,
+            "plane": 47,
+            "torus": 4
+          },
+          "cylinder_count": 24,
+          "cylinders": [
+            {
+              "center": [
+                -72.0,
+                -52.0,
+                33.08333333333333
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 63.16666666666666,
+              "area": 756.442410473402,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -72.0,
+                52.0,
+                65.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 128.5,
+              "area": 1593.468894410062,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -78.5,
+                0.0,
+                1.4999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 104.0,
+              "area": 245.04422698000386,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                72.0,
+                52.0,
+                65.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 128.5,
+              "area": 1593.4688944106563,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                72.0,
+                -52.0,
+                33.08333333333333
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 63.16666666666666,
+              "area": 756.442410473056,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -58.5,
+                1.4999999999999998
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 144.0,
+              "area": 339.29200658769764,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                58.5,
+                1.4999999999999998
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 144.0,
+              "area": 339.29200658769764,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                78.5,
+                0.0,
+                1.4999999999999998
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 1.5,
+              "depth": 104.0,
+              "area": 245.04422698000386,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                47.25,
+                28.0,
+                32.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                47.25,
+                -28.0,
+                32.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                47.25,
+                28.0,
+                56.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                47.25,
+                -28.0,
+                56.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                15.75,
+                28.0,
+                32.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                15.75,
+                -28.0,
+                32.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                15.75,
+                28.0,
+                56.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                15.75,
+                -28.0,
+                56.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -15.75,
+                28.0,
+                32.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -15.75,
+                -28.0,
+                32.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -15.75,
+                28.0,
+                56.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -15.75,
+                -28.0,
+                56.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -47.25,
+                28.0,
+                32.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -47.25,
+                -28.0,
+                32.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -47.25,
+                28.0,
+                56.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -47.25,
+                -28.0,
+                56.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 10.0,
+              "depth": 2.5,
+              "area": 39.269908169872416,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.0976,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 0.218,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 32.5,
+              "outer_area_mm2": 19144.84,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 17435.0,
+              "min_wall_mm": 0.218
+            },
+            {
+              "axis": "z",
+              "at_mm": 65.0,
+              "outer_area_mm2": 1168.756,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 97.5,
+              "outer_area_mm2": 1170.649,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.1984,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 1854.38,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 843.5
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 24,
+            "plane": 47,
+            "torus": 4
+          },
+          "cross_section_mm2": [
+            [
+              6.5,
+              2489.925
+            ],
+            [
+              19.5,
+              2489.925
+            ],
+            [
+              32.5,
+              1724.045
+            ],
+            [
+              45.5,
+              1724.045
+            ],
+            [
+              58.5,
+              1730.453
+            ],
+            [
+              71.5,
+              1854.38
+            ],
+            [
+              84.5,
+              1517.42
+            ],
+            [
+              97.5,
+              1180.46
+            ],
+            [
+              110.5,
+              843.5
+            ],
+            [
+              123.5,
+              506.54
+            ]
+          ],
+          "notes": [
+            "end slice areas 2489.9 and 506.5 mm2 at z=6.5 and z=123.5 give a ratio of 4.92",
+            "the kernel measured a minimum wall of 0.22 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0326/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.305981007744539,
+            2.408409222755217
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 3,
+          "overall_score": 3,
+          "fatal_defects": [
+            "Minimum wall 0.22 mm is too thin for a durable 3D-printed seed box."
+          ],
+          "pass": false,
+          "brief_critique": "Reads as an open compartmented seed organizer, with sloped dividers suited to seed packets. Proportions are bulky but plausible. The 0.22 mm minimum wall is a serious printability and durability defect, so it does not pass as a robust 3D-printable part."
+        },
+        "judge_error": null,
+        "reply_content": "Now a refinement: lightening windows in the dividers (saves ~half the divider plastic and lets you see packet labels from the side).\n\n",
+        "reply_reasoning": "It passed. Let's look at the render? I don't see the image, but presumably it's shown. Let me consider improvements: maybe add finger notches in dividers, label window... Volume 276080 mm\u00b3 \u2014 that's a lot of material? Box walls only: let's estimate. Outer surface area walls... The volume seems large. Let's check: base 160*120*2.5 = 48000. Side walls: 2 \u00d7 (2.5 \u00d7 120 \u00d7 ~95 avg) = 57000. Front/back walls: 2.5*155*... back 130*155*2.5=50375, front 60*155*2.5=23250. Dividers: 4 \u00d7 2.5 \u00d7 115 \u00d7 avg height (~95) = 109250. Hmm together ~287k. Close to 276k, minus fillets and cavity. OK so the dividers add a lot of material but that's fine, though four full-depth solid dividers is a lot of plastic (~110 cm\u00b3). That's acceptable for a sturdy organiser but maybe reduce with lightening? Could add cutouts in dividers to save material and let you see through \u2014 nice touch: big oval/rounded rectangular windows in each divider. That saves ~half the divider plastic and looks better.\n\nLet's add rounded-rectangle windows in the dividers. Implementation: cut a rounded box (extruded rounded rectangle in YZ plane) through each divider plate before union, or after union cut through all dividers at once \u2014 but a cut spanning full width would cut side walls too. So cut each plate individually: plate = plate.cut(window_pocket) where window is extruded rounded rect in YZ plane centered at (0, y_c, z_c), thickness > T.\n\nSince plates get cut by wedge after union, a window near the top could be truncated. Place window centered at z ~ 60, spanning y from -40..40, z from 25..95. Cut wedge removes above the slant line: at y=-40, z = 60 + ( -40 + 60)*0.5833 = 71.7; at y=40 \u2192 60+100*0.5833=118. So a window up to z=95 would be open at the front-top region \u2014 the cut wedge might intersect the window making an open notch. Better keep window lower: z from 20 to 70? At y = -40, slant z = 71.7, so window top 70 leaves only 1.7mm of material at the front... too thin. Let's make window z 18..62, y -38..38. At y=-38, slant = 60+22*0.5833=72.8, so material above window = 10.8mm at front, at y=+38 slant=118 \u2192 56mm. Fine.\n\nHmm, but does the window reduce structural integrity? It's fine, 2.5mm walls, 10mm+ rim.\n\nActually, maybe keep the divider windows optional. It's a nice improvement for material and visibility. Also nice: bottom of window leaves 18mm-ish so packets don't catch? Packets rest on base, window edges are fine.\n\nAlso should I add a finger notch at the front of each divider to make grabbing packets easier? With slotted packets the front is already open (front wall 60 tall). Not needed.\n\nLet me also reconsider: 5 slots \u00d7 29mm is good for small seed packets stacked.\n\nLet me add the windows plus maybe a small label tab? I'll add windows only, then verify.\n\nRounded rectangle in YZ plane: cq.Workplane(\"YZ\").rect(w,h).extrude(t) then fillet edges \"|X\"? Easier: sketched rounded rect via `.rect()` then `.extrude()` then `.edges(\"|Z\")`... no, in the YZ-plane work, the extrusion direction is X and the rect corners are lines along X. So after extrude, fillet edges parallel to X: `.edges(\"|X\").fillet(r)`. That gives rounded corners. Good.\n\nWindow dims: y -38..38 (width 76), z 18..62 (height 44), radius 10. Center at (0, 0, 40) in global. Sketch in YZ plane at center (0,0,40)? Workplane(\"YZ\", origin=(0,0,40)). Then local coords x=global Y, y = global Z-40. rect(76,44) centered. Extrude thickness 20 both directions... extrude(20) goes +X from 0. So translate(-10,0,0) \u2192 x from -10..10. Fillet edges |X radius 10.\n\nWait: fillet on edges parallel to X of a box shape \u2192 those are the 4 corner edges. Good.\n\nCareful with fillet r=10 on 44 height rect: fine (half height 22).\n\nThen intersect with cavity and cut from plate. Order: plate = box \u2229 cavity, then cut window.\n\nActually cutting window before intersect is also fine. Do plate = (plate.cut(window)).\n\nBut window extends x -10..10 while plate is 2.5 thick centered at xc \u2014 after translate, window spans x from -10 to 10 globally, but plate at xc ~ -47: no overlap! Need to translate window to xc: window.translate((xc,0,0)).\n\nLet me implement."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

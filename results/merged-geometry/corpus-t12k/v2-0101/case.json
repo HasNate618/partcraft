@@ -1,0 +1,301 @@
+{
+  "case": {
+    "case_id": "v2-0101",
+    "prompt": "I want a hook for my dog's leash by the door.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 2.666183258406818,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nplate_r   = 30.0      # wall plate radius\nplate_t   = 8.0       # wall plate thickness (along Y, wall at y=0)\nscrew_z   = 19.0      # screw hole offset in Z\nshank_d   = 4.5       # M4 clearance hole\ncs_d      = 9.0       # countersink head dia (90 deg)\ntube_r    = 6.5       # hook arm radius\nneck_len  = 22.0      # straight arm length (from wall face)\nbend_R    = 16.0      # bend centreline radius\nbend_ang  = 140.0     # bend sweep in degrees\nball_r    = 8.5       # safety knob at the tip\n\n# ---------------- wall plate ----------------\nplate = (cq.Workplane(\"XY\").circle(plate_r).extrude(plate_t)\n         .rotate((0, 0, 0), (1, 0, 0), -90))          # y = 0 .. plate_t\n\n# ---------------- straight arm ----------------\nneck = (cq.Workplane(\"XY\").circle(tube_r).extrude(neck_len)\n        .rotate((0, 0, 0), (1, 0, 0), -90))           # y = 0 .. neck_len\n\n# ---------------- tapered root boss ----------------\ntaper = cq.Solid.makeCone(11.0, tube_r, neck_len - plate_t,\n                          pnt=cq.Vector(0, plate_t, 0),\n                          dir=cq.Vector(0, 1, 0))\n\n# ---------------- bend (revolved tube segment) ----------------\nbend = (cq.Workplane(\"XZ\").workplane(offset=-neck_len)\n        .circle(tube_r)\n        .revolve(bend_ang, (0, bend_R), (1, bend_R)))\n\n# ---------------- tip knob ----------------\nang = math.radians(bend_ang)\ntip_y = neck_len + bend_R * math.sin(ang)\ntip_z = bend_R - bend_R * math.cos(ang)\nball = cq.Workplane(\"XY\").sphere(ball_r).translate((0, tip_y, tip_z))\n\n# ---------------- fuse ----------------\nhook = (plate\n        .union(cq.Workplane(obj=taper))\n        .union(neck)\n        .union(bend)\n        .union(ball))\n\n# ---------------- screw holes + countersinks ----------------\ncsk_len = (cs_d - shank_d) / 2.0 / math.tan(math.radians(45))   # 2.25\ncutters = []\nfor zz in (screw_z, -screw_z):\n    cutters.append(cq.Solid.makeCylinder(\n        shank_d / 2.0, plate_t + 2.0,\n        pnt=cq.Vector(0, -1.0, zz), dir=cq.Vector(0, 1, 0)))\n    cutters.append(cq.Solid.makeCone(\n        shank_d / 2.0, cs_d / 2.0, csk_len,\n        pnt=cq.Vector(0, plate_t - csk_len, zz), dir=cq.Vector(0, 1, 0)))\n\nfor c in cutters:\n    hook = hook.cut(cq.Workplane(obj=c))\n\nresult = hook.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 60.0,
+            "y": 44.5000001,
+            "z": 66.75671108990365,
+            "min": [
+              -30.0,
+              -3.3306690738754696e-15,
+              -30.0
+            ],
+            "max": [
+              30.0,
+              44.5000001,
+              36.756711089903646
+            ]
+          },
+          "volume_mm3": 32527.019611994358,
+          "area_mm2": 9847.166319604372,
+          "face_count": 10,
+          "surface_types": {
+            "cone": 3,
+            "cylinder": 3,
+            "plane": 2,
+            "sphere": 1,
+            "torus": 1
+          },
+          "cylinder_count": 3,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                4.0,
+                4.440892098500626e-16
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                1.1102230246251565e-16
+              ],
+              "radius": 30.0,
+              "depth": 8.0,
+              "area": 1507.9644737231008,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                2.8749999999999987,
+                19.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.25,
+              "depth": 5.750000000000003,
+              "area": 81.28870991163592,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                2.875000000000001,
+                -19.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.25,
+              "depth": 5.749999999999998,
+              "area": 81.28870991163586,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 2,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                2.8749999999999987,
+                19.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.25,
+              "depth": 5.750000000000003,
+              "drilled_depth": 5.750000000000003,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                0.0,
+                2.875000000000001,
+                -19.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.25,
+              "depth": 5.749999999999998,
+              "drilled_depth": 5.749999999999998,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 1,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                4.0,
+                4.440892098500626e-16
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                1.1102230246251565e-16
+              ],
+              "radius": 30.0,
+              "diameter": 60.0,
+              "depth": 8.0
+            }
+          ],
+          "fill_ratio": 0.1825,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": 11.125,
+              "outer_area_mm2": 312.174,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 22.25,
+              "outer_area_mm2": 132.542,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 33.375,
+              "outer_area_mm2": 474.759,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 3,
+            "interior_area_ratio": 2.8144,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 4,
+            "interior_peak_mm2": 904.52,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 321.394
+          },
+          "hole_count": 2,
+          "hole_diameters_mm": [
+            4.5,
+            4.5
+          ],
+          "surface_census": {
+            "cone": 3,
+            "cylinder": 3,
+            "plane": 2,
+            "sphere": 1,
+            "torus": 1
+          },
+          "cross_section_mm2": [
+            [
+              -26.662,
+              220.943
+            ],
+            [
+              -19.986,
+              321.394
+            ],
+            [
+              -13.311,
+              431.418
+            ],
+            [
+              -6.635,
+              620.539
+            ],
+            [
+              0.041,
+              904.52
+            ],
+            [
+              6.716,
+              795.512
+            ],
+            [
+              13.392,
+              565.995
+            ],
+            [
+              20.068,
+              460.829
+            ],
+            [
+              26.743,
+              447.032
+            ],
+            [
+              33.419,
+              143.793
+            ]
+          ],
+          "notes": [
+            "end slice areas 220.9 and 143.8 mm2 at z=-26.662 and z=33.419 give a ratio of 1.54"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0101/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            8.0,
+            8.0
+          ],
+          "min_hole_diameter_mm": 4.5,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a wall-mounted leash hook: circular backplate with two mounting holes and a substantial curved hook. Projection and plate size are plausible for door-side use; the open hook with rounded end suits hanging a leash. No missing requested feature or fatal defect."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me write the program and build it."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

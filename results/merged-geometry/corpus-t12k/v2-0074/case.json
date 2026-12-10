@@ -1,0 +1,523 @@
+{
+  "case": {
+    "case_id": "v2-0074",
+    "prompt": "A cubicle-wall over-hook: 100 mm tall, 40 mm wide, with a 30 mm deep down-hook to grip a 25 mm panel top, a 60 mm forward coat hook, 5 mm plate, 8 mm hook, one solid piece.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 12.725767454132438,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW          = 40.0    # overall width\nT          = 5.0     # plate thickness\nH_TOTAL    = 100.0   # overall height\nTOP_T      = 5.0     # top bridge plate thickness\nFRONT_H    = H_TOTAL - TOP_T          # 95 -> front face height\nPANEL_GAP  = 26.0    # clear opening for a 25 mm panel (0.5 mm per side)\nTAB_DROP   = 30.0    # down-hook drop behind the panel\n\nHOOK_W     = 20.0    # coat hook width\nHOOK_T     = 8.0     # coat hook material thickness\nHOOK_PROJ  = 60.0    # forward projection from the outer plate face\nHOOK_Z     = 10.0    # underside of hook above plate bottom\nLIP_H      = 12.0    # up-turned retaining lip height\n\n# panel front face at y = 0, back face at y = 25, top at z = 95\n# front plate: y -5..0\nfront = (\n    cq.Workplane(\"XY\")\n    .box(W, T, FRONT_H)\n    .translate((0, -T / 2, FRONT_H / 2))\n)\n\n# top bridge over the panel: y -5..31\ndepth = T + PANEL_GAP + T             # 36\ntop = (\n    cq.Workplane(\"XY\")\n    .box(W, depth, TOP_T)\n    .translate((0, -T + depth / 2, FRONT_H + TOP_T / 2))\n)\n\n# down-hook behind the panel: y 26..31, drops 30 mm\ntab = (\n    cq.Workplane(\"XY\")\n    .box(W, T, TAB_DROP)\n    .translate((0, T + PANEL_GAP + T / 2, FRONT_H - TAB_DROP / 2))\n)\n\n# coat hook: 8 mm thick arm + 8 mm retaining lip, extruded 20 mm wide\ntip_y = -(HOOK_PROJ + T)               # -65  (60 mm in front of the y=-5 face)\nhook = (\n    cq.Workplane(\"YZ\")\n    .polyline(\n        [\n            (0, HOOK_Z),\n            (tip_y, HOOK_Z),\n            (tip_y, HOOK_Z + HOOK_T + LIP_H),\n            (tip_y + HOOK_T, HOOK_Z + HOOK_T + LIP_H),\n            (tip_y + HOOK_T, HOOK_Z + HOOK_T),\n            (0, HOOK_Z + HOOK_T),\n        ]\n    )\n    .close()\n    .extrude(HOOK_W)\n    .translate((-HOOK_W / 2, 0, 0))\n)\n\nresult = front.union(top).union(tab).union(hook)",
+        "executable": false,
+        "execution_error": {
+          "code": "invalid_solid",
+          "message": "ValueError: expected exactly one solid, found 2",
+          "stage": "measure",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/partcraft/measure.py\", line 488, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 2\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me write the program now.\n\nCoordinates:\n- Panel front face at Y = 0, panel back face at Y = 25, panel top at Z = 95.\n- Front plate: Y \u2208 [-5, 0], X \u2208 [-20, 20], Z \u2208 [0, 95].\n- Top plate: Z \u2208 [95, 100], Y \u2208 [-5, 31] (gap 26 + tab 5 \u2192 back at Y=31), X \u2208 [-20,20].\n- Back tab: Y \u2208 [26, 31], Z \u2208 [65, 95] (30 mm drop), X \u2208 [-20,20].\n- Hook: profile in YZ extruded X from -10 to 10:\n  - arm: Y \u2208 [-65, 0], Z \u2208 [10, 18]\n  - lip: Y \u2208 [-65, -57], Z \u2208 [18, 30]\n  Forward projection from front plate face (Y=-5) to tip (Y=-65) = 60. \u2713\n\nWait, overlap: arm goes to Y=0 which is inside the plate (plate Y -5..0). Good, they overlap in Y \u2208 [-5, 0]. Union solid.\n\nHook arm Z 10..18: 8 mm tall. Lip 8 mm thick in Y, height above arm top 12 mm (Z 18..30).\n\nHmm, the lip: its forward face at Y=-65 coincides with the arm's end face at Y=-65. Good (flush tip), forward-most point = -65.\n\nNow, should I round the top of the lip? Add a fillet r=3 maybe. And fillet the inner corner of arm/lip junction. Also fillet the plate's vertical corners (top plate corners). Let's keep fillets minimal or skip them to reduce failure risk. I'll try small fillets on the lip and let the build tell me.\n\nActually, let's use a 2D profile with a polyline and fillets via cq.Workplane.\n\nSimplest robust: union of boxes, then optional fillet on selected edges \u2014 risky to select. Let's do it with an extruded 2D profile that includes the lip as part of the sketch, using .moveTo/.lineTo with a rounded tip via .radiusArc or just straight lines. I'll write the hook profile as a closed polyline:\n\nPoints (Y, Z) in the YZ plane, going around:\n(-5? no, start at the plate face inside) Let's use Y=0 for the root (inside the plate).\n\nProfile points (counterclockwise in Y-Z plane? whatever):\nA = (0, 10)      # root bottom, inside plate\nB = (-65, 10)    # arm underside to tip\nC = (-65, 30)    # up the tip's front face (8 mm thick lip \u2192 from Y -65 to -57)\nD = (-57, 30)    # top of lip\nE = (-57, 18)    # down the back of the lip to arm top\nF = (0, 18)      # arm top back to plate\nclose to A.\n\nThat gives the L-shape: arm 60+5=65 long from Y=0, 8 thick; lip 8 thick, 12 tall.\n\nAdd fillets: at D? The lip top corners could be rounded r=2. Let's skip for the first build, then add if time permits.\n\nActually a completely sharp lip looks crude. Let's add a small radius at the lip's top-front corner and top-back corner, and a fillet where the lip back meets the arm top. I can do this in the sketch: use `cq.Workplane(\"XZ\")`? Careful with plane orientation. Easier: build the profile on the \"YZ\" plane? In CadQuery, `cq.Workplane(\"YZ\")` has local x = global Y, local y = global Z, normal = +X. So sketch points (u,v) = (Y, Z), and extrude along +X with amount; then I'd need to center. Extrude from X=0 by 20 then translate to X=-10. Or extrude symmetric with `both=True`.\n\nPlan:\n```python\nhook = (\n    cq.Workplane(\"YZ\")\n    .polyline([(0,10), (-65,10), (-65,30), (-57,30), (-57,18), (0,18)])\n    .close()\n    .extrude(20)\n    .translate((-10,0,0))\n)\n```\nHmm, Workplane(\"YZ\") with local coords (u,v) -> global (Y=u, Z=v)? The YZ plane: normal +X, xDir = +Y, normal = ... For cq.Workplane(\"YZ\"), the plane origin is (0,0,0), xDir = (0,1,0), normal = (1,0,0). So local x \u2192 global Y, local y \u2192 global Z. Yes. Extrude(20) goes along +X from 0 to 20. Translate x by -10 \u2192 X \u2208 [-10,10]. Good.\n\nThe union with the plate: the plate is a box Y \u2208 [-5,0] etc. The hook's root at Y=0 touches the plate face Y=0 \u2014 coincident face, and the hook root face at Y=0 coincides with the plate's front... wait the plate spans Y \u2208 [-5, 0], so its face at Y=0 is the front face (toward the panel? no).\n\nHold on. I need to recheck: the front plate is on the panel's front side (accessible side). Panel occupies Y \u2208 [0, 25]. The front plate is on the -Y side of the panel: Y \u2208 [-5, 0]. Its outer face (away from the panel) is at Y=-5, its inner face (against the panel) is at Y=0. The coat hook projects forward = in -Y direction, from the outer face at Y=-5.\n\nSo the hook arm should start at Y=-5 or overlap into the plate: root at Y=0 (that's the panel side). Then the hook arm passes through the plate from Y=0 to Y=-5 and continues to Y=-65. That's fine \u2014 it overlaps the plate. But the arm at the root occupies Z 10..18, which is inside the plate region. Union handles it. But at Y=0 the arm's end face is coincident with the plate's inner face \u2014 coplanar union, should be OK with OCC, but to be safe extend the root to Y=+0? It's inside the plate (Y \u2208 [-5,0]) at Y=0 it's flush. Coplanar faces in a union are generally fine in OCC. Alternatively extend the root to Y = +2 to overlap into... no, Y \u2208 [0,25] is the panel gap, can't intrude. Actually a small intrusion of 0.5 mm wouldn't matter functionally but let's not.\n\nBetter: make the root at Y = 0 exactly, giving a flush union. Fine.\n\nForward projection: from the outer face Y=-5 to the tip Y=-65 = 60 mm. \u2713\n\nHook arm Z \u2208 [10, 18]. Plate bottom Z=0. So the arm is 10 mm above the plate bottom.\n\nNow the over-hook:\n```python\nfront_plate = cq.Workplane(\"XY\").box(W, PLATE_T, 95) ... \n```\nLet me use boxes with center coords:\n- Front plate: X center 0, Y center -2.5, Z center 47.5, size 40 \u00d7 5 \u00d7 95.\n- Top plate: Z 95..100 \u2192 center 97.5, size 5; Y from -5 to 31 \u2192 center 13, size 36; X 40.\n- Tab: Y 26..31 \u2192 center 28.5, size 5; Z 65..95 \u2192 center 80, size 30; X 40.\n\nUnion all + hook.\n\nTotal bbox: X: -20..20 (40), Y: -65..31 (96), Z: 0..100 (100). Height 100 \u2713, width 40 \u2713.\n\nDepth 96 total. The \"30 mm deep down-hook\": from the panel front face (Y=0) to the back of the tab (Y=31) = 31 mm; the down-hook drop is 30 mm. Reasonable.\n\nHmm, should the gap be 26 or 25.5? \"to grip a 25 mm panel top\". 26 gives 0.5 mm clearance per side. Good for a printed part. Keep 26.\n\nAlso, should the front plate be 95 tall + top plate 5 = 100 overall. Good.\n\nAdd a bit of realism: round the corners of the top plate's front/back edges? Also maybe add small fillets/chamfers on the tab's bottom edge to make it easier to slip over the panel. A chamfer on the tab's bottom inner edge (a lead-in) is a nice functional touch. Let's skip for v1 and add if the build passes easily.\n\nAlso maybe add a lightening hole? No.\n\nLet's write it:\n\n```python\nimport cadquery as cq\n\nW = 40.0\nT = 5.0\nH_TOTAL = 100.0\nPLATE_H = 95.0\nGAP = 26.0\nTAB_DROP = 30.0\nHOOK_W = 20.0\nHOOK_T = 8.0\nHOOK_PROJ = 60.0\nLIP_H = 12.0\nHOOK_Z0 = 10.0\n\n# front plate\nfront = cq.Workplane(\"XY\").box(W, T, PLATE_H, centered=(True, True, False)).translate((0, -T/2, 0))\n# top plate\ntop = cq.Workplane(\"XY\").box(W, T + GAP + T, T, centered=(True, True, False)).translate((0, -T + (T+GAP+T)/2, PLATE_H))\n```\n\nHmm, box centered=(True,True,False) makes z from 0 to h. Then translate. Let me just do it with explicit centers using centered=True default and box(W,D,H).translate((x,y,z)).\n\nfront = box(W,T,PLATE_H) at center (0, -T/2, PLATE_H/2).\ntop = box(W, T+GAP+T=36, T) at center (0, -T + 18 = 13, PLATE_H + T/2 = 97.5).\ntab = box(W, T, TAB_DROP) at center (0, T+GAP+T/2 = 26+2.5 = 28.5, PLATE_H - TAB_DROP/2 = 95-15 = 80).\n\nhook profile as above.\n\nThen result = front.union(top).union(tab).union(hook) \u2014 use .union with clean.\n\nPotential issue: the hook profile at Y=0 flush with the front plate's inner face \u2014 the union should be fine.\n\nAlso I should make sure everything is a single solid. cq's union of touching solids... the hook root face touches the front plate face (coincident planar) \u2014 that's a face-to-face contact over a 20\u00d78 area, union should fuse into one solid.\n\nLet me also add fillets for aesthetics on the tab & top plate edges? Skip for v1.\n\nLet me write it and build.\n\nActually, let me reconsider the lip: profile from (-65,10) up to (-65,30) then to (-57,30) then down to (-57,18) then back to (0,18). The lip is 12 mm tall above the arm's top at Z=18, standing at the tip. Good \u2014 prevents the coat from sliding off. Round the top of the lip: I could use a radiusArc from (-65,30) to (-57,30) with radius 4 bulging up... Let's do: replace the flat top with an arc of radius 4 \u2192 the top would be rounded from Z=30? Simpler: add fillet on those two vertices in the sketch using cq.Workplane with .fillet(2, ...) after polyline \u2014 but selecting vertices in a sketch is done via `.vertices()` on the wire. Risky. Instead, I'll build the lip as part of a solid and fillet edges via 3D edge selection. Also risky.\n\nLet's do v1 plain, then consider a nicer v2 with 3D fillets selecting edges by position (e.g., edges with Z > 28 for the lip top, edges at the tab bottom, etc.). I'll try to add fillets in the same build using a selector-based approach; if the kernel complains, I'll remove.\n\nKeep v1 simple and safe. Build first.\n\nOne more thought on \"8 mm hook\": my hook arm is 8 mm thick in Z and 8 mm in the lip's Y-thickness, 20 mm wide. Good.\n\nCode:\n\n```python\nimport cadquery as cq\n\n# parameters\nW = 40.0          # overall width\nT = 5.0           # plate thickness\nH_TOTAL = 100.0   # overall height\nPANEL_GAP = 26.0  # clear opening for 25 mm panel\nTAB_DROP = 30.0   # depth of the down-hook behind the panel\nTOP_T = 5.0       # top plate thickness (= T)\nFRONT_H = H_TOTAL - TOP_T  # 95\n\nHOOK_W = 20.0\nHOOK_T = 8.0\nHOOK_PROJ = 60.0\nHOOK_Z = 10.0     # underside of coat hook above plate bottom\nLIP_H = 12.0\n\n# front plate (outer face at y=-T, inner at y=0)\nfront = cq.Workplane(\"XY\").box(W, T, FRONT_H).translate((0, -T/2, FRONT_H/2))\n\ndepth = T + PANEL_GAP + T   # 36\ntop = cq.Workplane(\"XY\").box(W, depth, TOP_T).translate((0, -T + depth/2, FRONT_H + TOP_T/2))\n\ntab = cq.Workplane(\"XY\").box(W, T, TAB_DROP).translate((0, T + PANEL_GAP + T/2, FRONT_H - TAB_DROP/2))\n\nhook = (\n    cq.Workplane(\"YZ\")\n    .polyline([(0, HOOK_Z), (-HOOK_PROJ - T, HOOK_Z), (-HOOK_PROJ - T, HOOK_Z + HOOK_T + LIP_H),\n               (-HOOK_PROJ - T + HOOK_T, HOOK_Z + HOOK_T + LIP_H), (-HOOK_PROJ - T + HOOK_T, HOOK_Z + HOOK_T), (0, HOOK_Z + HOOK_T)])\n    .close()\n    .extrude(HOOK_W)\n    .translate((-HOOK_W/2, 0, 0))\n)\n```\nWait: tip at Y = -(HOOK_PROJ + T) = -65, which is 60 mm from the outer face at Y=-5. \u2713\nLip thickness 8 in Y: from Y=-65 to -57. \u2713\nLip top at Z = HOOK_Z + HOOK_T + LIP_H = 10+8+12 = 30. \u2713\n\nresult = front.union(top).union(tab).union(hook)\n\nLet's build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 6.134368347004056,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW          = 40.0    # overall width\nT          = 5.0     # plate thickness\nH_TOTAL    = 100.0   # overall height\nTOP_T      = 5.0     # top bridge plate thickness\nFRONT_H    = H_TOTAL - TOP_T          # 95 -> front face height\nPANEL_GAP  = 26.0    # clear opening for a 25 mm panel (0.5 mm per side)\nTAB_DROP   = 30.0    # down-hook drop behind the panel\n\nHOOK_W     = 20.0    # coat hook width\nHOOK_T     = 8.0     # coat hook material thickness\nHOOK_PROJ  = 60.0    # forward projection from the outer plate face\nHOOK_Z     = 10.0    # underside of hook above plate bottom\nLIP_H      = 12.0    # up-turned retaining lip height\n\n# panel front face at y = 0, back face at y = 25, top at z = 95\n# front plate: y -5..0\nfront = (\n    cq.Workplane(\"XY\")\n    .box(W, T, FRONT_H)\n    .translate((0, -T / 2, FRONT_H / 2))\n)\n\n# top bridge over the panel: y -5..31\ndepth = T + PANEL_GAP + T             # 36\ntop = (\n    cq.Workplane(\"XY\")\n    .box(W, depth, TOP_T)\n    .translate((0, -T + depth / 2, FRONT_H + TOP_T / 2))\n)\n\n# down-hook behind the panel: y 26..31, drops 30 mm\ntab = (\n    cq.Workplane(\"XY\")\n    .box(W, T, TAB_DROP)\n    .translate((0, PANEL_GAP + T / 2, FRONT_H - TAB_DROP / 2))\n)\n\n# coat hook: 8 mm thick arm + 8 mm retaining lip, extruded 20 mm wide\ntip_y = -(HOOK_PROJ + T)               # -65  (60 mm in front of the y=-5 face)\nhook = (\n    cq.Workplane(\"YZ\")\n    .polyline(\n        [\n            (0, HOOK_Z),\n            (tip_y, HOOK_Z),\n            (tip_y, HOOK_Z + HOOK_T + LIP_H),\n            (tip_y + HOOK_T, HOOK_Z + HOOK_T + LIP_H),\n            (tip_y + HOOK_T, HOOK_Z + HOOK_T),\n            (0, HOOK_Z + HOOK_T),\n        ]\n    )\n    .close()\n    .extrude(HOOK_W)\n    .translate((-HOOK_W / 2, 0, 0))\n)\n\nresult = front.union(top).union(tab).union(hook)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 40.0,
+            "y": 96.0,
+            "z": 100.0,
+            "min": [
+              -20.0,
+              -65.0,
+              0.0
+            ],
+            "max": [
+              20.0,
+              31.0,
+              100.0
+            ]
+          },
+          "volume_mm3": 43719.99999999999,
+          "area_mm2": 18922.0,
+          "face_count": 17,
+          "surface_types": {
+            "plane": 17
+          },
+          "cylinder_count": 0,
+          "cylinders": [],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1139,
+          "section_axis": "x",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": -10.0,
+              "outer_area_mm2": 805.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 0.0,
+              "outer_area_mm2": 1381.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 10.0,
+              "outer_area_mm2": 805.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "+Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.0,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 7,
+            "interior_peak_mm2": 401.8,
+            "interior_trough_slice": 3,
+            "interior_trough_mm2": 200.9
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "plane": 17
+          },
+          "cross_section_mm2": [
+            [
+              5.0,
+              200.9
+            ],
+            [
+              15.0,
+              1402.1
+            ],
+            [
+              25.0,
+              361.46
+            ],
+            [
+              35.0,
+              200.9
+            ],
+            [
+              45.0,
+              200.9
+            ],
+            [
+              55.0,
+              200.9
+            ],
+            [
+              65.0,
+              401.35
+            ],
+            [
+              75.0,
+              401.8
+            ],
+            [
+              85.0,
+              401.8
+            ],
+            [
+              95.0,
+              1441.66
+            ]
+          ],
+          "notes": [
+            "end slice areas 200.9 and 1441.7 mm2 at z=5 and z=95 give a ratio of 7.18"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0074/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            5.0,
+            5.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a cubicle-wall over-hook: 40 x 100 mm vertical plate, top U-grip with downward lip for a panel, and a 60 mm forward coat hook with upturned end. It is one valid watertight solid, with proportions and requested features consistent."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Two solids \u2014 probably the hook is a separate solid because its root face at Y=0 is exactly coincident and... wait, it should union. Actually the hook spans Y from -65 to 0, i.e., it overlaps the front plate only at the boundary face Y=0? No \u2014 the hook goes from Y=-65 to Y=0, and the plate spans Y=-5..0. So the hook overlaps the plate in Y \u2208 [-5, 0], Z \u2208 [10,18], X \u2208 [-10,10]. That's a real volumetric overlap. Union should merge.\n\nHmm, unless the profile polyline closes weirdly. Let's check: points (0,10) \u2192 (-65,10) \u2192 (-65,30) \u2192 (-57,30) \u2192 (-57,18) \u2192 (0,18) \u2192 close to (0,10). That's a valid closed L-shape.\n\nWait, in the \"YZ\" workplane, is local x = global Y? Actually for cq.Workplane(\"YZ\"), xDir = (0,1,0) and normal = (1,0,0), so local y = normal \u00d7 xDir = ... yDir = normal.cross(xDir)? Let's compute: zDir(normal) = (1,0,0), xDir = (0,1,0), yDir = zDir \u00d7 xDir = (1,0,0)\u00d7(0,1,0) = (0,0,1). So local y \u2192 global Z. Good, so points (u,v) = (Y,Z). That's what I wanted.\n\nThen extrude(HOOK_W) goes along the normal +X from 0 to 20, then translated -10. Good.\n\nSo why 2 solids? Maybe the extrusion direction is -X? If it extruded to X \u2208 [-20, 0], then translate -10 \u2192 X \u2208 [-30,-10], which wouldn't touch the plate (plate X -20..20)... it would still overlap in X -20..-10. Hmm, then it would still union.\n\nMaybe the union with hooks at .union() chain \u2014 the two solids could be: (front+top+tab) and (hook), meaning the hook union failed. Or maybe front/top/tab separate?\n\nCoincident face issue: front plate top (Z=95) meets top plate bottom (Z=95) \u2014 coplanar, should fuse. Hmm.\n\nPossibly the problem is that the union produced a compound with 2 solids due to the hook only touching... no, it overlaps.\n\nLet me check: Actually maybe `polyline` + `close()` on a Workplane that's been created with \"YZ\" \u2014 the points get interpreted and then close() adds the closing segment. That's fine.\n\nWait \u2014 maybe the issue is `.extrude(HOOK_W)` extrudes both directions? No.\n\nLet me debug: maybe the hook overlaps but the union result of front.union(top).union(tab) is one solid, and union(hook) gives 2 because they're disjoint. Let's test the hook's actual bbox. I'll just add a print? I can't print... Actually the build tool only returns the verdict. Let me restructure to be safe: build the hook so it clearly penetrates (extend root to Y=+0.001? that's outward into the panel gap\u2014no). Better: extend the hook root deeper into the plate: make the root at Y = -0? It already is inside.\n\nAlternative: the issue might be that the front plate and the hook merely touch... no.\n\nHmm, maybe extrude direction: In CadQuery, `Workplane.extrude(amount)` extrudes along the normal, which for \"YZ\" is +X. OK.\n\nWait \u2014 maybe the issue is that the hook solid is at Z from 10 to 30 but... the polyline v coords are Z, so Z \u2208 [10,30]. Fine.\n\nLet me just test by assembling with `.union(..., clean=False)` or use `front.union(hook)` alone. But I can't run arbitrary queries \u2014 only build returns a verdict. Actually the build tool gives a bounding box and printability checks when ok. If not ok, it errors.\n\nAlternative approach: build the whole thing as a single set of extrusions on consistent workplanes to reduce risk, or use `.combine()`.\n\nLet me think again about whether the hook actually overlaps the plate: plate Y \u2208 [-5, 0]. Hook Y \u2208 [-65, 0]. Overlap Y \u2208 [-5, 0], X \u2208[-10,10] \u2229 [-20,20] = [-10,10], Z \u2208 [10,18] \u2229 [0,95] = [10,18]. Non-zero volume. Union must be one solid.\n\nUnless... the sign convention: maybe for \"YZ\", local x maps to global Y but the polyline's first coordinate in the tuple list is (x, y) local = (Y, Z). Yes.\n\nHmm, but wait: maybe the translate((-HOOK_W/2, 0, 0)) \u2014 but the extrude was along +X so the solid is X \u2208 [0,20] before translate, and after translate X \u2208 [-10, 10]. Fine.\n\nSo why 2 solids? Possibly the front/top/tab union produced 2 solids? e.g., tab doesn't overlap the top plate. Tab Z from 65 to 95 (center 80, height 30 \u2192 65..95). Top plate Z 95..100. They only touch at Z=95 \u2014 coplanar face contact, 5\u00d740 area. Coplanar face fusion should work in OCC fuse, but sometimes produces an invalid/two-solid result... Actually OCC's fuse handles face contact fine normally.\n\nHmm, but maybe the tab's Y range: center y = T + PANEL_GAP + T/2 = 5+26+2.5 = 33.5?? Wait: I wrote `T + PANEL_GAP + T / 2` = 5 + 26 + 2.5 = 33.5. But it should be PANEL_GAP + T/2 = 26 + 2.5 = 28.5! I added an extra T. So the tab is at Y \u2208 [31, 36], which is beyond the top plate (which ends at Y = 31). So the tab is disjoint \u2192 2 solids. That's the bug!\n\nFix: tab center y = PANEL_GAP + T/2 = 28.5, i.e., Y \u2208 [26, 31].\n\nWait, but then the \"down hook\" thickness... top plate spans Y -5..31, tab Y 26..31. Good.\n\nLet me fix via edit."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 10.705901543609798,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nW          = 40.0    # overall width\nT          = 5.0     # plate thickness\nH_TOTAL    = 100.0   # overall height\nTOP_T      = 5.0     # top bridge plate thickness\nFRONT_H    = H_TOTAL - TOP_T          # 95 -> front face height\nPANEL_GAP  = 26.0    # clear opening for a 25 mm panel (0.5 mm per side)\nTAB_DROP   = 30.0    # down-hook drop behind the panel\n\nHOOK_W     = 20.0    # coat hook width\nHOOK_T     = 8.0     # coat hook material thickness\nHOOK_PROJ  = 60.0    # forward projection from the outer plate face\nHOOK_Z     = 10.0    # underside of hook above plate bottom\nLIP_H      = 12.0    # up-turned retaining lip height\n\n# panel front face at y = 0, back face at y = 25, top at z = 95\n# front plate: y -5..0\nfront = (\n    cq.Workplane(\"XY\")\n    .box(W, T, FRONT_H)\n    .translate((0, -T / 2, FRONT_H / 2))\n)\n\n# top bridge over the panel: y -5..31\ndepth = T + PANEL_GAP + T             # 36\ntop = (\n    cq.Workplane(\"XY\")\n    .box(W, depth, TOP_T)\n    .translate((0, -T + depth / 2, FRONT_H + TOP_T / 2))\n)\n\n# down-hook behind the panel: y 26..31, drops 30 mm\ntab = (\n    cq.Workplane(\"XY\")\n    .box(W, T, TAB_DROP)\n    .translate((0, PANEL_GAP + T / 2, FRONT_H - TAB_DROP / 2))\n)\n\n# coat hook: 8 mm thick arm + 8 mm retaining lip, extruded 20 mm wide\ntip_y = -(HOOK_PROJ + T)               # -65  (60 mm in front of the y=-5 face)\nhook = (\n    cq.Workplane(\"YZ\")\n    .polyline(\n        [\n            (0, HOOK_Z),\n            (tip_y, HOOK_Z),\n            (tip_y, HOOK_Z + HOOK_T + LIP_H),\n            (tip_y + HOOK_T, HOOK_Z + HOOK_T + LIP_H),\n            (tip_y + HOOK_T, HOOK_Z + HOOK_T),\n            (0, HOOK_Z + HOOK_T),\n        ]\n    )\n    .close()\n    .extrude(HOOK_W)\n    .translate((-HOOK_W / 2, 0, 0))\n)\n\nresult = front.union(top).union(tab).union(hook)\n\nBS = cq.selectors.BoxSelector\n\n# --- lead-in chamfer on the inner bottom edge of the down-hook (eases it over the panel)\nresult = result.edges(\n    BS((-W / 2 - 1, PANEL_GAP - 1, FRONT_H - TAB_DROP - 1),\n       (W / 2 + 1, PANEL_GAP + 1, FRONT_H - TAB_DROP + 1))\n).chamfer(2.0)\n\n# --- blend the coat-hook arm into the plate (both root corners)\nfor z0 in (HOOK_Z, HOOK_Z + HOOK_T):\n    result = result.edges(\n        BS((-HOOK_W / 2 - 1, -T - 1, z0 - 1), (HOOK_W / 2 + 1, -T + 1, z0 + 1))\n    ).fillet(2.0)\n\n# --- inner corner between the retaining lip and the arm\nresult = result.edges(\n    BS((-HOOK_W / 2 - 1, tip_y + HOOK_T - 1, HOOK_Z + HOOK_T - 1),\n       (HOOK_W / 2 + 1, tip_y + HOOK_T + 1, HOOK_Z + HOOK_T + 1))\n).fillet(3.0)\n\n# --- soften the top of the retaining lip\nresult = result.edges(\n    BS((-HOOK_W / 2 - 1, tip_y - 1, HOOK_Z + HOOK_T + LIP_H - 1),\n       (HOOK_W / 2 + 1, tip_y + HOOK_T + 1, HOOK_Z + HOOK_T + LIP_H + 1))\n).fillet(2.0)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 40.0,
+            "y": 96.0,
+            "z": 100.0,
+            "min": [
+              -20.0,
+              -65.0,
+              0.0
+            ],
+            "max": [
+              20.0,
+              31.0,
+              100.0
+            ]
+          },
+          "volume_mm3": 43667.961663824535,
+          "area_mm2": 18768.008739284145,
+          "face_count": 25,
+          "surface_types": {
+            "cylinder": 7,
+            "plane": 18
+          },
+          "cylinder_count": 7,
+          "cylinders": [
+            {
+              "center": [
+                -8.0,
+                -60.999999999999986,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 8.000000000000039,
+              "area": 20.566370599336473,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -54.0,
+                21.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 3.0,
+              "depth": 20.0,
+              "area": 94.24777960769379,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -7.0,
+                20.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 20.0,
+              "area": 62.83185307179586,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -7.0,
+                8.0
+              ],
+              "axis": [
+                1.0,
+                -0.0,
+                -0.0
+              ],
+              "radius": 2.0,
+              "depth": 20.0,
+              "area": 62.83185307179586,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -59.0,
+                28.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 20.0,
+              "area": 58.26548244992553,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -63.0,
+                28.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 20.0,
+              "area": 58.26548244992885,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                8.0,
+                -60.99999999999999,
+                28.0
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.0,
+              "depth": 8.000000000000027,
+              "area": 20.56637059933675,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1137,
+          "section_axis": "x",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "x",
+              "at_mm": -10.0,
+              "outer_area_mm2": 803.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 0.0,
+              "outer_area_mm2": 1380.947,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "x",
+              "at_mm": 10.0,
+              "outer_area_mm2": 803.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "+Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 2.0,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 7,
+            "interior_peak_mm2": 401.8,
+            "interior_trough_slice": 3,
+            "interior_trough_mm2": 200.9
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 7,
+            "plane": 18
+          },
+          "cross_section_mm2": [
+            [
+              5.0,
+              200.9
+            ],
+            [
+              15.0,
+              1402.1
+            ],
+            [
+              25.0,
+              361.46
+            ],
+            [
+              35.0,
+              200.9
+            ],
+            [
+              45.0,
+              200.9
+            ],
+            [
+              55.0,
+              200.9
+            ],
+            [
+              65.0,
+              321.613
+            ],
+            [
+              75.0,
+              401.8
+            ],
+            [
+              85.0,
+              401.8
+            ],
+            [
+              95.0,
+              1441.66
+            ]
+          ],
+          "notes": [
+            "end slice areas 200.9 and 1441.7 mm2 at z=5 and z=95 give a ratio of 7.18"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0074/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            5.0,
+            5.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a single over-panel cubicle hook: tall 40 mm plate, top inverted-U grip with roughly 25 mm panel gap and 30 mm drop, plus a lower forward coat hook around 60 mm reach. Thin plate and thicker hook sections are consistent, and no requested feature is missing."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "It passes. Now let me improve realism: add fillets/chamfers for printability and looks:\n\n1. Chamfer the down-tab's bottom inner edge (lead-in for sliding over the panel) \u2014 that's the edge at Y=26, Z=65, running along X.\n2. Chamfer the top plate's front top edge? Not necessary.\n3. Fillet the coat hook's lip top edges and the inner corner where the lip meets the arm (would improve strength and reduce overhang).\n4. Round the front plate's bottom corners (two vertical edges at X=\u00b120, Z=0) \u2014 nice for handling.\n5. Maybe fillet the outer top corners.\n\nAlso consider a gusset under the coat hook for strength \u2014 the arm is a cantilever 60 mm long out of a 5 mm plate; a coat (1-2 kg) creates significant bending at the root. A fillet at the root (between the arm underside and the plate face) helps. Could add a triangular rib. Let's add a fillet at the junction instead of a rib: fillet the edges where the arm's underside (Z=10) meets the plate front face (Y=-5), and where the arm's top (Z=18) meets the plate face. Filleting those creates a nice blend. But careful with edge selection.\n\nSimpler and robust: add a chamfer on selected edges by position. Let me try fillets with selectors:\n\nEdges to fillet:\na) Lip top: edges at Z \u2248 30 (the two long edges along X at the lip top, plus the 2 short ones at X=\u00b110). Fillet r=2.5 would round the tip nicely. Select edges with center Z > 29.5 \u2192 4 edges of the lip top face.\nb) Inner corner of hook: the edge at Z=18, Y=-57, along X \u2014 concave; fillet r=3 for strength.\nc) Hook root fillets: edges at Y=-5 on the arm's underside and top (Z=10 and Z=18), running along X, where the arm meets the plate \u2014 these are concave edges. Fillet r=3.\nd) Tab bottom lead-in: chamfer the edge at Y=26, Z=65 along X.\n\nSelecting by position: I can use a box selector on edges, e.g. `.edges(cq.selectors.BoxSelector((xmin,ymin,zmin),(xmax,ymax,zmax)))`. That may grab extra edges. Use tolerant selection and fillet; if it fails, revert.\n\nRisk: fillets fail \u2192 I'd need to revert. Let's do it stepwise: first add the tab chamfer and the plate bottom corner rounding? Hmm, plate bottom corners are vertical edges at (X=\u00b120, Y=-5..0, Z=0) \u2014 rounding them isn't very valuable.\n\nPriorities: strength fillet at the hook root (c, b) and the lead-in chamfer (d). And the lip top rounding (a).\n\nLet me construct carefully with edge selection using a \"nearest\" approach: use `.edges(\"|X\")` to get all X-parallel edges, then filter by position. CadQuery selectors support string selectors plus `SelectorsBox`. A cleaner way: use `.edges(cq.selectors.BoxSelector(...))`.\n\nAlternatively, build with explicit fillet radii using 3D approach:\n\nresult = ...union...\nthen:\n- Fillet lip top: select edges that lie in a thin box at Z \u2208 [29.9, 30.1]. The edges there: the lip top face's 4 boundary edges. All in that box. Fillet r=2.5 \u2192 produces rounded top.\n- Fillet the concave corner at (Y=-57, Z=18) along X: BoxSelector around ((x -10..10), (Y -58..-56), (Z 17..19)) \u2192 the edge(s) at the corner. That's 1 edge (along X, length 20). Fillet r=3.\n- Fillet hook root at Z=10, Y=-5: edge along X at that position; but the union may have split that edge into pieces. BoxSelector around Y \u2208 [-6,-4], Z \u2208 [9,11] \u2192 should get the concave edge(s) along X. Also Z=18, Y=-5 similarly.\n\nCareful: fillet radius 3 at the root where the arm (8 tall) meets the plate: both the top and bottom fillets with r=3 in an 8 mm tall arm leaves 2 mm \u2014 tight but ok. Maybe r=2 there.\n\nAlso the concave fillet at the root of the arm on the underside would create a downward-facing overhang \u2014 fine, it's a fillet.\n\nLet me instead use r=2.5 at root, r=3 at the lip inner corner, r=2.5 at the lip top, and a 3 mm chamfer at the tab bottom inner edge.\n\nAlso: the down-tab bottom edge \u2014 chamfer the inner bottom edge (Y=26, Z=65) 2 mm at 45\u00b0 so it slides over the panel. Actually a chamfer at the inner corner helps guide the panel in. Also chamfer the front plate's top inner edge? No.\n\nAlso chamfer the top plate's front top edge? Not needed.\n\nLet me also consider: should the top of the front plate have a rounded top edge? It's flush with the top plate; no.\n\nI'll implement fillets with try/except? Can't do a conditional easily in the model... I can actually use Python try/except in the program: attempt fillet, on exception fall back. That's clever and safe. But the kernel gate might catch a bad shape anyway. Let me do stepwise fillets with try/except fallbacks \u2014 that's legitimate code.\n\nActually, let me keep it simple and readable: do the fillets with explicit selectors, and if the build fails, revert with edit. Let's try.\n\nImplementation:\n\n```python\nbase = front.union(top).union(tab).union(hook)\n\n# 1) lead-in chamfer on inner edge of the down-hook (helps it slip over the panel)\nsel_tab = cq.selectors.BoxSelector((-W/2-1, PANEL_GAP-1, FRONT_H-TAB_DROP-1), (W/2+1, PANEL_GAP+1, FRONT_H-TAB_DROP+1))\nbase = base.edges(sel_tab).chamfer(2.0)\n```\nWait the edge at Y=26 (PANEL_GAP), Z=65. BoxSelector corners: min (-21, 25, 64), max (21, 27, 66). This should select just that edge (a straight X-parallel edge of length 40 at the inner bottom corner of the tab).\n\nHmm, but is it a single edge? The tab's inner face at Y=26 and bottom face at Z=65 meet in a line; the union with the top plate doesn't split it. Should be a single edge. OK.\n\n2) lip top rounding:\n```python\nsel_lip = cq.selectors.BoxSelector((-W/2-1, tip_y-1, HOOK_Z+HOOK_T+LIP_H-1), (W/2+1, tip_y+HOOK_T+1, HOOK_Z+HOOK_T+LIP_H+1))\nbase = base.edges(sel_lip).fillet(2.0)\n```\nCareful: the box in Y from -66 to -56 covers the lip's top face fully. Vertices of the lip top: 4 edges. fillet 2.0 on a 12 mm tall lip and 8 mm thick \u2014 fine.\n\n3) inner corner lip/arm:\n```python\nsel_corner = BoxSelector((x -11..11), (tip_y+HOOK_T-1 = -58, tip_y+HOOK_T+1 = -56), (HOOK_Z+HOOK_T-1 = 17, +1 = 19))\nfillet 3.0\n```\nRadii: the corner is concave between the lip's back face (Y=-57) and the arm's top (Z=18). Fillet 3 \u2192 ok since arm is 8 tall and lip is 12 tall.\n\n4) hook root: two concave edges at Y=-5, Z=10 and Z=18.\n```python\nsel_root = BoxSelector((-HOOK_W/2-1, -6, HOOK_Z-1), (HOOK_W/2+1, -4, HOOK_Z+1))  -> fillet 2.0\nsel_root2 = BoxSelector((-HOOK_W/2-1, -6, HOOK_Z+HOOK_T-1), (HOOK_W/2+1, -4, HOOK_Z+HOOK_T+1)) -> fillet 2.0\n```\nCareful: the second box, Y from -6 to -4, Z 17..19 \u2014 this region also may catch edges of the plate? The plate's front face is at Y=-5 spanning Z 0..95; the arm's top at Z=18. The edge exists only where the arm meets the plate. However, the plate face at Y=-5 has no edge at Z=18 except at the arm. So the box catches the X-parallel edge at (Y=-5, Z=18) with X \u2208 [-10,10]. Good.\n\nBut careful: after filleting the lip inner corner (step 3), the geometry changes but not near Y=-5. Do the root fillets first to be safe? The order matters for edge IDs but selectors are geometric, so fine.\n\nHmm, one concern: fillet r=2 at the root bottom (Z=10, Y=-5) \u2014 this is a concave edge between the plate's front face and the arm's bottom face. The arm bottom is a large horizontal face at Z=10 that extends forward \u2014 filleting its root is fine.\n\nAlso 5) maybe round the front plate's bottom outer corners (X=\u00b120, Z=0)... skip.\n\n6) Maybe also chamfer the top plate's outer top edge at Y=31 (the back top edge) so it's not sharp. Skip.\n\nLet me also think about whether the hook underside overhang could be improved with a 45\u00b0 gusset instead of fillets. The gate said \"printable\" already (it just checks the model, probably with a bed-fit + slice check). Fine.\n\nLet's apply the edits. I'll rewrite the tail of the program in one edit.\n\nAlso, I realize I should double check the \"8 mm hook\" \u2014 arm thickness in Z is 8, width 20. Fine.\n\nOne more consideration: strength of the hook root. 2 mm fillets help. Maybe add a triangular gusset? A gusset would look good and be functional: a triangular web under the arm from the plate face, spanning Y -5..-35, from Z=10 down to... it would look like a bracket. Might be too chunky for the requested design. Skip; fillets suffice.\n\nLet's do the edit replacing the \"result = ...\" line."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

@@ -6,6 +6,8 @@ laptop: the expensive part is the conversion, and the part that decides whether 
 
 from __future__ import annotations
 
+import subprocess
+
 from scripts.export_gguf import (
     apply_patch,
     parse_block_count,
@@ -104,3 +106,112 @@ def test_the_converter_patch_is_applied_once():
     again, changed_again = apply_patch(patched)
     assert changed_again is False
     assert again == patched
+
+
+# --- the dump check has to run, or it is a comment ---------------------------------
+
+
+def _checkout(tmp_path, dump_text):
+    """A llama.cpp checkout whose converter writes a file and whose dump prints ``dump_text``."""
+    root = tmp_path / "llama.cpp"
+    (root / "conversion").mkdir(parents=True)
+    (root / "gguf-py" / "scripts").mkdir(parents=True)
+    (root / "build" / "bin").mkdir(parents=True)
+    (root / "convert_hf_to_gguf.py").write_text(
+        "import sys, pathlib\n"
+        "pathlib.Path(sys.argv[sys.argv.index('--outfile') + 1]).write_text('gguf')\n"
+    )
+    (root / "gguf-py" / "scripts" / "gguf_dump.py").write_text(
+        "import sys\nprint(sys.argv[1] and " + repr(dump_text) + ")\n"
+    )
+    (root / "build" / "bin" / "llama-quantize").write_text("#!/bin/sh\nexit 0\n")
+    # main() refuses a checkout with no pinned revision, so the fixture has to be a real repo.
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "user.name=test",
+            "-C",
+            str(root),
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "fixture",
+        ],
+        check=True,
+    )
+    return root
+
+
+def _merged(tmp_path, config):
+    import json
+
+    merged = tmp_path / "merged"
+    merged.mkdir()
+    (merged / "config.json").write_text(json.dumps(config))
+    (merged / "model.safetensors").write_text("")
+    return merged
+
+
+def test_a_bad_dump_stops_the_export(tmp_path):
+    """Reading the dump is the step a reader skips when the conversion looks like it worked."""
+    import pytest
+
+    from scripts.export_gguf import main
+
+    merged = _merged(
+        tmp_path,
+        {
+            "architectures": ["Qwen3_5ForCausalLM"],
+            "num_hidden_layers": 32,
+            "text_config": {"num_hidden_layers": 32},
+        },
+    )
+    root = _checkout(tmp_path, "block_count = 33\nblk.32.attn_q.weight\n")
+
+    with pytest.raises(SystemExit, match="did not convert cleanly"):
+        main(
+            [
+                "--merged",
+                str(merged),
+                "--out-dir",
+                str(tmp_path / "out"),
+                "--llama-cpp",
+                str(root),
+            ]
+        )
+
+
+def test_apply_patches_refuses_a_checkout_with_no_converter(tmp_path):
+    """Silently doing nothing looked exactly like a successful patch."""
+    import pytest
+
+    from scripts.export_gguf import main
+
+    merged = _merged(
+        tmp_path,
+        {
+            "architectures": ["Qwen3_5ForCausalLM"],
+            "num_hidden_layers": 32,
+            "text_config": {"num_hidden_layers": 32},
+        },
+    )
+    root = _checkout(tmp_path, "block_count = 32\n")
+    (root / "conversion" / "qwen.py").unlink(missing_ok=True)
+
+    with pytest.raises(SystemExit, match="apply-patches found no"):
+        main(
+            [
+                "--merged",
+                str(merged),
+                "--out-dir",
+                str(tmp_path / "out"),
+                "--llama-cpp",
+                str(root),
+                "--apply-patches",
+            ]
+        )

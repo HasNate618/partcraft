@@ -14,7 +14,7 @@ ceiling.
 
 | | 1×A16 | 2×A16 |
 |---|---|---|
-| Throughput | ~117 tok/s measured (run 1, 2048 ctx) | ~2× that, via DDP |
+| Throughput | ~237 tok/s/card measured (run 1; 948,800 tokens in 7,992 s over 2 epochs) | ~2× that, via DDP |
 | Context | 32768 fits 93.4% of rows, 49152 fits 98.9% | **identical** |
 | Weights per card | 4-bit 4B, ~2.5 GiB | **identical** |
 
@@ -63,8 +63,9 @@ and building a custom loop, plus a CP-versus-single-card gradient check to prove
 exchange. Offload reaches the same 64k with none of that and keeps DDP. Prefer offload; reach for
 KCP only if the second card must buy context rather than throughput.
 
-Neither matters for the corpus in hand: it tops out at 5,364 tokens, so 64k would be ~92% padding.
-Use it if a future corpus has rows that long — the dry run in step 5 is what tells you.
+Neither matters for the corpus in hand: its longest row is ~51.6k tokens and 98.9% fit at 49152, so
+65536 buys the last 28 rows for a large amount of padding. Use it if a future corpus has rows that
+long — the dry run in step 5 is what tells you.
 
 ## 1. Provision
 
@@ -198,9 +199,8 @@ Prints `rows`, `dropped`, `tokens`, `longest` and `retained_fraction` for each b
 24576. A row longer than the budget is **dropped whole**, never truncated — truncation is what
 amputated the system prompt in run 1. Pick the smallest budget with `dropped` at or near zero.
 
-The corpus as it stands: 647 rows, median 1,856, p99 3,408, max 5,364 — 100% retained at 8192. The
-32768/49152 question is entirely about future DeepSeek-traced rows, so re-run this the moment the
-corpus is rebuilt.
+The corpus as it stands: 2,578 rows, 37.60M tokens, longest ~51.6k — 93.4% retained at 32768 and
+98.9% at 49152. Re-run this the moment the corpus is rebuilt; the numbers move every time.
 
 ## 6. Train
 
@@ -251,10 +251,13 @@ python scripts/train_lora.py \
   --merged merged/qwen35-partcraft-bf16
 ```
 
-It merges into `Qwen3_5ForConditionalGeneration`, not `AutoModelForCausalLM`, and refuses to write a
-checkpoint with no `visual.*` tensors — the failure mode being a merge that looks successful and
-produces text-only weights the stock mmproj cannot attach to. Expect a line ending
-`(N visual tensors kept)`.
+It merges into `AutoModelForCausalLM` — the class training loaded — and refuses to write a checkpoint
+when the merge changed fewer tensors than the adapter adapts, the failure mode being a merge that
+looks successful and ships the base model plus a fragment. `--multimodal` is the opt-in for
+`Qwen3_5ForConditionalGeneration` if you ever need `visual.*` in the checkpoint itself.
+
+Merging runs on the CPU (`--merge-device`, default `cpu`): it needs two bf16 copies of the base at
+once, which is 16 GiB on a card with 15. Expect it to take seconds, not minutes.
 
 Merging into the bf16 base is required: merging into the NF4 weights folds dequantisation error into
 every adapted weight.
@@ -289,8 +292,9 @@ huggingface-cli download lmstudio-community/Qwen3.5-4B-GGUF \
 ```
 
 `-c 32768` matches the `max_length` trained at. `--jinja` is what makes llama-server use the
-checkpoint's own chat template, which is the same one the mask was verified against. If the mmproj
-fails to load, the merge dropped `visual.*` — go back to step 7 rather than exporting again.
+checkpoint's own chat template, which is the same one the mask was verified against. `--mmproj`
+points at the **stock** Qwen3.5 projector, copied into the export directory by step 8; the merged
+checkpoint is text-only by design, and the vision tower rides in beside it rather than inside it.
 
 ## 10. Eval
 
@@ -304,10 +308,21 @@ python scripts/run_arm.py \
           data/cases/eval-v2/refusal.jsonl \
   --name partcraft-q8_0-agent \
   --agent-loop --max-calls 4 \
-  --endpoint http://127.0.0.1:8080 \
+  --endpoint http://127.0.0.1:8080/v1 \
   --model partcraft \
   --workers 2
 ```
+
+`--endpoint` needs the `/v1` suffix: the client appends `/chat/completions` itself.
+
+`--max-tokens` defaults to 65536. llama-server with `-c 32768` accepts it, vLLM answers HTTP 400
+because prompt plus completion exceeds the window — pass `--max-tokens 16384` if you point this at
+vLLM.
+
+Before spending hours on 363 cases, run `--limit 10` on the base model and on the tuned one. Run 1
+looped forever on greedy decoding without a repetition penalty, and a thinking model is more prone
+to it, not less. If either loops, run both arms with `--repetition-penalty 1.05`, or Qwen3.5's
+thinking sampling (`--temperature 0.6 --top-p 0.95`) — both arms, or the comparison is void.
 
 Score on `data/cases/eval-v2/`, the 363-case five-slice bank. It is the only set verified to be
 disjoint from the training corpus: `data/cases/v2_strat60.jsonl` is **56 of 56 inside

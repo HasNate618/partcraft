@@ -1,0 +1,1227 @@
+{
+  "case": {
+    "case_id": "v2-0399",
+    "prompt": "Need a stand for my games controller so it's not lying on the floor.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 233.58995199296623,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ------------------------------------------------------------------\n# Controller display stand\n#   - broad weighted base\n#   - tall backrest leaning back 20 degrees\n#   - front retaining lip\n# Printed flat on its base, no supports required.\n# ------------------------------------------------------------------\n\nBASE_W = 170.0\nBASE_D = 120.0\nBASE_T = 7.0\n\n# ---------------------------- base -------------------------------\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(BASE_W, BASE_D)\n    .extrude(BASE_T)\n    .edges(\"|Z\")\n    .fillet(15.0)\n)\n\n# -------------------------- backrest -----------------------------\n# Make it as a rounded slab, then tilt it back 20 degrees.\nback_h = 80.0\nback_t = 8.0\nback_w = 150.0\n\nbackrest = (\n    cq.Workplane(\"XY\")\n    .box(back_w, back_t, back_h, centered=(True, True, True))\n    .edges(\"|Z\")\n    .fillet(9.0)\n    .rotate((0, 0, 0), (1, 0, 0), -20.0)\n    .translate((0, 42.44, 43.22))\n)\n\n# soften the top long edges\nbackrest = backrest.faces(\">Z\").edges(\"|X\").fillet(2.5)\n\n# --------------------------- front lip ---------------------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(145.0, 8.0, 22.0, centered=(True, True, False))\n    .edges(\"|Z\")\n    .fillet(3.5)\n    .translate((0, -49.0, BASE_T))\n)\n\nlip = lip.faces(\">Z\").edges().fillet(2.5)\n\n# --------------------------- final part --------------------------\nresult = base.union(lip).union(backrest)\n\n# clean out any tiny construction slivers\nresult = result.clean()",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: BRep_API: command not done",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-2nom53oc/program.py\", line 34, in <module>\n    .fillet(9.0)\n     ^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1244, in fillet\n    s = solid.fillet(radius, edgeList)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 3987, in fillet\n    return self.__class__(fillet_builder.Shape())\n                          ^^^^^^^^^^^^^^^^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: BRep_API: command not done\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "We need design a controller stand. Need build via tool. Let's think form: a stand for a game controller, e.g., Xbox/PlayStation style. Should hold controller at a display angle, not lying on floor. Design printable, watertight single solid.\n\nWe need decide design: a cradle / stand with a base plate and inclined rest with front lip, maybe side arms to cradle grips. Simple and robust.\n\nController typical: Xbox controller ~ 153mm wide, 105mm deep, 60mm tall. PS5 DualSense ~160 x 66 x 106. A stand could be a tilted cradle: base plate ~140 x 110 x 8, with a back support inclined at 65-70\u00b0 from horizontal, and a lip at bottom front to retain controller. Or a floor stand with angled backrest and two side rails.\n\nMaybe design like a universal controller stand: a wide base with a curved saddle, controller sits on two prongs? Commercial stands often hold controller vertically with two support arms.\n\nFor 3D printing, avoid supports: design all features sloping/self-supporting. Make a base with front lip and angled back rest, angle maybe 70\u00b0, back rest 5mm thick, two side wings to center. A controller rests on its bottom edge on base and leans back.\n\nBut controller bottom edge is curved. Better: have a trough/saddle made by sweeping? Simpler: base with a central raised cradle with two arms that grip lower grips.\n\nLet's do a single solid via unions and cuts. Geometry:\n\n- Base: rounded rectangle 150 x 110 x 6 mm, corner radius 12.\n- Backrest: inclined plate at say 20\u00b0 from vertical (70\u00b0 from horizontal), 150 wide x 70 tall x 6 thick, front face where controller leans. The bottom of backrest sits at y maybe +25 from center, leans back toward +y as it rises. Wait coordinate: controller stands facing viewer, bottom front, leaning back. Let base lie XY, Z up. Controller sits at front (negative y) low, leans back to positive y high. Backrest is an angled slab. Base from y -60 to +50. The backrest front surface extends from point (y=+35,z=6) to (y=+65,z=75)? Since leaning back 20\u00b0, over height 70, horizontal change 25. Hmm base to 50, top y 60. Base 110 depth y -55..55. Need footprint.\n\n- Front lip: at y=-45 maybe, low wall height 15, stops controller sliding forward.\n- Controller bottom edge sits on base between front lip and backrest at z=6. The controller leans back with its back on backrest. Controller thickness ~40 at grips; top tilts back. Fine.\n\n- Side guides: two raised rails/wings near y=-10 at x \u00b150, perhaps angled inward, to center controller. But could complicate.\n\nAlternative design oriented to hold controller by its two grips in a slot: two vertical prongs. But a solid cradle easier.\n\nNeed ensure a real controller would fit: inner resting length along base from lip inner face (y=-38) to backrest front at bottom (y=+30) ~68mm. Controller's bottom profile depth maybe ~60mm. It will sit. Backrest at 70\u00b0 supports back. Top of controller extends above. Height 70 backrest supports most of it. Overall stand height ~85mm.\n\nMaybe more stylish: base integrated into a back support with two side arms that curve up like hooks to hold controller. We can use a \"V\" cradle.\n\nLet's define robust geometry using extrusions and fillets.\n\nApproach with CadQuery:\n\nbase = rounded rectangle plate: cq.Workplane(\"XY\").rect(150,110).extrude(6).edges(\"|Z\").fillet(12).\n\nBackrest: angled slab. Create profile in YZ plane and extrude in X. Profile points: bottom front at (y=20,z=6), bottom back at (y=26,z=6), top front at (y=46,z=78), top back at (y=52,z=78). Then extrude -75..75. Fillet top edges maybe 4. But union with base. Actually backrest center could be x width 140.\n\nProfile polygon: (20,6) -> (26,6) -> (52,78) -> (46,78) -> close. This is slab of thickness 6 leaning back 20\u00b0. Base union.\n\nCould make backrest width 130 with rounded top corners.\n\nFront lip: a wall at y=-45, width 130, thickness 6, height 18 with top rounded. Could be vertical and support-free (vertical wall fine). But a wall's vertical; design as extrude. Base plate is there. Use polygon in YZ: y -48..-42, z 6..20, radius top maybe. Union.\n\nSide arms: Maybe two angled side supports at x=\u00b155 extending from backrest around the front sides. The controller width ~150; stand width 150. Side guides probably not needed if cradle wide. Better addition: two raised ribs on base at x \u00b145, height 10, length 80, shaped to center controller? Could look nice but no.\n\nMaybe actual \"controller stand\" with a central pedestal that the controller's center (between grips) straddles? Wait controllers have a central body with grips down. A stand can support via the two grips sitting in two cradles. That's actually more realistic: two U-shaped cradles (left/right) rising from a base, and a back support. But complexity.\n\nLet's think how a controller rests on our cradle. Controller orientation: lying face toward viewer, bottom edge down, back leaning on backrest. Its back has battery bump and triggers. Front has joysticks. If face toward viewer and leaning back, the back rests on backrest, bottom edge sits on base behind front lip. That works and displays controller face. Controller center of mass is forward of backrest, but base supports bottom and lip, so stable.\n\nDimensions: base 160 x 100 x 6. Backrest top height 80. Front lip 18. Overall compact.\n\nCould add two lateral \"arms\" that cup the grips: shaped side walls from front lip raising and sweeping back, maybe 10mm tall at sides at x \u00b165. But controller's grips are at sides and lower; a side wall could hide them. Keep open.\n\nI want a more designed object: maybe a triangular wedge base with a curved saddle, but build reliability matters.\n\nLet's create a stand with \"wings\": base outline is a rounded trapezoid? 150 wide front, 130 wide back. Use polyline.\n\nBase: 160x105, 6 thick, corner fillets 14. Backrest width 140 rounded. Front lip width 120, 20 tall, top fillet 5, angled slightly backward? Vertical lip is fine; but top could be angled. Maybe the lip slopes forward as it goes up (overhang?). Keep vertical.\n\nAdd two small rubber-foot recesses? Not needed.\n\nPrint orientation: base flat on bed. Backrest leaning 20\u00b0 from vertical; its top unsupported? FDM can print 20\u00b0 overhang relative vertical? Actually a wall tilting back away from vertical creates overhang on its back surface. If it leans backward (top more +y), the back face overhang angle 20\u00b0 from vertical, well within 45\u00b0 rule. Fine. Top of backrest is a horizontal top face, fine. Side faces vertical. Front lip vertical. Great no supports.\n\nNeed use fillets carefully; union of angled backrest and base might produce weird edges. Keep sharp junction maybe fillet base perimeter only before union.\n\nLet's code:\n\nimport cadquery as cq\n\n# base\nbase = (cq.Workplane(\"XY\")\n    .box(160,110,6, centered=(True,True,False))  # alternatively rect extrude\n    .edges(\"|Z\").fillet(14)\n)\nWait box centered in x,y and z false gives z 0..6. edges(\"|Z\") selects vertical edges including corners. fillet 14.\n\nBackrest: sketch in YZ. Workplane(\"YZ\") origin at x=... In CadQuery, workplane \"YZ\" has local x=global y, local y=global z, normal = global x. Extruding both directions? .workplane(offset?) Better create profile: cq.Workplane(\"YZ\").polyline([...]).close().extrude(70, both=True) gives thickness along global x from -70 to 70? extrude(70, both=True) gives 140 total centered? In CadQuery extrude with both=True extrudes half in each direction, total 70? Actually `extrude(distance, both=True)` extrudes `distance` in both directions? Let me recall: CQ Workplane.extrude(until, both=False). With both=True, \"Extrude in both directions\" amount each side maybe total 2*distance? In CQ docs, `both: extrude in both directions`. Example extrude(10, both=True) creates 20 total likely. I think it extrudes distance in each direction, so total 2*distance. To avoid uncertainty, create the profile on a plane offset by -70 and extrude 140. Workplane(\"YZ\", origin=(70,0,0))? Hmm local coordinates and extrusion direction confusing.\n\nSimpler: build angled backrest via extruded 2D profile on XY? Can't with tilt. Use box and rotate.\n\nBackrest = box(140, 6, 72) then rotate about X axis by -20? A box centered; position. If a vertical slab oriented with thickness along y at y=+? Rotating about X by angle. Let's define: create box centered at (0,0,0) dims 140 x 6 x 74. Rotate about X axis by -20 degrees (top moves +y? Rotation about +X: +Z rotates toward -Y for positive angle using right hand? Coordinates: R_x(\u03b8): y' = y cos\u03b8 - z sin\u03b8; z' = y sin\u03b8 + z cos\u03b8. For \u03b8=-20: y' = y cos + z sin20; top z positive => y positive. Good, top leans +y. Rotate by -20.\n\nThen translate: front face bottom should at y=+25, z=6. Box half-thickness 3. After rotate, bottom center at? The box center at origin. Bottom (z=-37) center point after rotation: y = -37*sin(20)= -12.65? Wait \u03b8=-20: y' = -z sin\u03b8? formula y' = y cos\u03b8 - z sin\u03b8 = -(-37)(-0.342)? Let's compute: sin(-20)=-0.342; y' = -z sin\u03b8 = -(-37)(-0.342)= -12.65. z' = z cos = -34.77. So bottom shifts -y (forward), top shifts +y (back). That's correct: top leans back, bottom center at y=-12.65. Front face (y=-3) maybe lower.\n\nWe want backrest front face bottom line at z=6 and y=25 (front face). The lower front edge of slab after rotation: local (y=-3,z=-37). y' = (-3)(0.94) - (-37)(-0.342)= -2.82 -12.65= -15.47; z'=(-3)(-0.342)+(-37)(0.94)=1.026-34.77=-33.74. So translate y by 25+15.47=40.47, z by 6+33.74=39.74. Then center at y 40.47, z 39.74. Top front edge local y=-3,z=37 -> y'= -2.82+12.65=9.83, z'=1.026+34.77=35.8; translated y=50.3, z=75.5. Good. Back face bottom y' = 2.82-12.65=-9.83 z'=-1.026-34.77=-35.8; translate => y=30.6, z=3.94. That's below base top 6, intersecting base, good. So backrest front at bottom y=25, top front y=50.3, height 75.5. Backrest bottom penetrates base? It extends to z=3.94 at back, fine union. The whole back slab's lower edge is slanted? Box bottom face slanted, penetrating base partly; union works. Its back face at bottom z=3.94 inside base (z0..6), fine. But there may be a thin wedge gap? Union solid, no.\n\nPosition center at (0, 40.5, 39.7). After rotation. Then top corners fillet. Fillet top edges in rotated orientation tricky. Could apply fillet to box before rotate: select edges along X (the four long edges?) Actually box 140 x 6 x 74. If fillet all vertical edges (along z) radius 6, then rotate, gives rounded side edges. And fillet top edges along y? We can do .edges(\"|X\").fillet(4) before rotation to round the long horizontal edges along X including top and bottom. That would round top and bottom edges. Fillet bottom okay. But then union. If all |X edges fillet 4, both top and bottom front/back edges rounded. Fine.\n\nHowever fillet before rotation: box edges(\"|X\") selects 4 edges along x. fillet 4. Then .edges(\"|Z\").fillet(6) to round vertical edges? Order maybe. Use box then fillet vertical first or both. Might work. But we could keep simple: only fillet top two edges after positioning by selecting edges near z max? On rotated object selecting top face edges. `backrest.faces(\">Z\").edges().fillet(5)` picks top face (horizontal) and fillets perimeter, including side edges top. Good. Top face is horizontal after rotation? No, box top face normal rotated, not global Z. `faces(\">Z\")` picks faces whose normal most +Z, which could be the top face (normal tilted 20\u00b0) or front/back faces normal tilted 70\u00b0, top still closest to +Z. Yes top face is the highest, normal (0, sin20, cos20). That's +Z-dominant. Fillet perimeter radius 5. The two side edges along the top maybe.\n\nBut fillet around top perimeter may fail at corners if also vertical edges. We can just fillet the two long top edges? `faces(\">Z\").edges(\"|X\")` picks top front and top back edges along X. fillet 4. Nice. And side vertical edges maybe fillet 8 before rotation.\n\nLet's do backrest = box(140,6,74).edges(\"|Z\").fillet(10) \u2014 rounds 4 vertical edges. Then fillet top face long edges? After rotation, round top corners. Could do `.faces(\">Z\").edges(\"|X\").fillet(4)` after placement. The side top edges after vertical fillet are curved; .edges(\"|X\") only long straight top edges maybe.\n\nFront lip: create as trapezoid profile in YZ extruded x 120. Vertical wall thickness 8, height 20. Use box(130,8,18) placed center y=-45, z=6+9? Box centered z=15 => from 6 to 24. Then fillet top edges along X radius 4 and vertical side edges radius 6. Hmm lip is vertical; top edge rounding. It should be robust.\n\nMaybe lip height 22. Base top at z=6. lip from 6 to 26. Center y=-44. Base extends y -55..55. lip at front edge. Width 130.\n\nBut if lip is at y=-44 with thickness y -48..-40, there is 4mm of base in front. Fine. Base edge rounding 14 may conflict near x \u00b1? Lip width 130 fits within base width 160, base at y=-44 near rounded corners x extent reduced? At y=-44, the base's corner radius means width still 160-? Corner radius 14 begins at y=-41. So at y=-44, x extent roughly \u00b1(80 - (14 - sqrt(14\u00b2-3\u00b2))) \u2248 \u00b172.6. Lip half width 65 fits, okay. At y=-48, x extent ~\u00b166.5; lip half 65 fits. Fine.\n\nBackrest width 140 half 70, base at y=30..51 half width still 80 until y>41 then rounded. Backrest bottom at y 25..31, full width 70 fits. Upper backrest beyond base extent (base ends y=55) but it's high, no issue. Backrest top y ~50; base at y=50 x extent ~? near 55 corner, at y=50 x extent 80 - (14-sqrt(196-25))=80-0.92=79. Actually fine. But backrest at z high anyway.\n\nBase 110 deep; backrest top front at y=50, which is within base footprint. It might look like it's leaning beyond? Fine.\n\nNow controller clearance: lip inner face y=-40, backrest front at z~6 at y=25. Base span 65mm. Controller bottom depth should fit. A controller's lower edge between grips maybe 40mm, grips curve. It would sit on base and lean. Might rattle front-back but lip plus lean works. Need backrest face starts at z=6; controller's back leaning touches. Good.\n\nMaybe add a subtle concave curved seat on base to center controller? Could cut a shallow 6mm-wide groove? Not needed.\n\nMaybe side guide rails: two raised blocks at x=\u00b155, from y=-20 to y=20, height 12, rounded, so controller sits between. But controller width 150 and outer grips > base width? Hmm.\n\nLet's consider design quality: A stand with only a flat base, vertical front lip and angled back means controller simply rests. But \"stand\" could be more purposeful with a front lip that is curved to match controller. Maybe add two side \"horns\" at front corners that curve up, inspired by controller grips. E.g. base has two side rails rising to 30mm at front and descending to 10 at back. That would hold controller sides. Could model as extruded side profile? More complex.\n\nWe can design a \"saddle\" with side walls: from base at x \u00b165, two low walls 10mm thick, height 25 at front, tapering to 10 at rear, with top rounded. They guide controller. But if they are vertical, print fine. Add angled top maybe.\n\nBut side walls at x=\u00b165 => inner clear width 120mm, controller 150mm wide won't fit! Controller width 153mm, outer grips. So inner width should be >155. Stand base width 170, side walls at \u00b178 inner = 146 too narrow. Let's not.\n\nController width 153; base 160 is only slightly wider. Side guides impossible without making base 190 wide. A 190x110 stand maybe large but okay. Commercial stands often about 120 wide because they hold vertically? Our design maybe 160 wide, controller 153, still fits.\n\nCould make base 170 x 105, backrest 150 wide, lip 150. Overall nice.\n\nMaybe use two front hooks instead of a full lip: at x \u00b145, two curved prongs that cradle between grips? The center bottom of controller (battery/charge port area) would rest, side grips hang. A full lip is generic.\n\nCould make a \"V\" shaped back support narrower (100mm) contacting center back, viewed from behind it looks like a spine. But full plate hides less? Full backrest is fine.\n\nWhat about controller with triggers on top: when leaning back, top triggers might contact backrest top edge. Fine.\n\nStability: Base 160x110, height 80, center of mass controller high ~40mm and forward. Tipping forward? Front lip supports at y=-40. The controller mass center maybe y~15, z~45. Footprint front edge y=-55. Tipping forward would pivot around front lip at y=-40? Actually the whole stand tips about base front edge y=-55. With backrest mass and base, stable enough. Could extend base front to -60. Base 170x120 maybe.\n\nLet's produce good proportions:\n- Base 170 x 120 x 7, corner radius 15.\n- Backrest 150 wide x 7 thick x 78 high, 20\u00b0 back tilt; front bottom at y=+25, z=7.\n- Front lip 145 x 8 x 22 at y=-47, z 7..29. Base front -60. lip front face -51, leaving 9mm.\n- Overall height ~82.\n- Maybe cut a \"window\" in backrest? Not necessary.\n- Add a subtle logo or cable slot: A vertical slot in the backrest 20mm wide x 40mm tall for cables? Controller charging cable could pass. But not necessary and might weaken.\n\nMaybe a cable slot at bottom center of backrest to route charging cable: slot 18mm wide from z=7 to 40 through thickness, with rounded ends. Could be useful. But the controller's charging port is at top, cable goes over. A cable slot in backrest allows charging while displayed. Nice feature. However adds complexity and risk. Could add an 18x35 rounded slot through backrest. Since backrest is angled and width 150, cut a box or slot normal to the face. We can create a rounded rectangular hole in the slab before rotation (in local coordinates) and then transform. E.g. backrest solid = box, then cut a slot through thickness: use a box 18 x 20 x 40? Actually cut through y thickness. Before rotation, slab dims X=150,Y=7,Z=78. Slot local: width X=18, through Y, height Z=36, centered x=0, z maybe 10 above bottom? If bottom at z=-39, slot center z=-10 => from -28 to 8. So near lower part. Rounded ends: use slot2D or a cylinder+box. This will be a hole after union. Cable can pass through. But with a controller leaning, the cable is at top, not bottom. Actually if controller is face-forward leaning back, its top (with USB port) is up high, not near backrest bottom. Cable slot at bottom not useful. Maybe slot high. But no need.\n\nCould add a tray in base for small accessories? No.\n\nMaybe make the base a bit organic: use a rounded trapezoid: wider at front (170) and narrower at back (150). Use polyline with fillets. Might look nicer but corner fillet operations more complex. Could create 2D sketch with rounded rectangle then? `cq.Workplane(\"XY\").moveTo...` with three-point arcs. Simpler keep rounded rectangle.\n\nNeed include maybe a small chamfer on bottom? base edges vertical fillet enough.\n\nLet's build initial code and see render. Need call build before answer. We can use tool calls. We'll iterate.\n\nLet's craft code robustly.\n\n```python\nimport cadquery as cq\n\n# ----- base -----\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(170, 120)\n    .extrude(7)\n    .edges(\"|Z\")\n    .fillet(15)\n)\n\n# ----- backrest -----\nbackrest = (\n    cq.Workplane(\"XY\")\n    .box(150, 7, 78, centered=(True, True, True))\n    .edges(\"|Z\")\n    .fillet(10)\n    .rotate((0,0,0), (1,0,0), -20)\n    .translate((0, 40.5, 40.0))\n)\n# fillet top long edges maybe after\nbackrest = backrest.faces(\">Z\").edges(\"|X\").fillet(3.5)\n```\n\nNeed compute translation for new backrest dims 150,7,78. Half thickness 3.5, half height 39. Bottom front local (y=-3.5,z=-39). After rotate -20: y' = y cos - z sin = -3.5*0.9397 - (-39)(-0.3420) = -3.289 - 13.338 = -16.627; z' = y sin + z cos = (-3.5)(-0.342)+(-39)(0.9397)=1.197-36.648=-35.451. Want front bottom at y=25,z=7 => translate y=41.627, z=42.451. Center at (0,41.63,42.45). Top front local (-3.5,39): y'=-3.289+13.338=10.049; z'=1.197+36.648=37.845; translated y=51.68,z=80.30. Good. Back face bottom local (3.5,-39): y'=3.289-13.338=-10.049, z'=-1.197-36.648=-37.845; translated y=31.58,z=4.606, inside base 0..7 yes. Back face top y=3.289+13.338=16.627+41.627=58.25, z=1.197? Wait local (3.5,39): z'=3.5*(-0.342)+39*0.9397=-1.197+36.648=35.451; translated z=77.90; y=16.627+41.627=58.25. This exceeds base rear y=60 but within footprint at high z; fine. Front top at y 51.68.\n\nSo upper backrest extends to y=58.3 at z~78. Base back edge y=60. Good, it's almost over the rear edge. Overall footprint 120 depth from -60 to 60, backrest max y=58.3, fine. But base rear at y=60 and backrest top at 58, so it stays within. Tip stability good.\n\nFillet top edges: `faces(\">Z\")` after rotation might pick top face; edges(\"|X\") picks front/back top edges still parallel X. Filleting both top long edges radius 3.5. But the top face thickness 7, radius 3.5 = half, so it rounds both top edges and meets at center? Filleting both edges of a 7mm wide face with 3.5 radius could essentially make top semicircular; CadQuery may fail because fillets meet. Use 2.5mm. Fine.\n\nVertical edges filleted 10 before rotate. The top long edges fillet 2.5 intersects corner fillets; might work. Could skip top fillet to avoid risk; but sharp top edge. Let's try.\n\nFront lip:\n```\nlip = (\n cq.Workplane(\"XY\")\n .box(145, 8, 22, centered=(True, True, False)) # z 0..22\n .edges(\"|Z\").fillet(8)\n .edges(\">Z\").fillet(3)  # top perimeter maybe\n .translate((0, -47, 7))\n)\n```\nBox with centered z=False means z 0..22. .edges(\"|Z\") vertical fillet 8: dimensions x145 y8; radius 8 > y/2=4! Vertical edges fillet 8 too large for thickness. Must fillet \u22644. Use fillet 3.5. Then top face edges all filleted 3 maybe. Or create the lip as rounded edge box and fillet top perimeter with 3.\n\nActually a vertical wall 8mm thick with vertical corner radius 3.5 at ends (x ends) only. `edges(\"|Z\")` selects 4 vertical edges, including along y at x ends; radius 3.5 < 4. Good. Top perimeter fillet 2.5 maybe.\n\nPlace lip center y=-47, so y -51..-43. Base front -60. Good. Lip from z7 to 29.\n\nBut top face after positioned z=29 selects >Z. fillet 2.5.\n\nUnion base, lip, backrest. `stand = base.union(lip).union(backrest)`.\n\nMaybe fillet junction? Not necessary.\n\nPotential issue: front lip full width 145 nearly as wide as controller; when controller sits, its grips rest against lip? Actually controller bottom edge at center may be elevated? Hmm.\n\nMaybe controller's grips are the lowest points, and the center bottom (charging port area) might be higher. A flat base means the grips touch base near x \u00b140. Lip at front y=-43. The controller leaning back at 20\u00b0 from vertical? Its bottom edge is maybe not flat against base if backrest angle mismatched. But it will find support at two grip bottoms and back. Display stand is generic enough.\n\nCould improve with two shallow concave dishes in base at x \u00b145, y=-10 to catch grip ends. Cut spherical/cylindrical recesses? That would weaken but cradle. Maybe add shallow circular recesses radius 12 depth 3 at x=\u00b145, y=-10. This centers the controller grips. But if grips don't line up exactly it's still okay. Let's think: controller grips are about 65-75mm apart center-to-center? Xbox grips bottom centers x \u00b145, y (depth) maybe 0. A pair of shallow 4mm-deep spherical depressions could hold. But most controllers differ. Generic flat base + lip more universal.\n\nCould add a slight slope to base top from front to back? Not needed.\n\nAdd a cable management hole in base rear? A 20mm circular hole in base near y=45 lets charging cable pass and keeps stand light. But it could interfere with backrest. Could cut a 25mm dia hole at (0, 45) through base; backrest occupies y 31..58 above, so it would go through under backrest; no. Not useful.\n\nMaybe cut two decorative lightening slots in base near sides? Not needed.\n\nLet's see render. Build tool returns render maybe image. We'll use it.\n\nBefore tool call, code complete.\n\nLet's code with helper functions maybe. Use `rect` for base but corners fillet 15 safe.\n\n`backrest = cq.Workplane(\"XY\").box(150, 7, 78).edges(\"|Z\").fillet(9).rotate(...).translate(...)`.\nThen fillet top edges. But `faces(\">Z\").edges(\"|X\")`: after rotation, top face normal has +Z largest. `edges(\"|X\")` selection works global axis. Both top front/back edges. Filleting both with 2.5 in a 7 thick slab. Let's do 2.5. However the side vertical edges already fillet 9, so top long edges terminate into curved corners; fillet may fail at ends. A fillet operation over edges that meet another fillet often works but can leave issues. Maybe fillet top long edges before side vertical fillets? If we fillet top long edges in local box first, then fillet vertical edges? Same issue. Could simply not fillet top, or use a chamfer. Chamfer 1.5 might be robust. But chamfer top edges also intersects vertical fillet. Hmm.\n\nAlternative use a rounded-rectangle profile extruded along an inclined direction. That gives top rounded corners in X and thickness direction? Actually profile in XY: rectangle 150 x 7 with corner radius 3.5 gives slab with rounded long edges along its length. Extrude 78, then top face perimeter sharp in top plane but vertical side corners rounded. Then fillet top face perimeter maybe. Simpler to give top a slight domed shape by cutting? Not needed.\n\nWe can tolerate sharp top edge, 3D printed. But design quality improved by rounding. Let's test.\n\nMaybe create backrest using `cq.Workplane(\"XZ\")`? Profile is width x height with rounded top corners, extrude thickness. That would give top corners rounded in the front view (x-z). That's more visible. Then rotate and position. Approach:\n- Sketch on XZ plane (normal -Y? In CadQuery, \"XZ\" workplane normal = -Y? I think normal is -Y or +Y). Extrude thickness. Could be confusing.\n- Easier: create box(150, 78, 7) in XY where x=width, y=height, z=thickness, then rotate around X by 90? We can build profile with 2D rectangle in XY, fillet top corners, extrude along Z, then orient vertical. Hmm.\n\nCould just use box and fillet vertical edges (rounded side profiles in plan view) and top edges separately. Fine.\n\nLet's attempt build. If fillet fails, adjust.\n\nAlso maybe add a small back brace? The backrest union with base only at its bottom, which is a 150x7 strip and penetrates 2.4mm into base. Since it's a single solid, layer adhesion at the junction? The backrest begins at base top and creates a 20\u00b0 leaning wall; actual contact width along slant? The backrest bottom face is slanted (because box rotated) and intersects base plane at z=7 over some length. The union connection is along a strip maybe width 150, but the interface area only near bottom. It's mechanically okay. But overhang? The backrest lower back edge enters the base, creating a re-entrant? Actually base and backrest union at the front bottom. The backrest front face rises from base top at y=25 at angle 70\u00b0 from horizontal. That's a 70\u00b0 wall, no supports needed (20\u00b0 from vertical). The back face starts at y=31.6 at z=7 and rises. The gap behind is open. The base fills below. Fine. The junction between base top and backrest front face is an inside corner (concave), printable.\n\nFront lip similarly vertical. Good.\n\nMaybe integrate gussets on back of backrest to base for strength? Since it's printed flat base, the backrest is a lever; pushing controller back could snap at base junction. A couple of triangular gussets from base rear up the back of backrest would help. But adds material and could look good. The backrest leans back; rear is at y 31..58; base extends to y=60. There is only ~26mm at base level to the back edge; gussets could be triangular from base rear y=55 up to z=40 on backrest. These would be right triangles leaning? We can add two or three angled ribs (10mm wide) from base to backrest back. They would be printable as walls? A triangular gusset is a flat plate in YZ, vertical, printable; its sloping hypotenuse is self-supporting depending angle. Could be overhang >45? If triangle from base (y=55,z=7) to backrest at (y=50,z=40), slope near vertical (80\u00b0), okay. But maybe unnecessary.\n\nThe backrest at bottom is 7mm thick connected over base with contact. For a display stand, strong enough. Could increase thickness to 8 or 9. Base 7. Let's use backrest 8, lip 8. Overall robust.\n\nLet's compute translation if thickness 8: half 4, height 80 maybe. Backrest dims 150 x 8 x 80. Local bottom front (y=-4,z=-40): after -20: y'=-4*0.9397 - (-40)(-0.342)= -3.759-13.68=-17.439; z'=(-4)(-0.342)+(-40)(.9397)=1.368-37.588=-36.22. Translate y=25+17.439=42.439, z=7+36.22=43.22. Top front local (-4,40): y'=-3.759+13.68=9.921; z'=1.368+37.588=38.956; translated y=52.36,z=82.18. Back top y=3.759+13.68=17.439+42.439=59.88,z=-1.368+37.588=36.22+43.22=79.44. Max y=59.88 ~ base back 60. Perfect.\n\nOverall height ~82.2. Good.\n\nLip at y=-47, thickness 8, height 22 from z7. Top z29.\n\nController sits from lip inner face y=-43 to backrest at base y=25 => 68mm floor depth. Big controllers 65-70 deep at bottom; might be tight. If controller lower profile deeper than 68, it might rest on/behind lip. But typical bottom depth maybe 50. Let's make lip at y=-51, base front -60, leaves 9; inner face -47; span 72. Backrest front bottom y=25. Maybe shift backrest bottom to y=28, span 75. Top y then 55. Base rear 60 still okay. Could use backrest bottom front y=28. Translation +3. Top front y=55.36, back top 62.9 (over base! backrest top extends 2.9mm beyond base rear). That's fine as it's elevated, but overall depth from base front -60 to back top 62.9 => 122.9 > base 120. Okay. But center of gravity? fine. Yet for print bed footprint, still base. Max Y bbox 62.9. Could enlarge base depth to 125 (front -62.5 back +62.5) so backrest fits. Or keep y=25.\n\nLet's keep backrest bottom y=25, lip inner y=-45 by placing center y=-49? lip y -53..-45, base front -60 leaves 7. Then floor span 70. Good. Lip full width 145.\n\nMaybe put lip center y=-49.5 thickness 8 => -53.5..-45.5. Base rounded corner at y=-53.5, x extent? base y range -60..60; corner radius 15 starts at -45. At y=-53.5 (8.5 from front), x extent = 85 - (15 - sqrt(225-72.25)) =85-(15-12.36)=82.36, so lip half 72.5 fits. Fine.\n\nLet's set base 170 x 120, backrest 150.\n\nCould add a low profile \"cradle\" cut into base: a shallow concave area? Let's skip first.\n\nBuild."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 5.058119083754718,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ------------------------------------------------------------------\n# Controller display stand\n#   - broad weighted base\n#   - tall backrest leaning back 20 degrees\n#   - front retaining lip\n# Printed flat on its base, no supports required.\n# ------------------------------------------------------------------\n\nBASE_W = 170.0\nBASE_D = 120.0\nBASE_T = 7.0\n\n# ---------------------------- base -------------------------------\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(BASE_W, BASE_D)\n    .extrude(BASE_T)\n    .edges(\"|Z\")\n    .fillet(15.0)\n)\n\n# -------------------------- backrest -----------------------------\n# Make it as a rounded slab, then tilt it back 20 degrees.\nback_h = 80.0\nback_t = 8.0\nback_w = 150.0\n\nbackrest = (\n    cq.Workplane(\"XY\")\n    .box(back_w, back_t, back_h, centered=(True, True, True))\n    .edges(\"|Z\")\n    .fillet(3.5)\n    .rotate((0, 0, 0), (1, 0, 0), -20.0)\n    .translate((0, 42.44, 43.22))\n)\n\n# soften the top long edges\nbackrest = backrest.faces(\">Z\").edges(\"|X\").fillet(2.5)\n\n# --------------------------- front lip ---------------------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(145.0, 8.0, 22.0, centered=(True, True, False))\n    .edges(\"|Z\")\n    .fillet(3.5)\n    .translate((0, -49.0, BASE_T))\n)\n\nlip = lip.faces(\">Z\").edges().fillet(2.5)\n\n# --------------------------- final part --------------------------\nresult = base.union(lip).union(backrest)\n\n# clean out any tiny construction slivers\nresult = result.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 170.0,
+            "y": 120.0,
+            "z": 81.47150359446006,
+            "min": [
+              -85.0,
+              -60.0,
+              0.0
+            ],
+            "max": [
+              85.0,
+              60.0,
+              81.47150359446006
+            ]
+          },
+          "volume_mm3": 259355.42250909828,
+          "area_mm2": 74505.2139705691,
+          "face_count": 45,
+          "surface_types": {
+            "cylinder": 20,
+            "plane": 17,
+            "torus": 8
+          },
+          "cylinder_count": 20,
+          "cylinders": [
+            {
+              "center": [
+                -70.0,
+                -45.0,
+                3.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 7.0,
+              "area": 164.93361431346418,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                70.0,
+                -45.0,
+                3.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 7.0,
+              "area": 164.93361431346418,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -70.0,
+                45.0,
+                3.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 7.0,
+              "area": 164.93361431346418,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                70.0,
+                45.0,
+                3.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 7.0,
+              "area": 164.93361431346418,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -69.0,
+                -49.5,
+                16.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 19.5,
+              "area": 107.20684930375171,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -69.0,
+                -48.5,
+                16.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 19.5,
+              "area": 107.20684930375171,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                69.0,
+                -49.5,
+                16.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 19.5,
+              "area": 107.20684930375171,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                69.0,
+                -48.5,
+                16.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 19.5,
+              "area": 107.20684930375171,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -71.5,
+                41.54262851044996,
+                42.21639429568046
+              ],
+              "axis": [
+                0.0,
+                0.3420201433256687,
+                0.9396926207859084
+              ],
+              "radius": 3.5,
+              "depth": 77.50000000000003,
+              "area": 423.53570589365415,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                71.5,
+                41.54262851044996,
+                42.21639429568046
+              ],
+              "axis": [
+                0.0,
+                0.3420201433256687,
+                0.9396926207859084
+              ],
+              "radius": 3.5,
+              "depth": 77.50000000000003,
+              "area": 423.5357058936542,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                71.5,
+                42.762344343110826,
+                42.64373160390437
+              ],
+              "axis": [
+                0.0,
+                0.3420201433256687,
+                0.9396926207859084
+              ],
+              "radius": 3.5,
+              "depth": 75.86253380194447,
+              "area": 412.6174276670644,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -71.5,
+                42.76234434311082,
+                42.64373160390436
+              ],
+              "axis": [
+                0.0,
+                0.3420201433256687,
+                0.9396926207859084
+              ],
+              "radius": 3.5,
+              "depth": 75.86253380194444,
+              "area": 412.61742766706317,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -70.0,
+                -49.0,
+                26.5
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 1.0,
+              "area": 3.926990816987242,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -50.5,
+                26.5
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 138.0,
+              "area": 541.9247327442393,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -47.5,
+                26.5
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 138.0,
+              "area": 541.9247327442393,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                70.0,
+                -49.0,
+                26.5
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 1.0,
+              "area": 3.926990816987242,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                72.5,
+                55.26575537471258,
+                78.45847327947158
+              ],
+              "axis": [
+                0.0,
+                0.9396926207859084,
+                -0.3420201433256687
+              ],
+              "radius": 2.5,
+              "depth": 1.0000000000000036,
+              "area": 3.9269908169872556,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                56.675294305891434,
+                77.94544306448306
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 143.0,
+              "area": 561.5596868291757,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -72.5,
+                55.26575537471258,
+                78.45847327947158
+              ],
+              "axis": [
+                0.0,
+                0.9396926207859084,
+                -0.3420201433256687
+              ],
+              "radius": 2.5,
+              "depth": 1.0000000000000036,
+              "area": 3.9269908169872556,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                53.85621644353371,
+                78.97150349446008
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 143.0,
+              "area": 561.5596868291756,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.156,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 20.368,
+              "outer_area_mm2": 1265.772,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 40.736,
+              "outer_area_mm2": 1265.774,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 61.104,
+              "outer_area_mm2": 1265.767,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.9081,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 2421.606,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 1269.122
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 20,
+            "plane": 17,
+            "torus": 8
+          },
+          "cross_section_mm2": [
+            [
+              4.074,
+              20212.401
+            ],
+            [
+              12.221,
+              2421.606
+            ],
+            [
+              20.368,
+              2421.606
+            ],
+            [
+              28.515,
+              2120.754
+            ],
+            [
+              36.662,
+              1269.122
+            ],
+            [
+              44.809,
+              1269.122
+            ],
+            [
+              52.956,
+              1269.122
+            ],
+            [
+              61.104,
+              1269.122
+            ],
+            [
+              69.251,
+              1269.122
+            ],
+            [
+              77.398,
+              1265.875
+            ]
+          ],
+          "notes": [
+            "end slice areas 20212.4 and 1265.9 mm2 at z=4.074 and z=77.398 give a ratio of 15.97"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0399/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            7.9999999999999964,
+            7.999999999999629
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a simple angled display/controller stand with base and front retaining lip. The 170 x 120 x 81 mm envelope is plausible for a game controller. It lacks controller-specific side cradle contours, but no requested feature is missing or replaced; form suits the broad request."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Fillet 9 on vertical edges of 8mm thick slab fails (radius > half thickness 4). Right: for box 150x8x80, vertical edges along Z at corners: fillet radius 9 too large relative to thickness 8. Need \u22644. Use 3.5. Then top edges fillet 2.5 may also fail. Let's adjust backrest vertical fillet to 3.5. But vertical edges are at x\u00b175 and y\u00b14, fillet 3.5. Fine. Top edges fillet 2.5 on 8 thickness, okay but side fillets meet. Let's see.\n\nAlso lip .edges(\"|Z\").fillet(3.5) on thickness 8 radius 3.5 works (not >4), then top perimeter fillet 2.5 might fail due to corner fillets? Test.\n\nEdit."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 34.991133456118405,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ------------------------------------------------------------------\n# Controller display stand\n#   - broad weighted base\n#   - tall backrest leaning back 20 degrees\n#   - front retaining lip\n# Printed flat on its base, no supports required.\n# ------------------------------------------------------------------\n\nBASE_W = 170.0\nBASE_D = 120.0\nBASE_T = 7.0\n\n# ---------------------------- base -------------------------------\nbase = (\n    cq.Workplane(\"XY\")\n    .rect(BASE_W, BASE_D)\n    .extrude(BASE_T)\n    .edges(\"|Z\")\n    .fillet(15.0)\n)\n\n# -------------------------- backrest -----------------------------\n# Make it as a rounded slab, then tilt it back 20 degrees.\nback_h = 80.0\nback_t = 8.0\nback_w = 150.0\n\nbackrest = (\n    cq.Workplane(\"XY\")\n    .box(back_w, back_t, back_h, centered=(True, True, True))\n    .edges(\"|Z\")\n    .fillet(3.5)\n    .rotate((0, 0, 0), (1, 0, 0), -20.0)\n    .translate((0, 42.44, 43.22))\n)\n\n# soften the top long edges\nbackrest = backrest.faces(\">Z\").edges(\"|X\").fillet(2.5)\n\n# --------------------------- front lip ---------------------------\nlip = (\n    cq.Workplane(\"XY\")\n    .box(145.0, 8.0, 22.0, centered=(True, True, False))\n    .edges(\"|Z\")\n    .fillet(3.5)\n    .translate((0, -49.0, BASE_T))\n)\n\nlip = lip.faces(\">Z\").edges().fillet(2.5)\n\n# ------------------- recesses for rubber feet --------------------\nfoot_recesses = (\n    cq.Workplane(\"XY\")\n    .pushPoints([(-65.0, -40.0), (65.0, -40.0), (-65.0, 40.0), (65.0, 40.0)])\n    .circle(6.0)\n    .extrude(1.6)\n)\n\n# --------------------------- final part --------------------------\nresult = base.union(lip).union(backrest).cut(foot_recesses)\n\n# clean out any tiny construction slivers\nresult = result.clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 170.0,
+            "y": 120.0,
+            "z": 81.47150359446006,
+            "min": [
+              -85.0,
+              -60.0,
+              0.0
+            ],
+            "max": [
+              85.0,
+              60.0,
+              81.47150359446006
+            ]
+          },
+          "volume_mm3": 258631.59956170808,
+          "area_mm2": 74746.48828636477,
+          "face_count": 53,
+          "surface_types": {
+            "cylinder": 24,
+            "plane": 21,
+            "torus": 8
+          },
+          "cylinder_count": 24,
+          "cylinders": [
+            {
+              "center": [
+                -70.0,
+                -45.0,
+                3.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 7.0,
+              "area": 164.93361431346418,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                70.0,
+                -45.0,
+                3.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 7.0,
+              "area": 164.93361431346418,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -70.0,
+                45.0,
+                3.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 7.0,
+              "area": 164.93361431346418,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                70.0,
+                45.0,
+                3.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 7.0,
+              "area": 164.93361431346418,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -65.0,
+                -40.0,
+                0.8
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 1.6,
+              "area": 60.31857894892403,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                65.0,
+                -40.0,
+                0.8
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 1.6,
+              "area": 60.31857894892403,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -65.0,
+                40.0,
+                0.8
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 1.6,
+              "area": 60.31857894892403,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                65.0,
+                40.0,
+                0.8
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 1.6,
+              "area": 60.31857894892403,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -69.0,
+                -49.5,
+                16.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 19.5,
+              "area": 107.20684930375171,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -69.0,
+                -48.5,
+                16.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 19.5,
+              "area": 107.20684930375171,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                69.0,
+                -49.5,
+                16.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 19.5,
+              "area": 107.20684930375171,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                69.0,
+                -48.5,
+                16.75
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 19.5,
+              "area": 107.20684930375171,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -71.5,
+                41.54262851044996,
+                42.21639429568046
+              ],
+              "axis": [
+                0.0,
+                0.3420201433256687,
+                0.9396926207859084
+              ],
+              "radius": 3.5,
+              "depth": 77.50000000000003,
+              "area": 423.53570589365415,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                71.5,
+                41.54262851044996,
+                42.21639429568046
+              ],
+              "axis": [
+                0.0,
+                0.3420201433256687,
+                0.9396926207859084
+              ],
+              "radius": 3.5,
+              "depth": 77.50000000000003,
+              "area": 423.5357058936542,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                71.5,
+                42.762344343110826,
+                42.64373160390437
+              ],
+              "axis": [
+                0.0,
+                0.3420201433256687,
+                0.9396926207859084
+              ],
+              "radius": 3.5,
+              "depth": 75.86253380194447,
+              "area": 412.6174276670644,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -71.5,
+                42.76234434311082,
+                42.64373160390436
+              ],
+              "axis": [
+                0.0,
+                0.3420201433256687,
+                0.9396926207859084
+              ],
+              "radius": 3.5,
+              "depth": 75.86253380194444,
+              "area": 412.61742766706317,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -70.0,
+                -49.0,
+                26.5
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 1.0,
+              "area": 3.926990816987242,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -50.5,
+                26.5
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 138.0,
+              "area": 541.9247327442393,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -47.5,
+                26.5
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 138.0,
+              "area": 541.9247327442393,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                70.0,
+                -49.0,
+                26.5
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 1.0,
+              "area": 3.926990816987242,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                72.5,
+                55.26575537471258,
+                78.45847327947158
+              ],
+              "axis": [
+                0.0,
+                0.9396926207859084,
+                -0.3420201433256687
+              ],
+              "radius": 2.5,
+              "depth": 1.0000000000000036,
+              "area": 3.9269908169872556,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                56.675294305891434,
+                77.94544306448306
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 143.0,
+              "area": 561.5596868291757,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -72.5,
+                55.26575537471258,
+                78.45847327947158
+              ],
+              "axis": [
+                0.0,
+                0.9396926207859084,
+                -0.3420201433256687
+              ],
+              "radius": 2.5,
+              "depth": 1.0000000000000036,
+              "area": 3.9269908169872556,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                53.85621644353371,
+                78.97150349446008
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 2.5,
+              "depth": 143.0,
+              "area": 561.5596868291756,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 4,
+          "holes": [
+            {
+              "center": [
+                -65.0,
+                -40.0,
+                0.8
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 1.6,
+              "drilled_depth": 1.6,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -65.0,
+                40.0,
+                0.8
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 1.6,
+              "drilled_depth": 1.6,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                65.0,
+                -40.0,
+                0.8
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 1.6,
+              "drilled_depth": 1.6,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                65.0,
+                40.0,
+                0.8
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 1.6,
+              "drilled_depth": 1.6,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1556,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 20.368,
+              "outer_area_mm2": 1265.772,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 40.736,
+              "outer_area_mm2": 1265.774,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 61.104,
+              "outer_area_mm2": 1265.767,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.9081,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 2421.606,
+            "interior_trough_slice": 4,
+            "interior_trough_mm2": 1269.122
+          },
+          "hole_count": 4,
+          "hole_diameters_mm": [
+            12.0,
+            12.0,
+            12.0,
+            12.0
+          ],
+          "surface_census": {
+            "cylinder": 24,
+            "plane": 21,
+            "torus": 8
+          },
+          "cross_section_mm2": [
+            [
+              4.074,
+              20212.401
+            ],
+            [
+              12.221,
+              2421.606
+            ],
+            [
+              20.368,
+              2421.606
+            ],
+            [
+              28.515,
+              2120.754
+            ],
+            [
+              36.662,
+              1269.122
+            ],
+            [
+              44.809,
+              1269.122
+            ],
+            [
+              52.956,
+              1269.122
+            ],
+            [
+              61.104,
+              1269.122
+            ],
+            [
+              69.251,
+              1269.122
+            ],
+            [
+              77.398,
+              1265.875
+            ]
+          ],
+          "notes": [
+            "end slice areas 20212.4 and 1265.9 mm2 at z=4.074 and z=77.398 give a ratio of 15.97"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0399/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            5.4,
+            5.4
+          ],
+          "min_hole_diameter_mm": 12.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a simple angled controller stand with a base, front retaining lip, and backrest; proportions fit a typical controller. Four underside foot bores are plausible. It could use more controller-specific cradle contour, but no essential requested form is missing."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "It passed. Need inspect render. The tool response no image visible in text? Usually image included but not shown here. Hmm we need evaluate. Could use build returns render, maybe the image not accessible in analysis text. But as AI maybe we see? No. We can still reason.\n\nWe should possibly refine design to be more appropriate. Need summary. But before final answer, perhaps check actual geometry and maybe improve features. The build passes. Need think whether stand meets user need. A controller stand with base, backrest, lip. Dimensions 170x120x81.5. Solid volume 259 cm\u00b3, quite a lot. Could hollow base to save material? Not necessary but maybe better.\n\nNeed ensure front lip top fillet operation succeeded? The global build passed, so yes. Wait lip top face edges fillet 2.5 with vertical edge fillet 3.5; passed. Good.\n\nBut does a controller actually sit? Backrest front bottom at y=25,z=7, lip inner at y=-45. Span 70. Backrest angle 20\u00b0 from vertical. A controller placed with back against backrest and bottom on base: its bottom edge point where back meets bottom must be at the base at y=25? But the backrest starts at z=7. The controller back face will contact backrest. Its bottom extends forward from there ~50-60mm. Fine. The front lip is 22mm high, which retains it.\n\nHowever the controller's bottom may not be flat; grips touch at front? It might sit on grip bottoms at y positions. Generic stand fine.\n\nMaybe overall height 81.5, backrest top ~82. A controller is ~105mm tall, so it extends above stand. Good display.\n\nShould we add some front chamfer or slope to lip? Maybe top lip is 22mm high, could obscure controller's lower front. It displays face; lip up to 29mm, controller bottom maybe 10-15mm thick. The lip will cover the bottom 20mm, okay.\n\nCould add a cutout in lip center to allow charging cable? Controller charging port is top, so no.\n\nCould make base with a slight rear cut or feet? It's a stand, base flat. Maybe add four small rubber feet recesses? 3D printed part can just sit. Better add four 10mm diameter x 1.5 deep recesses on bottom for adhesive rubber feet. That's a nice sub-feature and helps not scratch floor. But recesses on bottom require cutting cylinders, easy. It also reduces volume slightly. Since final part must assign one solid, cut holes open to bottom. Add 4 recesses radius 5 depth 1.5 at x \u00b165, y \u00b140 maybe. But with base fillet and backrest, positions avoid lip/backrest. y \u00b140, x \u00b165. At y -40, base x extent near 85; x 65 fine. Backrest occupies y 25..60 at x \u00b175; bottom foot at y 40 x 65 is under backrest? Cutting 1.5 deep from bottom into 7mm base won't affect backrest (starts z~4.6, but backrest penetrates into base possibly at y 31..58, x \u00b175; at x=65, y=40, backrest solid from z=7 down to maybe? The rotated slab bottom face is at z~4.6 at back, 7 at front. It penetrates into base top from z=7? Wait base z0..7. The backrest bottom face after rotation, translated, is not horizontal; at local y=4,z=-40 back bottom gives z=7? We computed bottom front point z=7 exactly, back bottom z=4.6. So backrest penetrates base down to z=4.6 at back. A recess cut from bottom to depth 1.5 (z0..1.5) is far below, no issue. Fine.\n\nWould feet recesses add value? Yes, modest. Maybe add 4 circular recesses diameter 12, depth 1.6 at x \u00b165, y \u00b140 on bottom. But exact foot positions at rear y=40 are near backrest; okay. Front y=-40 near lip; fine.\n\nAlso maybe add a shallow 2mm groove across base top at y=-20? No.\n\nMaybe reduce material with a cutout in backrest? A large oval lightening hole in backrest could make it look nicer and save ~? But backrest is 150x80x8 = 96 cm\u00b3, not huge. Solid volume 259 cm\u00b3, base 170*120*7 = 143 cm\u00b3 minus fillets, backrest ~90 cm\u00b3, lip ~24 cm\u00b3. Total 257. Could hollow underside with a pocket but that might make print less stable? We can cut a large pocket in bottom of base leaving 4mm walls, saving maybe 60-80 cm\u00b3. But heavy base is good for stability. Keep.\n\nCould maybe reduce base to 160x115, but current fine. A controller 153mm wide on 170 base, good.\n\nOne concern: Backrest width 150, but top fillet only 2.5 long edges, side edges already rounded radius 3.5 in horizontal cross-section. It will appear soft.\n\nOne concern: bbox=81.5, not 82.2 due to top fillet. Fine.\n\nShould add anti-slip recesses. Let's modify. Need edit code near final part before result. Add feet cut. Use base coordinates.\n\n```\nfeet = (\n cq.Workplane(\"XY\")\n .pushPoints([(-65,-40),(65,-40),(-65,40),(65,40)])\n .circle(6)\n .extrude(1.6)\n)\nresult = base.union(lip).union(backrest).cut(feet)\n```\n\nBut feet cut happens after union; cutting cylinders from z0 to 1.6. Fine. We need ensure `pushPoints` with tuple list works. Yes.\n\nMaybe a cable routing slot through the base near center rear? No.\n\nMaybe add a decorative center cutout in lip? The lip full block 145 wide x 22 high might hide the controller lower face. Could lower the lip center with a curved profile so it mainly supports at sides? Hmm. The controller's bottom is curved, so a full straight lip contacts at center? Actually a controller face is curved; the lip will contact the grips at sides (which protrude forward) before center. Fine.\n\nLet's consider adding side \"ears\" to lip for a more cradle-like feel: two short curved posts at x \u00b160 rising to 30 while center 22. Not needed.\n\nPotential stability: The base is flat, no suction, on floor. Rubber feet recesses good.\n\nAdd feet and rebuild."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

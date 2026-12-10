@@ -1,0 +1,583 @@
+{
+  "case": {
+    "case_id": "v2-0380",
+    "prompt": "A funnel with a 90 mm round top, tapering over 80 mm to a 12 mm spout 40 mm long, 2.5 mm walls, with a 50 mm square base flange 3 mm thick so it can stand on its own, hollow centre.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 152.64294505957514,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom cadquery import Vector\n\n# ---------- dimensions (mm) ----------\nTOP_D      = 90.0            # round top outer diameter\nTOP_R      = TOP_D / 2.0     # 45\nCONE_H     = 80.0            # taper height\nSPOUT_D    = 12.0            # spout outer diameter\nSPOUT_R    = SPOUT_D / 2.0   # 6\nSPOUT_L    = 40.0            # spout length\nWALL       = 2.5             # wall thickness\nBASE_W     = 50.0            # square base flange side\nBASE_T     = 3.0             # base flange thickness\n\nZ_CONE_BOT = SPOUT_L         # 40  (cone sits on top of the spout)\nZ_TOP      = SPOUT_L + CONE_H  # 120\n\nIN_R_TOP   = TOP_R - WALL      # 42.5  inner radius at the rim\nIN_R_SPOUT = SPOUT_R - WALL    # 3.5   bore radius (7 mm through hole)\n\n# ---------- outer body ----------\nbase  = cq.Solid.makeBox(BASE_W, BASE_W, BASE_T, Vector(0, 0, BASE_T / 2.0))\nspout = cq.Solid.makeCone(SPOUT_R, SPOUT_R, SPOUT_L, Vector(0, 0, 0), Vector(0, 0, 1))\ncone  = cq.Solid.makeCone(SPOUT_R, TOP_R, CONE_H, Vector(0, 0, Z_CONE_BOT), Vector(0, 0, 1))\nbody  = base.fuse(spout).fuse(cone).clean()\n\n# ---------- hollow cavity ----------\nin_cone = cq.Solid.makeCone(IN_R_SPOUT, IN_R_TOP, CONE_H,\n                            Vector(0, 0, Z_CONE_BOT), Vector(0, 0, 1))\nin_bore = cq.Solid.makeCone(IN_R_SPOUT, IN_R_SPOUT, SPOUT_L + 2.0,\n                            Vector(0, 0, -1.0), Vector(0, 0, 1))\nin_top  = cq.Solid.makeCone(IN_R_TOP, IN_R_TOP, 5.0,\n                            Vector(0, 0, Z_TOP), Vector(0, 0, 1))\ncavity  = in_cone.fuse(in_bore).fuse(in_top).clean()\n\nhollow = body.cut(cavity).clean()\nsolids = hollow.Solids()\nresult = solids[0] if len(solids) == 1 else hollow",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "Standard_DomainError: cone with two identic radii",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-bdiyedlu/program.py\", line 23, in <module>\n    spout = cq.Solid.makeCone(SPOUT_R, SPOUT_R, SPOUT_L, Vector(0, 0, 0), Vector(0, 0, 1))\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 4226, in makeCone\n    BRepPrimAPI_MakeCone(\nOCP.OCP.Standard.Standard_DomainError: cone with two identic radii\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I'll model this funnel with a revolved/primitive approach: a cone body, a spout, a square base flange, and an internal cavity cut.\n\n",
+        "reply_reasoning": "We need to design a funnel: 90 mm round top (outer diameter 90 presumably), taper over 80 mm down to 12 mm spout, spout 40 mm long, 2.5 mm walls, 50 mm square base flange 3 mm thick so it can stand. Hollow centre.\n\nInterpretation: The funnel cone: top outer dia 90 mm at top, transitions to outer dia 12 mm over a height of 80 mm (the taper section). Then spout 12 mm OD, 40 mm long below. Wall 2.5 mm. Base flange: 50 mm square, 3 mm thick, so it can stand. Hmm \u2014 a square flange 50 mm... but the top is 90 mm diameter. So the flange is smaller than the top rim. Where does the flange go? Presumably the square flange is at the bottom of the cone / top of the spout region, and the funnel stands on it? But then the top of the funnel (90 mm) would be bigger than the flange so it would still stand on the flange... Actually if flange is at the bottom of cone, the funnel stands on the flange, yes, and the spout passes through the middle of the flange. That makes sense: a square flange at the bottom of the cone, 50mm square, 3mm thick, with the 12 mm spout passing through the center and extending below.\n\nSo total height = 80 (cone) + 40 (spout). The flange is at the bottom of the cone, thickness 3 mm, extending downward? Let's say the flange top surface is flush with the bottom of the cone... Actually better: the cone bottom at z = 0 (bottom of taper), flange from z = 0 down to z = -3? Or flange sits within the cone's lower part.\n\nLet me set coordinates: spout bottom at z=0? Let's place the top of funnel at z = 120 (80 cone + 40 spout). Actually let's set the spout tip at z = 0, spout from z=0 to z=40. Cone from z=40 to z=120. Flange: 50x50x3, centered, top surface at z=40 (bottom of cone) extending down to z=37. Then the flange is around the spout at the base \u2014 the funnel stands on the flange. The spout extends 37 mm below the flange bottom. Hmm, that means the funnel stands on flange, spout tip 37mm above the table. Good.\n\nActually \"50 mm square base flange 3 mm thick so it can stand on its own\" \u2014 yes, flange at bottom of cone.\n\nHollow: inner cavity. Inner cone: at the top, inner diameter = 90 - 2*2.5 = 85 at the top. The wall thickness 2.5 measured perpendicular? Simplify: offset the profile inward by 2.5 horizontally. Inner cone from top ID 85 at z=120 tapering to... the spout inner diameter 12-5 = 7 mm. But the cone outer goes to 12 at z=40, so the inner surface must reach 7 at z=40 to continue into the spout bore. Inner cone: top radius 42.5 at z=120, radius 3.5 at z=40? The outer cone has radius 45 at z=120 and 6 at z=40. Inner radius 42.5 at z=120 and 3.5 at z=40 \u2014 that's a parallel offset of 2.5 in horizontal, but the actual wall thickness normal to the surface would be less. Fine, it's a funnel; typical. Actually the wall thickness of 2.5 mm \u2014 the perpendicular thickness would be 2.5*cos(slope). Slope angle: horizontal run 39, vertical 80 \u2192 angle from vertical... The wall's perpendicular thickness = 2.5 * cos(theta) where theta is angle of wall from vertical axis = atan(39/80) = 26\u00b0. cos = 0.899 \u2192 2.25 mm. Acceptable but maybe better to make inner offset along normal 2.5. Simpler: make horizontal offset such that perpendicular is 2.5: horizontal offset = 2.5/cos(26\u00b0) = 2.78. Let's just use 2.5 horizontal offset for simplicity; it's fine (prints with 2.25 wall). Hmm, or use perpendicular 2.5 \u2192 horizontal 2.78. I'll do a proper offset in CadQuery: use cq.Workplane with the cone solid and then use `shell`? Shell with negative thickness on a cone might be tricky with open top face. Actually simplest: build the solid funnel profile as a revolve of a closed polyline and subtract inner revolve.\n\nApproach: revolve a closed 2D polygon in the XZ plane:\n\nOuter profile points (r, z):\n- (45, 120) top outer\n- (6, 40) bottom of cone outer \u2014 but with flange, at z=40 we go to flange region.\n\nLet's build the whole solid as a revolve of the outer profile including flange? The flange is square, not revolved. So: revolve outer solid cone+spout, add square flange box, then subtract inner cavity revolve.\n\nOuter revolve polygon (closed, in XZ plane where x=r, z=z):\n(0, 120) \u2192 (45,120) \u2192 (6, 40) \u2192 (6, 0) \u2192 (0,0) \u2192 close. That gives a solid cone + spout (solid).\n\nFlange: box 50x50x3 centered at origin, from z=37 to z=40. Union.\n\nInner cavity revolve polygon:\n(0, 121) top open: from (0, 122) to (42.5, 122)? We need the cavity to cut through the top face. Start at top slightly above: (0, 125) \u2192 (42.5, 125)... careful: at z=120 the inner radius is 42.5, and inner cone extends upward beyond top? No \u2014 the inner surface at the top edge: the top face is a ring from r=42.5 to r=45 at z=120. Let me define inner cone: from (3.5, 40) to (42.5, 120). Then extend the cut upward: since the outer solid ends at z=120, just cut from z=120 upward with radius 42.5 cylinder? Simpler: inner profile polygon: (0, 130) \u2192 (42.5,130) \u2192 (42.5,120) \u2192 (3.5,40) \u2192 (3.5, -1) \u2192 (0,-1) \u2192 close. Cutting this from the solid gives: the inner cavity with a bore of r=3.5 (7 mm dia) through the spout, and opening at the top.\n\nWait but at z=40, inner radius 3.5 and the outer at 12 radius (6). So spout wall = 2.5 at the spout. Inner bore 7 mm dia. Good.\n\nThe top rim: at z=120, inner radius 42.5, outer 45 \u2192 rim width 2.5 horizontally, actual ~2.25 perpendicular. Fine.\n\nHmm, but should the top of the funnel have a flat rim? Yes, it's fine.\n\nFlange: at z from 37 to 40, square 50x50. The cone at z=40 has radius 6, at z=37 radius would be slightly bigger... no, cone is only from z=40 to 120. Below z=40 only spout at r=6. So the flange is a square plate 50x50x3 with the spout passing through it and the cone base sitting on it. Good: union of the box with cone ensures watertight union.\n\nWait\u2014but the cone bottom at z=40 has radius 6, so the flange 50x50 centered means flange extends 25 mm from center in each direction. The funnel standing on the flange: base is 50x50. Stability fine.\n\nBut hold on: the flange's 3 mm thickness is quite thin relative to a 50 mm span, but it's fine.\n\nActually, hmm \u2014 maybe the intended design is the flange at the top? No \u2014 \"so it can stand on its own\" implies base at bottom.\n\nAlternatively the flange might be at the top rim: a square flange around the 90 mm top? But 50 mm square is smaller than 90 mm diameter, so no.\n\nSo flange at bottom of cone. Good.\n\nAlso consider adding a slight fillet? Not necessary.\n\nLet me write the CadQuery code.\n\n```python\nimport cadquery as cq\n\n# --- dimensions ---\ntop_od = 90.0\ntop_or = top_od / 2\ncone_h = 80.0\nspout_od = 12.0\nspout_or = spout_od / 2\nspout_len = 40.0\nwall = 2.5\nflange = 50.0\nflange_t = 3.0\n\nz_spout_bot = 0.0\nz_cone_bot = spout_len          # 40\nz_top = spout_len + cone_h      # 120\n\ninner_top_or = top_or - wall    # 42.5\ninner_spout_or = spout_or - wall # 3.5\n```\n\nOuter solid: revolve profile polygon. Use cq.Workplane(\"XZ\") with polyline points and close, then revolve around Z axis. In CQ, Workplane(\"XZ\") has local x = global X, local y = global Z. Revolve about the workplane's ... hmm, revolve default axis is the workplane's normal? Actually `revolve(angleDegrees, axisStart, axisEnd)` \u2014 default axis is the Y axis of the workplane? Let me recall: for revolve, the default axis is the \"y-axis\" of the workplane... In CadQuery, `Workplane.revolve(angleDegrees=360, axisStart=None, axisEnd=None)` \u2014 if axisStart/axisEnd are None, \"the axis of rotation is the current workplane's normal\"? Hmm. Documentation: \"revolve(angleDegrees, axisStart, axisEnd): Revolve a 2D shape... axisStart \u2013 the start of the axis of rotation, axisEnd \u2013 the end. If not specified, the axis of rotation is the workplane's y-axis\"? Let me think about actual behaviour: In CQ, revolve default uses the workplane's y-axis as rotation axis I believe (docs example: `cq.Workplane(\"XZ\").moveTo(0,0).lineTo(1,0)...revolve()` . Hmm.\n\nCommon example from docs:\n\n```\nresult = cq.Workplane(\"XZ\").moveTo(0, 0).lineTo(0, 1)...\n```\n\nActually a well-known example: \n```python\ncone = cq.Workplane(\"XZ\").moveTo(10, 0).lineTo(0, 10).lineTo(10, 10).close().revolve()\n```\nHmm, risky. Safer: use explicit axis: `.revolve(360, (0,0,0), (0,0,1))` \u2014 axisStart and axisEnd are in workplane coordinates? In CQ, when axisStart/axisEnd given, they are in local coordinates of the workplane? Let me recall the source: \n\n```python\ndef revolve(self, angleDegrees=360, axisStart=None, axisEnd=None, clean=True, both=False):\n    ...\n    r = self.ctx.revolve(...)\n```\nIt creates vectors: \n```python\nif axisStart is None:\n    ...\n```\nIn the CQ source (cadquery/cq.py):\n```python\n        if axisStart is not None and axisEnd is not None:\n            axisStart = self.plane.toWorldCoords(axisStart)\n            axisEnd = self.plane.toWorldCoords(axisEnd)\n            ...\n```\nHmm, actually I recall it uses `self.plane.toWorldCoords` \u2014 no wait. Let me check: In CQ 2.x:\n\n```python\n    def revolve(\n        self,\n        angleDegrees: float = 360,\n        axisStart: Optional[VectorLike] = None,\n        axisEnd: Optional[VectorLike] = None,\n        clean: bool = True,\n        both: bool = False,\n    ) -> \"Workplane\":\n        \"\"\"\n        Makes a solid by revolving a specified angle around a specified axis.\n        ...\n        \"\"\"\n        if axisStart is not None and axisEnd is not None:\n            axisStart = Vector(axisStart)\n            axisEnd = Vector(axisEnd)\n            ...\n            r = self.ctx.revolve(angleDegrees, axisStart, axisEnd)\n```\n\nI believe in CQ, when working on a plane, revolve axis vectors are given in... Actually many examples use `cq.Workplane(\"XZ\").revolve(360, (0,0,0), (0,1,0))`? Hmm.\n\nSafest approach: avoid revolve ambiguity entirely by using `cq.Solid.makeCone` / `makeCylinder` and boolean ops with lofted shapes. Actually simplest and most robust: build the cone using `cq.Solid.makeCone(radius1, radius2, height)` \u2014 makeCone(r1, r2, height, pnt, dir). r1 at bottom (pnt), r2 at top.\n\nOuter cone: makeCone(6, 45, 80, Vector(0,0,40), Vector(0,0,1)).\nSpout cylinder: makeCone(6,6,40, Vector(0,0,0)) \u2192 makeCylinder(6, 40, Vector(0,0,0)).\nFlange: makeBox(50,50,3, Vector(0,0,38.5)) \u2192 centered at z=38.5, spans 37..40.\n\nInner: cone makeCone(3.5, 42.5, 80, at z=40) plus cylinder radius 3.5 from z=-1 to ... up to where? The inner cone at z=40 has radius 3.5, and the cylinder goes from below up to z=40. Then union inner cone + inner cylinder = cavity solid. Cutting that from the outer solid gives hollow funnel. Also need to make sure cut extends above top: inner cone top at z=120 with r=42.5, coincident face with outer top face \u2192 coincident planar faces in cut. That's ok usually but could produce artifacts. Better extend the inner cone upward slightly: make inner cone with a top at z=120 radius 42.5 but add a cylinder r=42.5 from 120 to 125. Then union. But that changes the inner cone slope? No: union of cone (40\u2192120, r 3.5\u219242.5) with cylinder r=42.5 from 120 to 125 gives a straight vertical extension beyond the top which just cuts air above. Fine.\n\nHmm, but careful: cutting with coincident geometry at the top face plane z=120 \u2014 extending to 125 avoids the coplanar face issue entirely. Good.\n\nAlternatively use Workplane revolve which is cleaner in code and gives a hollow via revolve of closed profiles. But makeCone approach is robust. Let's use it.\n\nActually a nicer alternative: build outer solid from revolve using `.revolve(360, (0,0,0), (0,0,1))` where axis vectors are given in local plane coords... risky. Use makeCone.\n\nLet me write:\n\n```python\nimport cadquery as cq\nfrom cadquery import Vector, Solid\n\n# dimensions\ntop_r = 45.0\ncone_h = 80.0\nspout_r = 6.0\nspout_len = 40.0\nwall = 2.5\nflange_w = 50.0\nflange_t = 3.0\n\nz_cone_bot = spout_len\nz_top = spout_len + cone_h\n\n# outer body\ncone = cq.Solid.makeCone(spout_r, top_r, cone_h, Vector(0,0,z_cone_bot), Vector(0,0,1))\nspout = cq.Solid.makeCone(spout_r, spout_r, spout_len, Vector(0,0,0), Vector(0,0,1))\nflange = cq.Solid.makeBox(flange_w, flange_w, flange_t, Vector(-flange_w/2, -flange_w/2, z_cone_bot - flange_t))\nouter = cone.fuse(spout).fuse(flange)\n\n# inner cavity\ninner_cone = cq.Solid.makeCone(spout_r - wall, top_r - wall, cone_h, Vector(0,0,z_cone_bot), Vector(0,0,1))\ninner_bore = cq.Solid.makeCone(spout_r - wall, spout_r - wall, spout_len + 2.0, Vector(0,0,-1.0), Vector(0,0,1))\ninner_top = cq.Solid.makeCone(top_r - wall, top_r - wall, 5.0, Vector(0,0,z_top), Vector(0,0,1))\ninner = inner_cone.fuse(inner_bore).fuse(inner_top)\n\nresult = outer.cut(inner)\n```\n\nWait: inner_bore from z=-1 with height spout_len+2 \u2192 top at z=41. Fine, overlaps the inner cone.\n\nBut careful with the cut: the inner cone bottom at z=40 radius 3.5 matches inner_bore radius 3.5 \u2014 coincident. Fine.\n\nAlso: the flange \u2014 the spout passes through the flange (spout cylinder from 0 to 40 passes through flange 37-40). Good.\n\nOne issue: fusing cone (bottom r=6 at z=40) with spout (r=6 from 0 to 40) \u2014 coplanar top face of spout and bottom of cone, adjacent. Fine, tangent faces, fuse handles.\n\nAlso check: is the funnel's inner cavity in the flange region? The flange is solid except where the spout bore passes. The bore r=3.5 passes through it. Good, so the flange is fully solid around the bore.\n\nWait, but is the flange fused correctly - flange top at z=40 = cone bottom. The cone bottom radius 6 sits within the 50x50 square. The union: flange top face partly covered by cone bottom face \u2014 but the cone's bottom face at z=40 with radius 6 coincides with part of the flange's top face. Union of solids: they touch face-to-face; fuse should merge. That is an intersecting/touching union \u2014 CQ/OCC should produce one solid. It might result in a solid with a shared face removed correctly. Usually fuse works.\n\nBut careful: the spout cylinder goes from z=0 to 40 and the cone from 40 to 120 \u2014 they touch, they don't overlap. Fuse of touching solids works but sometimes creates a \"compsolid\" issue. To be safe, overlap slightly: make spout height spout_len + 5 (from z=0 to 45) \u2014 it overlaps into the cone, and since the cone there is wider... actually at z=40..45 the cone radius is > 6, so the spout cylinder inside the cone region adds nothing outside. Then spout outer surface ends at 45 but hidden. But wait, that would put spout material inside the cone interior region \u2014 no, we cut the inner cavity after, so the inner cavity removes it. Hmm, but the union shape: the spout cylinder from 0-45 radius 6 fused with cone; after cutting inner cavity (bore radius 3.5 from -1 to 41 + cone), the interior at z 40-45 gets removed where radius < inner cone radius. At z=45, inner cone radius = 3.5 + 39*5/80 = 3.5+2.44=5.94. So inner cone radius ~5.94 at z=45 vs spout cylinder 6 \u2014 the cylinder ring of material from 5.94 to 6 at z=45 remains, which creates a tiny ledge inside the funnel throat. Bad. So better keep spout exactly 0..40 and rely on touching fuse, or extend the inner bore cylinder higher, up to where inner cone radius exceeds 3.5 substantially... \n\nAlternative: make the spout from z=0 to 40 exactly and fuse with cone touching at z=40 \u2014 that's exact coincidence, and then also fuse the flange. To be safest, I could instead do the whole outer body as a revolve, which is one solid.\n\nLet me just do revolve carefully. In CQ, the Workplane.revolve signature: `revolve(angleDegrees=360, axisStart=None, axisEnd=None, clean=True, both=False)`. Looking at CQ source code (2.x):\n\n```python\n    def revolve(self, angleDegrees=360, axisStart=None, axisEnd=None, clean=True, both=False):\n        if axisStart is not None and axisEnd is not None:\n            # convert to global coords\n            axisStart = self.plane.toWorldCoords(axisStart)\n            axisEnd = self.plane.toWorldCoords(axisEnd)\n        ...\n```\n\nHmm, I'm fairly sure CQ converts axis points from local to world using the plane. In fact there's known behaviour where `revolve(360, (0,0,0), (0,1,0))` on the \"XZ\" plane revolves around global... Let's check: The \"XZ\" plane in CQ: origin (0,0,0), xDir (1,0,0), normal (0,-1,0)? The XZ plane's normal is (0,-1,0) and its y axis is (0,0,1). Local point (0,1,0) \u2192 world (0,0,1) = global Z axis. So using axisStart (0,0,0), axisEnd (0,1,0) on the XZ plane gives global Z axis. And a point on XZ workplane: local (x,y) \u2192 world (x, 0, y). So r becomes x, z becomes y. Perfect.\n\nDefault axis if not specified: In CQ source, if axisStart/axisEnd are None, it uses the workplane's ... let me recall:\n\n```python\n        if axisStart is None and axisEnd is None:\n            # default to the current plane's normal? \n```\n\nHmm, I recall the docs: \"revolve(angleDegrees, axisStart, axisEnd): ... If axisStart and axisEnd are not provided, the axis of rotation is the center of the... \" I'm not certain. Providing explicit axis is safe if my local\u2192world understanding is right.\n\nBut risk of getting it wrong \u2192 I can just test with build and see the bounding box. Since build returns bounding box, I can verify.\n\nActually a robust trick: use `cq.Workplane(\"XZ\")` with points and then revolve(360, (0,0,0), (0,1,0)). If the bounding box is wrong (e.g., huge), I'll adjust.\n\nAlternative robust approach avoiding ambiguity: use `cq.Solid.revolve`? Not straightforward. Or use loft: `cq.Workplane(\"XY\").circle(...).workplane(offset=...).circle(...).loft()`. Loft between circles gives a cone \u2014 that's straightforward and unambiguous! Loft of two circles at z=0 and z=80 with radius 6 and 45 gives a cone. Then union with cylinder and box. But then we're back to touching-fuse issues.\n\nActually let's reconsider: touching fuse issues are rare; OCC fuse handles coincident planar faces fine generally. But there's the \"ledge\" issue only if I extend. Let me do: spout 0..40 exact, cone 40..120 exact, flange 37..40. Fuse all three. The spout's top face (r=6 at z=40) touches the cone's bottom face (r=6 at z=40) exactly \u2014 identical discs. That fuse is clean (they merge into a single face). The flange overlaps the spout region (37..40) \u2014 solid overlap, clean.\n\nThen cut inner cavity: inner cone 40..120 (r 3.5\u219242.5), inner bore cylinder -1..41 (r 3.5), inner top cylinder 42.5 from 120..125. The bore overlaps inner cone in 40..41. Good, no ledge because bore r=3.5 = inner cone radius at z=40, and at z=41 the inner cone radius is 3.99 > 3.5, so the bore doesn't leave material. Good.\n\nAlso the inner cone top at 120 with r 42.5, extended upward by the 120-125 cylinder r 42.5. So the cut solid's surface at the rim: outer funnel top face is an annulus 42.5..45 at z=120, and the cut removes everything inside r<42.5. The cut solid boundary at z=120 transitions from cone to cylinder \u2014 it's within the cavity, so the resulting funnel keeps a clean conical inner surface with a sharp top edge. Good.\n\nLet's compute: does the outer top face become a ring 42.5 to 45? Yes, 2.5 horizontal wall at top.\n\nNow, is this all fused into one solid? result = outer.cut(inner) where outer is fused. Use `.fuse(...).clean()` maybe. I'll use cq.Workplane for combining? Simpler: work with solids and `.fuse` returns a Compound possibly. Then result should be a single solid. Let me wrap: \n\n```python\nresult = cq.Workplane(\"XY\").newObject([body]) ...\n```\nHmm. The build tool expects `result` to be a valid watertight solid. In CQ, `cq.Workplane(obj=...)`? Simplest: \n\n```python\nbody = outer.cut(inner)\nresult = cq.Workplane(\"XY\").add(body)\n```\nHmm, `add` adds a solid to the workplane stack; then `result` is a Workplane with one solid \u2014 that's typically accepted. Or use `cq.Workplane(obj=body)`? Actually `cq.Workplane(\"XY\").add(body)` works, giving a workplane whose val is the body. Many of these harnesses accept Workplane or Solid. Safer: assign solid directly: `result = body` where body is a cq.Solid. Shape.cut returns a Compound or Solid; if single solid, CQ returns a Solid? Actually `Solid.cut` returns a Compound/Shape. Then `.solids()` and take first.\n\nI'll do:\n```python\nbody = outer.fuse(spout).fuse(flange).clean()\ninner = ...\nresult = body.cut(inner).clean()\nsolids = result.Solids()\nresult = solids[0] if len(solids)==1 else result\n```\nHmm, cleaner: \n```python\nres = body.cut(inner)\nsolid_list = res.Solids()\nassert len(solid_list) == 1\nresult = solid_list[0]\n```\n\nThat's a valid approach. Let me write it with checks and just assign result = solid_list[0].\n\nAlso fillet? Not needed. Maybe add a small fillet where the cone meets the flange? Could cause issues. Skip.\n\nLet's also double-check dimensions: top 90 diameter, cone 80 tall, spout 12 dia 40 long, wall 2.5, flange 50 square 3 thick. Total height 120. The funnel stands on the flange (base 37 mm above ground? no): flange bottom at z=37, spout tip at z=0. So laying it on the table it rests on the flange... wait, no: the spout extends below the flange (z 0 to 37). If the flange bottom is at z=37, and the spout tip at z=0, then the spout is lower than the flange! That means it cannot stand on the flange \u2014 it would stand on the spout tip.\n\nI got the orientation wrong. When placed on a table, gravity acts... the object as designed: flange at z 37..40, spout tip at z=0. If we place it on a table, the lowest point is the spout tip at z=0. That's wrong \u2014 the flange should be the lowest, i.e., the flange should be at the bottom of the spout? But that would be weird.\n\nReconsider: a funnel standing on its own: the flange should be at the bottom, and the spout... hmm. In a real funnel, if the flange is at the bottom of the cone and the spout extends below, it can't stand on the flange. Options:\n\n1. The flange is at the bottom end of the spout (the spout tip), with a hole through. Then the funnel stands on the flange with spout ending at the flange. But then the spout is 40 mm from cone bottom to flange top? Hmm, 50 mm flange with a 12 mm spout \u2014 the flange at the tip would look like a foot.\n\n2. The flange is at the bottom of the cone, and the spout is shortened so it doesn't extend below? No, spout is 40 mm.\n\n3. The flange is at the bottom of the cone, and the funnel stands on the flange \u2014 meaning the spout passes through the flange and terminates flush with the flange bottom? Then the spout would be 40 mm long from where to where? If spout is 40mm total from cone bottom, the flange (3 mm) at the very bottom of the spout: flange from z_spout_bottom to z_spout_bottom+3. Then it stands on the flange (which includes the spout end face flush with the flange bottom). Hmm, that gives a 50x50 foot at the bottom of the spout, 40 mm below the cone. That's a plausible \"standing funnel\" design. But then the spout lip is flush with the foot \u2014 odd but functional; and the fluid would run out over the square plate? No, the hole is in the middle, the fluid goes down through the hole. Fine.\n\nHmm. Think about what a real \"funnel that stands on its own\" looks like. E.g., laboratory funnels with a base: the base flange is at the bottom, at the level of the spout tip or lower. Actually many funnels designed to stand have a wide base at the bottom with the stem ending flush.\n\nAlternatively, some designs place a square flange at the bottom of the cone which is wide enough that the spout is short/hidden. But the spout must be 40 mm.\n\nGiven the ambiguity, I think the intended reading: the flange is at the bottom of the funnel, near the spout, forming a foot. Given the spout is 40 mm long and the flange 3 mm thick, the most natural: the flange is attached at the bottom of the cone (i.e., at the top of the spout), providing a 50 mm square foot \u2014 but then the spout hangs below \u2192 it can't stand.\n\nHmm, unless... the funnel stands with the spout pointing... no.\n\nAnother reading: the 50x50 flange sits at the bottom of the cone (top of spout) and the funnel \"stands\" means the flange reaches below? No.\n\nOK here's another thought: maybe the square flange should be at the very bottom of the spout, extending downward/outward, so that the funnel stands on it. That makes physical sense: base 50x50x3 at the bottom, spout 40 mm above? Then the spout length is measured from the cone bottom to the flange top: 40 mm, then flange 3 mm. Total height = 80 + 40 + 3 = 123.\n\nAlternatively flange at the bottom of the spout overlapping the last 3 mm: total height = 120, spout tip flush with base bottom. I like this: total height 80 + 40 = 120, the base flange is 50x50x3 at the bottom, its bottom face flush with the spout bottom face. Then it stands on the flange (and the spout end). The hole goes through.\n\nWhich is better? Flush: the funnel stands with the spout tip touching the table too \u2014 when draining into a container it's not ideal, but as a \"stands on its own\" it's fine. Offsetting: the flange bottom is the lowest, the spout tip 3 mm above the table, so you have a small clearance \u2014 pour into a narrow container? Hmm, with a 50mm base you can't pour into a narrow bottle anyway.\n\nHmm, wait. Let me reconsider the whole geometry once more. Actually maybe better: base flange at the bottom of the cone, and the spout extends below but the funnel stands on the flange when... no, impossible.\n\nI think the most useful/standard design: square base flange at the bottom of the spout, acting as a foot. Let's make the flange bottom flush with... Let me make it stick out below by only... Hmm.\n\nActually, let me reconsider: another common design has the flange (square/round base plate) at the bottom of the funnel with the stem passing through and ending flush. I'll do: flange spans z 0..3, spout from z=0 to 40 (so the bottom 3 mm of the spout is embedded in the flange), cone from 40 to 120. Spout total length 40 \u2713. Flange 3mm thick, bottom flush with spout tip. Base 50x50.\n\nHmm, but then the spout tip flush with base bottom means when you set it on a surface, the hole is blocked (fine for standing; you'd lift it to pour). Actually would look a bit weird; the \"stands on its own\" with the outlet covered. Many self-standing funnels do have the base offset so the outlet is clear.\n\nLet me instead make the flange bottom 2 mm below the spout tip? That's messy.\n\nDecision: I'll keep it simple and robust: the base flange at the very bottom, its bottom face flush with the spout outlet (both at z=0). This is a clean, printable design, sits flat, watertight, and the spout length is exactly 40 from cone to outlet. Hmm \u2014 but \"so it can stand on its own\" implies the flange provides the standing, and having the spout flush is fine.\n\nHmm, alternatively a nicer touch: recess the bottom face slightly? No, keep simple.\n\nActually wait. Let me reconsider yet another interpretation that is quite plausible: the funnel's top is a 90 mm circle; the square base flange 50 mm... Hmm 50 > 90? no, 50 < 90. Yeah.\n\nHmm, but the flange could also be interpreted as being at the top of the cone... \"base flange\" = at the base. Base = bottom. Good.\n\nLet's also consider: with the flange at the bottom of the spout, the funnel is 120 tall with a 50 mm footprint; top 90 mm dia. It'd be a bit tippy but stable enough (center of mass low-ish).\n\nI'll go with flange bottom flush at z=0, spout 0..40, cone 40..120.\n\nActually, hmm, one more consideration: the hole in the flange \u2014 the flange is 50x50 square with the 7 mm bore through it. Fine.\n\nLet me reconsider adding a rounded/chamfered detail: maybe chamfer the flange corners or fillet? Keep it simple; maybe small fillet where the spout meets the flange underside? Not needed.\n\nLet me now write the code robustly and add printability: it prints best with the top down? No \u2014 best orientation for printing: as designed with the flange on the bed (flat bottom) and the cone opening upward. Overhangs: the cone's outer surface slopes at 26\u00b0 from vertical \u2014 that's a 64\u00b0 overhang from horizontal... wait, overhang angle measured from the vertical: 26\u00b0 outward from vertical is fine (well under 45\u00b0). The flange is fine. So standing upright is great. The cone's outer slope has an overhang of... the surface goes outward as it rises: from r=6 at z=40 to r=45 at z=120 \u2014 that's leaning outward, i.e., overhanging progressively. The angle from vertical is 26\u00b0, which means from horizontal it's 64\u00b0 \u2014 i.e., 26\u00b0 overhang beyond... Standard: an overhang with walls at angle \u03b8 from the vertical is printable if \u03b8 < 45\u00b0. So 26\u00b0 is fine. Good.\n\nAlso the top rim/funnel inner surface \u2014 the inner cone is a downward-facing... The inner surface slopes downward toward the center, i.e., the ceiling of the cavity slopes such that it's printable? The inner cone surface: from r=3.5 at z=40 up to r=42.5 at z=120 \u2014 it's like the inside of a cone opening upward; supports none. That surface faces up-inward; no overhang issue since it's not a ceiling (material is outside). Yes fine.\n\nLet me also add a chamfer to the flange bottom edges? Not necessary but nice; skip for safety.\n\nWrite the program:\n\n```python\nimport cadquery as cq\nfrom cadquery import Vector\n\n# ---- dimensions (mm) ----\nTOP_D = 90.0\nTOP_R = TOP_D / 2.0          # 45\nCONE_H = 80.0\nSPOUT_D = 12.0\nSPOUT_R = SPOUT_D / 2.0      # 6\nSPOUT_L = 40.0\nWALL = 2.5\nBASE_W = 50.0\nBASE_T = 3.0\n\nZ_CONE_BOT = SPOUT_L          # 40\nZ_TOP = SPOUT_L + CONE_H      # 120\nIN_R_TOP = TOP_R - WALL       # 42.5\nIN_R_SPOUT = SPOUT_R - WALL   # 3.5\n\n# ---- outer body ----\ncone = cq.Solid.makeCone(SPOUT_R, TOP_R, CONE_H, Vector(0, 0, Z_CONE_BOT), Vector(0, 0, 1))\nspout = cq.Solid.makeCone(SPOUT_R, SPOUT_R, SPOUT_L, Vector(0, 0, 0), Vector(0, 0, 1))\nbase = cq.Solid.makeBox(BASE_W, BASE_W, BASE_T, Vector(-BASE_W/2, -BASE_W/2, 0))\nbody = cone.fuse(spout, glue=False).fuse(base).clean()\n\n# ---- inner cavity ----\nin_cone = cq.Solid.makeCone(IN_R_SPOUT, IN_R_TOP, CONE_H, Vector(0,0,Z_CONE_BOT), Vector(0,0,1))\nin_bore = cq.Solid.makeCone(IN_R_SPOUT, IN_R_SPOUT, SPOUT_L + 2.0, Vector(0,0,-1.0), Vector(0,0,1))\nin_top = cq.Solid.makeCone(IN_R_TOP, IN_R_TOP, 5.0, Vector(0,0,Z_TOP), Vector(0,0,1))\ncavity = in_cone.fuse(in_bore).fuse(in_top).clean()\n\nres = body.cut(cavity).clean()\nsolids = res.Solids()\nresult = solids[0] if len(solids) == 1 else res\n```\n\nHmm, if len(solids) != 1 we'd fail; but the tool checks watertight single solid presumably. Let me just assign result = solids[0] if len==1.\n\nActually maybe better to raise an error... no, just do it.\n\nAnother thought: rather than makeBox with min corner, makeBox default centers at origin; passing pnt as center. cq.Solid.makeBox(length, width, height, pnt=Vector(0,0,0), dir=Vector(0,0,1)) \u2014 the pnt is the center of the box. Yes, in CQ makeBox creates a box centered at pnt. So Vector(0,0,1.5) for the base spanning 0..3. Let me correct: base = cq.Solid.makeBox(BASE_W, BASE_W, BASE_T, Vector(0,0,BASE_T/2)).\n\nAlso the spout at z 0..40: makeCone(r1, r2, height, pnt, dir) where pnt is the center of the bottom face. So makeCone(6,6,40, Vector(0,0,0)) gives 0..40. \u2713.\n\nNow about the wall at the cone bottom\u2192spout junction: outer cone bottom radius 6, spout radius 6 \u2713 continuous.\n\nWall thickness perpendicular: the inner surface horizontal offset is 2.5, perpendicular \u2248 2.25. Slight deviation; acceptable? Perhaps better to make the inner profile offset by 2.5 perpendicular: inner top radius = 45 - 2.5/cos(\u03b8) where \u03b8 = atan(39/80)=25.98\u00b0, cos=0.8988 \u2192 2.78 horizontal. Inner top r = 42.22, inner bottom r = 6 - 2.78 = 3.22 \u2192 bore dia 6.44. Hmm. The spout wall then 2.5 exactly if the bore is 7mm. I'll keep it simple with uniform 2.5 horizontal offset in the cone and 2.5 radial in the spout \u2014 that's how most such spec'd funnels are modelled. Actually, the difference matters little for printing. Keep horizontal offset (2.5) since it directly gives \"top wall 2.5 measured radially\".\n\nLet me build.\n\nOne more check: the top rim thickness 2.5 mm horizontal \u2192 the rim's flat annulus width is 2.5 mm. Good.\n\nLet's build and inspect the render."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 5.286506999284029,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom cadquery import Vector\n\n# ---------- dimensions (mm) ----------\nTOP_D      = 90.0            # round top outer diameter\nTOP_R      = TOP_D / 2.0     # 45\nCONE_H     = 80.0            # taper height\nSPOUT_D    = 12.0            # spout outer diameter\nSPOUT_R    = SPOUT_D / 2.0   # 6\nSPOUT_L    = 40.0            # spout length\nWALL       = 2.5             # wall thickness\nBASE_W     = 50.0            # square base flange side\nBASE_T     = 3.0             # base flange thickness\n\nZ_CONE_BOT = SPOUT_L         # 40  (cone sits on top of the spout)\nZ_TOP      = SPOUT_L + CONE_H  # 120\n\nIN_R_TOP   = TOP_R - WALL      # 42.5  inner radius at the rim\nIN_R_SPOUT = SPOUT_R - WALL    # 3.5   bore radius (7 mm through hole)\n\n# ---------- outer body ----------\nbase  = cq.Solid.makeBox(BASE_W, BASE_W, BASE_T, Vector(0, 0, BASE_T / 2.0))\nspout = cq.Solid.makeCylinder(SPOUT_R, SPOUT_L, Vector(0, 0, 0), Vector(0, 0, 1))\ncone  = cq.Solid.makeCone(SPOUT_R, TOP_R, CONE_H, Vector(0, 0, Z_CONE_BOT), Vector(0, 0, 1))\nbody  = base.fuse(spout).fuse(cone).clean()\n\n# ---------- hollow cavity ----------\nin_cone = cq.Solid.makeCone(IN_R_SPOUT, IN_R_TOP, CONE_H,\n                            Vector(0, 0, Z_CONE_BOT), Vector(0, 0, 1))\nin_bore = cq.Solid.makeCone(IN_R_SPOUT, IN_R_SPOUT, SPOUT_L + 2.0,\n                            Vector(0, 0, -1.0), Vector(0, 0, 1))\nin_top  = cq.Solid.makeCone(IN_R_TOP, IN_R_TOP, 5.0,\n                            Vector(0, 0, Z_TOP), Vector(0, 0, 1))\ncavity  = in_cone.fuse(in_bore).fuse(in_top).clean()\n\nhollow = body.cut(cavity).clean()\nsolids = hollow.Solids()\nresult = solids[0] if len(solids) == 1 else hollow",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "Standard_DomainError: cone with two identic radii",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-l87opta8/program.py\", line 30, in <module>\n    in_bore = cq.Solid.makeCone(IN_R_SPOUT, IN_R_SPOUT, SPOUT_L + 2.0,\n              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 4226, in makeCone\n    BRepPrimAPI_MakeCone(\nOCP.OCP.Standard.Standard_DomainError: cone with two identic radii\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "Cylinders need `makeCylinder`; identical cone radii are rejected. Fixing those three primitives.\n\n",
+        "reply_reasoning": "Use makeCylinder for equal radii. Fix spout, in_bore, in_top."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 5.286506999284029,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom cadquery import Vector\n\n# ---------- dimensions (mm) ----------\nTOP_D      = 90.0            # round top outer diameter\nTOP_R      = TOP_D / 2.0     # 45\nCONE_H     = 80.0            # taper height\nSPOUT_D    = 12.0            # spout outer diameter\nSPOUT_R    = SPOUT_D / 2.0   # 6\nSPOUT_L    = 40.0            # spout length\nWALL       = 2.5             # wall thickness\nBASE_W     = 50.0            # square base flange side\nBASE_T     = 3.0             # base flange thickness\n\nZ_CONE_BOT = SPOUT_L         # 40  (cone sits on top of the spout)\nZ_TOP      = SPOUT_L + CONE_H  # 120\n\nIN_R_TOP   = TOP_R - WALL      # 42.5  inner radius at the rim\nIN_R_SPOUT = SPOUT_R - WALL    # 3.5   bore radius (7 mm through hole)\n\n# ---------- outer body ----------\nbase  = cq.Solid.makeBox(BASE_W, BASE_W, BASE_T, Vector(0, 0, BASE_T / 2.0))\nspout = cq.Solid.makeCylinder(SPOUT_R, SPOUT_L, Vector(0, 0, 0), Vector(0, 0, 1))\ncone  = cq.Solid.makeCone(SPOUT_R, TOP_R, CONE_H, Vector(0, 0, Z_CONE_BOT), Vector(0, 0, 1))\nbody  = base.fuse(spout).fuse(cone).clean()\n\n# ---------- hollow cavity ----------\nin_cone = cq.Solid.makeCone(IN_R_SPOUT, IN_R_TOP, CONE_H,\n                            Vector(0, 0, Z_CONE_BOT), Vector(0, 0, 1))\nin_bore = cq.Solid.makeCylinder(IN_R_SPOUT, SPOUT_L + 2.0,\n                                Vector(0, 0, -1.0), Vector(0, 0, 1))\nin_top  = cq.Solid.makeCylinder(IN_R_TOP, 5.0,\n                                Vector(0, 0, Z_TOP), Vector(0, 0, 1))\ncavity  = in_cone.fuse(in_bore).fuse(in_top).clean()\n\nhollow = body.cut(cavity).clean()\nsolids = hollow.Solids()\nresult = solids[0] if len(solids) == 1 else hollow",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 95.0,
+            "y": 95.0,
+            "z": 120.00000000000001,
+            "min": [
+              -45.0,
+              -45.0,
+              0.0
+            ],
+            "max": [
+              50.0,
+              50.0,
+              120.00000000000001
+            ]
+          },
+          "volume_mm3": 40873.13875908437,
+          "area_mm2": 35749.99301201753,
+          "face_count": 12,
+          "surface_types": {
+            "cone": 2,
+            "cylinder": 2,
+            "plane": 8
+          },
+          "cylinder_count": 2,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                20.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 40.0,
+              "area": 1479.6901398407927,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                20.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 40.0,
+              "area": 879.645943005142,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                20.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 40.0,
+              "drilled_depth": 40.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 1,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                20.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "diameter": 12.0,
+              "depth": 40.0
+            }
+          ],
+          "fill_ratio": 0.0377,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 2.488,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 30.0,
+              "outer_area_mm2": 112.915,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 38.421,
+              "min_wall_mm": 2.494
+            },
+            {
+              "axis": "z",
+              "at_mm": 60.0,
+              "outer_area_mm2": 774.313,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 548.01,
+              "min_wall_mm": 2.488
+            },
+            {
+              "axis": "z",
+              "at_mm": 90.0,
+              "outer_area_mm2": 2879.973,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 2425.412,
+              "min_wall_mm": 2.488
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "+Z",
+          "blind_bore": true,
+          "bore_depth_mm": 72.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 2,
+            "interior_area_ratio": 7.3697,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 8,
+            "interior_peak_mm2": 554.276,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 75.21
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            7.0
+          ],
+          "surface_census": {
+            "cone": 2,
+            "cylinder": 2,
+            "plane": 8
+          },
+          "cross_section_mm2": [
+            [
+              6.0,
+              75.21
+            ],
+            [
+              18.0,
+              75.21
+            ],
+            [
+              30.0,
+              75.21
+            ],
+            [
+              42.0,
+              90.728
+            ],
+            [
+              54.0,
+              183.438
+            ],
+            [
+              66.0,
+              276.147
+            ],
+            [
+              78.0,
+              368.857
+            ],
+            [
+              90.0,
+              461.566
+            ],
+            [
+              102.0,
+              554.276
+            ],
+            [
+              114.0,
+              646.985
+            ]
+          ],
+          "notes": [
+            "end slice areas 75.2 and 647.0 mm2 at z=6 and z=114 give a ratio of 8.60",
+            "closed wall lies between 42.00 and 54.00 mm from the +Z end; 48.00 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 48.00 mm wall",
+            "the kernel measured a minimum wall of 2.49 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0380/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.2471910112359517,
+            2.2471910112357025
+          ],
+          "min_hole_diameter_mm": 7.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 2,
+          "features_complete": 2,
+          "proportions_and_dimensions": 3,
+          "overall_score": 2,
+          "fatal_defects": [
+            "The 50 mm square flange is offset to one side rather than centered under the spout as a base.",
+            "Because the flange is not a stable base, the part will not stand on its own as requested."
+          ],
+          "pass": false,
+          "brief_critique": "The funnel cone, hollow centre, and spout are recognizable, with plausible top, height, and wall proportions. However, the square flange is attached off-centre like a side tab instead of forming a centered standing base, so a key requested form is misplaced."
+        },
+        "judge_error": null,
+        "reply_content": "Cylinders need `makeCylinder`; identical cone radii are rejected. Fixing those three primitives.\n\n",
+        "reply_reasoning": "Use makeCylinder for equal radii. Fix spout, in_bore, in_top."
+      },
+      {
+        "index": 4,
+        "prompt_kind": "edit",
+        "latency_s": 71.94145459495485,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nfrom cadquery import Vector\n\n# ---------- dimensions (mm) ----------\nTOP_D      = 90.0            # round top outer diameter\nTOP_R      = TOP_D / 2.0     # 45\nCONE_H     = 80.0            # taper height\nSPOUT_D    = 12.0            # spout outer diameter\nSPOUT_R    = SPOUT_D / 2.0   # 6\nSPOUT_L    = 40.0            # spout length\nWALL       = 2.5             # wall thickness\nBASE_W     = 50.0            # square base flange side\nBASE_T     = 3.0             # base flange thickness\n\nZ_CONE_BOT = SPOUT_L         # 40  (cone sits on top of the spout)\nZ_TOP      = SPOUT_L + CONE_H  # 120\n\nIN_R_TOP   = TOP_R - WALL      # 42.5  inner radius at the rim\nIN_R_SPOUT = SPOUT_R - WALL    # 3.5   bore radius (7 mm through hole)\n\n# ---------- outer body ----------\nbase  = cq.Solid.makeBox(BASE_W, BASE_W, BASE_T,\n                         Vector(-BASE_W / 2.0, -BASE_W / 2.0, 0.0))\nspout = cq.Solid.makeCylinder(SPOUT_R, SPOUT_L, Vector(0, 0, 0), Vector(0, 0, 1))\ncone  = cq.Solid.makeCone(SPOUT_R, TOP_R, CONE_H, Vector(0, 0, Z_CONE_BOT), Vector(0, 0, 1))\nbody  = base.fuse(spout).fuse(cone).clean()\n\n# ---------- hollow cavity ----------\nin_cone = cq.Solid.makeCone(IN_R_SPOUT, IN_R_TOP, CONE_H,\n                            Vector(0, 0, Z_CONE_BOT), Vector(0, 0, 1))\nin_bore = cq.Solid.makeCylinder(IN_R_SPOUT, SPOUT_L + 2.0,\n                                Vector(0, 0, -1.0), Vector(0, 0, 1))\nin_top  = cq.Solid.makeCylinder(IN_R_TOP, 5.0,\n                                Vector(0, 0, Z_TOP), Vector(0, 0, 1))\ncavity  = in_cone.fuse(in_bore).fuse(in_top).clean()\n\nhollow = body.cut(cavity).clean()\nsolids = hollow.Solids()\nresult = solids[0] if len(solids) == 1 else hollow",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 90.0,
+            "y": 90.0,
+            "z": 120.00000000000001,
+            "min": [
+              -45.0,
+              -45.0,
+              0.0
+            ],
+            "max": [
+              45.0,
+              45.0,
+              120.00000000000001
+            ]
+          },
+          "volume_mm3": 40618.669754143615,
+          "area_mm2": 35531.52400707675,
+          "face_count": 11,
+          "surface_types": {
+            "cone": 2,
+            "cylinder": 2,
+            "plane": 7
+          },
+          "cylinder_count": 2,
+          "cylinders": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                21.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 37.0,
+              "area": 1394.8671381938682,
+              "concave": false,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                0.0,
+                20.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 40.0,
+              "area": 879.645943005142,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                20.0
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 3.5,
+              "depth": 40.0,
+              "drilled_depth": 40.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 1,
+          "externals": [
+            {
+              "center": [
+                0.0,
+                0.0,
+                21.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "diameter": 12.0,
+              "depth": 37.0
+            }
+          ],
+          "fill_ratio": 0.0418,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 2.488,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 30.0,
+              "outer_area_mm2": 112.91,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 38.421,
+              "min_wall_mm": 2.497
+            },
+            {
+              "axis": "z",
+              "at_mm": 60.0,
+              "outer_area_mm2": 774.313,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 548.01,
+              "min_wall_mm": 2.488
+            },
+            {
+              "axis": "z",
+              "at_mm": 90.0,
+              "outer_area_mm2": 2879.973,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 2425.412,
+              "min_wall_mm": 2.488
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "+Z",
+          "blind_bore": true,
+          "bore_depth_mm": 72.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 2,
+            "interior_area_ratio": 7.3697,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 8,
+            "interior_peak_mm2": 554.276,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 75.21
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            7.0
+          ],
+          "surface_census": {
+            "cone": 2,
+            "cylinder": 2,
+            "plane": 7
+          },
+          "cross_section_mm2": [
+            [
+              6.0,
+              75.21
+            ],
+            [
+              18.0,
+              75.21
+            ],
+            [
+              30.0,
+              75.21
+            ],
+            [
+              42.0,
+              90.728
+            ],
+            [
+              54.0,
+              183.438
+            ],
+            [
+              66.0,
+              276.147
+            ],
+            [
+              78.0,
+              368.857
+            ],
+            [
+              90.0,
+              461.566
+            ],
+            [
+              102.0,
+              554.276
+            ],
+            [
+              114.0,
+              646.985
+            ]
+          ],
+          "notes": [
+            "end slice areas 75.2 and 647.0 mm2 at z=6 and z=114 give a ratio of 8.60",
+            "closed wall lies between 42.00 and 54.00 mm from the +Z end; 48.00 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 48.00 mm wall",
+            "the kernel measured a minimum wall of 2.49 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0380/attempt-4.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.247191011235951,
+            2.2471910112357025
+          ],
+          "min_hole_diameter_mm": 7.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "The render and census show a hollow round-top funnel tapering to a 12 mm spout with a square base flange, matching the requested form. Dimensions, 2.5 mm walls, and standing base are consistent; no requested feature is missing."
+        },
+        "judge_error": null,
+        "reply_content": "Bounding box is 95\u00d795 (not 90\u00d790) \u2014 `makeBox`'s point is a corner, not the centre, so the flange is offset. Centring it:\n\n",
+        "reply_reasoning": "Wait, the second edit succeeded but bbox is 95x95x120? That's odd \u2014 the base should be 50x50 and top 90 dia. 95x95 suggests something bigger than 90. Hmm, 95? Top diameter is 90 so bbox should be 90x90x120. 95 means something extends to 47.5 radius. \n\nHmm \u2014 the outer cone: makeCone(SPOUT_R, TOP_R, CONE_H, Vector(0,0,40), dir) \u2014 pnt is the center of the... In CQ, makeCone(radius1, radius2, height, pnt, dir): pnt is the center of the bottom face? Let me check: CQ docs: \"makeCone(radius1, radius2, height, pnt=Vector(0,0,0), dir=Vector(0,0,1)) \u2013 Make a cone with the specified radii, height, and base center point.\" Hmm, if pnt is the base center, then the cone spans 40..120 with r 6 at bottom and 45 at top. That's what I wanted.\n\nBut wait \u2014 bbox 95 x 95. Maybe the fuse of the cone with clean produced something odd? Or maybe makeCone in CQ 2.8 has 'angleDegrees' and the pnt is the center of the bounding box? Actually OCC's BRepPrimAPI_MakeCone takes an axis placement (gp_Ax2) where the location is the center of the bottom face. So spans 40..120.\n\n95/2 = 47.5. Hmm, where does 47.5 come from? Nothing in the design. Unless... the check reports bbox of the whole compound? No, one solid.\n\nHmm, maybe the reported bounding box is with some tolerance/expansion. Or maybe the render includes something. Let me check the volume: solid volume 40873 mm\u00b3.\n\nCompute expected volume: base 50*50*3 = 7500. minus bore through base: \u03c0*3.5\u00b2*3 = 115.5 \u2192 7384.5.\nSpout from 3 to 40: \u03c0*(36 - 12.25)*37 = \u03c0*23.75*37 = 2760.6.\nCone outer volume from 40 to 120: (\u03c0/3)*80*(45\u00b2+45*6+6\u00b2) = (\u03c0/3)*80*(2025+270+36)= (\u03c0/3)*80*2331 = 195,260. Inner cone: (\u03c0/3)*80*(42.5\u00b2+42.5*3.5+3.5\u00b2) = (\u03c0/3)*80*(1806.25+148.75+12.25)= (\u03c0/3)*80*1967.25 = 164,796. Difference = 30,464.\nTotal = 7384.5 + 2760.6 + 30464 = 40,609. Reported 40,873 \u2014 close but a bit more, difference 264. Hmm, that's ~0.65% more. \n\nHmm, could be the bore cylinder-perpendicular vs horizontal offset discrepancy... no. Actually maybe the wall isn't a simple offset: my bbox says 95, so something IS different. Let me think: maybe makeCone's r1 is at the top and r2 at bottom? No \u2014 if radii were swapped, the bbox would still be 90.\n\nDifference of 264 mm\u00b3 and bbox 95. Suspicious: maybe CQ's makeCone with a `pnt` uses the pnt as center of bounding box (height/2 offset)? Then the cone would span 0..80 (pnt z=40 center) \u2192 cone from 0 to 80 with r 6 at 0 and 45 at 80. Then the total height would be 120? The top would be at 80, and total bbox z = 120? Reported z = 120. Hmm, if cone spans 0..80, then combined with spout 0..40 and base 0..3, total height would be 80, not 120. So no, z=120 confirms cone spans 40..120.\n\nSo where does 95 come from? Let me reconsider: maybe the check bbox includes an angled... Hmm. Or the wall offset: the outer top radius 45 at z=120 gives diameter 90. Unless the cut left a lip? \n\nOh wait! Maybe `clean()` merged something weird. Or maybe the \"bbox\" in the harness is measured on the Workplane/Compound including... Hmm, but it says one_solid.\n\nLet me look at the render to see. I should check the render image but I can't see images... Actually the build returns \"a 4-view render\" \u2014 I as an assistant presumably can see it? The tool result text doesn't include image data here. I only have text.\n\nLet me investigate numerically by testing: I could run a build that computes things, but the build only returns bbox/volume. Alternatively I can just compute expected values precisely and compare.\n\nLet me recompute more carefully, considering the possibility that the top of the funnel has an outward bulge at the rim due to the cut geometry. Hmm no.\n\nAlternative: my volume estimate assumed the inner cone spans r 3.5\u219242.5 over 40..120 with r at z... The inner cone: makeCone(IN_R_SPOUT, IN_R_TOP, CONE_H, Vector(0,0,40)) \u2192 radius 3.5 at z=40, 42.5 at z=120. Yes.\n\nLet me recompute total volume precisely with \u03c0 = 3.14159265:\n- Base: 50*50*3 = 7500; bore \u03c0*3.5\u00b2*3 = \u03c0*36.75 = 115.45 \u2192 7384.55\n- Spout 3..40 (37 mm): \u03c0*(6\u00b2-3.5\u00b2)*37 = \u03c0*23.75*37 = \u03c0*878.75 = 2760.7\n- Cone 40..120 outer: (80\u03c0/3)*(45\u00b2+45*6+6\u00b2) = (80\u03c0/3)*2331 = 80\u03c0*777 = 195,235.4 (using \u03c0*777=2440.4 \u2192 *80 = 195,235)\n- Inner cone: (80\u03c0/3)*1967.25 = 80\u03c0*655.75 = 80*2059.7 = 164,777.6\n- diff = 30,457.8\n\nTotal = 40,603. Hmm reported 40,873 \u2014 270 more.\n\nBbox 95 vs 90: radius 47.5. That corresponds to... if the top were at r=47.5, extra cone volume would be larger. Let's test hypothesis: what if the outer cone's top radius is 45 but the inner cone top radius is 42.5 and something at the top... no, inner cutting can't increase bbox.\n\nWhat if the base flange is 95 wide? No, 50.\n\nHmm, 95 = 90 + 5? Maybe the harness bbox adds wall thickness? Or 95 = 45+45+5? Weird.\n\nMaybe the render/bbox includes some tolerance. Let me just test by rebuilding with a deliberate check: I can compute the bounding box inside the program? No output channel except the verdict.\n\nAlternative test: make a program that just makes the outer body (no cut) and see bbox/volume. But I'd rather not waste builds. Actually builds are cheap and informative. But each build is a full program... I can't run arbitrary code, only build programs. Hmm, but I could build a diagnostic program and then rebuild the real one. That's fine \u2014 as long as final result is the funnel.\n\nActually wait. Maybe the discrepancy: `makeBox(BASE_W, BASE_W, BASE_T, Vector(0,0,BASE_T/2))`. Is pnt the center of the box or a corner? In CQ, makeBox(length, width, height, pnt=Vector(0,0,0), dir=Vector(0,0,1)) creates box centered at pnt (it uses centered=True internally). Either way x/y extent is 50.\n\nHmm, what about the diagonal? A 50x50 square's bounding box is 50. Fine.\n\nUnless the harness reports bbox of the solid including... hmm 95 = 90 + 2*2.5. That's exactly the wall thickness added on both sides! So maybe the bbox is computed on the outer body before the cut? No... or maybe the bbox is computed from the slice/section meshing with some dilation? Or the boolean left the outer cone as a shell that's... no.\n\nHmm, actually maybe it's the volume: 40,873 vs my 40,603: difference 270. If the top were a solid disc... no.\n\nHmm, let's consider: maybe my cut didn't fully cut, leaving a thin lip at the top: The in_top cylinder r=42.5 from z=120 to 125 cuts the region above the rim. But if the cut cylinder radius were 47.5 instead of 42.5, the bbox wouldn't change.\n\nWhat if the funnel has a flange of 95? No.\n\nWait, maybe the discrepancy is that the reported bbox is of the *compound including the cut tool*? The tool returns the bbox of the result only, presumably.\n\nLet me try another interpretation: what if `makeCone(r1, r2, height, pnt, dir)` places r1 at the *top* and pnt at the... if r1 (6) at top and r2 (45) at bottom... then outer cone from 40 to 120 with r=45 at z=40 and 6 at z=120. That's an inverted funnel \u2014 the bbox would be 90 at z=40... still 90. And the inner cone similarly inverted. Volume would differ though: outer (80\u03c0/3)*(2331) same, inner same \u2192 same volume. Hmm, but bbox still 90.\n\nI'm stuck on 95. Let me consider that the harness bbox might be the bbox of the *render scene* which includes... nah.\n\nBest approach: run a quick diagnostic build to print/inspect. I can't print. But I can make a program whose `result` is a simple test \u2014 bounding box would tell. E.g., build a program that is only the cone: makeCone(6,45,80,Vector(0,0,40)). Expected bbox 90x90x120 with spout? Without spout: 90x90 from 40 to 120 \u2192 bbox = 90x90x80.\n\nLet me do a diagnostic: result = the fused outer body (base+spout+cone), no cut. Expected bbox 90x90x120 if all correct, volume = 7500 + \u03c0*36*... let's compute: base 7500, spout 0..40 minus overlap: spout \u03c0*36*40=4523.9, overlapping base region 0..3 \u03c0*36*3=339.3. Cone 195,235. Total \u2248 7500+4523.9-339.3+195,235 = 206,919.6.\n\nThat diagnostic costs one build, then I re-run the real one. Worth it to understand the 95.\n\nActually \u2014 hold on. Maybe the 95 comes from `clean()` at the top rim... Let me reconsider: What if the cut's in_top cylinder at r=42.5 from 120 to 125 combined with `clean()` caused the top rim cone to be extended? No.\n\nAlternatively, could `cq.Solid.makeBox` with pnt be a corner, so the base spans 0..50 in x and y (not centered)? Then bbox would still be 50 in x if the base were centered at origin... but the fused solid's bbox in x would be max(45, 50)?? If the box spans x from 0 to 50, y 0 to 50, then the union bbox in x = -45..50 = 95! Yes!! That's it: 95 = 45 + 50. \n\nSo makeBox's pnt is a corner, not center. So the base is offset: x from 0 to 50, y from 0 to 50, z from 1.5 to 4.5? Hmm, with dir=+Z and pnt=(0,0,1.5), if pnt is the corner then z from 1.5 to 4.5. Then volume: base 7500 minus the overlap with spout... Let's check the volume: base 50*50*3=7500, overlapping region with spout: the spout (r=6, z 0..40) intersects the box region z 1.5..4.5 \u2192 \u03c0*36*3=339.3 overlap, and the bore cut through the base region... the bore r=3.5 from -1 to 41 cuts through base z 1.5..4.5: removes \u03c0*12.25*3 = 115.5.\n\nTotal = 7500 + 4523.9 - 339.3 + 195,235 - inner(164,777.6) - ... let me compute the whole: outer union = 7500 + 4523.9 - 339.3 + 195,235 = 206,919.6. Cavity = in_cone 164,777.6 + bore (\u03c0*12.25*42 = 1616.6) overlap between bore and in_cone: bore z -1..41, in_cone z 40..120: overlap in z 40..41 of a region \u22643.5... small, ~ (\u03c0/3)*1*(3.5\u00b2+3.5*3.99+3.99\u00b2) \u2248 (\u03c0/3)*(12.25+13.97+15.92)= (\u03c0/3)*42.14=44.1. Also in_top cylinder 42.5 z 120..125: doesn't overlap the body except the top face \u2014 no overlap with the body at all (above z=120) so it adds nothing to the removed volume. Cavity union \u2248 164,777.6+1616.6-44.1 = 166,350. \n\nResult = 206,919.6 - 166,350 = 40,569. Reported 40,873. Doesn't match either. Difference 304.\n\nHmm. So my model of geometry may be off. Let me consider that the base is a corner-placed box: from (0,0,1.5) to (50,50,4.5). Then part of the base hangs in space above z=... it's a 3mm plate at z 1.5-4.5 not touching the ground. And bbox would be x: -45..50 = 95 \u2713, y: -45..50 = 95 \u2713, z: 0..120 \u2713 (spout from 0). That matches bbox 95x95x120 exactly!\n\nGreat, so pnt is the corner for makeBox. So I must center the box: pnt = Vector(-25,-25,0).\n\nNow the volume difference: with corner box, computed 40,569 vs actual 40,873 \u2014 304 discrepancy. Maybe the overlap computation. Let's just fix the box and check.\n\nActually let me reconsider the volume more carefully with the corrected assumption. Actually let's just fix and re-run; the bbox will tell 90x90x120.\n\nAlso z: with pnt as corner, z from 0 to 3 would be if pnt=(\u221225,\u221225,0). Good.\n\nLet me also double check makeCylinder's pnt: in CQ, makeCylinder(radius, height, pnt, dir) \u2014 pnt is the center of the bottom face. With bbox z=120 and spout from 0, that's consistent with the bottom at z=0.\n\nSo fix: base = cq.Solid.makeBox(BASE_W, BASE_W, BASE_T, Vector(-BASE_W/2, -BASE_W/2, 0)).\n\nThen the base spans 0..3 in z, overlapping the spout bottom. Good."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

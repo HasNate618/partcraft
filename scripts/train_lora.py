@@ -123,6 +123,21 @@ def adapter_keys(adapter_dir) -> list[str]:
         return list(handle.keys())
 
 
+def merge_shortfall(changed: int, expected: int) -> str | None:
+    """Why this merge is incomplete, or None when every adapted module was merged.
+
+    ``expected`` is 0 when the adapter file could not be read here, in which case there is nothing
+    to compare against and the zero-changed check below still applies.
+    """
+    if expected and changed < expected:
+        return (
+            f"the merge changed {changed} tensors but the adapter adapts {expected} modules: peft "
+            "matched only part of the adapter, so this checkpoint is the base model plus a "
+            "fragment."
+        )
+    return None
+
+
 def merge_changed_weights(before: dict, after: dict) -> int:
     """How many tensors the merge actually moved.
 
@@ -575,12 +590,10 @@ def merge_adapter(arguments) -> int:
     merged = PeftModel.from_pretrained(base, str(arguments.out)).merge_and_unload()
 
     changed = merge_changed_weights(before, merged.state_dict())
-    expected = modules_in_adapter(adapter_keys(arguments.out))
-    if expected and changed < expected:
+    shortfall = merge_shortfall(changed, modules_in_adapter(adapter_keys(arguments.out)))
+    if shortfall:
         raise SystemExit(
-            f"the merge changed {changed} tensors but the adapter adapts {expected} modules: peft "
-            "matched only part of the adapter, so this checkpoint is the base model plus a "
-            f"fragment. Check that {arguments.out} was trained on {base_class.__name__}."
+            f"{shortfall} Check that {arguments.out} was trained on {base_class.__name__}."
         )
     if changed == 0:
         raise SystemExit(

@@ -1,0 +1,361 @@
+{
+  "case": {
+    "case_id": "v2-0049",
+    "prompt": "Can I get a doorstop for a really heavy door?",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 66.98096048273146,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nL, W, H, T_TIP = 130.0, 60.0, 45.0, 3.0   # length, width, back height, tip thickness\nBACK_R, TOP_R = 12.0, 6.0                 # corner radius / top-back radius\nRIB_H, RIB_W, RIB_P = 1.6, 4.0, 12.0      # grip ribs on the ramp\nHOLE_R, HOLE_Y, HOLE_Z = 6.0, 18.0, 28.0  # lanyard hole\nGRV_D, GRV_W = 1.2, 2.5                   # sole grip grooves\n\n# ---------------- wedge body (side profile extruded across the width) ----------\nbody = (\n    cq.Workplane(\"YZ\")\n    .polyline([(0, 0), (L, 0), (L, T_TIP), (0, H)])\n    .close()\n    .extrude(W)\n)\n\n# soften the two back vertical edges, the top back edge and the leading tip edge\nbody = body.edges(\"|Z\").filter(lambda e: e.center().y < 1.0).fillet(BACK_R)\nbody = body.edges(\"|X\").filter(lambda e: e.center().y < 1.0 and e.center().z > H - 0.5).fillet(TOP_R)\nbody = body.edges(\"|X\").filter(lambda e: e.center().y > L - 0.5 and e.center().z > 1.0).fillet(1.0)\n\n# ---------------- grip ribs standing on the ramp ----------------\nang = math.atan2(H - T_TIP, L)            # ramp angle ~17.9 deg\ndx, dz = -math.cos(ang), math.sin(ang)    # along ramp, toward the back\nnx, nz = math.sin(ang), math.cos(ang)     # outward ramp normal\n\ndef rib(yc):\n    zc = T_TIP + (L - yc) * (H - T_TIP) / L\n    p = lambda u, v: (yc + dx * u + nx * v, zc + dz * u + nz * v)\n    return (\n        cq.Workplane(\"YZ\")\n        .polyline([p(-RIB_W / 2, -0.6), p(RIB_W / 2, -0.6),\n                   p(RIB_W / 2, RIB_H), p(-RIB_W / 2, RIB_H)])\n        .close()\n        .extrude(W)\n    )\n\nfor i in range(8):\n    body = body.union(rib(26.0 + i * RIB_P))\n\n# ---------------- lanyard / hang hole through the back ----------------\nbody = body.cut(\n    cq.Workplane(\"YZ\", origin=(-1, 0, 0))\n    .center(HOLE_Y, HOLE_Z)\n    .circle(HOLE_R)\n    .extrude(W + 2)\n)\n\n# ---------------- non-slip sole: waffle grip grooves ----------------\ndef slot(cx, cy, sx, sy):\n    return cq.Workplane(\"XY\").box(sx, sy, GRV_D).translate((cx, cy, GRV_D / 2 - 0.05))\n\ncuts = [slot(30.0, y, 48.0, GRV_W) for y in (20, 35, 50, 65, 80, 95, 110)]\ncuts += [slot(x, 65.0, GRV_W, 114.0) for x in (15, 30, 45)]\nfor c in cuts:\n    body = body.cut(c)\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "AttributeError: 'Edge' object has no attribute 'center'",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.zwirwt/partcraft-exec-dx5jt_4u/program.py\", line 20, in <module>\n    body = body.edges(\"|Z\").filter(lambda e: e.center().y < 1.0).fillet(BACK_R)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 4468, in filter\n    return self.newObject(filter(f, self.objects))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1328, in newObject\n    ns.objects = list(objlist)\n                 ^^^^^^^^^^^^^\n  File \"/tmp/nix-shell.zwirwt/partcraft-exec-dx5jt_4u/program.py\", line 20, in <lambda>\n    body = body.edges(\"|Z\").filter(lambda e: e.center().y < 1.0).fillet(BACK_R)\n                                             ^^^^^^^^\nAttributeError: 'Edge' object has no attribute 'center'. Did you mean: 'Center'?\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I'll design a heavy-duty wedge doorstop: a chunky, low-angle wedge with grip ribs on the ramp, a lanyard hole, and a grooved non-slip sole.\n\n",
+        "reply_reasoning": "A heavy door needs a sturdy doorstop. A classic wedge doorstop: a wedge with a rubber-gripping base, maybe a handle hole for hanging. For a really heavy door, we want a large, tall wedge with high friction base and maybe ribs/grip teeth on the top face or underside.\n\nDesign: A wedge doorstop, length ~150mm, height ~45mm, width ~60mm. Wedge profile: right triangle with a vertical back face, sloping ramp to a thin front lip (5mm thick). Add ribs on the top slope for grip? Actually the grip against the door is the slope surface; a rubber pad would be ideal but we can't print rubber. Instead, add a texture \u2014 small ridges or teeth on the inclined face to bite into the door. Also a hollow underside with a recessed cavity for a rubber pad (a pocket) \u2014 that's a good feature: a 2mm deep recess on the bottom to glue a rubber pad.\n\nAlso a handle hole near the back top for a lanyard.\n\nPrint orientation: flat on the base (bottom face down), no supports needed. The wedge is self-supporting? The incline face is 45\u00b0 or less; if the ramp angle is atan(45/150)=16.7\u00b0 from horizontal \u2014 actually as a print, the ramp face is nearly horizontal-ish; printing with the base down means the ramp faces up, so overhang angle is fine.\n\nWait, printing orientation: base down, so the part grows in Z. The slope faces upward, no overhang. The back face is vertical. Fine. But the tall back face at 45mm with a slope of 16.7\u00b0 \u2014 fine.\n\nBetter: make the wedge steeper for a heavy door \u2014 like 30\u00b0 incline for a chunky stop, giving good wedging. Length 140mm, height 45mm \u2192 angle atan(45/140) = 17.8\u00b0. Heavy door: needs a bigger wedge angle to hold well? Actually for a heavy door, you want a low angle so it wedges tightly and doesn't slip, plus the door pushes it. Low angle gives more friction lock. But low angle with a heavy door can get jammed under the door too far. 15-20\u00b0 is typical. Let's use ~20\u00b0: length 130, height 45 \u2192 19.1\u00b0.\n\nLet me design details:\n\n- Overall length (Y): 130mm from back to tip.\n- Width (X): 60mm.\n- Height (Z): 45mm at back.\n- Tip thickness: 4mm front edge.\n- Bottom: flat base, with a recessed pocket (2.5mm deep, inset 8mm from edges) to accept a rubber grip pad.\n- Top inclined face: add grip ridges \u2014 a series of small teeth across the width on the incline, so the door's bottom edge bites. Hmm, ridges might prevent good contact; but the request is \"really heavy door\" so extra grip helps. I'll add shallow transverse ribs on the inclined face (like 8 ribs, 2mm tall, rounded) to increase friction. Actually ridges on the slope could act as steps which the door bottom catches on. That's good for grip.\n- Back face: add a handle hole through the back (a hole along Y direction? or a slot through the width?). A lanyard hole through the back face horizontally (through the thickness in X direction) \u2014 a \u00d812 hole near the top of the back face, centered, going through width. Actually the back is the tall vertical face at Y=0; the hole should go through the width (X) so you can thread a cord. But near the top of the back, the wedge is thick... at the back the height is 45mm and width 60mm. A hole through X at z=35, y=12 would be inside. Good, that gives a hang loop.\n\nHmm, but if the hole is through X (width direction), the print would need bridging over the hole on top \u2014 that's a circular hole in the side wall, so printing with base down: the hole axis is horizontal along X, so the hole's top is a bridge/overhang. It's a circular hole; printing in that orientation gives a small bridge \u2014 acceptable. Alternatively, put the hole vertically through the base into a hollow? No.\n\nAlternative: make the back hollow with a finger grip. Simpler: keep the lanyard hole along X.\n\nAlso for a heavy door, the base could be wider \u2014 60mm is decent. Let's do 65 wide? Keep 60.\n\nAlso add a \"heel\" back plate? Keep simple.\n\nLet's also add a hollow cavity in the underside to reduce material and add a rubber pad pocket. And maybe a deeper recess for the pad with a few small retaining nubs. Keep it simple: pocket 3mm deep, inset 10mm from all sides, on the bottom face. Plus small cross-hatch? No.\n\nLet's also add internal ribs? Not necessary.\n\nNow the incline ribs: On the inclined top face, add ribs running across the width (X direction) \u2014 these are like 10 ribs, each 3mm wide, 1.5mm tall, spaced 8mm apart along the slope. To build them, I could create a sketch on the inclined plane. Simpler approach: build the wedge solid, then cut grooves into the incline instead of adding ribs \u2014 grooves are self-supporting? Cutting grooves into the incline means the groove's walls are perpendicular to the incline, creating slight overhangs \u2014 fine at these angles. Actually adding ribs on the incline: ribs' side walls perpendicular to incline, overhang angle = incline angle from vertical = 90-19 = 71\u00b0 from horizontal \u2192 that's a steep overhang, unsupported. Hmm, rib flanks would be near-vertical overhangs relative to the print bed? Let's think: the incline rises at 19\u00b0 from horizontal. A rib standing on that surface with vertical side walls (vertical in Z) would print fine. Ribs with walls perpendicular to the incline (i.e., tilted 19\u00b0 from vertical) are near-vertical \u2014 overhang 19\u00b0 from vertical, fine. Wait overhang is measured from vertical: a wall tilted 19\u00b0 from vertical is a 19\u00b0 overhang, well within printable (45\u00b0 limit). So fine.\n\nAlternatively, simply cut grooves \u2014 safer and easier with CadQuery? Ribs are easy: create a set of boxes rotated to the incline.\n\nActually simpler: create the wedge as an extrusion of a profile in the XZ... hmm. Let's think about the geometry construction in CadQuery.\n\nApproach: Build in the YZ plane profile (side view) and extrude in X (width).\n\nSide profile points (y, z): \n- (0,0) back bottom\n- (0,45) back top\n- tip at (130, 4)? Let's define: front tip is a small vertical face at y=130 from z=0 to z=4? Or a sharp point? A blunt tip: front face vertical, 4mm tall. Hmm, for sliding under a door, a thin tip is better: 3mm.\n\nActually better for a heavy door: the ramp should be from tip going up. The door rolls onto the wedge. Tip thickness 3mm.\n\nProfile: (0,0) \u2192 (130,0) \u2192 (130,3) \u2192 (0,45) \u2192 close. Wait then the top edge from (130,3) to (0,45) is the incline. Good.\n\nHmm, but for a heavy door, the wedge needs to resist being pushed along the floor. Friction with the floor (rubber pad) + the door's weight pressing down. Also maybe a slight concave? Keep flat.\n\nExtrude in X: width 60, from x=0 to 60.\n\nThen fillets: round the vertical back edges (r=8), round the tip? Rounding the tip edges would reduce grip; small radius 1.5 maybe. Round the bottom edges slightly? If we fillet the bottom edges, the base loses flatness for the rubber pad \u2014 but the pocket handles that. Actually keep bottom edges sharp for max contact; maybe tiny chamfer 1mm to avoid elephant foot issues. Let's fillet top edges of the incline? no.\n\nLet's do:\n1. Wedge solid.\n2. Fillet the two vertical back edges (edges along Z at x=0,y=0 and x=60,y=0) with r=10.\n3. Fillet the bottom long edges? The edges along Y at z=0, x=0 and x=60 \u2014 a small r=2 fillet reduces bed contact but improves look. Hmm, with elephant foot, a 2mm fillet is fine. Actually let's leave bottom edges sharp, and the rubber pad pocket inside.\n\nRibs: on the incline. I'll compute the incline plane: from point (y=130, z=3) to (y=0, z=45). Direction along the slope. Normal direction. I'll place ribs by creating boxes rotated by -angle about X axis, positioned along the slope.\n\nAngle = atan((45-3)/130) = atan(0.3231) = 17.9\u00b0. \n\nRib geometry: box of size X=width (60 minus fillets? the incline width is 60 across full length except near the back where the fillets are), thickness along slope 4mm, height 2mm above the surface. Positioned at slope parameter s from the tip.\n\nRather than computing exact placement, easier: create ribs as a loft? Or use a workplane rotated about the X axis through the tip point.\n\nLet me do this in CadQuery: \n- Create workplane: `cq.Workplane(\"YZ\")` ... hmm. Actually simpler: create the wedge by extruding the profile along X, then create ribs with `cq.Workplane(\"YZ\")` etc.\n\nAlternative approach that is robust: build the wedge as a solid, then create a \"rib cutter\" pattern by extruding a comb profile along X and intersecting/unioning.\n\nLet me build ribs as follows: In the side (YZ) plane, draw small triangles/rectangles standing on the incline line, then extrude along X to full width, then union with the wedge. That's clean!\n\nSide profile for ribs: along the incline from tip to back, at intervals, add rectangles of height 2 above the incline and width 3 along the incline. Then extrude along X 60mm and union. But careful: the back region has fillets (r=10 at back vertical edges) \u2014 the ribs at the back would poke out beyond the fillet? No \u2014 ribs are extruded along the full width X=0..60, and the fillets cut material at corners; union of rib boxes would re-add material at the corners where the fillet removed it. Since ribs are only 2mm tall and near the top of the incline... The back fillet r=10 removes material near the back corners at all heights. If a rib passes through there, it would fill in part of the fillet. To avoid, keep ribs away from the back region: place ribs along slope from s=15 to s=110 (leaving the back 20mm and the tip 15mm clear).\n\nHmm, actually the fillet region: at the top back, the wedge is 45 tall; a rib at the very back top would be at the corner. Keep ribs ending at y>=25 from back. Since the incline goes from y=130 (tip) to y=0 (back), ribs placed at y between 20 and 115 are safe.\n\nAlso the rib at the top must not exceed the wedge's back top; fine.\n\nThen the lanyard hole: through the back, axis along X at (y=14, z=32)? Check the wedge interior: at y=14, the top of the wedge is z = 3 + (130-14)/130*42 = 3+37.5=40.5. So z=32 with radius 6 \u2192 top of hole at 38 < 40.5 \u2713, bottom at 26. Hole through X, at x from -1 to 61. But with the back fillet r=10 in the corners, the hole at y=14 (14 > 10 from the back face) \u2014 at y=14 the fillet is done, so width is full 60. Good. Actually the fillet radius 10 is in the XY plane, so at y=14, full width. \u2713.\n\nHmm wait, but the hole through X at y=14, z=32, radius 6: is it fully inside? At y=14 the wedge surface top is at z=40.5 (before ribs) \u2014 the hole top at 38 < 40.5 \u2713 with 2.5mm wall. That's thin. Reduce hole to r=5 and z=30: top at 35, 5.5mm of material. Bottom at 25 \u2014 plenty of material below. OK, hole r=5 (\u00d810) at y=14, z=30. Hmm, y=14 is close to back face (14 - 5 = 9mm of material behind at that height). Fine.\n\nActually maybe better to put the lanyard hole vertically? No, keep.\n\nNow the bottom rubber pad pocket: cut from bottom face, a pocket 3mm deep, inset 8mm from all sides but with the back fillets... just inset. The pocket in the bottom: rectangular region x from 8 to 52, y from 8 to 122, depth 3. Cut from z=0 to z=3. This leaves a 8mm rim of solid material around the base perimeter and a 3mm deep recess in the middle for a rubber pad. Good: the rim provides a stable footprint and the recess holds a glued rubber pad. Hmm, but if a rubber pad is 3mm thick and the rim is at the same level, the pad protrudes 0 and doesn't grip... Actually the pad should protrude slightly beyond the rim (e.g., pad 4mm thick glued into a 3mm pocket \u2192 protrudes 1mm, lifting the rim 1mm off the floor). That's how real door stops work (rubber base slightly proud). Alternatively recess the rim too. Let's keep the pocket and mention the pad protrudes.\n\nHmm, but maybe better: make the bottom pocket deeper (4mm) and add cross-hatch retention grooves. Keep it simple: 3.5mm deep pocket.\n\nAlso, should I add a hollow in the underside to reduce print material/time? Not needed; a solid wedge with a pocket is fine and strong for a heavy door.\n\nAdditional grip: small \"teeth\" at the tip? No.\n\nNow check printability: base down, all faces self-supporting except the incline face (which faces up, so its underside... no). The incline faces up. Ribs on the incline face upward, with near-vertical flanks \u2014 fine. The back face is vertical \u2014 fine. The pocket ceiling at z=3.5 is a horizontal overhang bridging the pocket: the pocket spans 44 x 114 mm, which is a big bridge but it's just a pocket ceiling \u2014 it's supported by... hmm, no! A pocket cut from the bottom means when printing with base down, we print the outer rim and then bridge across the pocket opening \u2014 a 44x114mm bridge over 3.5mm. Actually the pocket ceiling at z=3.5 spans the whole pocket, and it would be printed as a bridge from the rim walls. That's a huge bridge. It would sag. But actually the part is printed base-down: the first layers would be the rim (a frame) only, then at z=3.5, we'd need to bridge across. Bridging 44mm is bad. Hmm.\n\nAlternative: the pocket opening faces down, and the print order is: layers 0-3.5mm consist only of the rim frame. Then at z=3.5, the ceiling of the pocket must be bridged. Yes, that's a 44mm wide bridge \u2014 will sag but the ceiling is not critical. Actually it's a problem for quality but the print would still work (the pocket ceiling becomes the pad seat; sagging just makes it uneven).\n\nBetter approach: make the pocket a through-feature? No.\n\nAlternative: instead of a recessed pocket, use \"grip teeth\" \u2014 a series of small V-grooves or a cross-hatch pattern cut into the bottom that's shallow (1.5mm), so bridging is only local. Or use dovetail/undercut grooves. Or use a shallow grid of grooves (like 1.5mm deep, 3mm wide channels) crossing, which prints fine (each channel bridges only 3mm).\n\nBest: shallow grip pattern on the base \u2014 a cross-hatch of grooves 1.5mm deep and 3mm wide with 10mm pitch. Each groove bridge is 3mm wide, trivial. That gives grip on the floor directly (no rubber needed) and prints cleanly.\n\nHmm, but shallow grooves in PLA on a hard floor aren't as grippy as rubber. For \"really heavy door\", the design should rely on geometry (the wedge) plus friction. I think I'll do both: a shallow pocket 2mm deep for a rubber pad \u2014 no wait, the bridging issue.\n\nCompromise: A pocket with a smaller area and rounded/tapered shape? Still a bridge.\n\nAlternative: Make the pad recess a \"tapered\" pocket where the ceiling is a shallow ramp? Eh.\n\nLet me reconsider: the bridging concern. If the pocket is 2.5mm deep and 44 wide, printing PLA \u2014 bridges over 44mm unsupported will sag but not fail catastrophically; it's a bottom-facing cavity. In practice, many printed parts have such recesses. The gate checks printability \u2014 it might flag overhangs/bridges. Let's check what the checker flags: likely large overhangs (>45\u00b0) and maybe unsupported bridges. A pocket ceiling is a 0\u00b0 overhang (horizontal) \u2014 could be flagged.\n\nSafer: use a grid of grip grooves instead of a large pocket, plus optionally a small rectangular pocket in the middle for a rubber pad that's small enough (e.g., 30 x 60) \u2014 still a bridge.\n\nAlternatively, orient the print on its back face? Then the incline becomes a vertical-ish wall... the back face down: the wedge would be printed lying on its back, incline at 72\u00b0 from horizontal \u2192 needs support. No.\n\nOr print with the incline down (tip-down)? Bad.\n\nSo base-down is right. I'll use shallow grip grooves on the base, 1.2mm deep and 2.5mm wide, in a grid, which print fine. Plus a shallow large \"pad seat\" is replaced by: hmm, let me add a slightly recessed perimeter? No \u2014 keep it simple: the base has a fine grip grid, and I'll also cut a shallow 1.5mm deep x 40 x 100 pad pocket? That's a 40mm bridge again.\n\nDecision: Do a grid of grooves across the base (both directions) at 1.5mm depth, 3mm width, pitch 12mm. That's the \"anti-slip sole\". No large pocket. Then the whole base perimeter stays flat and grippy.\n\nHmm, actually a nice touch: many heavy-duty doorstops have a hollow underside with a rubber pad. But given print constraints, the grid is better.\n\nLet me also consider adding a \"hard stop\" lip at the back? The back is tall.\n\nAlso maybe add a second feature: a \"door-edge catch\" at the tip \u2014 a small upward lip? No, that would block the door.\n\nLet me also make it more robust: ribs on the incline. Actually, ribs prevent the door from sliding up? For a heavy door, the wedge is driven under the door; the door's bottom edge digs into the incline. Ribs (ridges) increase friction. But they also reduce the contact area and the door just rides on the rib crests. Ridges with sharp edges bite into the door bottom \u2014 good grip. I'll include moderate ribs: 2mm tall, 4mm wide along slope, 8 ribs spaced ~11mm along the slope.\n\nHmm, but ribs might make the door \"walk up\" the incline and slip over the top? No, the top is at the back with 45mm height. Fine.\n\nActually, let me reconsider ribs vs grooves on the incline: grooves are simpler (just cut) and print fine (the incline's groove walls are near-vertical). But ribs add grip better. I'll go with ribs \u2014 they're the \"teeth\" that bite.\n\nHmm \u2014 one more consideration: with ribs standing on the incline, the door contacts only the rib tops (2mm high, 4mm wide, spaced 11mm) \u2192 total contact area is small, and a very heavy door might crush/shear the ribs. Ribs 2mm tall with a base 4mm wide \u2192 shear area fine for a door? A heavy door might be 50-100kg. Ribs of PLA 2mm tall would deform. Actually that's OK \u2014 the ribs deform and the door seats. It's a doorstop; some deformation is acceptable and adds grip.\n\nAlternatively, make ribs 1.5mm tall, 5mm wide, more of them. Let's do 1.5mm tall, 4mm wide, ~9 ribs.\n\nAlso, the tip should be thin to slide under a door: 3mm. But a heavy door might need a bit of a lead-in chamfer on the top of the tip so it slides under. The incline already provides a lead-in. Make the tip 3mm thick with the front face vertical (or slightly angled? make it a 3mm vertical face).\n\nLet's also add small chamfers on the vertical front face edges so it doesn't scratch. Actually let's fillet the two front vertical edges (at the tip, x=0 and x=60, y=130) with r=4? The tip is 3mm thick \u2014 filleting vertical edges there with r=4 requires the tip thickness \u2265 ... vertical edges at the tip are 3mm long, so max fillet r \u2248 1.5mm. Let's just do a small r=1.2 fillet on those two edges, or skip.\n\nSimpler: fillet the back vertical edges r=12, and chamfer/fillet the top-back horizontal edge? The top of the back face meets the incline \u2014 that's a corner at (0,45). Filleting that horizontal edge (along X at y=0,z=45) with r=5 softens it. Nice for handling. But careful: the incline continues; fillet r=5 is fine.\n\nAlso the top-back edge could hold the lanyard hole region. The hole is at y=14, z=30, r=5: top at z=35, and the top edge fillet r=5 removes material above... at y=14 the surface is z=40.5; the fillet only affects within 5mm of the corner. Fine.\n\nLet's also consider adding a small \"grip handle\" cut at the back for fingers \u2014 the hole serves that.\n\nNow let's write the CadQuery code.\n\n```python\nimport cadquery as cq\nimport math\n\n# --- parameters ---\nL = 130.0      # length (Y), back to tip\nW = 60.0       # width (X)\nH = 45.0       # height at back (Z)\nT_TIP = 3.0    # tip thickness\nBACK_FILLET = 12.0\n\nANG = math.degrees(math.atan((H - T_TIP) / L))  # ~17.9 deg\n\n# side profile in YZ plane: points (y, z)\npts = [(0, 0), (L, 0), (L, T_TIP), (0, H)]\n\n# build wedge: sketch on YZ workplane? \n```\n\nIn CadQuery, `cq.Workplane(\"YZ\")` gives a plane where local x = global Y, local y = global Z. Extruding gives thickness along global X. Let's use:\n\n```python\nwedge = (\n    cq.Workplane(\"YZ\")\n    .polyline(pts).close()\n    .extrude(W)\n)\n```\nThe YZ plane's normal is +X, so extrude(W) goes from x=0 to x=W. Good. But wait \u2014 the polyline ordering: (0,0) \u2192 (L,0) \u2192 (L,T_TIP) \u2192 (0,H). In the YZ workplane, local coords (x_local, y_local) = (global Y, global Z). The polygon must be non-self-intersecting: (0,0),(130,0),(130,3),(0,45) \u2014 yes, it's a valid quad going counterclockwise? (0,0)\u2192(130,0)\u2192(130,3)\u2192(0,45)\u2192back to (0,0). Fine.\n\nThen fillet the back vertical edges. Find edges: edges parallel to Z at y\u22480 and x\u22480/x\u2248W. Select by position: `wedge.edges(\"|Z\").filter(lambda e: e.center().y < 1)` \u2014 hmm, \"|Z\" selects edges parallel to Z axis. Actually CadQuery's `edges(\"|Z\")` selects edges whose direction is along the Z axis. Good. Then filter by center y < 1.\n\nThen the bottom edges are along Y (\"|Y\") at z=0. And the top back edge is along X at z=H, y=0.\n\nLet me write it more robustly using `.edges(cq.selectors...)`. Simpler approach: use `cq.Workplane` with box selectors:\n\n```python\ndef edge_near(shape, direction, selector_fn):\n    return shape.edges(direction).filter(selector_fn)\n```\n\nLet's do:\n\n```python\nres = wedge.edges(\"|Z\").filter(lambda e: e.center().y < 1.0).fillet(BACK_FILLET)\n```\nHmm, after the first fillet the edge references change, so do one at a time with fresh selection.\n\nThen: fillet the top back edge (along X at y=0, z=H):\n```python\nres = res.edges(\"|X\").filter(lambda e: e.center().y < 1.0 and e.center().z > H - 1.0).fillet(6.0)\n```\nCareful: after the back fillets, the top back edge is shortened at both ends but still there.\n\nThen the bottom long edges (along Y at z=0): maybe a 1.5mm chamfer? Skip \u2014 leave sharp for stability. Actually, sharp bottom edges plus elephant foot... a small chamfer 0.8mm would help. Let's add a chamfer of 1.0mm on the bottom perimeter edges? Hmm, this also affects the grip groove pattern. I'll skip it; keep sharp base edges for a crisp footprint. Actually elephant foot on a 60x130 base \u2014 the perimeter bulges. That's fine, it doesn't hurt a doorstop.\n\nHmm, but actually let me reconsider: adding a chamfer on the bottom outer edges would improve print quality (no elephant foot). I'll add a 1mm chamfer on the bottom perimeter edges. But then the base grip grooves near the edge... the grooves are inset, fine.\n\nActually the chamfer will be applied to the bottom face edges (the perimeter loop along Y at z=0 and along X at y=0 and y=L). With the back fillets, the bottom perimeter is a rounded rectangle. Chamfering a mixed loop can fail. Let's just do the two long edges along Y. Or skip entirely. I'll skip to reduce risk \u2014 the gate might complain about sharp base edges? No, it checks overhangs/watertightness.\n\nNow the grip ribs on the incline. I'll construct them in the YZ plane too:\n\nThe incline line from (y=L, z=T_TIP) to (y=0, z=H). Direction vector d = (-L, H - T_TIP) normalized: d = (-130, 42)/136.6 = (-0.9516, 0.3074). Normal (pointing up-left/outward): n = (0.3074, 0.9516) (rotate d by 90\u00b0: for d=(dx,dz), normal = (-dz, dx) = (-0.3074, -0.9516) which points down-left; the outward normal is (0.3074, 0.9516)? Let's check: outward should point away from the material which is below-right of the incline. At a point on the incline, the material is on the side toward (L, 0)... The inward normal points toward the interior. Take midpoint (65, 24). Interior direction: toward (65,0)? The interior is below the incline. Normal candidates: (0.3074, 0.9516) points up-and-toward +y; (-0.3074, -0.9516) points down and toward -y (into the material, since the material is below-left? Let's test with a point: at y=65, the incline z = 3 + (130-65)/130*42 = 3+21 = 24. The point (65, 10) is inside the wedge? The bottom is z=0, the incline at y=65 is z=24, so (65,10) is inside. Direction from (65,24) to (65,10) is (0,-1). Dot with (-0.3074,-0.9516) = 0.95 > 0 \u2192 so (-0.3074,-0.9516) points into the material. Thus outward normal is (0.3074, 0.9516). Hmm, that points in +y which is toward the tip... that seems odd. Let me recheck: the incline goes from the tip (130, 3) up to the back (0, 45). The outward side is up and toward +y (toward the tip/front). Yes, because the surface faces up-and-forward. Correct.\n\nFor ribs, I'll construct each rib as a rectangle in the YZ plane standing on the incline: points p0 = base point on incline, then the rib extends 1.5 along the outward normal, and its along-slope width 4mm. In the YZ plane, I can create each rib as a polygon with 4 points:\n\n```\np_a = P0 + n*0 + d*0  = P0\n```\nwhere P0 is on the incline, d is the along-slope unit vector pointing toward the back (i.e., d = (-0.9516, 0.3074)), and n = (0.3074, 0.9516) outward.\n\nRib quad: P0, P0 + d*4, P0 + d*4 + n*1.5, P0 + n*1.5. This quad is a parallelogram standing on the incline. Then extrude along X. But we should sink the base a bit (extend below the incline by 0.5) to ensure a clean union: use n*(-0.5) offset for the base points.\n\nThen union all ribs with the wedge. Since ribs are parallelograms (not rectangles) \u2014 with the base tilted, the top face of the rib is parallel to the incline, and the sides are perpendicular to the incline. Good.\n\nPlacement: parameterize by y along the incline. Rib centers at y = 25, 37, 49, ..., 109 (step 12) \u2192 that's 8 ribs (25 to 109). Let's compute the corresponding z on the incline: z = T_TIP + (L - y)/L * (H - T_TIP) = 3 + (130-y)*42/130 = 3 + (130-y)*0.3231.\n\nFor y=25: z = 3+105*0.3231 = 36.9. Hmm, near the back at z=36.9 the top is at 45. Fine.\n\nActually, I want the ribs to stop before the top-back fillet (r=6 at the top-back edge) so they don't interfere. The top-back edge fillet is at y\u22480..~6 region. Ribs at y\u226525 are fine.\n\nAlso the ribs span the full width X 0..60 \u2014 but at the back region, the wedge is narrower due to the r=12 back fillets. At y=25, the fillet (r=12 centered at (12,12)) \u2014 at y=25 > 12, the full width is present. \u2713.\n\nSo ribs span the full width, and their ends are flush with the wedge sides. That's fine visually (ribs across the whole face).\n\nHmm, do I want the ribs to end slightly inside the sides? Flush is fine.\n\nNow the lanyard hole: at (y=16, z=30)? Let's check clearance from the back fillet: the fillet is a quarter-cylinder of radius 12 centered at (x=12, y=12) and (x=48, y=12) in plan. At y=16, the surface x ranges: for the left fillet, x = 12 - sqrt(12\u00b2 - (16-12)\u00b2) = 12 - sqrt(144-16)=12-11.31=0.69. So the width is from x=0.69 to 59.31 at y=16. The hole at r=5 centered at (x=30, y=16) spans x from 25 to 35 \u2014 well inside. \u2713\n\nThe hole must be inside the wedge in Z at y=16: the incline at y=16 is z = 3 + 114*0.3231 = 39.8. The hole spans z from 25 to 35 \u2192 4.8mm of material above the hole. OK. And the hole's rear: y=16-5=11 from the back face, so 11mm of material behind. Good.\n\nActually, should the hole be a hang hole or a finger hole? A \u00d810 hole through the width \u2014 could be a lanyard hole. Good enough. Maybe make it \u00d812 for a bigger lanyard/rope, at y=17, z=28: spans z 22..34, top material 39.8-34=5.8mm; rear 17-6=11mm. OK let's use r=6, center (y=18, z=28): incline at y=18 \u2192 z=3+112*0.3231=39.2; hole top = 34 \u2192 5.2mm wall. Rear = 12mm. Good.\n\nHmm, but a hole through the width at the back: it's a horizontal hole in a vertical face. When printed base-down, the hole's top is a 12mm bridge. Acceptable (circular holes print fine up to ~15-20mm without support; slight sagging at the top). Alternatively make it a teardrop. Keep the circle.\n\nNow let's also add a shallow \"grip grid\" on the bottom face. Grooves: 1.2mm deep, 2.5mm wide, running in both X and Y directions, pitch 13mm, inset 8mm from edges. This creates a waffle sole. But careful: intersecting grooves mean the checker might not care. It prints fine (each groove is a small bridge of 2.5mm at 1.2mm height \u2014 trivially fine).\n\nActually hold on. Grooves cut into the bottom face: the groove ceiling is a horizontal overhang of width 2.5mm at 1.2mm height \u2014 a tiny bridge, fine.\n\nAlternatively I could do a proper rubber-pad pocket and accept the bridge. I'll go with grooves for printability and mention that a thin rubber sheet can be glued to the sole if desired. Hmm, but a grooved sole with only 1.2mm ridges... it's like a tread pattern. Good.\n\nActually \u2014 for a \"really heavy door\", maybe a better approach: make the base recessed in the center with a 2mm pocket and a waffle pattern inside, keeping the perimeter rim solid. Meh. Keep the grooves.\n\nLet me now think about overall size/weight: 130 x 60 x 45 solid minus features. Volume \u2248 (0.5*42*130*60) + (3*130*60) \u2248 163800 + 23400 = 187,200 mm\u00b3 minus fillets/hole/ribs \u2248 maybe 150 cm\u00b3 \u2192 ~180g of PLA. That's a chunky, heavy doorstop \u2014 appropriate for a heavy door. Good.\n\nPrint orientation: base on the bed (Z=0). Height 45mm. Self-supporting: the incline is 17.9\u00b0 from horizontal (facing up) \u2014 wait, that's a *top* surface so no overhang. The tip front face is vertical, 3mm tall. The back face is vertical. Ribs' flanks are ~72\u00b0 from horizontal (i.e., 18\u00b0 from vertical) \u2192 fine.\n\nHmm, one thing: the incline surface is at 17.9\u00b0 from horizontal \u2014 as a top surface, the printer will produce it fine (it's a shallow slope, which creates stair-steps on the surface, not an overhang). Fine.\n\nNow, printability check on the gate \u2014 probably checks for large overhang areas. The bottom face is flat on the bed. The pocket... we have no pockets now except the grooves. Good.\n\nLet me write the code.\n\n```python\nimport cadquery as cq\nimport math\n\nL = 130.0\nW = 60.0\nH = 45.0\nT_TIP = 3.0\nBACK_R = 12.0\nTOP_R = 6.0\nRIB_H = 1.6\nRIB_W = 4.0\nRIB_PITCH = 12.0\n\n# --- main wedge ---\nprofile = [(0.0, 0.0), (L, 0.0), (L, T_TIP), (0.0, H)]\nwedge = cq.Workplane(\"YZ\").polyline(profile).close().extrude(W)\n\n# fillet vertical back edges\nwedge = wedge.edges(\"|Z\").filter(lambda e: e.center().y < 1.0).fillet(BACK_R)\n# fillet top back edge\nwedge = wedge.edges(\"|X\").filter(lambda e: e.center().y < 1.0 and e.center().z > H - 0.5).fillet(TOP_R)\n```\n\nCareful: `.edges(\"|Z\")` \u2014 in CadQuery, the direction string \"|Z\" selects edges parallel to the Z axis. Yes.\n\nAfter the back fillet, will the top back edge still be selectable? The top back edge at y=0, z=45, along X \u2014 after filleting the two vertical edges, the top back edge still exists (shortened). Its center: y=0, z=45. \u2713\n\nBut careful with the filter on \"|X\": there might be other X-parallel edges at y\u22480? The bottom back edge is at y=0, z=0, along X. So filter z > H-0.5 handles it.\n\nHmm, the top edge at y=0: does `edges(\"|X\")` also catch... the incline's edges? The incline edges are along the slope (not |X). OK.\n\nRibs:\n\n```python\nang = math.atan2(H - T_TIP, L)   # slope angle\nd = (-math.cos(ang), math.sin(ang))   # along slope toward back  (unit)\nn = (math.sin(ang), math.cos(ang))    # outward normal (unit)\n```\nCheck: cos = 130/136.6 = 0.9516, sin = 42/136.6 = 0.3074. d = (-0.9516, 0.3074) \u2713. n = (0.3074, 0.9516) \u2713.\n\nFor each rib center y_c from 25 to 109 step 12:\n- Find the point on the incline with that y: z_c = T_TIP + (L - y_c)/L*(H-T_TIP).\n- P0 = (y_c, z_c) is on the incline. But ribs are centered: base quad from P0 - d*(RIB_W/2) to P0 + d*(RIB_W/2), raised n*(RIB_H), and sunk n*0.6.\n\n```python\nribs = []\ny_c = 25.0\nwhile y_c <= 112.0:\n    z_c = T_TIP + (L - y_c)/L*(H - T_TIP)\n    base = (y_c - d[0]*RIB_W/2, z_c - d[1]*RIB_W/2)  # hmm\n```\nCareful: the rib extends along \u00b1d from P0. The corner points:\n```\nA = P0 - d*(RIB_W/2) - n*0.6\nB = P0 + d*(RIB_W/2) - n*0.6\nC = B + n*(RIB_H + 0.6)\nD = A + n*(RIB_H + 0.6)\n```\nOrder A, B, C, D forms a rectangle. Then extrude along X.\n\nBuilding in CadQuery: create a workplane on YZ, polyline these points, close, extrude W, union.\n\n```python\nrib_wp = cq.Workplane(\"YZ\")\nfor ...:\n    ...\nall_ribs = cq.Workplane(\"YZ\").polyline(...)...\n```\nEasier: accumulate solids.\n\n```python\ndef rib_solid(y_c):\n    z_c = T_TIP + (L - y_c)/L*(H - T_TIP)\n    px, pz = y_c, z_c\n    a = (px - d[0]*RIB_W/2 - n[0]*0.6, pz - d[1]*RIB_W/2 - n[1]*0.6)\n    b = (px + d[0]*RIB_W/2 - n[0]*0.6, pz + d[1]*RIB_W/2 - n[1]*0.6)\n    c = (px + d[0]*RIB_W/2 + n[0]*(RIB_H+0.6), pz + d[1]*RIB_W/2 + n[1]*(RIB_H+0.6))\n    e = (px - d[0]*RIB_W/2 + n[0]*(RIB_H+0.6), pz - d[1]*RIB_W/2 + n[1]*(RIB_H+0.6))\n    return cq.Workplane(\"YZ\").polyline([a,b,c,e]).close().extrude(W)\n\nrib_list = [rib_solid(y) for y in [25+12*i for i in range(8)]]\nres = wedge\nfor r in rib_list:\n    res = res.union(r)\n```\n\nThen the hole:\n```python\nres = res.faces(\">X\")... \n```\nSimplest: create a cylinder and cut it.\n```python\nhole = cq.Workplane(\"YZ\").center(0,0)... \n```\nEasier: `cq.Workplane(\"XZ\")`? Let's just make a cylinder along X:\n```python\nhole = cq.Workplane(\"YZ\").moveTo(18, 28).circle(6).extrude(-1)  # nope, extrude direction\n```\nThe YZ workplane's normal is +X, so `extrude(W+2)` would go from x=0 to x=W+2, not covering x<0. Use `.extrude(-2)` then another? Simpler: create at x=-1:\nUse `cq.Workplane(\"YZ\", origin=(-1,0,0))`? Hmm, `cq.Workplane(\"YZ\", origin=...)`. Actually the signature: `cq.Workplane(inPlane, origin=(0,0,0), obj=None)`. So `cq.Workplane(\"YZ\", origin=(-1, 0, 0))` gives a plane at x=-1 with normal +X. Then `.center(18, 28).circle(6).extrude(W+2)`. In the YZ workplane, local coords map: local x = global Y, local y = global Z. So `.center(18,28)` \u2192 global (y=18, z=28). \u2713\n\nThen `res = res.cut(hole)`.\n\nGrip grooves on the base:\n```python\n# grooves along X (spanning width), at several y positions\n```\nGroove: 2.5 wide (in Y), 1.2 deep, running along X from x=8 to x=52 \u2192 actually run them the full width minus 6mm at each end: x from 6 to 54. And grooves running along Y (length-wise) at several x positions, from y=8 to y=122.\n\nLet me define:\n- Transverse grooves (along X): at y = 20, 35, 50, 65, 80, 95, 110 \u2192 7 grooves, each a box 48 (X) x 2.5 (Y) x 1.2 (Z), positioned at z from -0.1 to 1.1.\n- Longitudinal grooves (along Y): at x = 15, 30, 45 \u2192 3 grooves, each a box 2.5 x 114 (Y) x 1.2, from y=8 to 122.\n\nTotal 10 grooves. Cut them all.\n\nHmm, the transverse grooves spanning x 6..54 at y=20: the base at y=20 has full width (back fillet region ends at y=12... wait, the back fillet r=12 is at the corners (0..12, 0..12) and (48..60, 0..12) in (x,y). At y=20, the full width 0..60 is present. So a groove from x=6 to 54 is fine.\n\nThe longitudinal grooves at x=15,30,45 from y=8 to 122: at y=8, the width... at y=8, the back fillet: x = 12 - sqrt(144-16) = 0.69 \u2192 the part spans x 0.69..59.3 at y=8. Groove at x=15 spans x 13.75..16.25 \u2192 fine. \u2713 And y=122 vs the tip at 130: fine (the tip is 3mm thick; a groove 1.2mm deep at y=122 leaves 1.8mm at z... wait the tip region: at y=122, the top of the wedge is z = 3 + 8*0.3231 = 5.6mm. A groove 1.2mm deep from z=0 \u2192 leaves 4.4mm. Fine.\n\nHmm, actually \u2014 do I want the grooves to extend near the tip? The tip area is where the door first contacts the floor... it's fine.\n\nWait, one issue: the longitudinal grooves are 1.2mm deep with a 2.5mm width \u2014 the \"bridge\" is fine.\n\nLet me also consider: do the grooves compromise the structural integrity? No.\n\nLet me reconsider the groove depth: 1.2mm deep grooves create ridges of ~10mm wide between them \u2014 good for grip on carpet or hard floor.\n\nAlright. Also should I chamfer the very front tip edges to avoid a razor edge? The tip is a 3mm vertical face; the top of the tip meets the incline at 17.9\u00b0 \u2014 a sharpish edge. Let's fillet that edge? It's an X-parallel edge at y=L, z=T_TIP. A small fillet r=1 would soften it. Also the bottom-front edge (y=L, z=0) \u2014 fillet r=1. Hmm, might complicate. Let's add a fillet r=1.0 on the front vertical tip edges? The vertical edges at the tip are 3mm tall. Let's just fillet the top-front edge (X-parallel at y=130, z=3) with r=1.0 \u2014 mild. Actually with the ribs near y=112 max, no conflict.\n\nLet me think about whether filleting r=1 on that edge works: the faces meeting are the tip's vertical front face (3mm tall) and the incline. Fillet radius 1 on the top edge \u2192 the fillet consumes 1mm of the 3mm front face. Fine.\n\nI'll include it, and if the build fails, remove.\n\nOrder of operations: wedge \u2192 back fillets \u2192 top-back fillet \u2192 tip fillet \u2192 union ribs \u2192 cut hole \u2192 cut grooves.\n\nHmm: filleting the top-back edge (r=6) before the ribs \u2014 the ribs are at y\u226525 so no conflict. \u2713\n\nOne more thought on the design: for a really heavy door, maybe add a \"heel\" \u2014 a raised back lip so the door can't ride over the back? The back is 45mm tall, no door rides over that.\n\nAlso the wedge could be wider at the base for stability \u2014 60mm is fine.\n\nLet me now also double check `edges(\"|Z\")` selector syntax in CadQuery 2.8: `Workplane.edges(selector)` where selector can be a string like \"|Z\" meaning parallel to the Z axis. Yes, that's supported (\"|Z\", \"#Z\", \"+Z\" etc.). Good.\n\nThe filter lambda receives an Edge (Shape) with `.center()` returning a Vector. `e.center().y` works.\n\nAlternatively, use `cq.selectors` \u2014 nah.\n\nLet's write the full program.\n\n```python\nimport cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nL      = 130.0    # overall length (Y), back -> tip\nW      = 60.0     # width (X)\nH      = 45.0     # height at the back\nT_TIP  = 3.0      # thickness of the thin leading tip\nBACK_R = 12.0     # corner radius on the two back vertical edges\nTOP_R  = 6.0      # radius on the top back edge\nRIB_H  = 1.6      # grip rib height above the ramp\nRIB_W  = 4.0      # grip rib width along the ramp\nRIB_P  = 12.0     # rib pitch\nHOLE_R = 6.0      # lanyard hole radius\nHOLE_Y = 18.0\nHOLE_Z = 28.0\nGRV_D  = 1.2      # sole groove depth\nGRV_W  = 2.5      # sole groove width\n\n# ---------------- wedge body ----------------\nbody = (\n    cq.Workplane(\"YZ\")\n    .polyline([(0, 0), (L, 0), (L, T_TIP), (0, H)])\n    .close()\n    .extrude(W)\n)\n\nbody = body.edges(\"|Z\").filter(lambda e: e.center().y < 1.0).fillet(BACK_R)\nbody = body.edges(\"|X\").filter(lambda e: e.center().y < 1.0 and e.center().z > H - 0.5).fillet(TOP_R)\nbody = body.edges(\"|X\").filter(lambda e: e.center().y > L - 0.5 and e.center().z > 1.0).fillet(1.0)\n```\n\nWait: the tip top edge is at y=L, z=T_TIP=3, so filter y > L-0.5 and z > 1.0 \u2192 picks it (z=3 > 1). The bottom front edge at y=L, z=0 \u2192 excluded by z>1. \u2713\n\nRibs:\n\n```python\nang = math.atan2(H - T_TIP, L)\ndx, dz = -math.cos(ang), math.sin(ang)   # along ramp, toward the back\nnx, nz =  math.sin(ang), math.cos(ang)   # outward ramp normal\n\ndef rib(yc):\n    zc = T_TIP + (L - yc) * (H - T_TIP) / L\n    a = (yc - dx*RIB_W/2 - nx*0.6, zc - dz*RIB_W/2 - nz*0.6)\n    b = (yc + dx*RIB_W/2 - nx*0.6, zc + dz*RIB_W/2 - nz*0.6)\n    c = (yc + dx*RIB_W/2 + nx*(RIB_H+0.6), zc + dz*RIB_W/2 + nz*(RIB_H+0.6))\n    d = (yc - dx*RIB_W/2 + nx*(RIB_H+0.6), zc - dz*RIB_W/2 + nz*(RIB_H+0.6))\n    return cq.Workplane(\"YZ\").polyline([a, b, c, d]).close().extrude(W)\n\nfor i in range(8):\n    body = body.union(rib(26.0 + i*RIB_P))\n```\ny from 26 to 26+84=110. Good.\n\nHole:\n```python\nbody = body.cut(\n    cq.Workplane(\"YZ\", origin=(-1, 0, 0)).center(HOLE_Y, HOLE_Z).circle(HOLE_R).extrude(W + 2)\n)\n```\nHmm, `.center(y, z)` in the YZ workplane: `Workplane.center(x, y)` moves relative to the current center \u2014 it sets the origin of the local coordinate system. Yes, `center(xDist, yDist)` translates the workplane's origin. In the YZ plane, local x = global Y, local y = global Z. So center(18, 28) \u2192 global y=18, z=28 \u2713.\n\nBut careful: the workplane \"YZ\" with origin=(-1,0,0): does the local coordinate system's x-axis map to global +Y? The YZ plane in CadQuery: xDir = (0,1,0), normal = (1,0,0). Yes, so local x \u2192 global Y, local y \u2192 global Z. \u2713 Extrude(W+2) goes along the normal (+X) from x=-1 to x=W+1. \u2713\n\nGrooves:\n```python\ngrooves = []\nfor y in (20, 35, 50, 65, 80, 95, 110):\n    grooves.append(cq.Workplane(\"XY\").box(48, GRV_W, GRV_D, centered=False)...)\n```\nEasier: build boxes with explicit centers using `cq.Workplane(\"XY\").box(...)` and translate. Or use `cq.Solid.makeBox`. Let's use:\n\n```python\ndef slot(cx, cy, sx, sy):\n    return (cq.Workplane(\"XY\")\n            .box(sx, sy, 2*GRV_D, centered=(True, True, True))\n            .translate((cx, cy, GRV_D/2 - GRV_D)))  # hmm\n```\nSimpler: create the box centered at z=0 spanning z from -0.1 to 1.1: box height 1.2, center z = 0.5. So translate to (cx, cy, 0.5 - ... ). Let's do: box(sx, sy, GRV_D) centered at origin \u2192 spans z -0.6..0.6. Translate by (cx, cy, GRV_D/2 - 0.05) \u2192 z from -0.05 to 1.15. Good.\n\nTransverse grooves: sx=48, sy=2.5, at x=30, y in list.\nLongitudinal: sx=2.5, sy=114, at y=65, x in (15,30,45).\n\nThen cut all.\n\nActually, let me reconsider: maybe simplify and skip the longitudinal grooves? The grid pattern looks nicer and grips in both directions (the door pushes forward, so transverse grooves resist forward sliding \u2014 those matter most). I'll keep both.\n\nFinally: `result = body` and maybe validate.\n\nAlso I should double-check the union of the ribs at the top: the last rib at y=26 has z_c = 3 + 104*0.3231 = 36.6, plus rib height 1.6 along n \u2192 the rib top is around z = 36.6 + 1.6*0.9516 + ... \u2248 38.2, plus the width extension along d: the rib spans along the slope \u00b12mm \u2192 z varies by \u00b12*0.3074 = \u00b10.6. So the rib's top corner z \u2248 38.2+0.6 = 38.8 < H=45 \u2713 and the rib's back edge is at y \u2248 26 - 2*0.9516 = 24.1 > 12 (fillet zone) \u2713.\n\nWait, careful: the rib at y_c=26 \u2014 the corner points at y = 26 \u00b1 dx*2 = 26 \u2213 1.9. So the rib spans y from 24.1 to 27.9. The back fillet region is y < 12 \u2192 fine.\n\nAlso check the rib doesn't stick out beyond the wedge sides \u2014 it's extruded exactly 0..60 in X, same as the body. Coincident faces in a union \u2192 OK in OCCT usually. Could cause issues sometimes. To be safe, extrude the ribs slightly less wide (e.g., from x=0.5 to 59.5) \u2014 but then there'd be a tiny step. Coincident-face unions are generally fine in OCCT. But to reduce risk of weird geometry, let me extrude ribs the full width; if the union fails I'll adjust.\n\nHmm, actually a nicer look: ribs inset 0.5mm from each side? Nah, flush is fine.\n\nOne risk: `polyline` with tuples in the YZ workplane \u2014 points given as 2D tuples are interpreted in the workplane's local coords. \u2713\n\nAnother consideration: `cq.Workplane(\"YZ\")` \u2014 the standard named planes are \"XY\", \"YZ\", \"XZ\", \"front\", \"back\", \"left\", \"right\", \"top\", \"bottom\". \"YZ\" should work.\n\nLet me write and build.\n\nAlso the final `result` must be a single solid. Let me add a check: `result = body.clean()` maybe. Not necessary.\n\nLet me write out the code now.\n\nOne more thought about the height at the back: 45mm might be tall for a wedge \u2014 typical doorstops are ~25-40mm tall. For a heavy door, taller is fine as long as the door can be pushed onto it. 45mm is OK. Let's keep 45 with a 130 length \u2192 17.9\u00b0 ramp, which is quite shallow. The door must be pushed 130mm onto it. Real doorstops are ~100-120mm long. Fine.\n\nLet me finalize and build.\n\nAlso should I make the top-back edge fillet r=6 and the back vertical fillets r=12 \u2014 with W=60 and BACK_R=12, the back face is 60-24=36mm wide flat. Fine.\n\nCode:\n\n```python\nimport cadquery as cq\nimport math\n\nL, W, H, T_TIP = 130.0, 60.0, 45.0, 3.0\nBACK_R, TOP_R = 12.0, 6.0\nRIB_H, RIB_W, RIB_P = 1.6, 4.0, 12.0\nHOLE_R, HOLE_Y, HOLE_Z = 6.0, 18.0, 28.0\nGRV_D, GRV_W = 1.2, 2.5\n\nbody = cq.Workplane(\"YZ\").polyline([(0,0),(L,0),(L,T_TIP),(0,H)]).close().extrude(W)\nbody = body.edges(\"|Z\").filter(lambda e: e.center().y < 1.0).fillet(BACK_R)\nbody = body.edges(\"|X\").filter(lambda e: e.center().y < 1.0 and e.center().z > H-0.5).fillet(TOP_R)\nbody = body.edges(\"|X\").filter(lambda e: e.center().y > L-0.5 and e.center().z > 1.0).fillet(1.0)\n\nang = math.atan2(H-T_TIP, L)\ndx, dz = -math.cos(ang), math.sin(ang)\nnx, nz = math.sin(ang), math.cos(ang)\n\ndef rib(yc):\n    zc = T_TIP + (L-yc)*(H-T_TIP)/L\n    p = lambda u, v: (yc + dx*u + nx*v, zc + dz*u + nz*v)\n    return (cq.Workplane(\"YZ\")\n            .polyline([p(-RIB_W/2,-0.6), p(RIB_W/2,-0.6), p(RIB_W/2, RIB_H), p(-RIB_W/2, RIB_H)])\n            .close().extrude(W))\n\nfor i in range(8):\n    body = body.union(rib(26.0 + i*RIB_P))\n\nbody = body.cut(cq.Workplane(\"YZ\", origin=(-1,0,0)).center(HOLE_Y, HOLE_Z).circle(HOLE_R).extrude(W+2))\n\ndef slot(cx, cy, sx, sy):\n    return cq.Workplane(\"XY\").box(sx, sy, GRV_D).translate((cx, cy, GRV_D/2 - 0.05))\n\ncuts = [slot(30, y, 48, GRV_W) for y in (20,35,50,65,80,95,110)]\ncuts += [slot(x, 65, GRV_W, 114) for x in (15,30,45)]\nfor c in cuts:\n    body = body.cut(c)\n\nresult = body\n```\n\nWait \u2014 `slot` box height GRV_D centered at 0 \u2192 spans -0.6..0.6, then translated by (GRV_D/2 - 0.05) = 0.55 \u2192 spans -0.05..1.15. \u2713\n\nNote `translate` on a Workplane \u2014 `Workplane.translate(vec)` exists in CadQuery 2.x. Yes: `translate(vec)` translates the workplane's origin. For a Workplane holding a solid, translate moves the whole thing. \u2713 Actually, `Workplane.translate()` translates the workplane and its objects \u2014 yes it exists.\n\nHmm, careful: in CadQuery 2.x, `Workplane.translate(vec)` \u2014 yes it's available and translates objects in the workplane.\n\nAlternatively use `cq.Solid.makeBox(...).translate(...)`. Let's use `cq.Workplane(\"XY\").box(...)` and then `.translate(...)`. Should be fine.\n\nLet's build it and see the verdict.\n\nLet me double check the `center()` usage on a workplane with an origin: `cq.Workplane(\"YZ\", origin=(-1,0,0))` then `.center(18, 28)` \u2014 `center` shifts the workplane origin by the given local coordinates. The plane's origin starts at (-1,0,0) with xDir = global +Y, yDir = global +Z. center(18,28) moves the origin to (-1,0,0) + 18*(0,1,0) + 28*(0,0,1) = (-1, 18, 28). \u2713 Then circle(6) is drawn in the plane at local (0,0) = global (-1,18,28) \u2713 and extrude(W+2) along +X to (61, 18, 28). \u2713\n\nGood. Let's build.\n\nAlso, printability of the through-hole in the back: fine.\n\nLet me submit."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 1.8202285515144467,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nL, W, H, T_TIP = 130.0, 60.0, 45.0, 3.0   # length, width, back height, tip thickness\nBACK_R, TOP_R = 12.0, 6.0                 # corner radius / top-back radius\nRIB_H, RIB_W, RIB_P = 1.6, 4.0, 12.0      # grip ribs on the ramp\nHOLE_R, HOLE_Y, HOLE_Z = 6.0, 18.0, 28.0  # lanyard hole\nGRV_D, GRV_W = 1.2, 2.5                   # sole grip grooves\n\n# ---------------- wedge body (side profile extruded across the width) ----------\nbody = (\n    cq.Workplane(\"YZ\")\n    .polyline([(0, 0), (L, 0), (L, T_TIP), (0, H)])\n    .close()\n    .extrude(W)\n)\n\n# soften the two back vertical edges, the top back edge and the leading tip edge\ndef ctr(e):\n    return e.Center()\n\nbody = body.edges(\"|Z\").filter(lambda e: ctr(e).y < 1.0).fillet(BACK_R)\nbody = body.edges(\"|X\").filter(lambda e: ctr(e).y < 1.0 and ctr(e).z > H - 0.5).fillet(TOP_R)\nbody = body.edges(\"|X\").filter(lambda e: ctr(e).y > L - 0.5 and ctr(e).z > 1.0).fillet(1.0)\n\n# ---------------- grip ribs standing on the ramp ----------------\nang = math.atan2(H - T_TIP, L)            # ramp angle ~17.9 deg\ndx, dz = -math.cos(ang), math.sin(ang)    # along ramp, toward the back\nnx, nz = math.sin(ang), math.cos(ang)     # outward ramp normal\n\ndef rib(yc):\n    zc = T_TIP + (L - yc) * (H - T_TIP) / L\n    p = lambda u, v: (yc + dx * u + nx * v, zc + dz * u + nz * v)\n    return (\n        cq.Workplane(\"YZ\")\n        .polyline([p(-RIB_W / 2, -0.6), p(RIB_W / 2, -0.6),\n                   p(RIB_W / 2, RIB_H), p(-RIB_W / 2, RIB_H)])\n        .close()\n        .extrude(W)\n    )\n\nfor i in range(8):\n    body = body.union(rib(26.0 + i * RIB_P))\n\n# ---------------- lanyard / hang hole through the back ----------------\nbody = body.cut(\n    cq.Workplane(\"YZ\", origin=(-1, 0, 0))\n    .center(HOLE_Y, HOLE_Z)\n    .circle(HOLE_R)\n    .extrude(W + 2)\n)\n\n# ---------------- non-slip sole: waffle grip grooves ----------------\ndef slot(cx, cy, sx, sy):\n    return cq.Workplane(\"XY\").box(sx, sy, GRV_D).translate((cx, cy, GRV_D / 2 - 0.05))\n\ncuts = [slot(30.0, y, 48.0, GRV_W) for y in (20, 35, 50, 65, 80, 95, 110)]\ncuts += [slot(x, 65.0, GRV_W, 114.0) for x in (15, 30, 45)]\nfor c in cuts:\n    body = body.cut(c)\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 60.0000002,
+            "y": 130.00000020000004,
+            "z": 42.75617323706908,
+            "min": [
+              -1.0000000177635683e-07,
+              -1.0000001332267629e-07,
+              -1.0000003952393967e-07
+            ],
+            "max": [
+              60.0000001,
+              130.00000010000002,
+              42.75617313706904
+            ]
+          },
+          "volume_mm3": 176230.964505617,
+          "area_mm2": 29087.99357849605,
+          "face_count": 220,
+          "surface_types": {
+            "bspline": 4,
+            "cylinder": 7,
+            "plane": 209
+          },
+          "cylinder_count": 7,
+          "cylinders": [
+            {
+              "center": [
+                5.999999999999999,
+                70.13071033999213,
+                16.037020465686947
+              ],
+              "axis": [
+                -0.0,
+                0.9515705428769604,
+                -0.30743048308332566
+              ],
+              "radius": 6.0,
+              "depth": 122.17845702587815,
+              "area": 1041.1646696508549,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                11.999999999999998,
+                11.999999999999998,
+                18.378086518534595
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 12.0,
+              "depth": 36.75617303706919,
+              "area": 679.392653157402,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                54.0,
+                70.13071033999088,
+                16.037020465687352
+              ],
+              "axis": [
+                -0.0,
+                0.9515705428769604,
+                -0.30743048308332566
+              ],
+              "radius": 6.0,
+              "depth": 122.17845702588053,
+              "area": 1041.164669650861,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                48.0,
+                11.999999999999998,
+                18.378086518534513
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 12.0,
+              "depth": 36.756173037069026,
+              "area": 679.392653157402,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                30.0,
+                18.0,
+                28.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 6.0,
+              "depth": 60.0,
+              "area": 2260.6013315614528,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                30.0,
+                129.0,
+                2.2721826856653498
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 1.0,
+              "depth": 48.0,
+              "area": 60.39862881889814,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                30.0,
+                5.999999999999987,
+                36.75617303706902
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 6.0,
+              "depth": 36.0,
+              "area": 406.7901834903537,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                30.0,
+                18.0,
+                28.0
+              ],
+              "axis": [
+                1.0,
+                0.0,
+                0.0
+              ],
+              "radius": 6.0,
+              "depth": 60.0,
+              "drilled_depth": 60.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.5284,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 10.689,
+              "outer_area_mm2": 6259.325,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 21.378,
+              "outer_area_mm2": 4469.567,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 32.067,
+              "outer_area_mm2": 1021.794,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 4,
+            "cone_faces": 0,
+            "interior_area_ratio": 4.0667,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 6453.649,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 1586.933
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            12.0
+          ],
+          "surface_census": {
+            "bspline": 4,
+            "cylinder": 7,
+            "plane": 209
+          },
+          "cross_section_mm2": [
+            [
+              2.138,
+              7712.276
+            ],
+            [
+              6.413,
+              7058.762
+            ],
+            [
+              10.689,
+              6453.649
+            ],
+            [
+              14.965,
+              5577.393
+            ],
+            [
+              19.24,
+              4701.527
+            ],
+            [
+              23.516,
+              3404.678
+            ],
+            [
+              27.792,
+              2371.914
+            ],
+            [
+              32.067,
+              1780.227
+            ],
+            [
+              36.343,
+              1586.933
+            ],
+            [
+              40.618,
+              618.473
+            ]
+          ],
+          "notes": [
+            "end slice areas 7712.3 and 618.5 mm2 at z=2.138 and z=40.618 give a ratio of 12.47"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0049/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.200000000000003,
+            2.2000000000015016
+          ],
+          "min_hole_diameter_mm": 12.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a heavy-duty ribbed wedge doorstop with a lanyard hole; proportions are suitable for a heavy door, and no requested features are missing."
+        },
+        "judge_error": null,
+        "reply_content": "Kernel API difference: use `Center()`.\n\n",
+        "reply_reasoning": "In CadQuery 2.8, Edge has `Center()` (capital C). Let me use `e.Center().y`. Hmm, in newer versions of cadquery (2.4+), Shape.center() was renamed? Actually the error suggests `Center` exists. Let me use `Center()`.\n\nAlternatively use a bounding box approach: `e.BoundingBox().center().y`. Let's just use `e.Center().y`.\n\nHmm, is it a method? \"Did you mean: 'Center'?\" \u2014 probably `Center()` returns a Vector. Let's try."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4-1-flash"
+}

@@ -1,0 +1,755 @@
+{
+  "case": {
+    "case_id": "v2-0247",
+    "prompt": "Something to catch crumbs under the toaster.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 103.95376394223422,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# --- Crumb tray for under a toaster -----------------------------------------\nL      = 300.0   # X: width  (fits a 4-slice toaster footprint + margin)\nD      = 200.0   # Y: depth\nH      = 15.0    # Z: total tray height\nT      = 2.5     # wall / floor thickness\nR      = 15.0    # outer corner radius\nRIM    = 0.5     # rim softening chamfer\nTAB_W  = 70.0    # front grab-tab width\nTAB_R  = 7.0     # grab-tab corner radius\nOVER   = 2.0     # tab overlap into the floor for a solid union\n\n# Tray body: rounded-corner box, hollowed from the top so the walls and the\n# floor come out at thickness T with an open top.\ntray = (\n    cq.Workplane(\"XY\")\n    .box(L, D, H, centered=(True, True, False))\n    .edges(\"|Z\")\n    .fillet(R)\n    .faces(\">Z\")\n    .shell(-T)\n)\n\n# Soften the whole top rim (outer + inner loops) so it is comfortable to wipe.\ntray = tray.edges(\n    cq.selectors.BoxSelector((-L/2 - 1, -D/2 - 1, H - 1.0),\n                             ( L/2 + 1,  D/2 + 1, H + 1.0))\n).chamfer(RIM)\n\n# Front grab tab: a flat lug flush with the underside of the floor, sticking\n# out of the -Y wall so the tray can be pulled out from under the toaster.\nTAB_L = 20.0 + OVER\ntab = (\n    cq.Workplane(\"XY\")\n    .box(TAB_W, TAB_L, T, centered=(True, False, False))\n    .translate((0, -D/2 - (TAB_L - OVER), 0))\n)\n\n# Round the two outer corners of the tab only.\ntab = tab.edges(\n    cq.selectors.BoxSelector((-TAB_W/2 - 1, -D/2 - (TAB_L - OVER) - 1, -1.0),\n                             ( TAB_W/2 + 1, -D/2 - (TAB_L - OVER) + 1,  T + 1.0))\n).fillet(TAB_R)\n\nresult = tray.union(tab).clean()",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: BRep_API: command not done",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-2buvk_dt/program.py\", line 44, in <module>\n    ).fillet(TAB_R)\n      ^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1244, in fillet\n    s = solid.fillet(radius, edgeList)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 3987, in fillet\n    return self.__class__(fillet_builder.Shape())\n                          ^^^^^^^^^^^^^^^^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: BRep_API: command not done\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I'll design a shallow crumb tray with raised walls, rounded corners, and a front grab tab.\n\n",
+        "reply_reasoning": "The user wants \"something to catch crumbs under the toaster\" \u2014 a crumb tray. Let's design a tray that sits under a toaster: a shallow rectangular tray with raised walls, maybe with a small lip/handle at the front, and perhaps rounded corners.\n\nDesign sensible dimensions: toaster footprint maybe 280mm wide x 180mm deep. Tray should be slightly larger: 300 x 200 mm, wall height 12mm, floor thickness 3mm, rounded corners R=12, and slight draft. Add a pull lip at the front.\n\nPrint orientation: flat on bed, floor down. No overhangs (walls vertical). Good.\n\nLet's make it with fillets on outer vertical edges and inner fillets at the bottom for cleaning, plus a raised grip lip at front (a small tab protruding outward at the front top edge? That would be an overhang). Better: make front wall taller with a rounded top? Or add a chamfer.\n\nSimplest: use a shelled box approach: create box with rounded corners, fillet bottom outer edge, then shell top open with thickness. Actually CadQuery: cq.Workplane(\"XY\").box(...).edges(\"|Z\").fillet(r) then .faces(\">Z\").shell(-3). Shell negative removes face and adds wall thickness inward.\n\nLet's do: outer 300 x 200 x 14, fillet vertical edges R=14, then cut inner cavity: inner box 300-2t x 200-2t x (14 - floor 3), with inner corner radius r=14-3=11 -> use fillet radius slightly smaller. Then union.\n\nApproach: build outer solid, fillet vertical edges, fillet bottom edge slightly (r=2 chamfer fine), then shell top.\n\nUsing .shell(-3) on the top face \u2014 that gives wall thickness 3 all around including bottom, open top. Nice and simple and robust. Add a lip: a curved spout at the front? Let's add a flat tab at the front with slight upward... Actually a nice feature: a small \"pour spout\" corner for dumping crumbs \u2014 one corner wall lower / angled. Let's keep it simple but add a finger grip: a shallow notch in the top edge of the front wall? Hmm.\n\nMaybe add \"crumb shelf\"? Keep it: tray with rounded corners, 3mm walls, plus a small handle tab on the front extending 20mm outward at the bottom, integral, with rounded corners. That's printable since it's at the bottom? A tab extending outward at the bottom, thickness 3mm from the floor \u2014 that's flat on the bed, fine, but it adds nothing structurally weird. Actually better: a tab at the top of the front wall that extends outward \u2014 overhang. Instead extend the floor footprint outward: total base extends at the front with a grip region. That is flat, printable.\n\nHmm, but a grip tab at bottom of front wall extending outward is basically just an extended base \u2014 you can lift it by hooking fingers under. Fine. Let's do: bottom plate extends front by 18mm as a handle tab with chamfered/rounded corners, 3mm thick? Actually floor is 3mm thick, that's a bit thin for a tab but ok. Maybe make the tab region thicker with a ramp? Overhang concerns.\n\nSimplest elegant solution: make one end of the tray a \"pour lip\": the front wall's top edge chamfered down to the floor... no.\n\nAlternative real product: crumb tray with a slight lip and one corner spout. I'll do:\n\n- Outer body 300 x 200 mm footprint, height 15 mm.\n- Vertical corner fillets R=15.\n- Wall thickness 3 mm, floor 3 mm via shell.\n- A finger tab: extend the front (+Y? let's define X length, Y depth) \u2014 extend at -Y front edge, a tab 60mm wide x 18mm deep x 3mm thick... hmm the shell means the tab would be part of the bottom face extended. If I make the outer solid have the tab shape before shelling, then the shell removes the top face and hollows everything including the tab region \u2192 the tab would become a thin shelf with a hollow? Actually shell of the whole thing: the interior cavity would extend under the tab too, making the tab region thin-walled tube. Messy.\n\nBetter: build the tray (shell) then union a separate tab solid at the bottom front. Union of a 3mm plate flush with the bottom. That works: cuboid 60 x 20 x 3 at front, with filleted vertical corners, unioned at same z level as floor bottom. Watertight union. Good.\n\nActually a nicer approach for anti-slip: add small feet? Not needed.\n\nAlso add a subtle internal bottom fillet for cleaning? Shell handles that with default fillets? Shell of a filleted box gives sharp internal corner at bottom. Fine.\n\nAnother useful feature: small \"crumb dam\" \u2014 hmm.\n\nMaybe add a decorative recessed grip on the tab. Keep simple.\n\nLet's also add a slight taper: toaster trays often have vertical walls. Fine.\n\nLet me also consider a pour spout at a corner for emptying: cut the top edge of one corner with a curved surface? That could create thin features. Skip, or do a simple angled cut on one short side? I'll add a modest pour spout: cut a wedge from the top of the front wall across the middle 80mm, lowering the rim to 8mm at the deepest with a slope. That is a sloped cut \u2014 printable (it's a cut, no overhang). Actually a slope on the rim front means the outer wall top edge is lower \u2014 fine.\n\nHmm, does it add value? Real crumb trays have them. But it may look odd combined with the tab. Let's skip the spout and instead put the tab as a rim lip: Actually here's a thought \u2014 many toaster crumb trays are just a flat slide-in tray. Since it's under a toaster (not inside), a shallow tray with a lip and a grab tab at the front makes sense.\n\nLet's add ribs? No.\n\nI'll add anti-slip feet recesses? No.\n\nFinal design:\n- Outer: 300 (X) x 200 (Y) x 15 (Z).\n- Corner fillets: R=15 on vertical edges.\n- Shell -3 on top face \u2192 walls 3, floor 3, height interior 12.\n- Finger tab at front (-Y): 70mm wide centered, extends 20mm, thickness 3mm, corners filleted R=6, with a small chamfer? Also add a raised ridge on tab? no.\n- Additionally, a small warning: sharp rim \u2014 chamfer top rim 0.8mm for comfort.\n\nChamfering the top rim: after shelling, chamfer the top edges of the rims. Using .faces(\">Z\").edges() \u2014 top face after shell is a ring? Actually shell open top: the solid after shell has the top face removed, so the top rim is an edge loop. Selecting edges at max Z: `.edges(\">Z\")` would grab... hmm, after shelling, the top of the walls consists of an outer edge loop and inner edge loop, both at Z=15. Chamfer with 0.8 would round the rim. But careful: chamfer on a 3mm wall of 0.8 both sides \u2192 1.6 remove, leaves 1.4 \u2014 ok but chamfering both edges of a 3mm thick wall might conflict. Use 0.6.\n\nAlternatively fillet outer top edge with r=1 and inner with 0.5. Chamfer is simpler: 0.6.\n\nHmm, but the tab at 3mm thick flush with floor\u2014the outer bottom edge... The outer bottom edge could get a small fillet r=1 for print (it's on bed, not needed). Actually a bottom chamfer helps avoid elephant's foot... no, chamfer would look like the part isn't sitting. Skip.\n\nLet me also add a slight recess/engraving? no.\n\nAlso to make it more usable: inner floor slightly... fine.\n\nAlso could add dividing ribs to keep the toaster from sitting in crumbs? Not needed.\n\nNow write code carefully.\n\n```python\nimport cadquery as cq\n\nL = 300.0   # X width (toaster length)\nD = 200.0   # Y depth\nH = 15.0    # total height\nT = 3.0     # wall / floor thickness\nR = 15.0    # corner radius\n\n# main tray\ntray = (\n    cq.Workplane(\"XY\")\n    .box(L, D, H, centered=(True, True, False))\n    .edges(\"|Z\").fillet(R)\n    .faces(\">Z\").shell(-T)\n)\n```\n\nWait: shell(-T) with the top face selected: shell faces top removed and thickness inward \u2192 walls 3. Yes.\n\nThen chamfer top rim: \n```python\nrim = tray.edges(cq.selectors.BoxSelector((-L/2-1, -D/2-1, H-1), (L/2+1, D/2+1, H+1))).chamfer(0.6)\n```\nMaybe simpler: `tray.faces(\">Z\").edges().chamfer(0.6)` \u2014 but after shell there's no top face at Z=15... The top face is removed. So select edges by z position. Use `.edges(\">Z\")`? That selects edges whose center is at max Z? In CadQuery, `edges(\">Z\")` selects edges at max Z position (direction selector on edges uses... for edges, \">Z\" means edges with highest Z among all edges, i.e. sort by Z center). Hmm, the direction string selector for edges: `\"|Z\"` = parallel to Z; `\">Z\"` = in the positive Z direction... For edges, selectors like \">Z\" mean edges located at maximum Z. Yes, `cq.Workplane.edges(\">Z\")` selects edges at the top. I think it uses a \"center of mass\" comparison \u2014 it should give both loops since both are at Z=15 tie. Hmm, ties: the selector picks the max of the bounding-box/center values, and if multiple share the max... The DirectionMinMaxSelector with direction Z: it computes the max of dot products and returns all edges whose value is within tolerance of the max. I believe it returns all matching (unique=True returns first?). Actually DirectionMinMaxSelector returns elements where the value is equal to the max, so multiple edges can be returned. Let me recall its implementation:\n\n```python\nclass DirectionMinMaxSelector(Selector):\n    def filter(self, objectList):\n        rlist = self.filter(objectList)\n        if len(rlist) > 0: ...\n```\nImplementation:\n```python\ndef filter(self, objectList):\n    if self.element is None: ...\n    rlist = objectList\n    if self.direction == \"-X\"... \n    # it computes vector values and picks max/min\n```\nI recall:\n```python\n    def filter(self, objectList):\n        rlist = objectList\n        if self.non_planar: ...\n        # get the max/min\n        ...\n        rlist = [el for el in rlist if ...]\n```\nIt does return multiple. Fine.\n\nSafer: use a box selector for the rim region.\n\nChamfer risk: the chamfer of 0.6 on the rim of a 3mm wall \u2014 top ring 3mm wide, chamfer 0.6 on both edges, ok.\n\nThen the tab:\n\n```python\ntab = (\n    cq.Workplane(\"XY\")\n    .box(70, 20+ (something), T, centered=(True, False, False))\n    .translate((0, -D/2, 0))\n    ...\n)\n```\nHmm, the tab should merge with the front wall. Front wall at y = -D/2. Tab spans from y=-D/2-20 to y=-D/2+5 (overlap into the tray so union is robust). But the tray interior starts at y=-D/2+3. If tab extends to -D/2+5, it's inside the cavity \u2014 that would raise a bump inside the floor? No\u2014the tab is at z 0..3, and the floor occupies z 0..3 in that region too. So overlapping region is the floor itself; union is fine (tab top face at z=3 coincides with floor top face z=3). Coincident faces in union are fine. Better to extend to -D/2+2 to be safe, within the floor region, coincident planar faces at z=3 \u2192 union OK.\n\nActually careful: the tab thickness 3 equals floor thickness, and the top of the tab is coplanar with the inner floor. Good, so no bump.\n\nFillet the tab's vertical corners with R=8? tab is 20 deep, 3 thick: fillet R=8 on the vertical edges of a 20x3 plate \u2014 vertical edges are the ones along Z (thickness direction for the tab since it lies flat, so its \"vertical\" edges are along Z with length 3). Hmm, the tab is a flat plate lying in XY with height 3 in Z. Its corners: fillet edges parallel to Z, radius 8, on a plate of thickness 3 \u2192 the fillet cylinder radius 8 spans 3 in Z, fine (fillet radius limited by adjacent face size? The adjacent faces are the side faces of the plate (3mm tall? no). Let's think: box 70 x 20 x 3. Fillet the 4 edges parallel to Z: these edges have length 3 (vertical). Fillet radius 8 > 3 \u2014 this requires the fillet to consume 8mm along the adjacent faces which are 70 and 20 long, so it's fine geometrically? Fillet radius just needs to fit in the adjacent faces, which are the top/bottom faces (70x20) \u2014 plenty. And along the edge direction no constraint other than the edge length... Actually for a vertical edge of length 3, a fillet of radius 8 is a cylinder of radius 8 and height 3, replacing the edge \u2014 that's fine, no issue with edge length. But the 4 fillets: two at each corner along y=-D/2-20 edge... The rounded corners of radius 8 on a 20-deep plate: 8+8 = 16 < 20 fine.\n\nBut we only want to round the two outer corners of the tab (the far ones), not the corners where it meets the tray. So select edges by Y min side. Use `.edges(\"|Z\").edges(\"<Y\")`? Chain: after box, select vertical edges at min Y. Simpler: fillet only edges at y = -D/2-20: use a box selector.\n\nAlternatively just fillet all 4 vertical edges \u2014 the two inner ones are buried inside the tray floor, so their fillets are inside the union and harmless... but they'd cut into... the fillet is a cut on the tab solid; the inner corners are at y=-D/2+2 inside the tray floor region, so the fillet would remove material there, possibly leaving a void at the boundary? The union of tray with tab: at y=-D/2+2 corners of tab, the fillet cuts a rounded corner in the tab. The tray floor covers that area from y=-D/2 to ... The tab region from y=-D/2+2-8 ... hmm, the fillet removes material only in the corner regions of the tab; the tray floor fills the region y > -D/2 fully for -L/2..L/2? No, the tray has rounded corners R=15 at \u00b1L/2. At x near \u00b1L/2 the tray boundary curves. Tab is 70 wide centered, so inner corners at x=\u00b135, y=-D/2+2, which is within the straight front wall region. The tray floor covers y from -D/2 to D/2 there. So the fillet removal at the tab's inner corners is inside the tray floor's volume \u2014 but the tray floor there exists for y>-D/2? Yes, tray floor starts at y=-D/2 (front face). The tab's inner corner fillet removes material in the region -D/2+2-8 = -D/2-6 < y < -D/2+2, x around \u00b135. Part of that (y<-D/2) is outside the tray, so a notch would appear in the tab at those corners. Ugly. So fillet only the outer corners.\n\nI'll use a BoxSelector or a workplane-based selection. Easiest: build the tab with its own approach: create the tab solid, fillet the two outer vertical edges using `.edges(\"|Z\").edges(\"<Y\")`. Since after the first selection we have only 4 vertical edges, then `edges(\"<Y\")` picks the one(s) at min Y \u2014 two edges share the same min Y (both at y=-D/2-20). DirectionMinMaxSelector on edges: does it return both? If it returns only one, only one corner gets filleted. Risky.\n\nUse explicit box selector:\n```python\ntab = tab.edges(cq.selectors.BoxSelector((-40, -D/2-21, -1), (40, -D/2-19, 4))).fillet(7)\n```\nThat selects the 2 edges at y \u2248 -D/2-20. Good.\n\nHmm, but does fillet on those two edges work? They're 3mm long edges at the far corners, radius 7. Fine.\n\nThen `result = tray.union(tab)`.\n\nThen also chamfer the rim. Order: do rim chamfer before union (tab at front, z 0-3, doesn't touch rim).\n\nAlso, should the tab be at the bottom or should there be a raised front lip for gripping? Park that.\n\nMaybe better idea: instead of a separate bottom tab, make a \"front grab tab\" that is a lower extension of the front wall \u2014 i.e., the tray footprint is longer at the front. Since the floor extends, you can grip it. The separate-tab union does exactly this but as a 3mm plate. Actually to be more sturdy/pretty, make the tab 4mm thick? Then it wouldn't be flush with floor top; it'd be 1mm above the inner floor, creating a tiny step at the front inside \u2014 that's actually fine and even acts as a small lip. But the bottom must be flush at z=0. Thickness 4 means the tab's top is at 4 > floor top 3, creating a 1mm bump inside the tray near the front, between x \u00b135 \u2014 crumbs would catch there. Eh, could be seen as a lip preventing crumbs sliding out. I'd rather keep 3mm flush. But 3mm plate 20mm out is flexible in PLA \u2014 fine.\n\nAlternatively, make the tab tapered in thickness: thicker at the tray, thin at the tip. We can do a wedge cut: cut a sloped plane. That's more work; keep 3mm.\n\nHmm, actually let me reconsider: another realistic design\u2014the crumb tray has a slightly conical/tapered form and a prominent front lip. I'll go with what I described + add a decorative \"scoop\" corner? No.\n\nOne more useful feature: 2 small internal ribs? no.\n\nLet me also add slight taper to walls for print? Not needed.\n\nAdditionally maybe include small \"toaster foot locator\" dimples? no.\n\nLet's finalize dimensions:\n- L=300, D=200, H=15, T=3, R=15 corner fillets, rim chamfer 0.6, tab 70x20x3 with R7 outer corners.\n\nVolume/mass: floor 300*200*3 = 180k mm\u00b3 minus corners; walls perimeter ~ (300+200)*2=1000mm *12*3 = 36k; total ~210k mm\u00b3 \u2192 ~250 g PLA. Bit heavy but reasonable. Maybe reduce wall to 2.5 and floor 2.5? Cheaper: 2.5 walls. Let's make T=2.5? Then chamfer 0.5. Hmm keep T=3 for sturdiness but reduce L/D? Toaster typical 2-slice: 260x170. 4-slice: 300x190. Let's do 290 x 185? I'll keep 300x200 generous \u2014 crumbs under toaster, tray bigger than toaster is good.\n\nActually let's reduce height to 14 and thickness 2.5: floor 2.5, walls 2.5. Interior 11.5 deep. Fine. Volume: 150k + perimeter 1000*11.5*2.5=28.75k \u2192 ~180k \u2192 ~215g. OK.\n\nI'll go with T=2.6? Use round T=2.5. Rim chamfer 0.5. Tab thickness 2.5.\n\nHmm, 2.5mm floor for a 300mm span \u2014 stiff enough.\n\nLet me write the code and build.\n\nAlso check printability: bottom flat on bed, no overhangs, walls vertical. Shell creates inner bottom fillet? No\u2014sharp internal corner. Fine, printable.\n\nLet's write:\n\n```python\nimport cadquery as cq\n\nL = 300.0\nD = 200.0\nH = 15.0\nT = 2.5\nR = 15.0\nTAB_W = 70.0\nTAB_D = 22.0\nTAB_R = 7.0\nRIM = 0.5\n\ntray = (\n    cq.Workplane(\"XY\")\n    .box(L, D, H, centered=(True, True, False))\n    .edges(\"|Z\")\n    .fillet(R)\n    .faces(\">Z\")\n    .shell(-T)\n)\n\n# soften the rim\ntray = tray.edges(\n    cq.selectors.BoxSelector((-L/2 - 1, -D/2 - 1, H - 1), (L/2 + 1, D/2 + 1, H + 1))\n).chamfer(RIM)\n```\nCareful: BoxSelector selecting edges \u2014 the rim edges include both outer and inner loops plus the rounded corner arcs, all at z=H. Box from z=H-1 to H+1 captures them. But the box also may capture other edges? At z near H only rim edges. OK.\n\nWait: also after chamfer, the tab's vertical edge selection etc. Fine.\n\nTab:\n```python\ntab = (\n    cq.Workplane(\"XY\")\n    .box(TAB_W, TAB_D, T, centered=(True, False, False))\n    .translate((0, -D/2 - (TAB_D - 3.0), 0))\n)\n```\nHmm let me define tab spans from y = -D/2 - TAB_D + overlap to y = -D/2 + overlap, where overlap=2. Let's do: box centered in X, from y0 to y0+TAB_D where y0 = -D/2 - 20 and length 22 \u2192 up to -D/2+2. So use `.box(TAB_W, 22, T, centered=(True, False, False)).translate((0, -D/2-20, 0))`.\n\nThen fillet the two far edges: at y = -D/2-20, along Z.\n```python\ntab = tab.edges(cq.selectors.BoxSelector(\n    (-TAB_W/2 - 1, -D/2 - 21, -1), (TAB_W/2 + 1, -D/2 - 19, T + 1))).fillet(TAB_R)\n```\nThat box: y from -D/2-21 to -D/2-19 \u2192 contains y=-D/2-20 edges only. But z from -1 to T+1 includes the whole vertical edges. Good. However, the box y-range spans -21..-19 which is 2mm; the fillet edges are at exactly -20. Good.\n\nFillet radius 7 on a 2.5 thick plate at a corner where two vertical edges 22 apart... wait the two corners are 70 apart along x. Radius 7 each: fine.\n\nThen result = tray.union(tab).\n\nThen maybe also chamfer the tab's top outer edge? Not necessary.\n\nAlso consider: does the union produce a valid solid? Yes.\n\nAlso might chamfer bottom edge of tray? no.\n\nLet's build it.\n\nAlso maybe add a subtle embossed label \"CRUMBS\"? Skip \u2014 could add text but risk. Could be nice: engraved arrow? Skip.\n\nPrint check gate probably checks overhang angles etc. Fine.\n\nLet me run build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 20.858215562067926,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# --- Crumb tray for under a toaster -----------------------------------------\nL      = 300.0   # X: width  (fits a 4-slice toaster footprint + margin)\nD      = 200.0   # Y: depth\nH      = 15.0    # Z: total tray height\nT      = 2.5     # wall / floor thickness\nR      = 15.0    # outer corner radius\nRIM    = 0.5     # rim softening chamfer\nTAB_W  = 70.0    # front grab-tab width\nTAB_R  = 7.0     # grab-tab corner radius\nOVER   = 2.0     # tab overlap into the floor for a solid union\n\n# Tray body: rounded-corner box, hollowed from the top so the walls and the\n# floor come out at thickness T with an open top.\ntray = (\n    cq.Workplane(\"XY\")\n    .box(L, D, H, centered=(True, True, False))\n    .edges(\"|Z\")\n    .fillet(R)\n    .faces(\">Z\")\n    .shell(-T)\n)\n\n# Soften the whole top rim (outer + inner loops) so it is comfortable to wipe.\ntray = tray.edges(\n    cq.selectors.BoxSelector((-L/2 - 1, -D/2 - 1, H - 1.0),\n                             ( L/2 + 1,  D/2 + 1, H + 1.0))\n).chamfer(RIM)\n\n# Front grab tab: a flat lug flush with the underside of the floor, sticking\n# out of the -Y wall so the tray can be pulled out from under the toaster.\nTAB_L = 20.0 + OVER\ntab = (\n    cq.Workplane(\"XY\")\n    .box(TAB_W, TAB_L, T, centered=(True, False, False))\n    .translate((0, -D/2 - (TAB_L - OVER), 0))\n)\n\n# Round the two outer corners of the tab only.\ntab = tab.edges(\n    cq.selectors.BoxSelector((-TAB_W/2 - 1, -D/2 - (TAB_L - OVER) - 1, 0.3 * T),\n                             ( TAB_W/2 + 1, -D/2 - (TAB_L - OVER) + 1, 0.7 * T))\n).fillet(TAB_R)\n\nresult = tray.union(tab).clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 300.0,
+            "y": 220.0,
+            "z": 15.000000000000002,
+            "min": [
+              -150.0,
+              -120.0,
+              0.0
+            ],
+            "max": [
+              150.0,
+              100.0,
+              15.000000000000002
+            ]
+          },
+          "volume_mm3": 182922.77615486225,
+          "area_mm2": 148485.9966236816,
+          "face_count": 41,
+          "surface_types": {
+            "cone": 8,
+            "cylinder": 10,
+            "plane": 23
+          },
+          "cylinder_count": 10,
+          "cylinders": [
+            {
+              "center": [
+                -135.0,
+                -85.0,
+                7.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 14.5,
+              "area": 341.64820107789006,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -135.0,
+                85.0,
+                7.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 14.5,
+              "area": 341.64820107789006,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                135.0,
+                85.0,
+                7.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 14.5,
+              "area": 341.64820107789006,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                135.0,
+                -85.0,
+                7.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 14.5,
+              "area": 341.64820107789006,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -28.0,
+                -113.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 7.0,
+              "depth": 2.5,
+              "area": 27.488935718910696,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                28.0,
+                -113.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 7.0,
+              "depth": 2.5,
+              "area": 27.488935718910696,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                135.0,
+                85.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 12.5,
+              "depth": 12.0,
+              "area": 235.61944901923445,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                135.0,
+                -85.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 12.5,
+              "depth": 12.0,
+              "area": 235.61944901923445,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -135.0,
+                85.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 12.5,
+              "depth": 12.0,
+              "area": 235.61944901923445,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -135.0,
+                -85.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 12.5,
+              "depth": 12.0,
+              "area": 235.61944901923445,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1848,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 2.497,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 3.75,
+              "outer_area_mm2": 59805.724,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 57390.085,
+              "min_wall_mm": 2.497
+            },
+            {
+              "axis": "z",
+              "at_mm": 7.5,
+              "outer_area_mm2": 59805.724,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 57390.085,
+              "min_wall_mm": 2.497
+            },
+            {
+              "axis": "z",
+              "at_mm": 11.25,
+              "outer_area_mm2": 59805.725,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 57390.086,
+              "min_wall_mm": 2.497
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 8,
+            "interior_area_ratio": 1.0,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 2435.312,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 2435.312
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cone": 8,
+            "cylinder": 10,
+            "plane": 23
+          },
+          "cross_section_mm2": [
+            [
+              0.75,
+              61195.91
+            ],
+            [
+              2.25,
+              61195.91
+            ],
+            [
+              3.75,
+              2435.312
+            ],
+            [
+              5.25,
+              2435.312
+            ],
+            [
+              6.75,
+              2435.312
+            ],
+            [
+              8.25,
+              2435.312
+            ],
+            [
+              9.75,
+              2435.312
+            ],
+            [
+              11.25,
+              2435.312
+            ],
+            [
+              12.75,
+              2435.312
+            ],
+            [
+              14.25,
+              2435.312
+            ]
+          ],
+          "notes": [
+            "end slice areas 61195.9 and 2435.3 mm2 at z=0.75 and z=14.25 give a ratio of 25.13",
+            "the kernel measured a minimum wall of 2.50 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0247/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": false,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": false
+          },
+          "passes": false,
+          "warnings": [
+            "part does not fit the 250 x 210 x 210 mm bed"
+          ],
+          "wall_readings_mm": [
+            2.4999999999999996,
+            2.4999999999999982
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a shallow rounded-rectangular crumb tray with a perimeter lip and front pull tab. The 300 x 220 x 15 mm proportions suit placement under a toaster, and the cavity is present. No requested feature appears missing."
+        },
+        "judge_error": null,
+        "reply_content": "The tab fillet selector also caught the flat top/bottom edges. Restricting the selection window in Z:\n\n",
+        "reply_reasoning": "The fillet on the tab's vertical edges failed. Why? The vertical edges at the far corners have length T=2.5 and radius 7. Perhaps the OCC fillet can't do radius 7 on an edge of length 2.5? Actually the arc must fit \u2014 it should. Hmm, maybe the selector picked the wrong edges (edges along Z at that box, which includes the edges where y=-D/2-20 \u2014 those are vertical, length 2.5). Fillet radius 7 > edge length 2.5 \u2014 OCC generally handles this but sometimes struggles when the fillet radius exceeds the edge length? Actually it definitely can't be a problem normally... Hmm, but maybe the box selector also picked the bottom/top edges? Box from z=-1 to 2.5+1: vertical edges span z 0..2.5, contained. Horizontal edges at z=0 and z=2.5 along y=-D/2-20 also have their centers at that y and z=0 or 2.5, within box \u2192 they'd be selected too! Their centers: for the line from (-35, -120, 0) to (35,-120,0), center is (0, -120, 0) which is inside the box \u2192 selected. Fillet of radius 7 on the long bottom edges plus vertical would be a mess \u2192 failure.\n\nFix: shrink the box in z to avoid edge center of top/bottom edges: box z from 0.5 to 2.0 \u2192 vertical edge centers at z=1.25 inside; bottom edge center z=0 outside; top edge center z=2.5 outside. But the selector tests by center only? DirectionMinMax... BoxSelector uses the element's bounding box / center? Let me recall: BoxSelector.filter computes for each element the center (`el.Center()`) and checks inside box. I believe BoxSelector uses `self._box.isInside(el.Center())`... Actually in CadQuery, BoxSelector: \n```python\ndef filter(self, objectList):\n    rlist = []\n    for o in objectList:\n        if self.box.isInside(o.Center()):\n            rlist.append(o)\n```\nHmm, I think it may check the whole bounding box is inside (`self.box.isInside(o.BoundingBox())`)? For BoxSelector, there's `_isInside`... In cq.selectors:\n\n```python\nclass BoxSelector(Selector):\n    def __init__(self, box, tags=None):\n        ...\n    def filter(self, objectList):\n        rlist = []\n        for o in objectList:\n            # Since we are using a box, we can check if the object is inside\n            if self.box.isInside(o.Center()):\n                rlist.append(o)\n```\nI'm fairly confident BoxSelector uses Center(). In the first chamfer selector for the rim, edges at z=H have centers at z=H \u2192 inside box (H-1, H+1). Good.\n\nSo fix: use z range 0.6..1.9 in the tab selector to only catch the vertical edges.\n\nWait, but also the vertical edges' centers are at z = 1.25, so it works. Let's do z from 0.5 to 2.0.\n\nAlternatively, just create the tab as a rounded-rectangle profile and extrude \u2014 much more robust! Use Workplane with rect + fillet on 2D vertices then extrude. But we only want to round two corners. Could do: create the plate as a union of a box and a \"rounded front\" shape? Simpler: use 2D: make the tab profile as a rectangle with all 4 corners rounded R7 \u2014 the inner corners rounded would be inside the tray floor... but as computed before, the inner corners rounding would remove material outside the tray for y<-D/2. Wait no: if we round the inner corners of the tab (at y=-D/2+2), the removed region is y<-D/2+2 near x=\u00b135, part of which (y<-D/2) is a visible notch in the tab's transition to the wall. That notch is small (radius 7, only 2mm outside wall) \u2014 actually visible as small concave fillets at the wall-tray junction, which is arguably fine/nice.\n\nBut cleanest: use the z-restricted box selector. Let's try that.\n\nAlso, note the tab overlap ends at y=-D/2+2, which is inside the front wall (front wall spans y=-D/2 to -D/2+2.5). So the tab's inner end at -D/2+2 is inside the wall material. Good \u2014 actually the wall spans -D/2 to -D/2+T = -D/2+2.5. So the tab overlap ends inside the wall solid. \n\nHmm wait \u2014 the floor also occupies z 0..2.5 across the whole footprint. Fine.\n\nLet's just adjust the z range in the selector."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 11.27133097499609,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# --- Crumb tray for under a toaster -----------------------------------------\nL      = 240.0   # X: width  (fits a 2-slice toaster footprint + margin)\nD      = 180.0   # Y: depth\nH      = 15.0    # Z: total tray height\nT      = 2.5     # wall / floor thickness\nR      = 14.0    # outer corner radius\nRIM    = 0.5     # rim softening chamfer\nTAB_W  = 64.0    # front grab-tab width\nTAB_R  = 6.0     # grab-tab corner radius\nOVER   = 2.0     # tab overlap into the floor for a solid union\n\n# Tray body: rounded-corner box, hollowed from the top so the walls and the\n# floor come out at thickness T with an open top.\ntray = (\n    cq.Workplane(\"XY\")\n    .box(L, D, H, centered=(True, True, False))\n    .edges(\"|Z\")\n    .fillet(R)\n    .faces(\">Z\")\n    .shell(-T)\n)\n\n# Soften the whole top rim (outer + inner loops) so it is comfortable to wipe.\ntray = tray.edges(\n    cq.selectors.BoxSelector((-L/2 - 1, -D/2 - 1, H - 1.0),\n                             ( L/2 + 1,  D/2 + 1, H + 1.0))\n).chamfer(RIM)\n\n# Front grab tab: a flat lug flush with the underside of the floor, sticking\n# out of the -Y wall so the tray can be pulled out from under the toaster.\nTAB_L = 20.0 + OVER\ntab = (\n    cq.Workplane(\"XY\")\n    .box(TAB_W, TAB_L, T, centered=(True, False, False))\n    .translate((0, -D/2 - (TAB_L - OVER), 0))\n)\n\n# Round the two outer corners of the tab only.\ntab = tab.edges(\n    cq.selectors.BoxSelector((-TAB_W/2 - 1, -D/2 - (TAB_L - OVER) - 1, 0.3 * T),\n                             ( TAB_W/2 + 1, -D/2 - (TAB_L - OVER) + 1, 0.7 * T))\n).fillet(TAB_R)\n\nresult = tray.union(tab).clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 240.0,
+            "y": 200.0,
+            "z": 15.000000000000002,
+            "min": [
+              -120.0,
+              -110.0,
+              0.0
+            ],
+            "max": [
+              120.0,
+              90.0,
+              15.000000000000002
+            ]
+          },
+          "volume_mm3": 135792.18106233326,
+          "area_mm2": 110449.02211095266,
+          "face_count": 41,
+          "surface_types": {
+            "cone": 8,
+            "cylinder": 10,
+            "plane": 23
+          },
+          "cylinder_count": 10,
+          "cylinders": [
+            {
+              "center": [
+                -106.0,
+                -76.0,
+                7.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 14.5,
+              "area": 318.87165433936406,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -106.0,
+                76.0,
+                7.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 14.5,
+              "area": 318.87165433936406,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                106.0,
+                76.0,
+                7.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 14.5,
+              "area": 318.87165433936406,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                106.0,
+                -76.0,
+                7.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 14.0,
+              "depth": 14.5,
+              "area": 318.87165433936406,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -26.0,
+                -104.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 2.5,
+              "area": 23.561944901923447,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                26.0,
+                -104.0,
+                1.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 6.0,
+              "depth": 2.5,
+              "area": 23.561944901923447,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                106.0,
+                76.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 11.5,
+              "depth": 12.0,
+              "area": 216.76989309769573,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                106.0,
+                -76.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 11.5,
+              "depth": 12.0,
+              "area": 216.76989309769573,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -106.0,
+                76.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 11.5,
+              "depth": 12.0,
+              "area": 216.76989309769573,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -106.0,
+                -76.0,
+                8.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 11.5,
+              "depth": 12.0,
+              "area": 216.76989309769573,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1886,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 2.497,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 3.75,
+              "outer_area_mm2": 43030.764,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 41010.808,
+              "min_wall_mm": 2.497
+            },
+            {
+              "axis": "z",
+              "at_mm": 7.5,
+              "outer_area_mm2": 43030.764,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 41010.808,
+              "min_wall_mm": 2.497
+            },
+            {
+              "axis": "z",
+              "at_mm": 11.25,
+              "outer_area_mm2": 43030.764,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 41010.809,
+              "min_wall_mm": 2.497
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 8,
+            "interior_area_ratio": 1.0,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 2036.439,
+            "interior_trough_slice": 2,
+            "interior_trough_mm2": 2036.439
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cone": 8,
+            "cylinder": 10,
+            "plane": 23
+          },
+          "cross_section_mm2": [
+            [
+              0.75,
+              44304.809
+            ],
+            [
+              2.25,
+              44304.809
+            ],
+            [
+              3.75,
+              2036.439
+            ],
+            [
+              5.25,
+              2036.439
+            ],
+            [
+              6.75,
+              2036.439
+            ],
+            [
+              8.25,
+              2036.439
+            ],
+            [
+              9.75,
+              2036.439
+            ],
+            [
+              11.25,
+              2036.439
+            ],
+            [
+              12.75,
+              2036.439
+            ],
+            [
+              14.25,
+              2036.439
+            ]
+          ],
+          "notes": [
+            "end slice areas 44304.8 and 2036.4 mm2 at z=0.75 and z=14.25 give a ratio of 21.76",
+            "the kernel measured a minimum wall of 2.50 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0247/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.499999999999999,
+            2.499999999999999
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads clearly as a shallow rounded-rectangular crumb tray with an open cavity, closed bottom, perimeter wall, and small pull tab. Proportions suit placement under a toaster; no requested form element is missing."
+        },
+        "judge_error": null,
+        "reply_content": "Valid, but too large for the 250\u00d7210 bed. Scaling the footprint down to suit a 2-slice toaster:\n\n",
+        "reply_reasoning": "The part is valid but too big for the 250x210 bed. Need to shrink to fit 250x210 footprint. So L \u2264 250, D \u2264 210. New: L=240, D=185, height 15, tab extends to D+22=207 \u2264 210. Hmm, tab extends 20 beyond: 185+20 = 205 \u2264 210. Good.\n\nBut then the toaster \u2014 240x185 tray; that's fine for a 2-slice toaster. Let's use L=240, D=180, tab 18 out \u2192 198 total depth. Good margin.\n\nAlso with L=240, corner radius 15 fine.\n\nLet's scale: L=240, D=180, H=15, T=2.5, R=14, TAB_W=64, TAB extends 18, TAB_R=6.\n\nUpdate constants."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

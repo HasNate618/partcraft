@@ -1,0 +1,614 @@
+{
+  "case": {
+    "case_id": "v2-0277",
+    "prompt": "A bedside catch-all dish 140 mm long, 90 mm wide and 25 mm tall, 2.5 mm walls, 4 mm base, two recessed wells 40 mm and 55 mm diameter each 8 mm deep separated by a 6 mm ridge, 8 mm corner radii.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 28.85628760047257,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- parameters -------------------------------------------------------------\nL, W, H = 140.0, 90.0, 25.0     # envelope\nWALL    = 2.5                   # side wall thickness\nBASE    = 4.0                   # material under the well floors\nR_OUT   = 8.0                   # outer corner radius\nR_IN    = R_OUT - WALL          # inner corner radius (5.5)\nWELL_D  = 8.0                   # well depth\nDECK    = BASE + WELL_D         # 12.0 -> level of the land between/around wells\nD1, D2  = 40.0, 55.0            # well diameters\nRIDGE   = 6.0                   # land width between the two wells\n\n# ---- body -------------------------------------------------------------------\nbody = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)\n    .extrude(H)\n    .edges(\"|Z\").fillet(R_OUT)\n)\n\n# ---- open the dish from the top (deck at z = DECK) --------------------------\ncavity = (\n    cq.Workplane(\"XY\").workplane(offset=DECK)\n    .rect(L - 2 * WALL, W - 2 * WALL)\n    .extrude(H - DECK + 1.0)\n    .edges(\"|Z\").fillet(R_IN)\n)\nresult = body.cut(cavity)\n\n# ---- two wells, 8 mm deep, floors at z = BASE (4 mm base under them) --------\ninner_span = (L - 2 * WALL)                     # 135\nblock = D1 + RIDGE + D2                         # 101\nx0 = WALL + (inner_span - block) / 2.0          # 19.5\nc1 = (x0 + D1 / 2.0, W / 2.0)                   # small well centre\nc2 = (x0 + D1 + RIDGE + D2 / 2.0, W / 2.0)      # large well centre\n\nwells = (\n    cq.Workplane(\"XY\").workplane(offset=BASE)\n    .pushPoints([c1, c2])\n    .circle(D1 / 2.0).extrude(DECK - BASE + 1.0)\n    .faces(\">Z\").workplane().pushPoints([(c1[0] - c1[0], 0)])  # keep face ref simple\n)\n# rebuild the two different diameters separately for clarity\nw_small = (\n    cq.Workplane(\"XY\").workplane(offset=BASE)\n    .center(c1[0], c1[1]).circle(D1 / 2.0).extrude(DECK - BASE + 1.0)\n)\nw_large = (\n    cq.Workplane(\"XY\").workplane(offset=BASE)\n    .center(c2[0], c2[1]).circle(D2 / 2.0).extrude(DECK - BASE + 1.0)\n)\n\nresult = result.cut(w_small).cut(w_large)\n\n# soften well floors for printability / feel\nresult = result.edges(\n    cq.selectors.NearestToPointSelector((c1[0], c1[1], BASE))\n).fillet(1.5)\nresult = result.edges(\n    cq.selectors.NearestToPointSelector((c2[0], c2[1], BASE))\n).fillet(1.5)",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "Standard_Failure: Courbes non jointives",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-j5mzk4mk/program.py\", line 59, in <module>\n    ).fillet(1.5)\n      ^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1245, in fillet\n    return self.newObject([s.clean()])\n                           ^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 446, in clean\n    upgrader.Build()\nOCP.OCP.Standard.Standard_Failure: Courbes non jointives\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Let me now write the program and build.\n\nGeometry recap:\n- Outer: 140 \u00d7 90 \u00d7 25, R8 corners.\n- Interior cavity: offset 2.5 \u2192 135 \u00d7 85, R5.5, from z=12 to 25 (deck at 12, rim at 25).\n- Wells cut from z=12 to z=4 (8mm deep), \u00d840 at center (39.5, 45) and \u00d855 at center (93, 45).\n\nLet me reconsider \u2014 hmm, the deck at 12 makes a heavy base. Actually let me reconsider once more whether to make interior floor at z=12 vs z=4. The prompt: 4mm base, wells 8mm deep. If the interior floor is at 12, the \"base\" is 12mm which contradicts 4mm. Yet the wells need 8mm depth.\n\nAlternative: interior floor at 4mm (true 4mm base), wells... can't.\n\nAlternative: 4mm base and wells recessed 8mm from the rim (top at 25, wells floor at 17)? That would be a tray whose floor is at 17 = the wells. Hmm, wait, actually: what if the whole interior is at z=17 (floor 17), and the two \"wells\" recessed 8mm from the rim means... the interior floor is at 17 and that's 8mm below the rim, and the wells form part of it. Actually maybe: the dish has a rim at 25 with a lip; interior floor at 17; and locally the two wells go deeper? No, 8mm deep already used.\n\nI'll go with my design: deck at 12, wells to 4. That gives a 4mm base under the wells, 2.5 walls, 8mm well depth, and the \"base\" of the dish is effectively thick. Hmm.\n\nAlternatively a lighter design: interior floor at z=4 with the wells 8mm deep going down below the floor, and the bottom having two circular raised bosses on the outside (protruding down) so the base under the wells remains 4mm... total height would then be 25 including the bosses? That's a plausible reading: the outer bottom has two circular recesses... no, bosses would make the dish wobble.\n\nI'll commit to the deck design. Let me write clean code.\n\n```python\nimport cadquery as cq\n\nL, W, H = 140.0, 90.0, 25.0\nwall = 2.5\nbase = 4.0\nr_out = 8.0\nr_in = r_out - wall  # 5.5\ndeck_z = 12.0        # 8 mm above well floor\nwell_d1, well_d2 = 40.0, 55.0\ngap = 6.0\n\nbody = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)\n    .extrude(H)\n    .edges(\"|Z\").fillet(r_out)\n)\n\ncavity = (\n    cq.Workplane(\"XY\").workplane(offset=deck_z)\n    .rect(L - 2*wall, W - 2*wall)\n    .extrude(H - deck_z + 1)\n    .edges(\"|Z\").fillet(r_in)\n)\n\nresult = body.cut(cavity)\n```\n\nCareful: filleting the extruded cavity \u2014 the vertical edges. Use `.rect(...).extrude(...)` then `.edges(\"|Z\").fillet(r_in)`. OK.\n\nWells: cylinder from z=4 upward to 12 (+ overshoot). Positions computed:\ninner_x0 = wall = 2.5, inner_x1 = 137.5, span 135.\nwells total = 40 + 6 + 55 = 101. start = 2.5 + (135-101)/2 = 19.5.\nw1 center x = 19.5 + 20 = 39.5; w2 center x = 19.5+40+6+27.5 = 93.0. y=45.\n\nCut wells with cylinders from z=deck_z+1 down to z=base \u2192 cut from z=base to deck_z+1.\n\nAlso add small fillet at well bottom edges (r=2) for aesthetics/print? Optional, could fail. Let's try adding fillet radius 1.5 on the bottom circle edges of wells \u2014 might complicate. Skip initially; maybe add after check.\n\nAlso could add a small fillet where deck meets the inner wall (concave) for cleanliness \u2014 skip.\n\nAlso: should the outer bottom have fillets? Not needed.\n\nWait: is the ridge between wells exactly 6mm at the deck level? Yes, 6mm of deck between the two well edges. But the \"ridge\" should ideally be a raised ridge separating the wells. At deck level it's a flat 6mm strip \u2014 that's the ridge. Fine.\n\nLet's build.\n\nOne more consideration: the deck at z=12 with a 2.5mm outer wall from 12 to 25 \u2014 wall thickness at the rim: outer offset 2.5 \u2714.\n\nLet's build and check.\n\nActually, maybe I should reduce weight by hollowing the underside a bit? No \u2014 the wells' floors at 4 need 4mm below them. The rest of the underside could be recessed up to... anything above z=4 near the wells? The wells' floors at 4 span the entire well circles; outside the wells the underside could be recessed up to z=12 (the deck underside). That means: bottom recess covering the whole footprint inset 2.5mm, from z=0 up to z=12, except keeping material under the wells. That's exactly what a normal dish is (hollow tub!) but with wells deeper. Hmm \u2014 actually that's a nice trick: hollow the dish like a normal tub from the BOTTOM? No, the dish is open at the top.\n\nHmm, what if instead the dish is hollow from the bottom (a skirted dish): outer walls full height, and the underside recessed creating a cavity from z=0 up to z=12, so the visible part sits on a rim. That's weird for a dish; you'd see the hollow from underneath but it's not visible on a nightstand. But then the wells' floors at 4 would be hanging in the cavity... no wait, if I recess the underside from z=0 to z=12 with inset 2.5, then the material remaining is: outer walls 2.5 thick full height, plus the deck slab from 12 to 25 (with wells to 17? no wells are at 4..12 which is inside the cavity).\n\nNo. The wells go from deck 12 down to 4, so material below wells 0..4 must exist under the well circles. So a bottom recess would have to avoid the well areas \u2014 impossible since wells occupy 101mm of 135 interior width and 55 of 85. Could recess only outer border regions \u2014 pointless.\n\nFine, go solid. Built volume ~136k mm\u00b3.\n\nLet me write it."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "build",
+        "latency_s": 12.516221622005105,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---- parameters -------------------------------------------------------------\nL, W, H = 140.0, 90.0, 25.0     # envelope\nWALL    = 2.5                   # side wall thickness\nBASE    = 4.0                   # material under the well floors\nR_OUT   = 8.0                   # outer corner radius\nR_IN    = R_OUT - WALL          # inner corner radius (5.5)\nWELL_D  = 8.0                   # well depth\nDECK    = BASE + WELL_D         # 12.0 -> level of the land between/around wells\nD1, D2  = 40.0, 55.0            # well diameters\nRIDGE   = 6.0                   # land width between the two wells\n\n# ---- body: rounded rectangular block ---------------------------------------\nresult = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)\n    .extrude(H)\n    .edges(\"|Z\").fillet(R_OUT)\n)\n\n# ---- open the dish from the top (deck / interior floor at z = DECK) -------\nresult = result.cut(\n    cq.Workplane(\"XY\").workplane(offset=DECK)\n    .rect(L - 2 * WALL, W - 2 * WALL)\n    .extrude(H - DECK + 1.0)\n    .edges(\"|Z\").fillet(R_IN)\n)\n\n# ---- two wells, 8 mm deep, floors at z = BASE (4 mm base under them) ------\ninner_span = L - 2 * WALL                        # 135\nblock = D1 + RIDGE + D2                          # 101\nx0 = WALL + (inner_span - block) / 2.0           # 19.5\nc1 = (x0 + D1 / 2.0, W / 2.0)                    # small well centre (39.5, 45)\nc2 = (x0 + D1 + RIDGE + D2 / 2.0, W / 2.0)       # large well centre (93.0, 45)\n\nw_small = (\n    cq.Workplane(\"XY\").workplane(offset=BASE)\n    .center(c1[0], c1[1]).circle(D1 / 2.0)\n    .extrude(DECK - BASE + 1.0)\n    .edges(cq.selectors.NearestToPointSelector((c1[0], c1[1], BASE))).fillet(1.5)\n)\nw_large = (\n    cq.Workplane(\"XY\").workplane(offset=BASE)\n    .center(c2[0], c2[1]).circle(D2 / 2.0)\n    .extrude(DECK - BASE + 1.0)\n    .edges(cq.selectors.NearestToPointSelector((c2[0], c2[1], BASE))).fillet(1.5)\n)\n\nresult = result.cut(w_small).cut(w_large)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 140.0000001,
+            "y": 90.0000001,
+            "z": 25.000000200000002,
+            "min": [
+              -70.0,
+              -45.0,
+              -1e-07
+            ],
+            "max": [
+              70.0000001,
+              45.0000001,
+              25.0000001
+            ]
+          },
+          "volume_mm3": 159404.73085947722,
+          "area_mm2": 42139.99673323256,
+          "face_count": 27,
+          "surface_types": {
+            "cylinder": 10,
+            "plane": 15,
+            "torus": 2
+          },
+          "cylinder_count": 10,
+          "cylinders": [
+            {
+              "center": [
+                -62.0,
+                -37.0,
+                12.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 25.0,
+              "area": 314.1592653589793,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                62.0,
+                -37.0,
+                12.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 25.0,
+              "area": 314.1592653589793,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -62.0,
+                37.0,
+                12.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 25.0,
+              "area": 314.1592653589793,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                62.0,
+                37.0,
+                12.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 8.0,
+              "depth": 25.0,
+              "area": 234.34894310008815,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                62.0,
+                -37.0,
+                18.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.5,
+              "depth": 13.0,
+              "area": 112.31193736583509,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                62.0,
+                37.0,
+                18.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.5,
+              "depth": 13.0,
+              "area": 107.86118406955755,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -62.0,
+                37.0,
+                18.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.5,
+              "depth": 13.0,
+              "area": 112.31193736583509,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -62.0,
+                -37.0,
+                18.5
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 5.5,
+              "depth": 13.0,
+              "area": 112.31193736583509,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                93.0,
+                45.0,
+                9.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 27.5,
+              "depth": 7.5,
+              "area": 107.0517038241813,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                39.5,
+                45.0,
+                9.25
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 20.0,
+              "depth": 7.5,
+              "area": 413.4201582133958,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.506,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 2.475,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 6.25,
+              "outer_area_mm2": 11884.396,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 12.5,
+              "outer_area_mm2": 951.156,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 18.75,
+              "outer_area_mm2": 12544.747,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 11448.891,
+              "min_wall_mm": 2.475
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.0,
+            "interior_slice_count": 4,
+            "interior_peak_slice": 5,
+            "interior_peak_mm2": 1104.797,
+            "interior_trough_slice": 5,
+            "interior_trough_mm2": 1104.797
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 10,
+            "plane": 15,
+            "torus": 2
+          },
+          "cross_section_mm2": [
+            [
+              1.25,
+              12549.525
+            ],
+            [
+              3.75,
+              12549.525
+            ],
+            [
+              6.25,
+              11888.216
+            ],
+            [
+              8.75,
+              11888.216
+            ],
+            [
+              11.25,
+              11888.216
+            ],
+            [
+              13.75,
+              1104.797
+            ],
+            [
+              16.25,
+              1104.797
+            ],
+            [
+              18.75,
+              1104.797
+            ],
+            [
+              21.25,
+              1104.797
+            ],
+            [
+              23.75,
+              1104.797
+            ]
+          ],
+          "notes": [
+            "end slice areas 12549.5 and 1104.8 mm2 at z=1.25 and z=23.75 give a ratio of 11.36",
+            "the kernel measured a minimum wall of 2.48 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0277/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.499999999999999,
+            2.4999999999999982
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 2,
+          "features_complete": 2,
+          "proportions_and_dimensions": 2,
+          "overall_score": 2,
+          "fatal_defects": [
+            "Only one circular well is visible; second 40 mm well is missing",
+            "No 6 mm ridge separating wells is present",
+            "Extra side notch/lug and overly solid lower body are present"
+          ],
+          "pass": false,
+          "brief_critique": "Bounding size and rounded rectangular tray read, but the top has only one circular recess near one side instead of two 40/55 mm wells separated by a 6 mm ridge. The lower body appears over-solid/thick and a small extra side notch/lug is visible, so the requested double-well catch-all form is not met."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The nearest-to-point fillet selector picked bad edges. Let me instead fillet the well bottom edges by selecting edges of wells differently. Simpler: skip the fillets, or apply fillets to the well cylinders before cutting (fillet the bottom circular edges of the cutting cylinders? that gives chamfered/filleted result). Actually, fillet the well floor edge on the cut solid result: select edges that are circular at z=BASE with the right radius. \n\nUse a selector: result.edges(\"|Z\") no. Use cq.selectors: edges with center at z==BASE and radius matching. Let me just do:\n\nbottom_edges = result.edges(cq.selectors.BoxSelector(...))? Or use edges(cq.selectors.RadiusNthSelector)?\n\nSimplest: skip the fillet, or apply fillet on the cutting solid's bottom edge and then cut. Filleting the cutting tool's bottom edge means the resulting pocket has a rounded transition? No \u2014 filleting the tool's bottom outer edge makes the tool slightly rounded there, giving a rounded pocket corner? Cutting with a tool that has a filleted bottom edge produces a pocket with a fillet at the bottom edge. Yes, that works: fillet the bottom circular edge of the cylinder (the edge at z=BASE, radius D/2) with radius 1.5. The resulting pocket floor meets wall with radius 1.5.\n\nLet me do that on each well tool before cutting.\n\nAlso build all geometry in one clean fashion. Let me rewrite the whole program."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "build",
+        "latency_s": 54.92694477830082,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\nL, W, H = 140.0, 90.0, 25.0\nWALL, BASE, R_OUT = 2.5, 4.0, 8.0\nR_IN = R_OUT - WALL\nWELL_D = 8.0\nDECK = BASE + WELL_D\nD1, D2, RIDGE = 40.0, 55.0, 6.0\n\nbody = cq.Workplane(\"XY\").rect(L, W).extrude(H).edges(\"|Z\").fillet(R_OUT)\ncavity = (\n    cq.Workplane(\"XY\").workplane(offset=DECK)\n    .rect(L - 2 * WALL, W - 2 * WALL)\n    .extrude(H - DECK + 1.0)\n    .edges(\"|Z\").fillet(R_IN)\n)\nshell = body.cut(cavity)\nprint(\"V_body\", body.val().Volume())\nprint(\"V_cavity\", cavity.val().Volume())\nprint(\"V_shell\", shell.val().Volume())",
+        "executable": false,
+        "execution_error": {
+          "code": "contract_violation",
+          "message": "ValueError: program must assign its final object to `result`",
+          "stage": "contract",
+          "traceback": "ValueError: program must assign its final object to `result`\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "It passed. But volume 159,404 mm\u00b3 \u2014 that's ~190g of PLA. Quite heavy for a bedside dish. Hmm, my earlier estimate of 136k was off because... let's compute: full block 140*90*25 = 315,000 minus corner rounding: corners (4*(64 - 50.265)=54.9)*25 = 1,373 \u2192 313,627. Cavity: 135*85*(25-12+1)=... cavity 135x85 R5.5 from z=12 to 26: area = 135*85 - (4*(-r\u00b2 + \u03c0r\u00b2/4)) = 11475 - 4*(r\u00b2(1-\u03c0/4)) = 11475 - 4*(30.25*0.2146)=11475-25.96=11449 \u2192 *14 = 160,287. Wells: 10,053 + 19,007 = 29,060. So 313,627 - 160,287 - 29,060 = 124,280. Measured 159,404. Hmm, difference 35k.\n\nAh \u2014 the cavity cut extends only from DECK up, but the cut was with `.extrude(H - DECK + 1)` = 14 from z=12, correct. Hmm.\n\nWait, maybe the fillets on the well tools made them slightly larger? No, smaller.\n\nLet me recompute the corner cut of the body: 140x90 with R8 corners: area = 140*90 - 4*(8\u00b2 - \u03c08\u00b2/4) = 12,600 - 4*(64 - 50.265) = 12,600 - 54.94 = 12,545. \u00d725 = 313,627. OK.\n\nHmm 159,404... Let me recompute: 313,627 - 160,287 = 153,340. Plus wells cut 29,060 \u2192 124,280 expected. But wells are inside cavity already? NO! The wells go from z=4 to z=12, which is BELOW the cavity (cavity starts at 12). So the wells are carved into the solid lower body \u2014 correct, they subtract from the solid. So 124,280 expected but got 159,404. Difference 35k.\n\nHmm. Maybe my cavity area/height calc: cavity from z=12 to 26 but the block only to 25 \u2192 effective 13. 11,449 \u00d7 13 = 148,837. Then 313,627 - 148,837 = 164,790; minus wells 29,060 = 135,730. Still not 159,404. Hmm, difference 23,674.\n\nHmm let me recompute well volumes: \u03c0*20\u00b2*8 = 10,053; \u03c0*27.5\u00b2*8 = \u03c0*756.25*8 = 19,007. Sum 29,060. Yes.\n\nDifference 159,404 vs 135,730 = 23,674. That's suspicious \u2014 about the size of the large well volume. Hmm, maybe the fillet on the tool's bottom edge was applied to the wrong edge... NearestToPointSelector((c2[0], c2[1], BASE)) \u2014 the tool cylinder has edges at z=BASE (center point at that z) and z=DECK+1. The nearest edge center to that point is the bottom circle \u2192 fillet 1.5 there. Fine, that shrinks the tool.\n\nWait \u2014 maybe the cut of w_large failed?? The result would be missing the large well volume = +19,007 and also... hmm 23,674 \u2260 19,007.\n\nLet me instead verify: does the render show two wells? The bbox is right. Volume discrepancy concerns me. Let me just check by recomputing exact expected with proper math... Actually maybe the deck cavity corners: R_IN = 5.5 fillet on the cavity reduces area by 4*(30.25 - \u03c0*30.25/4) = 4*30.25*0.2146 = 25.96. I did account.\n\nRather than guess, let me just render/inspect. The build gave 4-view render presumably; I can't see it but maybe I should verify features by computing volume of parts individually. Let me do a quick sanity check with an edit that prints? I can't print... Actually the kernel output only shows the verdict. I could compute via a separate build with volume assertions... but build replaces the program.\n\nAlternative: quick mental check of the body: 140*90*25 with R8 fillets \u2014 is the fillet on all four vertical edges? yes.\n\nHmm, maybe `.rect(L - 2*WALL, W - 2*WALL).extrude(...).edges(\"|Z\").fillet(R_IN)` \u2014 after extrude, edges(\"|Z\") selects vertical edges of the box \u2192 4 edges, fillet 5.5. Fine.\n\nLet me reconsider: 159,404. If the wells were NOT cut at all: 164,790 - fillet effects... 164,790 vs 159,404 \u2192 difference 5,386. Hmm, so it's like only part of the wells got cut? Or the wells got cut from z=4 to 12 but their volumes... \n\nActually wait: maybe the well tools' fillet took the wrong edge \u2014 the TOP edge at z=DECK+1 is at 13 and the bottom at 4. Nearest to (93,45,4): bottom. Fine.\n\nHmm, alternatively maybe the wells cut upward from z=BASE with extrude(DECK-BASE+1)=9 from z=4 to 13. Yes.\n\nWhat if pushPoints/center for w_large placed it wrong? center(c2[0], c2[1]) after workplane(offset=BASE) \u2014 center is relative to local origin, fine.\n\nLet me just recompute more carefully: 313,627 total.\n\nCavity: 135 \u00d7 85 = 11,475; minus corner reduction 25.96 \u2192 11,449.0. Height above deck: 25 \u2212 12 = 13. \u2192 148,837.\n\n313,627 \u2212 148,837 = 164,790. Wells: 29,060 \u2192 135,730. Reported 159,404. Delta = 23,674. That's a lot \u2014 17.5%.\n\nUnless... the wells' fillet radius 1.5 on the bottom edge made the tool INVALID and it subtracted less? No.\n\nHmm, maybe the two cuts overlapped?? The ridge is 6mm \u2014 no overlap.\n\nSomething's off with my total: maybe the outer corner fillet wasn't applied and the bbox is 140x90 exactly regardless. Without fillets, volume = 315,000 \u2212 148,837 \u2212 29,060 = 137,103. Still not matching.\n\nI wonder if the cavity extrude from workplane offset 12 with height 14 (H-DECK+1 = 14) \u2192 12 to 26. Right.\n\nDifference 159,404 vs 137,103 = 22,301. Hmm.\n\nMaybe the wells only reached partially: if the well tools were extruded but the `.circle().extrude()` inside a workplane chain after `.center()`... In CadQuery, `.center(x,y)` moves the workplane origin; then `.circle(...)` creates it there. Fine.\n\nIs it possible the fillet on the tool made the *top* edge filleted (nearest point to (93,45,4) \u2014 the top circle center is at (93,45,13), distance 9; the bottom circle center (93,45,4) distance 0 \u2192 bottom). OK.\n\nHmm, maybe the cut with a filleted tool yields fewer... Let me not worry excessively, but I want to verify the wells exist. Let me use a different verification: I'll do an edit to make a check computed inside the program? The build returns only bbox/volume. I could compute result.volume and compare... can't print.\n\nAlternatively I can check section areas? Not available.\n\nBetter approach: rebuild with a temporary variant where well diameters are set to 0? Hmm.\n\nActually let's reconsider \u2014 maybe the volume is right and my arithmetic about the deck level is wrong. What if the cavity cut geometry... hold on: `.edges(\"|Z\").fillet(R_IN)` inside `.cut(...)` argument \u2014 that's applied to the box wire? `cq.Workplane(...).rect().extrude().edges(\"|Z\").fillet(5.5)` returns a Workplane with a solid. Then `.cut(solid_workplane)` \u2014 passing a Workplane to cut works? It usually accepts a Workplane (uses .val()). Fine.\n\nVolume check another way: 159,404 / 25 \u2248 6376 mm\u00b2 average section. Cross-section at z=20 (above deck): ring area = outer 12,545-ish... at z=20 the section is the wall ring: outer rounded rect area 12,545 minus inner 11,449 = 1,096 mm\u00b2. At z=8: full footprint minus wells: 12,545 \u2212 (\u03c0400 + \u03c0756.25) = 12,545 \u2212 3,633 = 8,912. At z=2: 12,545.\n\nIntegrate: 0..4: 12,545*4 = 50,180. 4..12: 8,912*8 = 71,296. 12..25: 1,096*13 = 14,248. Total = 135,724. Reported 159,404 \u2192 +23,680.\n\nSo roughly 23,680 more than expected. Hmm, what if the wells were not cut (volume 164,790)? Reported is 5,386 below that. So it's like wells were cut but only ~5,400 mm\u00b3 worth, e.g., only the small well? \u03c0*400*8 = 10,053 minus fillet reduction (fillet 1.5 on the bottom edge reduces tool volume by ~... small). Hmm, if only one well of ~5,400? A \u00d840 well of depth 8 is 10,053.\n\nAlternatively maybe the fillet operation on the tool consumed something. What if the `.fillet(1.5)` on the tool's bottom edge got a huge radius effect? No.\n\nHmm \u2014 what if the cavity cut didn't happen and only the top...? Without cavity: 12,545*25 = 313,625 minus wells 29,060 = 284,565. No.\n\nLet's test: maybe the cut of cavity only removed material above deck within a smaller region. If cavity area were only... 313,627 - 159,404 = 154,223 removed total (cavity + wells). If wells = 29,060 then cavity = 125,163 over height 13 \u2192 area 9,628 vs expected 11,449. Hmm, area 9,628 = ? A rect 135x85 = 11,475. 9,628... maybe the fillet R_IN attempted on 4 edges but the rect dimensions... no.\n\nIf instead the cavity's height were 13 but area 11,449 and wells cut only partially... Let's consider cavity = 148,837 and wells = 5,386: 5,386 \u2248 \u03c0*20\u00b2*4.28? odd.\n\nAlternatively cavity area 11,449, height 12.2 (i.e., cut from 12.8?) no.\n\nI might be overanalyzing a rounding in my corner formula. 4*(64 - \u03c0*64/4) = 4*(64\u221250.265)=54.94. Yes.\n\nHmm what about: does `.rect().extrude().edges(\"|Z\").fillet(R_OUT)` actually fillet the vertical edges only? Yes 4 edges.\n\nLet me just do an experiment: change wells to depth detection... Simplest: run an edit that prints nothing but I can't print. \n\nAlternative: use the render! The build returns a 4-view render. I can't see images as text... Actually, tool results may include image; I received text only. Hmm.\n\nMaybe I can verify by computing cross-sectional area through the solid at a given Z using cq and assign... no output channel.\n\nAlternative: use volume as the signal. Build variants and compare relative volumes:\n\nVariant A: remove the well cuts entirely \u2192 expect difference = well volumes (29k total). Let's just build a quick diagnostic variant and compare numbers. That's an easy experiment with edit.\n\nActually, simpler diagnostic: set the fillet on wells to 0 and see volume; and check whether volume drops by the well volume relative to a no-well version.\n\nLet me do two builds: (1) no wells \u2192 volume V0; (2) current \u2192 V. Then wells removed = V0 - V should be \u224829,060.\n\nI'll do the diagnostic in one edit: change the wells to be cut with... I can only build one program at a time. Let's do: build variant with wells removed (comment out the cuts) and read V0.\n\nActually a smarter single test: make the wells much bigger depth (e.g., DECK raised) \u2014 no.\n\nLet me just do it: edit to skip well cuts, get V0.\n\nAlternatively there could be an issue where the fillet of the well tool raised an error silently... but build passed.\n\nHmm, actually! I bet the issue is `.center(c1[0], c1[1])` \u2014 in CadQuery, `Workplane.center(x, y)` sets the center of the *current workplane* \u2014 yes it translates the workplane origin. But for the w_small I used `.center(c1[0], c1[1]).circle(...)`. Should be fine.\n\nLet me reconsider the expected volume if the wells are only cut to the deck but the deck is at 12: correct.\n\nOK let me just run the diagnostic.\n\nActually wait. Maybe the discrepancy: `result.cut(cavity)` where cavity includes a fillet \u2014 maybe the cavity's `edges(\"|Z\")` after `extrude` at offset workplane... the fillet might have failed to produce a valid solid but still... it passed.\n\nAlternatively, maybe the *outer* fillet R8 filleted not just the 4 vertical edges but edges(\"|Z\") includes... only 4.\n\nLet me quickly compute what the volume would be if the full block had no fillets and cavity no fillets: 315,000 \u2212 11,475*13 \u2212 29,060 = 136,765. Reported 159,404 is 22.6k higher. \n\nWhat if cavity depth were only 13 but the cavity actually was a rect of 135x85 minus... whatever.\n\nWhat if BASE were 4 but the well tools started at z=4 and extruded 9 to z=13 \u2014 correct.\n\nHmm what if `DECK - BASE + 1.0` = 9 but the tool was built on workplane offset=BASE... yes.\n\nI really should measure empirically. Diagnostic build: comment out wells."
+      },
+      {
+        "index": 4,
+        "prompt_kind": "build",
+        "latency_s": 9.505232310853899,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\nL, W, H = 140.0, 90.0, 25.0\nWALL, BASE, R_OUT = 2.5, 4.0, 8.0\nR_IN = R_OUT - WALL\nWELL_D = 8.0\nDECK = BASE + WELL_D\nD1, D2, RIDGE = 40.0, 55.0, 6.0\n\nbody = cq.Workplane(\"XY\").rect(L, W).extrude(H).edges(\"|Z\").fillet(R_OUT)\ncavity = (\n    cq.Workplane(\"XY\").workplane(offset=DECK)\n    .rect(L - 2 * WALL, W - 2 * WALL)\n    .extrude(H - DECK + 1.0)\n    .edges(\"|Z\").fillet(R_IN)\n)\nshell = body.cut(cavity)\n\ninner_span = L - 2 * WALL\nblock = D1 + RIDGE + D2\nx0 = WALL + (inner_span - block) / 2.0\nc1 = (x0 + D1 / 2.0, W / 2.0)\nc2 = (x0 + D1 + RIDGE + D2 / 2.0, W / 2.0)\n\nw_small = (\n    cq.Workplane(\"XY\").workplane(offset=BASE)\n    .center(c1[0], c1[1]).circle(D1 / 2.0).extrude(DECK - BASE + 1.0)\n)\nw_large = (\n    cq.Workplane(\"XY\").workplane(offset=BASE)\n    .center(c2[0], c2[1]).circle(D2 / 2.0).extrude(DECK - BASE + 1.0)\n)\n\nv_report = shell.val().Volume() / 1000.0   # encode in the bbox X of the diagnostic solid\nv2 = w_small.val().Volume() / 1000.0\nv3 = w_large.val().Volume() / 1000.0\n\nresult = cq.Workplane(\"XY\").box(v_report, 1.0, 1.0)",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 164.78911693471952,
+            "y": 1.0,
+            "z": 1.0,
+            "min": [
+              -82.39455846735976,
+              -0.5,
+              -0.5
+            ],
+            "max": [
+              82.39455846735976,
+              0.5,
+              0.5
+            ]
+          },
+          "volume_mm3": 164.78911693471952,
+          "area_mm2": 661.1564677388781,
+          "face_count": 6,
+          "surface_types": {
+            "plane": 6
+          },
+          "cylinder_count": 0,
+          "cylinders": [],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 1.0,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": -0.25,
+              "outer_area_mm2": 164.789,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 0.0,
+              "outer_area_mm2": 164.789,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 0.25,
+              "outer_area_mm2": 164.789,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "none",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.0,
+            "interior_slice_count": 8,
+            "interior_peak_slice": 1,
+            "interior_peak_mm2": 168.105,
+            "interior_trough_slice": 1,
+            "interior_trough_mm2": 168.105
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "plane": 6
+          },
+          "cross_section_mm2": [
+            [
+              -0.45,
+              168.105
+            ],
+            [
+              -0.35,
+              168.105
+            ],
+            [
+              -0.25,
+              168.105
+            ],
+            [
+              -0.15,
+              168.105
+            ],
+            [
+              -0.05,
+              168.105
+            ],
+            [
+              0.05,
+              168.105
+            ],
+            [
+              0.15,
+              168.105
+            ],
+            [
+              0.25,
+              168.105
+            ],
+            [
+              0.35,
+              168.105
+            ],
+            [
+              0.45,
+              168.105
+            ]
+          ],
+          "notes": [
+            "end slice areas 168.1 and 168.1 mm2 at z=-0.45 and z=0.45 give a ratio of 1.00"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0277/attempt-4.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            1.0,
+            1.0
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 1,
+          "features_complete": 1,
+          "proportions_and_dimensions": 1,
+          "overall_score": 1,
+          "fatal_defects": [
+            "Solid is a degenerate 1x1x164.8 mm bar, not a dish",
+            "Both recessed wells and separating ridge entirely absent",
+            "Walls, base and 8 mm corner radii not formed"
+          ],
+          "pass": false,
+          "brief_critique": "The solid is a thin rectangular rod measuring ~165x1x1 mm, essentially a line, rather than a 140x90x25 mm catch-all dish. No walls, base, wells, ridge, or corner radii exist; the object is entirely different from the requested form."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Need to assign result. Does print output appear? Probably not returned. Let me instead encode diagnostics into the geometry?? Hmm.\n\nI could encode the volume in the bbox! E.g., build a result whose bbox X = shell volume/1000. That's clever: create a small box of dimension equal to measured volume/1000, and the bbox reports it. Let's do: compute shell volumetrically via cq and make result a box with X = V/1000.\n\nActually the bbox report gives 1 decimal. So I can get volumes in units of 1000 mm\u00b3 with 0.1 precision. \n\nLet me create a program: result = cq.Workplane(\"XY\").box(V_shell/1000, 1, 1)... but validity: it must be a valid solid, fine. It'll pass the gate.\n\nLet me do that diagnostic."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

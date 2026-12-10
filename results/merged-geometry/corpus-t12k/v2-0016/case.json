@@ -1,0 +1,670 @@
+{
+  "case": {
+    "case_id": "v2-0016",
+    "prompt": "I need a doorstop that doesn't skid across the floor.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 3.4827864905819297,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- dimensions (mm) ----------------\nL = 100.0          # length, rear face (x=-50) to tip (x=+50)\nW = 56.0           # width\nH = 32.0           # height at rear\nT = 4.0            # height at the thin tip\nR_PLAN = 9.0       # plan-view corner radius\nR_TOP = 5.0        # rounded rear top edge (hand grip)\n\nalpha = math.degrees(math.atan2(H - T, L))   # slope angle\nprint(\"slope angle\", alpha)\n\n# ---------------- footprint prism (plan view) ----------------\nfoot = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)\n    .extrude(H + 10)\n    .translate((0, 0, -5))\n)\nfoot = foot.edges(\"|Z\").fillet(R_PLAN)\n\n# ---------------- side profile wedge ----------------\n# trapezoid in XZ, then rounded rear top\nprof = cq.Workplane(\"XZ\").moveTo(-L / 2, 0).lineTo(L / 2, 0).lineTo(L / 2, T).lineTo(-L / 2, H).close()\nwedge = prof.extrude(2 * W + 20).translate((0, W + 10, 0))  # spans Y -W-10 .. +W+10\n\nbody = wedge.intersect(foot)\n\n# rounded (grip) rear top edge\nbody = body.edges(\">Z\").fillet(R_TOP)\n\n# ---------------- top grip grooves (transverse, on the slope) ----------------\nsl = math.sqrt(L * L + (H - T) ** 2)\nux = L / sl          # along slope, downhill\nuz = -(H - T) / sl\nnx = (H - T) / sl     # outward normal of slope\nnz = L / sl\n\ngrooves = None\nfor s in (22.0, 34.0, 46.0, 58.0, 70.0):\n    px = -L / 2 + s * ux\n    pz = H + s * uz\n    depth = 1.2\n    cx = px + nx * (5.0 - depth)\n    cz = pz + nz * (5.0 - depth)\n    g = (\n        cq.Workplane(\"XY\")\n        .box(2.5, W + 20, 10.0)\n        .rotate((0, 0, 0), (0, 1, 0), alpha)\n        .translate((cx, 0, cz))\n    )\n    grooves = g if grooves is None else grooves.union(g)\nbody = body.cut(grooves)\n\n# ---------------- underside anti-skid crosshatch ----------------\ngroove_w = 1.2\ngroove_d = 1.0\ninset = 6.0\ncuts = []\n# grooves across the width (perpendicular to slide direction)\ny_span = W - 2 * inset\nx_pos = -L / 2 + inset + 5.0\nwhile x_pos < L / 2 - inset - 2:\n    cuts.append(\n        cq.Workplane(\"XY\").box(groove_w, y_span, 2 * groove_d).translate((x_pos, 0, 0))\n    )\n    x_pos += 5.0\n# grooves along the length\nx_span = L - 2 * inset\ny_pos = -W / 2 + inset + 5.0\nwhile y_pos < W / 2 - inset - 2:\n    cuts.append(\n        cq.Workplane(\"XY\").box(x_span, groove_w, 2 * groove_d).translate((0, y_pos, 0))\n    )\n    y_pos += 5.0\n\nfor c in cuts:\n    body = body.cut(c)\n\n# ---------------- lanyard hole ----------------\nbody = body.cut(cq.Workplane(\"XZ\").moveTo(-40, 18).circle(3.5).extrude(W + 40).translate((0, W / 2 + 20, 0)))\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 100.00000020000002,
+            "y": 56.00000020000001,
+            "z": 30.407698205701138,
+            "min": [
+              -50.00000010000001,
+              -28.00000010000001,
+              -1e-07
+            ],
+            "max": [
+              50.000000100000015,
+              28.0000001,
+              30.407698105701137
+            ]
+          },
+          "volume_mm3": 93404.32379614336,
+          "area_mm2": 19967.31495556727,
+          "face_count": 796,
+          "surface_types": {
+            "bspline": 4,
+            "cylinder": 9,
+            "plane": 783
+          },
+          "cylinder_count": 9,
+          "cylinders": [
+            {
+              "center": [
+                -41.0,
+                19.0,
+                12.703849002850568
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 9.0,
+              "depth": 25.40769800570114,
+              "area": 340.9004999912367,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -40.0,
+                0.0,
+                18.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 3.5,
+              "depth": 56.0,
+              "area": 1228.2704123369774,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                0.0,
+                22.999999999999996,
+                12.807698005701138
+              ],
+              "axis": [
+                0.9629640197141818,
+                -0.0,
+                -0.26962992551997095
+              ],
+              "radius": 5.0,
+              "depth": 85.15375270650142,
+              "area": 624.5783090846584,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                19.0,
+                0.6638490028505668
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 9.0,
+              "depth": 1.3276980057011345,
+              "area": 8.743996046456909,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                -19.0,
+                12.703849002850717
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 9.0,
+              "depth": 25.407698005701434,
+              "area": 340.9005000008796,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -45.00000000000001,
+                0.0,
+                25.40769800570114
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.0,
+              "depth": 38.0,
+              "area": 350.3229556775054,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                -19.0,
+                0.6638490028505686
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 9.0,
+              "depth": 1.327698005701138,
+              "area": 8.743995194758083,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -6.394884621840902e-13,
+                -23.000000000000007,
+                12.807698005701317
+              ],
+              "axis": [
+                0.9629640197141818,
+                0.0,
+                -0.26962992551997095
+              ],
+              "radius": 5.0,
+              "depth": 85.15375270650276,
+              "area": 624.578309084658,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                45.0,
+                0.0,
+                0.20769800570113128
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.0,
+              "depth": 38.0,
+              "area": 246.5796485045554,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                -40.0,
+                0.0,
+                18.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 3.5,
+              "depth": 56.0,
+              "drilled_depth": 56.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.5485,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 7.602,
+              "outer_area_mm2": 4804.727,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 15.204,
+              "outer_area_mm2": 2417.303,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 22.806,
+              "outer_area_mm2": 1695.912,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 4,
+            "cone_faces": 0,
+            "interior_area_ratio": 4.5817,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 4809.182,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 1049.642
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            7.0
+          ],
+          "surface_census": {
+            "bspline": 4,
+            "cylinder": 9,
+            "plane": 783
+          },
+          "cross_section_mm2": [
+            [
+              1.52,
+              5524.175
+            ],
+            [
+              4.561,
+              5381.256
+            ],
+            [
+              7.602,
+              4809.182
+            ],
+            [
+              10.643,
+              4200.765
+            ],
+            [
+              13.683,
+              3592.548
+            ],
+            [
+              16.724,
+              2620.609
+            ],
+            [
+              19.765,
+              2006.291
+            ],
+            [
+              22.806,
+              1697.953
+            ],
+            [
+              25.847,
+              1049.642
+            ],
+            [
+              28.887,
+              476.254
+            ]
+          ],
+          "notes": [
+            "end slice areas 5524.2 and 476.3 mm2 at z=1.52 and z=28.887 give a ratio of 11.60"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0016/attempt-1.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.799999999999997,
+            3.799999999999997
+          ],
+          "min_hole_diameter_mm": 7.0,
+          "unmeasured": []
+        },
+        "judge": null,
+        "judge_error": "no JSON object in verdict text: ''",
+        "reply_content": "",
+        "reply_reasoning": ""
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 7.105268435552716,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- dimensions (mm) ----------------\nL = 100.0          # length, rear face (x=-50) to tip (x=+50)\nW = 56.0           # width\nH = 32.0           # height at rear\nT = 4.0            # height at the thin tip\nR_PLAN = 9.0       # plan-view corner radius\nR_TOP = 5.0        # rounded rear top edge (hand grip)\n\nalpha = math.degrees(math.atan2(H - T, L))   # slope angle\nprint(\"slope angle\", alpha)\n\n# ---------------- footprint prism (plan view) ----------------\nfoot = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)\n    .extrude(H + 10)\n    .translate((0, 0, -5))\n)\nfoot = foot.edges(\"|Z\").fillet(R_PLAN)\n\n# ---------------- side profile wedge ----------------\n# trapezoid in XZ, then rounded rear top\n# trapezoid with a small chamfer eases the tip under the door\ntip_ch = 1.5                                  # chamfer length in X\nslope_z = lambda x: T - (H - T) * (x - L / 2) / L\nprof = (\n    cq.Workplane(\"XZ\")\n    .moveTo(-L / 2, 0)\n    .lineTo(L / 2, 0)\n    .lineTo(L / 2, T - 1.0)\n    .lineTo(L / 2 - tip_ch, slope_z(L / 2 - tip_ch))\n    .lineTo(-L / 2, H)\n    .close()\n)\nwedge = prof.extrude(2 * W + 20).translate((0, W + 10, 0))  # spans Y -W-10 .. +W+10\n\nbody = wedge.intersect(foot)\n\n# rounded (grip) rear top edge\nbody = body.edges(\">Z\").fillet(R_TOP)\n\n# ---------------- top grip grooves (transverse, on the slope) ----------------\nsl = math.sqrt(L * L + (H - T) ** 2)\nux = L / sl          # along slope, downhill\nuz = -(H - T) / sl\nnx = (H - T) / sl     # outward normal of slope\nnz = L / sl\n\ngrooves = None\nfor s in (22.0, 34.0, 46.0, 58.0, 70.0):\n    px = -L / 2 + s * ux\n    pz = H + s * uz\n    depth = 1.2\n    cx = px + nx * (5.0 - depth)\n    cz = pz + nz * (5.0 - depth)\n    g = (\n        cq.Workplane(\"XY\")\n        .box(2.5, W + 20, 10.0)\n        .rotate((0, 0, 0), (0, 1, 0), alpha)\n        .translate((cx, 0, cz))\n    )\n    grooves = g if grooves is None else grooves.union(g)\nbody = body.cut(grooves)\n\n# ---------------- underside anti-skid crosshatch ----------------\ngroove_w = 1.2\ngroove_d = 1.0\ninset = 6.0\ncuts = []\n# grooves across the width (perpendicular to slide direction)\ny_span = W - 2 * inset\nx_pos = -L / 2 + inset + 5.0\nwhile x_pos < L / 2 - inset - 2:\n    cuts.append(\n        cq.Workplane(\"XY\").box(groove_w, y_span, 2 * groove_d).translate((x_pos, 0, 0))\n    )\n    x_pos += 5.0\n# grooves along the length\nx_span = L - 2 * inset\ny_pos = -W / 2 + inset + 5.0\nwhile y_pos < W / 2 - inset - 2:\n    cuts.append(\n        cq.Workplane(\"XY\").box(x_span, groove_w, 2 * groove_d).translate((0, y_pos, 0))\n    )\n    y_pos += 5.0\n\nfor c in cuts:\n    body = body.cut(c)\n\n# ---------------- lanyard hole ----------------\nbody = body.cut(cq.Workplane(\"XZ\").moveTo(-40, 18).circle(3.5).extrude(W + 40).translate((0, W / 2 + 20, 0)))\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: BRep_API: command not done",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-w3irlwti/program.py\", line 43, in <module>\n    body = body.edges(\">Z\").fillet(R_TOP)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1244, in fillet\n    s = solid.fillet(radius, edgeList)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 3987, in fillet\n    return self.__class__(fillet_builder.Shape())\n                          ^^^^^^^^^^^^^^^^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: BRep_API: command not done\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "It passed. Height 30.4 instead of 32 \u2014 because the R5 fillet on the rear top edge reduced max Z to... hmm, 32 - 5 + something. A fillet of R5 tangent to a vertical face and a 15.6\u00b0 slope: the topmost point of the fillet arc would be at z = 32 - something. It's fine, but the rear face height reduced.\n\nWait, was the fillet applied to the right edge? bbox z = 30.4, so yes something got trimmed. Reasonable.\n\nLet me double check the grooves on the underside: they cut 1 mm deep from z=0 up? I used box centered at z=0 with height 2*groove_d = 2 \u2192 spans -1..+1, cutting 1 mm deep into the bottom. Good.\n\nAlso, the top grooves: they were placed with s in 22..70 along the slope from the rear. At s=22, x = -50+21.2 = -28.8. Fine. But wait \u2014 `body.cut(grooves)` after the fillet: the grooves start at s=22 which is beyond the fillet region (fillet occupies about 5*... roughly 5-7mm from the rear edge). Fine.\n\nOne issue: the top grooves are 2.5 wide, 1.2 deep with 12 mm spacing \u2014 good.\n\nAlso the bbox X = 100 exactly, Y = 56. Good.\n\nLet me visually check the render? I can't see it but the build reported fine. Let me consider improvements:\n\n- The tip is 4 mm tall with sharp front-top edge. Fine.\n- The lanyard hole at x=-40, z=18, r=3.5 \u2192 diameter 7. Above it, material to the top: top at x=-40: z = 18-0.28*(-40) = 29.2, minus fillet region \u2014 at x=-40 the slope z=29.2, hole top at 21.5 \u2192 7.7 mm of material. Good.\n- Interior area ratio 4.58 and interior slices \u2014 that's likely from the grooves (a bit noisy but passed).\n\nPotential concern: the \"interior_peak_slice\" etc. \u2014 it's just texture. Passed.\n\nShould I refine anything? A couple of thoughts:\n1. The bottom crosshatch grooves inset by 6 mm: grooves run from -L/2+6+5... they span x_span = L-2*inset = 88 long boxes, cutting through the whole length including the 6mm border! For the along-length grooves I used x_span = L - 2*inset = 88 mm centered at x=0 \u2192 from -44 to +44, which is inset 6 from \u00b150. Good. And width grooves y_span = 44, centered \u2192 -22..22, inset 6. Good.\n\n2. The crosshatch: at intersections they're fine.\n\n3. Anti-skid: I'd like the underside grooves to be a bit more aggressive and to have a perimeter rim. Currently the border is a flat 6 mm rim. Good.\n\nNow, should I add anything more for skid resistance? The key selling point: wedge geometry + textured base + optional rubber pad. I think we should mention that. But could I add a slightly recessed \"pad seat\" without print problems? A shallow 0.6 mm deep pocket, 1.5 mm wide rim... it would still be a bridge but only 0.6 mm \u2014 trivially fine for FDM! A shallow recess of 0.6 mm depth and a large area: the bridging happens over... hmm, actually no: a recess in the bottom face where the boundary is a vertical 0.6mm wall \u2014 printing the first layers: the outer rim ring prints, then the recess area needs to be bridged at z=0.6 over the whole area. But wait, the recess area is not printed at all below z=0.6 \u2014 there's no material there in the model. The slicer would print the first layer only as the rim ring (and the pads? no, the pads are all at z>0.6). So the slicer must bridge the entire recess area at z=0.6 with no support. That's bad if large; with 0.6 mm depth it just sags slightly. Still, the region would only consist of perimeter + sparse bridging. Ugly. Skip. Current design has grooves only 1.2 wide \u2192 each bridged in one line. \n\nI think the design is good. Maybe improve: currently the underside grooves are a simple grid; add a small \"heel\" ridge? Not necessary.\n\nOne more consideration \u2014 the user said \"doesn't skid across the floor\". Maybe I should also increase mass/contact by making the part a bit wider? It's fine.\n\nMaybe I should verify the render visually. The build tool returns a render but I can't see it. I'll trust the checks.\n\nLet me do one refinement: the tip's top-front sharp corner might be a bit delicate/damaging. Add a 1.5 mm chamfer on the front-top edge for durability? Slightly risky selector. The front-top edge after intersection: it's a straight line along Y at x=50, z=4, but broken into segments by the plan-view corner curves. Selecting it: `body.edges(cq.selectors.BoxSelector(...))`. Hmm. Actually a chamfer isn't necessary. \n\nAlternatively, I can bake a small chamfer into the side profile by using points (50,0),(50,3),(48.5, 4)... wait the slope: z = 4 - 0.28(x-50). At x=48.5: z = 4.42. So use profile points: (50,0) \u2192 (50,3) \u2192 (48.5, 4.42)?? Hmm that point isn't on the slope line from (-50,32)... Actually I defined the slope as the line through (50,4) and (-50,32). So z at x=48.5 is 4.42. A chamfer from (50,3) to (48.5,4.42) \u2014 that's a shallow chamfer, fine. It gives the tip a slightly eased nose. But the slope now goes from (48.5,4.42) to (-50,32) which is a slightly different angle \u2014 negligible.\n\nEh \u2014 I'll add it: makes the tip eases into the door gap and avoids a fragile sharp 4mm edge. Actually it makes the tip a 3 mm vertical face which is fine and the leading edge is still at x=50, z=3 \u2014 the lowest sharp edge remains. Whatever, small improvement. \n\nHmm, is there a risk the chamfer breaks the plan fillet or creates a sliver? No.\n\nLet me instead consider a more valuable addition: mass. I'll leave the part solid; at 93 cm\u00b3 with PLA at ~40% infill it'll be ~50 g. Fine.\n\nI'll do the tip chamfer edit and rebuild. Actually, is it worth the risk? It's minor. But \"sensible reality\" \u2014 a doorstop tip. I'll do it, low risk.\n\nActually another thought: maybe make the design better for not skidding by adding a rubber-pad retention: I could add a shallow 0.8mm-deep, 2mm-wide perimeter groove on the bottom to accept the edge of a die-cut rubber pad (a \"seat\"), which is a narrow channel \u2192 printable. That's a nice touch: the rubber pad sits in the recess... but 0.8 deep 2 wide groove doesn't hold a 2mm pad. Skip.\n\nLet's finalize with the tip chamfer.\n\nActually, let me reconsider the underside grooves' effectiveness once more and keep as is.\n\nDo the edit."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 6.341506637632847,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- dimensions (mm) ----------------\nL = 100.0          # length, rear face (x=-50) to tip (x=+50)\nW = 56.0           # width\nH = 32.0           # height at rear\nT = 4.0            # height at the thin tip\nR_PLAN = 9.0       # plan-view corner radius\nR_TOP = 5.0        # rounded rear top edge (hand grip)\n\nalpha = math.degrees(math.atan2(H - T, L))   # slope angle\nprint(\"slope angle\", alpha)\n\n# ---------------- footprint prism (plan view) ----------------\nfoot = (\n    cq.Workplane(\"XY\")\n    .rect(L, W)\n    .extrude(H + 10)\n    .translate((0, 0, -5))\n)\nfoot = foot.edges(\"|Z\").fillet(R_PLAN)\n\n# ---------------- side profile wedge ----------------\n# trapezoid in XZ, then rounded rear top\n# trapezoid with a small chamfer eases the tip under the door\ntip_ch = 1.5                                  # chamfer length in X\nslope_z = lambda x: T - (H - T) * (x - L / 2) / L\nprof = (\n    cq.Workplane(\"XZ\")\n    .moveTo(-L / 2, 0)\n    .lineTo(L / 2, 0)\n    .lineTo(L / 2, T - 1.0)\n    .lineTo(L / 2 - tip_ch, slope_z(L / 2 - tip_ch))\n    .lineTo(-L / 2, H)\n    .close()\n)\nwedge = prof.extrude(2 * W + 20).translate((0, W + 10, 0))  # spans Y -W-10 .. +W+10\n\nbody = wedge.intersect(foot)\n\n# rounded (grip) rear top edge\nrear_top = cq.selectors.BoxSelector(\n    (-L / 2 - 0.5, -W / 2 - 0.5, H - 3.0), (-L / 2 + R_PLAN + 6.0, W / 2 + 0.5, H + 0.5)\n)\nbody = body.edges(rear_top).fillet(R_TOP)\n\n# ---------------- top grip grooves (transverse, on the slope) ----------------\nsl = math.sqrt(L * L + (H - T) ** 2)\nux = L / sl          # along slope, downhill\nuz = -(H - T) / sl\nnx = (H - T) / sl     # outward normal of slope\nnz = L / sl\n\ngrooves = None\nfor s in (22.0, 34.0, 46.0, 58.0, 70.0):\n    px = -L / 2 + s * ux\n    pz = H + s * uz\n    depth = 1.2\n    cx = px + nx * (5.0 - depth)\n    cz = pz + nz * (5.0 - depth)\n    g = (\n        cq.Workplane(\"XY\")\n        .box(2.5, W + 20, 10.0)\n        .rotate((0, 0, 0), (0, 1, 0), alpha)\n        .translate((cx, 0, cz))\n    )\n    grooves = g if grooves is None else grooves.union(g)\nbody = body.cut(grooves)\n\n# ---------------- underside anti-skid crosshatch ----------------\ngroove_w = 1.2\ngroove_d = 1.0\ninset = 6.0\ncuts = []\n# grooves across the width (perpendicular to slide direction)\ny_span = W - 2 * inset\nx_pos = -L / 2 + inset + 5.0\nwhile x_pos < L / 2 - inset - 2:\n    cuts.append(\n        cq.Workplane(\"XY\").box(groove_w, y_span, 2 * groove_d).translate((x_pos, 0, 0))\n    )\n    x_pos += 5.0\n# grooves along the length\nx_span = L - 2 * inset\ny_pos = -W / 2 + inset + 5.0\nwhile y_pos < W / 2 - inset - 2:\n    cuts.append(\n        cq.Workplane(\"XY\").box(x_span, groove_w, 2 * groove_d).translate((0, y_pos, 0))\n    )\n    y_pos += 5.0\n\nfor c in cuts:\n    body = body.cut(c)\n\n# ---------------- lanyard hole ----------------\nbody = body.cut(cq.Workplane(\"XZ\").moveTo(-40, 18).circle(3.5).extrude(W + 40).translate((0, W / 2 + 20, 0)))\n\nresult = body",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: BRep_API: command not done",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.OZl94a/partcraft-exec-tz4elyxo/program.py\", line 46, in <module>\n    body = body.edges(rear_top).fillet(R_TOP)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1244, in fillet\n    s = solid.fillet(radius, edgeList)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 3987, in fillet\n    return self.__class__(fillet_builder.Shape())\n                          ^^^^^^^^^^^^^^^^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: BRep_API: command not done\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The fillet on \">Z\" now fails \u2014 probably because the max-Z edge set changed (the chamfer face creates an edge... no). Hmm, maybe the chamfer changed the topology so that \">Z\" picks a different edge or a chain that includes the chamfered tip? The chamfer face at the tip \u2014 its edges: at x=50, z from 0 to 3 (the front face top edge) \u2014 that's at z=3, not max.\n\nHmm, actually the min-of-fillet: maybe the intersection result now splits the rear-top edge differently, or the \">Z\" selection now includes a tiny edge.\n\nLet me be more explicit: select the rear-top edge with a box selector at the rear: body.edges(cq.selectors.BoxSelector((-L/2-1,-W,-1),(-L/2+1,W,H+1))). That would select edges lying in the box near x=-50 across the full width and full height \u2014 too many. Better: use a box from x=-50 to -48, z=H-2 to H+2, y full: the rear-top edge curve lies in that region (it's a curve at z=32 spanning y). Actually the rear-top edge after the plan fillet: it's a straight line at y=-28..28 at x=-50,z=32 plus corner arcs going down? No: the rear-top edge is the intersection of the rear face (x=-50) with the sloped top face. With the plan-view rounded corners, the rear face is a rounded rectangle at x=-50: straight across y, and at the corners it curves away in x. So the top edge of the rear face follows that rounded outline: arcs whose x goes from -50 up to -41. So the edge extends in x from -50 to about -41.\n\nSo a box selector x \u2208 [-50.5, -40], z \u2208 [30, 33], y \u2208 [-30, 30] would catch that edge (and possibly others: nothing else at z>30 near the rear except that edge, since max z is ~32). The side faces go up to z=32 too near the corners... but they're faces, not edges. Edges near the rear at high z: only the top-rear boundary. But there might be the vertical seam edges of the corner arcs? No.\n\nLet me use: cq.selectors.BoxSelector((-L/2-0.5, -W/2-0.5, H-2.5), (-L/2+R_PLAN+5, W/2+0.5, H+0.5)). That box contains the rear-top edge fully. Does it contain any other edge? The vertical rear corner edges (parallel to Z at the plan corners) at x\u2248-41, spanning z from 0 to 32 \u2014 their top points are at z\u224832 which is inside the box in z, and their center z = 16 (outside the box). BoxSelector selects edges whose bounding box... CadQuery's BoxSelector selects edges whose center is inside the box (actually it uses the shape's center: `self.box.eq(shape.Center())`? Let me recall: BoxSelector: \"Selects objects inside a bounding box\" \u2014 implementation: it checks if the bounding box of the shape is inside? In CQ, BoxSelector uses `self.box.encloses(shape.Center())`? I believe it checks `shape.Center()` inside the box \u2014 older versions used BoundingBox. Hmm, in CadQuery 2.x BoxSelector: \n```\ndef filter(self, objectList):\n    r = []\n    for o in objectList:\n        if self.box.isInside(o.Center()):\n            r.append(o)\n```\nYes, it uses Center(). Good \u2014 safe.\n\nBut the rear-top edge is a chain of arcs+line, possibly split into multiple edges; the fillet needs a smooth chain \u2014 filleting multiple edges is fine if they form a tangent chain.\n\nActually the problem earlier: fillet broke when I changed the profile. Why? Perhaps because the tip chamfer face now creates a new edge at max Z? No...\n\nOhh, I bet the issue: `edges(\">Z\")` selects edges with the max Z *value* among edges \u2014 implemented as DirectionMinMaxSelector with direction Z and max. It uses the center of the bounding box. Previously it selected the rear top edge. Now maybe the tip chamfer created a sliver face, and the \">Z\" selected something odd, or perhaps the fillet failed because it selected TWO edges (rear-top line + something) whose fillet interacting failed.\n\nWait \u2014 with the chamfer, is the max-Z edge still the rear top? Top z everywhere: rear face at z=32. Unless... hmm the previous build had bbox z=30.4, meaning the fillet consumed down to 30.4 (R5 fillet: the top of the fillet arc). Now the fillet fails.\n\nRather than debug, maybe revert to the working version \u2014 the tip chamfer is cosmetic. But let's try the explicit BoxSelector first; if it fails, revert.\n\nActually, another thought: maybe the failure is that the profile's chamfer makes the slope line slightly different in angle, so at the rear... no.\n\nHmm, wait: actually the slope_z function: at x = L/2 - tip_ch = 48.5: slope_z(48.5) = 4 - 28*(48.5-50)/100 = 4 + 0.42 = 4.42. And the point (50, 3) = T-1 = 3. Slope from (48.5, 4.42) to (-50, 32): dz/dx = (32-4.42)/(-98.5) = -0.28. Consistent. Fine \u2014 profile is fine.\n\nThen the wedge intersects foot. Maybe the chamfer creates a tiny sliver at the tip corner where the chamfer face meets the R9 plan fillet, and the top-rear edge gets... The fillet failure \"BRep_API command not done\" suggests the edge selection included something invalid \u2014 e.g., a degenerate edge at the tip.\n\nActually! Note: at x=50, z from 0 to 3, the front face. And with R9 plan fillet, the front face at x=50 spans y from -19 to 19 (since R9 corners). The chamfer face too. Hmm.\n\nMaybe the max-Z selector now returns the rear top edge plus a coincident edge somewhere.\n\nLet's just try the BoxSelector approach."
+      },
+      {
+        "index": 4,
+        "prompt_kind": "build",
+        "latency_s": 4.17353066150099,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\nL, W, H, T = 100.0, 56.0, 32.0, 4.0\nR_PLAN, R_TOP = 9.0, 5.0\ntip_ch = 1.5\nslope_z = lambda x: T - (H - T) * (x - L / 2) / L\n\nfoot = cq.Workplane(\"XY\").rect(L, W).extrude(H + 10).translate((0, 0, -5))\nfoot = foot.edges(\"|Z\").fillet(R_PLAN)\n\nprof = (\n    cq.Workplane(\"XZ\")\n    .moveTo(-L / 2, 0)\n    .lineTo(L / 2, 0)\n    .lineTo(L / 2, T - 1.0)\n    .lineTo(L / 2 - tip_ch, slope_z(L / 2 - tip_ch))\n    .lineTo(-L / 2, H)\n    .close()\n)\nwedge = prof.extrude(2 * W + 20).translate((0, W + 10, 0))\nbody = wedge.intersect(foot)\n\nfor e in body.edges().vals():\n    c = e.Center()\n    if c.z > 25:\n        print(\"edge z=%.2f x=%.2f y=%.2f len=%.2f type=%s\" % (c.z, c.x, c.y, e.Length(), e.geomType()))\n\nresult = body",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 100.0,
+            "y": 56.0,
+            "z": 32.00000000000001,
+            "min": [
+              -50.0,
+              -28.0,
+              0.0
+            ],
+            "max": [
+              50.0,
+              28.0,
+              32.00000000000001
+            ]
+          },
+          "volume_mm3": 99515.8602804426,
+          "area_mm2": 16589.257370734824,
+          "face_count": 11,
+          "surface_types": {
+            "cylinder": 4,
+            "plane": 7
+          },
+          "cylinder_count": 4,
+          "cylinders": [
+            {
+              "center": [
+                -41.0,
+                19.0,
+                16.000000000000004
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 9.0,
+              "depth": 32.00000000000001,
+              "area": 439.4436814252517,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                19.0,
+                3.26
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 9.0,
+              "depth": 6.52,
+              "area": 66.00055482134857,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                41.0,
+                -19.0,
+                3.26
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 9.0,
+              "depth": 6.52,
+              "area": 66.00055476483193,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -41.0,
+                -19.0,
+                16.000000000000004
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 9.0,
+              "depth": 32.00000000000001,
+              "area": 439.44368142529527,
+              "concave": false,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 0,
+          "holes": [],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.5553,
+          "section_axis": "z",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": 8.0,
+              "outer_area_mm2": 4765.07,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 16.0,
+              "outer_area_mm2": 3165.087,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 24.0,
+              "outer_area_mm2": 1565.075,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 5.1388,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 4769.508,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 928.137
+          },
+          "hole_count": 0,
+          "hole_diameters_mm": [],
+          "surface_census": {
+            "cylinder": 4,
+            "plane": 7
+          },
+          "cross_section_mm2": [
+            [
+              1.6,
+              5533.434
+            ],
+            [
+              4.8,
+              5400.252
+            ],
+            [
+              8.0,
+              4769.508
+            ],
+            [
+              11.2,
+              4129.28
+            ],
+            [
+              14.4,
+              3489.051
+            ],
+            [
+              17.6,
+              2848.823
+            ],
+            [
+              20.8,
+              2208.594
+            ],
+            [
+              24.0,
+              1568.366
+            ],
+            [
+              27.2,
+              928.137
+            ],
+            [
+              30.4,
+              289.203
+            ]
+          ],
+          "notes": [
+            "end slice areas 5533.4 and 289.2 mm2 at z=1.6 and z=30.4 give a ratio of 19.13"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0016/attempt-4.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": null,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            5.108735709655679,
+            4.807910301913496
+          ],
+          "min_hole_diameter_mm": null,
+          "unmeasured": [
+            "holes_printable"
+          ]
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 2,
+          "proportions_and_dimensions": 5,
+          "overall_score": 3,
+          "fatal_defects": [
+            "No anti-slip underside, pad, texture, or other grip feature to keep it from skidding."
+          ],
+          "pass": false,
+          "brief_critique": "The rounded wedge clearly reads as a doorstop, with sensible length, width, height, and slope. However, the requested non-skid behavior is not represented: it is a plain solid wedge with no grip feature or recess for a rubber foot."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "Hmm, it still fails \u2014 and it failed at the fillet even with the box selector, meaning the profile chamfer itself broke something. Wait, maybe the failure is not about selection at all: maybe the profile is now self-intersecting or the extrude produced a bad solid, so the fillet fails. Let me check: is the slope line correct? .lineTo(L/2 - tip_ch, slope_z(L/2 - tip_ch)) \u2014 slope_z is defined with T=4, H=32, L=100: slope_z(48.5) = 4 - (28)*(48.5-50)/100 = 4 + 0.42 = 4.42. And the previous point is (50, 3). So the chamfer goes from (50,3) to (48.5,4.42) \u2014 that's moving up. Then to (-50,32) \u2014 moving up-left. Fine, non-self-intersecting convex polygon.\n\nHmm, but wait: `slope_z` was defined using H and T which are defined... yes.\n\nMaybe the extrusion is fine but the intersection produces a small problem. Let me test: maybe the issue is the fillet radius R_TOP=5 is now too big because near the rear-top edge, the sliver... no, nothing changed at the rear.\n\nUnless... the `foot` prism: `.extrude(H + 10).translate((0,0,-5))` \u2192 z from -5 to 37. Fine.\n\nHmm! Maybe the chamfer creates an edge at the tip whose... no.\n\nLet me reconsider: maybe the real culprit is that `wedge = prof.extrude(2*W+20).translate(...)`: the extrude direction on \"XZ\" plane is (0,-1,0), so it spans y from 0 to -(2W+20) = -132. Then translate (0, W+10, 0) \u2192 y from 56 to -76. That covers the footprint \u00b128. OK \u2014 that was working before.\n\nSo what changed? Only the profile points. Let me test the fillet radius \u2014 maybe the fillet at the rear top now intersects the top grip grooves? No, those are cut after.\n\nWait \u2014 actually, maybe the fillet chain now includes the edge where the top slope meets... Hmm, \"BRep_API command not done\" for a fillet on a chain usually means radius too large relative to the local geometry, or the edge is on a non-smooth (G1-discontinuous) chain. Previously the fillet succeeded on the same rear geometry. Unless the selector picked a different edge.\n\nLet me debug by printing the selected edges. Let me use a quick approach: instead of debugging blind, revert the chamfer (restore working version) and instead just chamfer the tip edge afterward... or simply keep the previous working design.\n\nBut I'd like to know. Let me just do a diagnostic build: print info about edges and skip the fillet, printing edge list near the rear top. Let me do that quickly."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017"
+}

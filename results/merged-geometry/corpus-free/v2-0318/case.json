@@ -1,0 +1,704 @@
+{
+  "case": {
+    "case_id": "v2-0318",
+    "prompt": "Want a tray that keeps my spices organised in the cupboard.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 136.40047233831137,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters ----------------\nW, D, H = 208.0, 164.0, 26.0      # overall width (X), depth (Y), height (Z)\nWALL = 4.0                        # side wall thickness\nSLAB = 10.0                       # base slab thickness (measured from bottom)\nPOCKET_D = 46.0                   # pocket diameter -> fits ~45 mm jars\nPOCKET_DEPTH = 6.0                # how deep the jars sit in the pockets\nX_PITCH, Y_PITCH = 48.0, 50.0     # pocket grid pitch\nZB = -H / 2.0                     # bottom of tray\nZT = H / 2.0                      # top of tray\nZSLAB = ZB + SLAB                 # top face of base slab\n\n# ---------------- body ----------------\ntray = cq.Workplane(\"XY\").box(W, D, H)               # z from -13 .. +13\ntray = tray.edges(\"|Z\").fillet(10.0)                 # rounded outer corners\n\n# hollow out the interior, leaving wall ring + thick base slab\ncav = (\n    cq.Workplane(\"XY\")\n    .box(W - 2 * WALL, D - 2 * WALL, ZT + 1.0 - ZSLAB)\n    .translate((0, 0, (ZSLAB + ZT + 1.0) / 2.0))\n)\ntray = tray.cut(cav)\n\n# ---------------- jar pockets ----------------\nxs = [-1.5 * X_PITCH, -0.5 * X_PITCH, 0.5 * X_PITCH, 1.5 * X_PITCH]\nys = [-Y_PITCH, 0.0, Y_PITCH]\ntool = None\nfor y in ys:\n    for x in xs:\n        p = (\n            cq.Workplane(\"XY\")\n            .circle(POCKET_D / 2.0)\n            .extrude(POCKET_DEPTH + 1.5)\n            .translate((x, y, ZSLAB - POCKET_DEPTH))\n        )\n        tool = p if tool is None else tool.union(p)\ntray = tray.cut(tool)\n\n# ---------------- tapered front (walls high at back, low at front) ----------------\nz_back, z_front = ZT, ZB + SLAB + 8.0        # 16 mm wall at back, 8 mm above slab at front\nm = (z_front - z_back) / D                   # slope of the cut line\ny0, y1 = -D / 2.0 - 12.0, D / 2.0 + 12.0\np0 = (y0, z_back + m * (y0 + D / 2.0))\np1 = (y1, z_back + m * (y1 + D / 2.0))\nrh = 70.0\nwedge = (\n    cq.Workplane(\"YZ\")\n    .polyline([p0, p1, (p1[0], rh), (p0[0], rh)])\n    .close()\n    .extrude(W + 40.0)\n    .translate((-(W + 40.0) / 2.0, 0, 0))\n)\ntray = tray.cut(wedge)\n\n# soften pocket rims so jars drop in easily\nrim = tray.edges(cq.selectors.BoxSelector((-W, -D, ZSLAB - 1.5), (W, D, ZSLAB + 0.6)))\ntray = tray.chamfer(0.8, rim)\n\nresult = tray",
+        "executable": false,
+        "execution_error": {
+          "code": "api_hallucination",
+          "message": "TypeError: Add(): incompatible function arguments. The following argument types are supported:\n    1. (self: OCP.OCP.BRepFilletAPI.BRepFilletAPI_MakeChamfer, E: OCP.OCP.TopoDS.TopoDS_Edge) -> None\n    2. (self: OCP.OCP.BRepFilletAPI.BRepFilletAPI_MakeChamfer, Dis: float, E: OCP.OCP.TopoDS.TopoDS_Edge) -> None\n    3. (self: OCP.OCP.BRepFilletAPI.BRepFilletAPI_MakeChamfer, Dis1: float, Dis2: float, E: OCP.OCP.TopoDS.TopoDS_Edge, F: OCP.OCP.TopoDS.TopoDS_Face) -> None\n\nInvoked with: <OCP.OCP.BRepFilletAPI.BRepFilletAPI_MakeChamfer object at 0x7fffb956f4b0>, 0.8, <cadquery.cq.Workplane object at 0x7fffb9333dd0>, <OCP.OCP.TopoDS.TopoDS_Edge object at 0x7fffb956ccf0>, <OCP.OCP.TopoDS.TopoDS_Face object at 0x7fffb956f7f0>",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-o816sa8o/program.py\", line 59, in <module>\n    tray = tray.chamfer(0.8, rim)\n           ^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 1279, in chamfer\n    s = solid.chamfer(length, length2, edgeList)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 4020, in chamfer\n    chamfer_builder.Add(\nTypeError: Add(): incompatible function arguments. The following argument types are supported:\n    1. (self: OCP.OCP.BRepFilletAPI.BRepFilletAPI_MakeChamfer, E: OCP.OCP.TopoDS.TopoDS_Edge) -> None\n    2. (self: OCP.OCP.BRepFilletAPI.BRepFilletAPI_MakeChamfer, Dis: float, E: OCP.OCP.TopoDS.TopoDS_Edge) -> None\n    3. (self: OCP.OCP.BRepFilletAPI.BRepFilletAPI_MakeChamfer, Dis1: float, Dis2: float, E: OCP.OCP.TopoDS.TopoDS_Edge, F: OCP.OCP.TopoDS.TopoDS_Face) -> None\n\nInvoked with: <OCP.OCP.BRepFilletAPI.BRepFilletAPI_MakeChamfer object at 0x7fffb956f4b0>, 0.8, <cadquery.cq.Workplane object at 0x7fffb9333dd0>, <OCP.OCP.TopoDS.TopoDS_Edge object at 0x7fffb956ccf0>, <OCP.OCP.TopoDS.TopoDS_Face object at 0x7fffb956f7f0>\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "I'll design a spice jar tray: a shallow open-front tray with round pockets so jars stay put, with walls that taper down toward the front so labels stay readable and jars are easy to grab.\n\n",
+        "reply_reasoning": "The user wants a spice tray. Let me design a spice jar tray/organiser for a cupboard.\n\nLet me think about the real object: A spice tray typically is a shallow tray with dividers holding spice jars, or a stepped/riser tray so you can see labels. Since cupboard with limited height, a common design is a two-tier or three-tier stepped riser, or a tray with rows separated by dividers.\n\nBest: a tray with a base, low walls, and internal dividers creating 3 rows. Maybe a modest step so rear rows are raised. Jar diameter typically ~45mm (standard spice jar ~44mm), height 100-110mm.\n\nLet's design: footprint 200 x 130 x 45. Actually let's think: 3 rows of jars, jars \u00d845 \u2192 tray width 200 fits 4 jars per row. Rows spacing 50 \u2192 depth 3*50=150. Tray 210 x 165 outer. Risers: front row at 0, middle row raised 20, rear raised 40? That would make overall height 40+... hmm, with shelf height limits, keep total under ~70.\n\nSimpler and robust: flat tray with 3 rows, low perimeter walls with cut-down front for access, plus divider ribs between rows. Each row cell is a circular pocket (friction fit) so jars don't slide. Actually circular pockets add complexity but are nice.\n\nLet me consider what's more \"organised\": a tray with distinct round pockets, front edge lower for grabbing. That is a good design.\n\nDesign: grid 4 x 3 pockets, pocket \u00d846 (jar 45), spacing 48. Pocket depth 6mm (shallow recesses). Base thickness 4mm. Perimeter wall height 30mm at back and sides, front 18mm? Hmm, walls around round pockets might conflict. Actually simpler: pockets in a base 5mm thick, with perimeter wall height 25mm, and front wall lowered to 10mm for easy access. Rounded corners.\n\nBut real spice trays with round pockets and low walls \u2192 jars held.\n\nHmm, but a stepped riser is the classic \"spice organiser\" - let's do a stepped/angled tray? Angled drawer inserts exist. Let's keep it simple, printable without supports.\n\nI'll do: a three-row tray with stepped floors so back rows are higher, giving a stadium look, plus circular pockets in each step and side walls that follow the steps. Front low so labels visible. Actually stepped floors with pockets: the pockets in higher steps need wall height compensation.\n\nLet me design concretely.\n\nCoordinates: X = width (left-right), Y = depth (front-back, front at y=0), Z up.\n\nRows: 3 rows along Y. Row pitch 50. Pocket \u00d845.5 (jar 45). Tray outer: width = 4 pockets * 48 + 2*wall(4) = 192+8 = 200. Depth = 3*50 + front wall 4 + back wall 4 = 158? Let's compute pockets centers at y = 4 + 2 + ... let's set:\n- base outer from y=0 to y=158.\n- row centers: y1 = 30, y2 = 80, y3 = 130. Pocket \u00d845.5 \u2192 from 7.25 to 152.75. Wall thickness 7.25 front and 5.25 back. Fine.\n- X: outer from 0 to 200; 4 pocket centers at x = 28, 76, 124, 172? pitch 48 \u2192 28,76,124,172, half pocket 22.75 \u2192 edges at 5.25 and 194.75. Good.\n\nSteps: floor of row 3 (back) at z=24, row 2 at z=12, row 1 at z=0? Pocket depth 6 from step top. Base plate thickness overall: bottom solid from z=0 up? A stepped riser: bottom is flat, material fills to step height. So solid from z=0 to step top, with pockets cut 6 deep. That's a big solid but 3D printing with low infill fine; but wasteful. Alternative: stepped top surface with hollow underside \u2014 no, needs support.\n\nTotal height: back step top 24 + wall above? Wall around pockets should be maybe 8mm above pocket floor for retention... Hmm, that gets complicated. Let me instead make the pockets be through-holes? No.\n\nAlternative simpler design that's genuinely nice: a flat tray, 4x3 grids, perimeter walls 25mm tall on 3 sides with front wall lower (10mm) \u2014 and pockets as shallow recesses 5mm deep in a 6mm base. Jars sit inside recesses; sides hold them. Height 25mm, low profile, fits in cupboard, easy print, no supports. That's clean and \"organised\".\n\nBut without dividers between the rows, jars can tilt into each other \u2014 pockets handle that.\n\nHmm, but stiff. Let's add finger scallops on front edge? The front wall low at 10mm gives access.\n\nActually, maybe better: make it a two-tier design that's more iconic? I'll go with the pocket tray but add a stepped riser feel by raising pocket rims? Let me not overcomplicate.\n\nDecision: \"Spice jar tray\" \u2014 4 \u00d7 3 round pockets, \u00d846, recessed 6mm into a 9mm base slab, perimeter wall 26mm at back/sides, front wall 12mm with a scalloped finger notch? Perimeter walls: since pockets are close to the walls, the walls are thin... Actually perimeter wall of 26mm height surrounding pockets: wall thickness 4mm, distance from pocket edge to wall ~5mm. Fine.\n\nWait \u2014 pockets recessed 6mm into a base slab of 9mm: base slab spans whole footprint. Walls rise from the slab. Combine: slab 200x158x9, pockets cut 6 deep from top at z=9 \u2192 pocket floor at z=3. Then walls: outer box walls from z=0 to 26, hollow inside. Then subtract the pocket cylinders.\n\nLet me just construct: \n1. outer = box 200 x 158 x 26 (from z=0)\n2. shell hollow: subtract inner box 192 x 150 x 26 raised? That gives uniform 4mm wall. Slab = bottom 4mm... but I want base slab thicker for pockets? Pocket depth 6 with 4mm floor \u2192 slab 10mm? Hmm, pockets floor 4mm thick is fine for print. Make slab 8 thick: base 8, pocket depth 5, floor 3mm. Slightly thin. Let's do slab 10, pocket depth 6, floor 4.\n\nSo: hollow interior: subtract box from z=10 to z=26 with dims 192x150. Then also shoulders... Let me code:\n\nouter = cq.Workplane(\"XY\").box(200,158,26, centered=False)  # z 0..26\ninner = cq.Workplane(\"XY\").workplane(offset=10).box(192,150,20, centered=False)... careful with centered=False and workplane offset.\n\nEasier: use cq.Workplane(\"XY\").box(200,158,26).translate? Let's use centered boxes:\n- outer = cq.Workplane(\"XY\").box(200,158,26) centered at origin; z from -13 to 13.\n- inner cavity = box(192,150,16) centered so z from -13 to 3 \u2192 center z = -5. So box(192,150,16).translate((0,0,-5)).\n- tray = outer.cut(inner) \u2192 walls 4mm, floor slab from -13 to -5 = 8mm thick... wait inner cavity bottom at -5, so slab thickness = -5 - (-13) = 8. Good.\n- Then fillet outer vertical edges R8.\n- Then pockets: cylinders \u00d846, depth 6, from top of slab (z=-5) downward: center z = -5 - 3 = -8, height 6. Cut at 12 positions.\n- Round the pocket rims? Fillet top edges of pockets maybe 1mm chamfer optional.\n\nWait, walls height above slab: slab top at -5, wall top at 13 \u2192 18mm above slab floor. That's a decent rim... but rim height 18mm around jars \u2014 jars are 100mm tall, so 18mm rim holds base. Good. Front wall lower: cut away front portion of walls above some height to create open front. E.g., cut box across front: remove front wall down to height... Hmm, front wall must retain jars. With pockets, retention is by pockets; front wall could be lower at 10mm above slab.\n\nLet's do stepped walls: front wall height 10mm above slab (z=-5 \u2192 top z=5), sides slope up to back? A stepped or sloped front is nice. Simplest: cut with a wedge to slope sides down toward the front. That's pretty but adds complexity. Alternatively keep uniform walls and just chamfer / add a finger notch.\n\nNice touch: tapered side profile \u2014 walls tall at back (18mm) and short at front (8mm), with side walls sloping. Doable: cut a large box rotated? Use a wedge: cut with a solid defined by extruded profile in YZ plane across X.\n\nProfile in YZ: polygon from (y=-79, z=13) back-top down to (y=+79, z=?) front-top... Actually the cut region is above the sloping line. Slope from back top (y=-79, z=13) to front (y=79, z=3). Cut everything above that line but only outside... no, the outer wall material above the line should be removed including side walls. So cut a prism whose cross-section in YZ is the region above the line (from z_line(y) up to z=20) extruded across X full width + margin. But that would also cut the pockets' contents... no, pockets are below slab top (-5), and the line at slab top level: at what y does line z = -5? Line: z = 13 at y=-79, z=3 at y=79 \u2192 slope = -10/158. For z=-5: y = 79 + ... z=13 - (10/158)(y+79) = -5 \u2192 (10/158)(y+79)=18 \u2192 y+79 = 284 \u2192 y=205, outside. So the entire tray region is below the line at all y within the footprint? At y=79, line z=3, so everything above z=3 gets cut, including part of pocket rims? Pocket rims at slab top z=-5, so fine. But wall material between z=3 and 13 removed at front, tapering. And the pockets are cut below -5 \u2014 safe.\n\nBut careful: the sloping cut on side walls removes material above the slope, so side walls become wedge shapes tapering from 18mm at back to 8mm at front. Nice.\n\nHowever this removes the back-top... at back y=-79 line z=13, so nothing cut. Good.\n\nThen chamfer top edges lightly.\n\nAlso front wall gets very short (8mm above slab at front, i.e., z=3). Pocket at front row center y=... need to recompute geometry with centered coords.\n\nCentered: tray 200 wide (x -100..100), 158 deep (y -79..79). Pocket centers: x = -72, -24, 24, 72 (pitch 48). y = -50, 0, 50 (pitch 50). Check: pocket \u00d846 \u2192 half 23; front pocket edge y = 50+23 = 73, wall inner face at 79-4=75. Gap 2mm. Tight but ok. Back: y=-50-23=-73 vs inner -75, gap 2. Side: x=72+23=95, inner 96 \u2192 gap 1mm. Hmm, thin. Reduce pitch or increase footprint. Let's expand: width 208 \u2192 inner 200, x centers \u00b172,\u00b124 \u2192 gap 96... let me instead reduce pitch to 47 and width 204.\n\nLet's recompute: 4 pockets, pitch 47, total span = 3*47 + 46 = 187. Width = 187 + 2*gap + 2*wall. Want outer width ~200: gap = (200 - 187 - 8)/2 = 2.5. Meh.\n\nAlternatively 4 pockets \u00d846 requires min width = 4*46 = 184 plus gaps. Fine to just make outer 200 and pockets touching-ish (2mm land between pockets). Actually pockets touching walls is bad for printing thin walls.\n\nLet me reduce jar count: maybe make pocket \u00d844 for 44mm jars? Or 208 wide tray. A cupboard shelf is ~400-500mm wide, so 208 is fine. Let's do width 208, depth 158.\n\nx centers: pitch 48: -72,-24,24,72 \u2192 outer edge 95, inner wall at 104-4=100 \u2192 gap 5. \ny centers: -50,0,50 \u2192 edges \u00b173, inner walls at 75 \u2192 gap 2. Increase depth to 164: inner walls at \u00b1(82-4)=78 \u2192 gap 5. Good: depth 164.\n\nSo tray: 208 x 164 x 26 (z -13..13). Slab from -13 to -5 (8 thick), pockets depth 6 (floor 2mm)... wait pocket from z=-5 down 6 \u2192 bottom -11, floor = -11 to -13 = 2mm. Too thin. Make slab thicker: cavity top... Let's restructure: total height 26: slab 10 (z -13 to -3), walls to 13. Pocket depth 6 \u2192 floor 4mm. Good.\n\ninner cavity: z from -3 to 13, box(200,156,16) centered at z=5.\nOuter 208x164x26 centered at 0 (z -13..13).\n\nPocket cylinders: \u00d846, height 8, center z = -3 - 4 + ... pocket spans z=-3 (top) to -9 \u2192 wait depth 6 \u2192 -3 to -9; centers z=-6, height 6 (with extra margin cut above: extend from -3 up a bit? Slab top at -3 is same as cavity floor so pocket opening flush). Cylinders from z=-9 to -3, center -6, height 6. Add a tiny bit: from -9 to -2 to avoid coincident face. Use height 7.5 centered at -5.25.\n\nFillet pocket top edges: chamfer 1mm for print friendliness? Pocket rim edge fillet via selecting edges \u2014 tricky. Skip or try.\n\nWall slope: front top 8mm above slab top? Slab top -3. Back wall top 13 (16 above slab). Front: cut line at z = 3 at front (6 above slab). Slope from (y=-82, z=13) to (y=82, z=3): slope = -10/164.\n\nHmm, but pockets top rim at z=-3; the front row pocket rim, if cut... The cut removes everything above the line. At front row (y=50), line z = 13 - (10/164)(50+82) = 13 - 8.05 = 4.95 > -3. Fine, pockets untouched. But side walls beside front pockets get cut down to ~5, which is 8mm above slab \u2014 still retaining.\n\nBut careful: the cut prism also must not remove material needed at the front wall \u2014 the front wall at y=79 has line z=3, giving wall height 6mm above slab. Good.\n\nAlso chamfer top of walls: after cutting a slope, the top faces are 4mm wide slanted. Fine.\n\nNow also want a finger notch? Front wall is only 6mm tall, no need.\n\nAlso maybe add small feet? Bottom flat is best for printing. But a bottom with a small lip... keep flat.\n\nPrint orientation: flat on bottom, no supports. Wall slope fine.\n\nLet's also add rounded outer vertical corners: fillet R10 on 4 vertical edges. Do fillet before cutting pockets? Do after outer box creation: select edges \"|Z\". Then the cut prism may intersect the fillets \u2014 fine.\n\nAlso could add a bottom chamfer 1mm.\n\nAlso consider making pockets slightly tapered/conical for easy print? Straight is fine, printed vertically as walls.\n\nLet's also add that jars may vary: pocket \u00d846 handles 45mm jars with 0.5 clearance.\n\nActual jar \u00d8: standard spice jar like Schwartz is ~44-45mm. Fine.\n\nAlso add a small label area? No.\n\nLet me write code.\n\n```python\nimport cadquery as cq\n\nW, D, H = 208.0, 164.0, 26.0\nWALL = 4.0\nSLAB = 10.0\nPOCKET_D = 46.0\nPOCKET_DEPTH = 6.0\nX_PITCH, Y_PITCH = 48.0, 50.0\n\n# outer block\ntray = cq.Workplane(\"XY\").box(W, D, H)  # z -13..13\n# round vertical corners\ntray = tray.edges(\"|Z\").fillet(10.0)\n\n# hollow inside\ncavity = (\n    cq.Workplane(\"XY\")\n    .box(W - 2*WALL, D - 2*WALL, H - SLAB + 2)\n    .translate((0, 0, -H/2 + SLAB + (H - SLAB + 2)/2 - 1))\n)\n```\nHmm let me compute more carefully. Interior cavity should span z from (-H/2 + SLAB) = -3 to H/2+1 = 14 (overshoot). Height = 17. Center z = (-3+14)/2 = 5.5. Use box(\u2026, 17).translate((0,0,5.5)). Overshoot top by 1 is fine because the top is open? No! The top is not open \u2014 the tray has no top face; the cavity must open to the top. The outer block's top at z=13; cavity extends to 14 so it opens. Good, that's what hollowing means.\n\nWait but the box() with height 17 centered at 5.5 spans -3 to 14. Good.\n\nThen tray = tray.cut(cavity).\n\nThen pockets:\n```python\nxs = [-72, -24, 24, 72]\nys = [-50, 0, 50]\npts = [(x, y) for y in ys for x in xs]\npockets = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=-3)  # hmm\n)\n```\nSimpler: build cylinders individually and union then cut.\n```python\ncuts = []\nfor (x,y) in pts:\n    c = cq.Workplane(\"XY\").workplane(offset=-9+1)... \n```\nUse: cq.Workplane(\"XY\").center(x,y).circle(POCKET_D/2).extrude(h) then translate. Let's do:\n\n```python\npock = [\n    cq.Workplane(\"XY\").circle(POCKET_D/2).extrude(POCKET_DEPTH + 1.5)\n    .translate((x, y, -3 - POCKET_DEPTH))\n    for (x, y) in pts\n]\ntool = pock[0]\nfor p in pock[1:]:\n    tool = tool.union(p)\ntray = tray.cut(tool)\n```\nextrude from z=0 upward then translate to z base = -9 gives span -9 to -9+7.5 = -1.5, above slab top (-3) \u2014 that would cut into the region above the slab top, which is open space anyway (cavity). Fine, pocket depth from slab top -3 down to -9 = 6. Good.\n\nThen the sloped front cut:\n```python\nimport math\nslope_pts = [(-D/2 - 5, 13.0), (D/2 + 5, 3.0), (D/2 + 5, 30.0), (-D/2 - 5, 30.0)]\nwedge = (\n    cq.Workplane(\"YZ\")\n    .polyline(...)\n    .close()\n    .extrude(W + 20)  # extrude along X\n)\n```\ncq.Workplane(\"YZ\") has normal along +X. Extrude amount positive goes +X. Need to center: construct then translate x by -(W+20)/2. Or workplane(\"YZ\").workplane(offset=-(W/2+10)).\n\nSimpler: build the polyline in YZ plane, extrude, then translate x.\n\nActually workplane(\"YZ\") puts local x -> global Y, local y -> global Z. So points (y, z).\n\n```python\npts2 = [(-D/2 - 10, 13.0), (D/2 + 10, 3.0), (D/2 + 10, 60.0), (-D/2 - 10, 60.0)]\nwedge = cq.Workplane(\"YZ\").polyline(pts2).close().extrude(W + 40).translate((-(W+40)/2, 0, 0))\ntray = tray.cut(wedge)\n```\nWait: extrude starts at the workplane origin plane (x=0) going +X, so spans x 0..(W+40); translate -((W+40)/2) \u2192 -124..124 for W+40=248. Good.\n\nHmm but the back top: at y = -D/2-10 = -92, line z = 13 at y=-82. Our line defined from (-92,13) to (92,3): at y=-82, z = 13 - (10/184)(10) = 12.46. Slightly cuts the back corner by 0.5mm. Let me define endpoints at exactly (-D/2, 13) and (D/2, 3) but extend outward with the same slope. slope = (3-13)/D = -10/164 = -0.06098 per mm. At y=-82, z = 13 + (-0.06098)*(-82+82)=13. For y=-92: z = 13 + 0.6098 = 13.61. So extrapolate: point (-92, 13.61) and (92, 2.39). Let's just compute.\n\nActually simpler: keep the slope but define the top of the wedge at z=60 and let the line pass through (-D/2, 13) and (D/2, 3), extending beyond in both directions. I'll compute the extrapolated endpoint values in code:\n\n```python\nm = (3.0 - 13.0)/D\ny0 = -D/2 - 10\ny1 = D/2 + 10\nz0 = 13.0 + m*(y0 + D/2)\nz1 = 13.0 + m*(y1 + D/2)\n```\n\nGood.\n\nThen chamfer top edges? After the slope cut, top faces are slanted. I could chamfer the top outer edge 1mm by selecting edges with z > 2 maybe... risky. Let's also fillet the pocket rims slightly. Try: after cuts, select circular edges at z \u2248 -3. Could use `tray.edges(cq.NearestToPointSelector(...))`. Simpler: skip, then check render.\n\nActually a nice touch: chamfer pocket rims to help jars drop in. Use edges with a selector on circle edges near z=-3: \n\n```python\nrim = tray.edges(cq.selectors.BoxSelector((-110,-90,-4.5),(110,90,-2.0))) \n```\nHmm might grab other edges. Let's attempt chamfer(0.8) on those; if it fails, remove.\n\nI'll first build the base version and see the verdict/render, then refine.\n\nAlso verify watertight: cutting wedge removes top wall? The back wall top at z=13 not cut (line touches at back). Fine.\n\nOne more consideration: the outer wall fillet R10 on vertical edges, and the cavity is a rectangle 200x156, whose corners are sharp \u2014 the wall thickness at corners becomes larger, that's fine.\n\nWait: cavity 200x156 with WALL 4 from 208x164 \u2192 200 and 156. Yes wall 4 each side.\n\nLet me also check the pocket at x=72: edge at 95, inner wall face at 100 \u2192 5mm gap. y=50 edge at 73, inner wall face 78 \u2192 5mm. Good.\n\nTotal height 26mm. Jars 100mm above.\n\nAlso, front wall 6mm above slab \u2014 but the front wall thickness is only 4mm and the front row pockets are retained by pockets themselves. Good.\n\nMaybe raise the front a bit: front at z=5 instead of 3 \u2192 8mm above slab. Slope from 13 at back to 5 at front. Then at front pocket row (y=50) line z = 13 - 8/164*132 = 6.56. Fine.\n\nLet's do that.\n\nLet me write the program.\n\nAlso add a small chamfer on bottom outer edge for print? Not necessary.\n\nLet me build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 8.410815407522023,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\n\n# ---------------- parameters ----------------\nW, D, H = 208.0, 164.0, 26.0      # overall width (X), depth (Y), height (Z)\nWALL = 4.0                        # side wall thickness\nSLAB = 10.0                       # base slab thickness (measured from bottom)\nPOCKET_D = 46.0                   # pocket diameter -> fits ~45 mm jars\nPOCKET_DEPTH = 6.0                # how deep the jars sit in the pockets\nX_PITCH, Y_PITCH = 48.0, 50.0     # pocket grid pitch\nZB = -H / 2.0                     # bottom of tray\nZT = H / 2.0                      # top of tray\nZSLAB = ZB + SLAB                 # top face of base slab\n\n# ---------------- body ----------------\ntray = cq.Workplane(\"XY\").box(W, D, H)               # z from -13 .. +13\ntray = tray.edges(\"|Z\").fillet(10.0)                 # rounded outer corners\n\n# hollow out the interior, leaving wall ring + thick base slab\ncav = (\n    cq.Workplane(\"XY\")\n    .box(W - 2 * WALL, D - 2 * WALL, ZT + 1.0 - ZSLAB)\n    .translate((0, 0, (ZSLAB + ZT + 1.0) / 2.0))\n)\ntray = tray.cut(cav)\n\n# ---------------- jar pockets ----------------\nxs = [-1.5 * X_PITCH, -0.5 * X_PITCH, 0.5 * X_PITCH, 1.5 * X_PITCH]\nys = [-Y_PITCH, 0.0, Y_PITCH]\ntool = None\nfor y in ys:\n    for x in xs:\n        p = (\n            cq.Workplane(\"XY\")\n            .circle(POCKET_D / 2.0)\n            .extrude(POCKET_DEPTH + 1.5)\n            .translate((x, y, ZSLAB - POCKET_DEPTH))\n        )\n        tool = p if tool is None else tool.union(p)\ntray = tray.cut(tool)\n\n# ---------------- tapered front (walls high at back, low at front) ----------------\nz_back, z_front = ZT, ZB + SLAB + 8.0        # 16 mm wall at back, 8 mm above slab at front\nm = (z_front - z_back) / D                   # slope of the cut line\ny0, y1 = -D / 2.0 - 12.0, D / 2.0 + 12.0\np0 = (y0, z_back + m * (y0 + D / 2.0))\np1 = (y1, z_back + m * (y1 + D / 2.0))\nrh = 70.0\nwedge = (\n    cq.Workplane(\"YZ\")\n    .polyline([p0, p1, (p1[0], rh), (p0[0], rh)])\n    .close()\n    .extrude(W + 40.0)\n    .translate((-(W + 40.0) / 2.0, 0, 0))\n)\ntray = tray.cut(wedge)\n\n# soften pocket rims so jars drop in easily\ntray = tray.edges(\n    cq.selectors.BoxSelector((-W, -D, ZSLAB - 1.5), (W, D, ZSLAB + 0.6))\n).chamfer(0.8)\n\nresult = tray",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 208.00000000000003,
+            "y": 164.0,
+            "z": 26.000000000000004,
+            "min": [
+              -104.0,
+              -82.0,
+              -13.0
+            ],
+            "max": [
+              104.00000000000003,
+              82.00000000000001,
+              13.000000000000004
+            ]
+          },
+          "volume_mm3": 254184.31527321774,
+          "area_mm2": 101857.52668455846,
+          "face_count": 55,
+          "surface_types": {
+            "cone": 12,
+            "cylinder": 16,
+            "plane": 27
+          },
+          "cylinder_count": 16,
+          "cylinders": [
+            {
+              "center": [
+                -94.0,
+                -72.0,
+                1.7763568394002505e-15
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 26.000000000000004,
+              "area": 405.6226726345332,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -94.0,
+                72.0,
+                -3.7560975609756095
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 18.48780487804878,
+              "area": 285.5277111552107,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                94.0,
+                72.0,
+                -3.7560975609756095
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 18.48780487804878,
+              "area": 285.527711155232,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                94.0,
+                -72.0,
+                1.7763568394002505e-15
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 10.0,
+              "depth": 26.000000000000004,
+              "area": 405.62267263453293,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -72.0,
+                -50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -24.0,
+                -50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                24.0,
+                -50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                72.0,
+                -50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -72.0,
+                0.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -24.0,
+                0.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -72.0,
+                50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                -24.0,
+                50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                24.0,
+                0.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                72.0,
+                0.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                24.0,
+                50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                72.0,
+                50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.2,
+              "area": 751.4689627386786,
+              "concave": true,
+              "full_circle": true
+            }
+          ],
+          "hole_count": 12,
+          "holes": [
+            {
+              "center": [
+                -72.0,
+                -50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -72.0,
+                0.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -72.0,
+                50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -24.0,
+                -50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -24.0,
+                0.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                -24.0,
+                50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                24.0,
+                -50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                24.0,
+                0.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                24.0,
+                50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                72.0,
+                -50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                72.0,
+                0.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            },
+            {
+              "center": [
+                72.0,
+                50.0,
+                -6.4
+              ],
+              "axis": [
+                0.0,
+                0.0,
+                1.0
+              ],
+              "radius": 23.0,
+              "depth": 5.199999999999999,
+              "drilled_depth": 5.2,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.2866,
+          "section_axis": "z",
+          "has_cavity": true,
+          "max_inner_loops": 1,
+          "min_wall_mm": 1.508,
+          "sections": [
+            {
+              "axis": "z",
+              "at_mm": -6.5,
+              "outer_area_mm2": 34025.762,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "z",
+              "at_mm": 0.0,
+              "outer_area_mm2": 34025.784,
+              "inner_loop_count": 1,
+              "inner_area_mm2": 31200.0,
+              "min_wall_mm": 1.508
+            },
+            {
+              "axis": "z",
+              "at_mm": 6.5,
+              "outer_area_mm2": 1822.886,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": true,
+          "bore_depth_mm": 20.8,
+          "thread_like": true,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 12,
+            "interior_area_ratio": 10.0381,
+            "interior_slice_count": 7,
+            "interior_peak_slice": 2,
+            "interior_peak_mm2": 14107.939,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 1405.434
+          },
+          "hole_count": 12,
+          "hole_diameters_mm": [
+            46.0,
+            46.0,
+            46.0,
+            46.0,
+            46.0,
+            46.0,
+            46.0,
+            46.0,
+            46.0,
+            46.0,
+            46.0,
+            46.0
+          ],
+          "surface_census": {
+            "cone": 12,
+            "cylinder": 16,
+            "plane": 27
+          },
+          "cross_section_mm2": [
+            [
+              -11.7,
+              34033.428
+            ],
+            [
+              -9.1,
+              34033.428
+            ],
+            [
+              -6.5,
+              14107.939
+            ],
+            [
+              -3.9,
+              14107.939
+            ],
+            [
+              -1.3,
+              2840.548
+            ],
+            [
+              1.3,
+              2840.548
+            ],
+            [
+              3.9,
+              2840.548
+            ],
+            [
+              6.5,
+              1833.966
+            ],
+            [
+              9.1,
+              1405.434
+            ],
+            [
+              11.7,
+              976.902
+            ]
+          ],
+          "notes": [
+            "end slice areas 34033.4 and 976.9 mm2 at z=-11.7 and z=11.7 give a ratio of 34.84",
+            "closed wall lies between 3.90 and 6.50 mm from the -Z end; 5.20 mm is the middle of that band",
+            "the part encloses a cavity and no per-hole drilled depth was reported, so the bore depth is bracketed by the 5.20 mm wall",
+            "the kernel measured a minimum wall of 1.51 mm"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0318/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.675352467431272,
+            3.420330065445039
+          ],
+          "min_hole_diameter_mm": 46.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 4,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a 12-slot spice tray: rectangular tray with round blind recesses sized for spice jars. Proportions and depth suit cupboard organization; shallow recesses and limited finger access are minor usability limits, not fatal."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The chamfer with a Workplane selector result passed wrong. Fix: use tray.edges(selector).chamfer(0.8) style. In CadQuery, `workplane.edges(selector).chamfer(0.8)` works. Let me use that.\n\nAlso concern: the selector may catch the pocket floor edges too (at z=ZSLAB-POCKET_DEPTH = -9, outside box range -4.5.. fine). Bottom of block z=-13 not included (range from -4.5). Also inner wall bottom edges at z=-3 are included \u2014 those are the slab-to-wall junction... actually the cavity floor edge at z=-3 is a concave edge; chamfering it is fine (creates a cove-ish chamfer) but maybe not desired. Actually it's fine aesthetically. Hmm, but pocket rim edges at z=-3 also included \u2014 good.\n\nLet's just do edges(...).chamfer(0.8) and check watertight."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}

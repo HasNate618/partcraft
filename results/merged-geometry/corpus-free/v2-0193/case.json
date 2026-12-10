@@ -1,0 +1,679 @@
+{
+  "case": {
+    "case_id": "v2-0193",
+    "prompt": "A key-and-phone pocket divider: 120 mm long, 70 mm wide, 90 mm tall, a 5 mm vertical divider splitting the front into two 55 mm compartments, 3 mm walls, a 15 mm radius curved back, a 10 mm hanging loop at the top, 4 mm floor.",
+    "attempts": [
+      {
+        "index": 1,
+        "prompt_kind": "build",
+        "latency_s": 89.07432327605784,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nL, W, H = 120.0, 70.0, 90.0      # overall length (X), width/depth (Y), height (Z)\nT = 3.0                          # wall thickness\nFLOOR = 4.0                      # floor thickness\nR = 15.0                         # curved-back corner radius (plan view)\nWALL_H = 65.0                    # pocket wall / divider height\nDIV_T = 5.0                      # divider thickness\nRi = R - T                       # matching inner radius -> uniform 3 mm wall\n\nFRONT_Y = W / 2.0                # +35\nBACK_Y = -W / 2.0                # -35\nARC_START = BACK_Y + R           # -20  (where rear corner rounding begins)\nm = R / math.sqrt(2.0)           # arc mid-point offset  10.607\nmi = Ri / math.sqrt(2.0)         # 8.485\n\n# ---------------- outer plan silhouette: rounded (curved) back ----------------\nouter_plan = (\n    cq.Workplane(\"XY\")\n    .moveTo(-L / 2.0, ARC_START)\n    .lineTo(-L / 2.0, FRONT_Y)\n    .lineTo(L / 2.0, FRONT_Y)\n    .lineTo(L / 2.0, ARC_START)\n    .threePointArc((L / 2.0 - R + m, BACK_Y + m), (L / 2.0 - R, BACK_Y))\n    .lineTo(-(L / 2.0 - R), BACK_Y)\n    .threePointArc((-(L / 2.0 - R + m), BACK_Y + m), (-L / 2.0, ARC_START))\n    .close()\n)\nouter_solid = outer_plan.extrude(WALL_H)\n\n# ---------------- inner cavity: same centre, inner radius -> 3 mm walls ---------\ninner_plan = (\n    cq.Workplane(\"XY\")\n    .moveTo(-(L / 2.0 - T), ARC_START)\n    .lineTo(-(L / 2.0 - T), FRONT_Y + 8.0)\n    .lineTo(L / 2.0 - T, FRONT_Y + 8.0)\n    .lineTo(L / 2.0 - T, ARC_START)\n    .threePointArc((L / 2.0 - R + mi, BACK_Y + mi), (L / 2.0 - R, BACK_Y + T))\n    .lineTo(-(L / 2.0 - R), BACK_Y + T)\n    .threePointArc((-(L / 2.0 - R + mi), BACK_Y + mi), (-(L / 2.0 - T), ARC_START))\n    .close()\n)\ncavity = inner_plan.extrude(WALL_H).translate((0, 0, FLOOR))\n\nbody = outer_solid.cut(cavity)          # floor 4 mm, walls 3 mm, open front + top\n\n# ---------------- 5 mm vertical divider (splits front into two bays) ----------\ndivider = (\n    cq.Workplane(\"XY\")\n    .box(DIV_T, (FRONT_Y + 32.0), WALL_H - FLOOR, centered=(False, False, False))\n    .translate((-DIV_T / 2.0, BACK_Y + T, FLOOR))\n)\n\n# ---------------- 10 mm hanging loop ear on top of the back wall --------------\nEAR_HW = 14.0            # half width  -> 28 mm wide ear\nHOLE_Z = 78.0            # centre of the 10 mm hanging loop\nRF = 4.0                 # top corner radius of the ear\near_profile = (\n    cq.Workplane(\"XZ\", origin=(0, BACK_Y + T, 0))     # sketch in XZ, extrude -Y\n    .moveTo(-EAR_HW, WALL_H - 2.0)\n    .lineTo(-EAR_HW, H - RF)\n    .threePointArc((-(EAR_HW - RF + RF / math.sqrt(2.0)), H - RF + RF / math.sqrt(2.0)),\n                   (-(EAR_HW - RF), H))\n    .lineTo(EAR_HW - RF, H)\n    .threePointArc(((EAR_HW - RF + RF / math.sqrt(2.0)), H - RF + RF / math.sqrt(2.0)),\n                   (EAR_HW, H - RF))\n    .lineTo(EAR_HW, WALL_H - 2.0)\n    .close()\n)\near = ear_profile.extrude(T)\n\nloop_hole = (\n    cq.Workplane(\"XZ\", origin=(0, BACK_Y + 4.0, 0))\n    .center(0, HOLE_Z)\n    .circle(5.0)\n    .extrude(8.0)\n)\n\n# ---------------- assemble ----------------\nresult = body.union(divider).union(ear).cut(loop_hole).clean()",
+        "executable": false,
+        "execution_error": {
+          "code": "kernel_exception",
+          "message": "StdFail_NotDone: GC_MakeArcOfCircle::Value() - no result",
+          "stage": "execute",
+          "traceback": "Traceback (most recent call last):\n  File \"/home/nate/partcraft-run/partcraft/worker.py\", line 125, in main\n    exec(code, namespace)\n  File \"/tmp/nix-shell.dyLmB7/partcraft-exec-1hb0b5wz/program.py\", line 26, in <module>\n    .threePointArc((L / 2.0 - R + m, BACK_Y + m), (L / 2.0 - R, BACK_Y))\n     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/cq.py\", line 2109, in threePointArc\n    arc = Edge.makeThreePointArc(gstartPoint, gpoint1, gpoint2)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/nate/partcraft-run/.venv/lib/python3.12/site-packages/cadquery/occ_impl/shapes.py\", line 2828, in makeThreePointArc\n    ).Value()\n      ^^^^^^^\nOCP.OCP.StdFail.StdFail_NotDone: GC_MakeArcOfCircle::Value() - no result\n"
+        },
+        "measurement": null,
+        "features": null,
+        "montage_png": null,
+        "gate": null,
+        "judge": null,
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "I must call build now. Let me write the program concretely and simply, avoiding offset2D risk \u2014 instead build the inner cavity as a plan prism scaled? No.\n\nSafer approach: build the walls explicitly rather than with offset:\n- back wall: intersect(plan prism, rear strip box y -35..-32) \u2014 has rounded ends.\n- side walls: intersect(plan prism, side strip box x 57..60 and -60..-57) \u2014 clipped by plan \u2192 they curve at the rear.\n\nThen do they meet the back wall? The side wall strip (x 57..60) intersected with plan: at x=57..60, plan exists for y from (-29 at x=57) to 35... plus the rear rounded area? Actually the plan region for x in [57,60] is y \u2208 [y_arc(x), 35] where y_arc(x) = -20 - sqrt(225-(x-45)\u00b2). At x=57: -29; at x=60: -20 (wait, at x=60, sqrt(225-225)=0, so y_arc = -20). Yes.\n\nAnd the back wall (y \u2208 [-35,-32]) for x in [57,60]: plan region requires y \u2265 y_arc(x) which is \u2265 -29 > -32, so empty! So no back wall material at x=57..60. So the side wall at x 57..60 is empty below y=-29, and the back wall is empty at x 57..60. So there is a gap in the corner region: the material at the corner is the segment of the plan between... hmm, actually the union of the \"rear strip\" (y<-32) and the \"side strip\" (|x|>57) clips doesn't cover the corner which is the arc region \u2014 at the corner, material exists where y > -32 AND |x| < 57? No.\n\nLet me re-think. The full plan prism (before hollowing) contains the corner. Hollowing = subtract the offset cavity. If I instead build walls as strips, the corner region (between the rear strip y<-32 and the side strip x>57) \u2014 there's a wedge near (x=57..60, y=-32..-29) that is inside the plan? At x=58, y=-30: check if inside: the plan boundary at x=58: y_arc = -20 - sqrt(225-169) = -20-7.48 = -27.48. So y must be \u2265 -27.48 to be inside. y=-30 is outside. OK so that wedge is outside the plan. Fine.\n\nSo: is the union of (plan \u2229 rear strip) \u222a (plan \u2229 side strip) equal to the plan's boundary region (the 3 mm shell)? Not exactly, but the corner region of the shell: the arc corner at the rear \u2014 the shell should be a 3 mm band along the arc. Let's check a point on the arc's inward normal: the arc center is (45,-20), outer radius 15, inner radius 12. A point at radius 13.5, e.g., angle 225\u00b0: (45 - 9.55, -20 - 9.55) = (35.45, -29.55). Is this in the rear strip (y<-32)? No. Is it in the side strip (|x|>57)? No. So this corner shell region is missing \u2192 a hole in the corner! Bad.\n\nSo I need the offset approach for a proper wall. Let me just use offset2D \u2014 I'm fairly confident Workplane.offset2D works in CQ 2.x on a closed wire.\n\nAlternative that avoids offset2D entirely: \n1. Build the solid: outer prism (plan, height H_wall=62) \n2. Subtract the cavity: cavity = a slightly smaller plan prism (built with the same explicit geometry but with inner radii 12 and inset 3) extruded from z=4 to z=63.\n\nSince I'm constructing the plan profile explicitly with coordinates anyway, I can construct the inner profile explicitly too: rect from x=-57..57, y=-32..32? Wait, the inner cavity: walls 3 mm \u2192 inner boundary: x \u00b157, front y = 32 (front is open! so the cavity extends to the front y=35 \u2192 open front). Hmm \u2014 the front is open, so the cavity doesn't close at the front; the cavity should extend beyond y=35.\n\nSo the cavity = region inside the offset plan, extended past the front. The inner profile: x from -57 to 57, rear corners r=12, and at the front the profile opens out (extends to y > 35).\n\nSince the front is open, I can build the cavity as: inner profile with rear corners R12 closing at the front at y=35 (or 40 to be safe, but then it would cut beyond... no, cutting beyond y=35 is fine since the outer solid ends at y=35).\n\nSo cavity profile (closed): start (-57, -20) \u2192 line to (-57, 40) \u2192 line to (57, 40) \u2192 line to (57, -20) \u2192 arc to (45, -32) via (53.485, -28.485) [center (45,-20), r=12: at 45\u00b0, point = 45+12/\u221a2, -20-12/\u221a2 = (53.485, -28.485)] \u2192 line to (-45, -32) \u2192 arc to (-57,-20) via (-53.485,-28.485). \n\nExtrude from z=4 to above the top (e.g., extrude 60 from z=4). Subtract.\n\nThat gives exactly 3 mm walls with rounded rear corners (R15 outer, R12 inner) and an open front and open top \u2713. And no offset2D needed \u2014 I define both profiles explicitly. \n\nNow the divider: box x -2.5..2.5, y -32..40, z 4..62 \u2014 cutting through the front open region is fine (subtract happens before? No, the divider is added after subtraction). The divider from y=-32 to 40 would protrude past the front (y=35). Must be y -32..35. Good.\n\nNow the loop ear: at the rear, x -14..14, y -35..-32, z 62..90 with a \u00d810 hole at (0, 78), and R4 fillets on the top corners, plus concave fillets R6 at the base? The base fillets at z=62 would be in the XZ plane. I can create the ear as a 2D profile in XZ extruded 3 mm in -Y, then fillet in 2D.\n\nEar profile on XZ plane, in local coords (u=x, v=z):\n```\near = (cq.Workplane(\"XZ\", origin=(0, -32, 0))\n       .moveTo(-14, 62)\n       .lineTo(-14, 86)\n       .radiusArc?  -> use threePointArc or fillet vertices\n```\nSimplest: sketch a rectangle from (-14,62) to (14,90), then fillet the two top vertices R4 in 2D, then extrude 3 in -Y (origin y=-32, extrude 3 \u2192 y -32..-35 \u2713).\n\n2D fillet on a sketch: `.rect(...)` then `.vertices(\">Z\")` \u2014 in the XZ workplane local coords, \">Z\" maps to global? Selectors use global coordinates. The top vertices are at global z=90 \u2192 `.vertices(\">Z\")`. Might return 2 vertices. Risk again with \">\" returning only one.\n\nSafer: build the ear profile with explicit arcs (threePointArc), like the plan. Or just skip the top fillets (square ear) \u2014 simplest, still fine. Or use a rounded top via a circle? Skip fillets: square ear 28 \u00d7 28 with a \u00d810 hole. It'll look like a tab. Good enough. Actually let me add a simple visual improvement: make the ear a \"stadium\" top? Skip.\n\nHmm, but I want it to look decent. Let me do explicit arcs for the top corners R4:\n- Rectangle corners at (\u00b114, 90); fillet R4: tangent points at (14, 86) and (10, 90), arc center (10, 86).\nProfile (CCW starting bottom-left): \n(-14, 62) \u2192 (-14, 86) \u2192 arc to (-10, 90) via point at 135\u00b0: center (-10,86) + 4*(cos135, sin135) = (-12.828, 88.828) \u2192 line to (10, 90) \u2192 arc to (14, 86) via (12.828, 88.828) \u2192 line to (14, 62) \u2192 close.\n\nThat's a valid closed wire on the XZ plane. Extrude 3 along -Y.\n\nThen result = walls_with_cavity \u222a divider \u222a ear, then cut the loop hole (cylinder along Y at (0, z=78) r=5, from y=-36 to -31).\n\nWait \u2014 do the ear and the back wall connect? The back wall top is at z=62 and the ear spans z 62..90 at y -35..-32 \u2713 flush on top of the back wall at x -14..14 (where the back wall is flat, |x|<45) \u2713.\n\nLoop hole at z=78, \u00d810: sphere... spans z 73..83, ear top 90 \u2192 7 mm above the hole \u2713, ear width 28 \u2192 9 mm each side \u2713.\n\nNow, one problem: the ear being 3 mm thick with a 10 mm hole at 78 \u2014 fine.\n\nTotal height 90 \u2713.\n\nWait, should the back wall be taller than the side walls to support a phone? Let's make the back wall the same 62 as the rest for simplicity \u2014 no. Hmm, the ear rises from the back wall top. Fine.\n\nActually hold on: is 62 mm tall enough for a \"pocket divider\" holding keys and a phone? The phone would stick out the top a lot. That's normal for these (phone leans, top above). OK.\n\nHmm, but I set WALL_H = 62 arbitrarily. Let's reconsider: maybe make the walls 70 and the ear from 70 to 90 (20 tall) with a \u00d810 hole at z=80: spans 75..85, top 90 \u2192 5 mm above; with R4 top corners at (x=\u00b110..14), the material above the hole from x -10..10 is 5 mm tall. Acceptable-ish but thin. 62 is nicer proportions for the ear (28 tall).\n\nI'll use WALL_H = 65, ear from 65 to 90 (25 tall, 28 wide), hole at z=78 (73..83) \u2192 7 mm above, 9 mm sides. Good. And the base fillets at the ear's junction: skip.\n\nLet me finalize numbers:\nL=120, W=70, H=90\nT=3, FLOOR=4, R=15 (outer), inner R=12\nWALL_H = 65 (walls, back wall, divider top)\nDivider: 5 thick, x -2.5..2.5, y -32..35, z 4..65\nEar: 28 wide (x \u00b114), z 65..90, y -35..-32, top corners R4, hole \u00d810 at (0,78)\nCompartments: 54.5 \u00d7 64 wide... interior depth y from -32 to 35 = 67; interior height 65-4 = 61.\n\nLet me write the code now. Must be careful with the plan workplane reuse.\n\n```python\nimport cadquery as cq\n\nL, W, H = 120.0, 70.0, 90.0\nT, FLOOR, R = 3.0, 4.0, 15.0\nWALL_H = 65.0\nDIV_T = 5.0\nRi = R - T  # 12\n\n# outer plan profile (rear corners R15) -> curved back\nouter_plan = (cq.Workplane(\"XY\")\n    .moveTo(-L/2, -20.0)\n    .lineTo(-L/2, W/2)\n    .lineTo(L/2, W/2)\n    .lineTo(L/2, -20.0)\n    .threePointArc((L/2 - m, -(W/2)), (L/2 - R, -W/2))\n    ...\n```\nCareful: rear-right arc: from (60, -20) to (45, -35) via (55.607, -30.607). Then line to (-45,-35), then arc to (-60,-20) via (-55.607,-30.607), close.\n\nNote: y coordinates: front is +35 (W/2), rear is -35. The rounding starts at y = -35+15 = -20 \u2713.\n\nm = R/\u221a2 = 10.6066. So (60 - 10.6066, -20 - 10.6066) = (49.39, -30.61). WAIT. The arc from (60,-20) to (45,-35) with center (45,-20) radius 15: the midpoint at 45\u00b0 between the two radii \u2192 direction from center to (60,-20) is +X (0\u00b0), to (45,-35) is -Z... in 2D (x,y): (45,-35)-(45,-20) = (0,-15) \u2192 angle -90\u00b0. Midpoint at -45\u00b0: (45 + 15cos(-45), -20 + 15sin(-45)) = (45+10.6066, -20-10.6066) = (55.6066, -30.6066). Yes, as I had. Good (I mis-stated above).\n\nInner plan: corners with center (45,-20) radius 12: from (57,-20) to (45,-32) via (45+8.485, -20-8.485) = (53.485, -28.485).\n\nNow create:\nouter_solid = outer_plan.extrude(WALL_H)   # z 0..65\ncavity = inner_plan_from_z4.extrude(65)  \u2192 need the inner plan created on a Z offset: use `.workplane(offset=FLOOR)` after creating the wire, or create the wire then `.extrude` on a translated workplane. Easiest: create the inner wire on XY at z=0, then `inner_plan.extrude(...)` gives z 0..X, then translate the solid up by FLOOR.\n\ninner_solid = inner_plan.extrude(WALL_H) .translate((0,0,FLOOR)) \u2192 z 4..69. Extrude height must exceed the top: use WALL_H so z 4..69 > 65 \u2713.\n\nwalls = outer_solid.cut(inner_solid)\n\nThen:\ndivider = cq.Workplane(\"XY\").box(DIV_T, W/2 + 32, WALL_H - FLOOR, centered=(False,False,False)).translate((-DIV_T/2, -32, FLOOR))\n\u2192 y from -32, length 67 \u2192 y -32..35 \u2713, z 4..65 \u2713.\n\near = sketch on XZ, extrude 3 in -Y, from y=-32.\n\nloop_hole cylinder: on XZ at origin (0,-31,0), center (0,78), circle 5, extrude 8 \u2192 y from -31 to -39. Covers the ear (-32..-35) \u2713.\n\nresult = walls.union(divider).union(ear).cut(loop_hole)\n\nCheck the ear and the back wall y ranges match: back wall after cutting: outer y -35..-32 minus inner cavity (inner rear at y=-32) \u2192 the back wall spans y -35..-32 \u2713. Ear y -32..-35 \u2713 flush.\n\nHmm: the cavity inner profile's rear boundary at y=-32 for |x| \u2264 45 \u2713, so the back wall thickness is 3 \u2713.\n\nWait, but the outer profile's front face is at y=35 and the inner profile's front is at y=40 (beyond), so the front is open \u2713. And the inner profile at y=40 extends outside the outer solid \u2014 the cut only removes what's inside \u2713.\n\nDivider: does it merge with walls? It spans x -2.5..2.5, y -32..35, z 4..65; the floor is part of `walls` (0..4) \u2713 they touch at z=4 \u2713. Union of touching faces \u2014 should be fine.\n\nNow `clean()` to remove coplanar faces.\n\nPotentially the union of touching-only solids may create issues; standard practice works.\n\nLet me double-check the ear's XZ workplane orientation: `cq.Workplane(\"XZ\", origin=(0,-32,0))` \u2014 sketch local (u,v) \u2192 global (x, z) as computed, and extrude goes along -Y \u2713. So `.moveTo(-14, 65)` \u2192 global (-14, -32, 65) \u2713.\n\nThen fillet the top corners via arcs.\n\nLet me write it out cleanly.\n\nAlso should I fillet the ear base junction? Skip.\n\nOne more: The inner cavity's inner rear corners at R12 \u2014 but I should double check the outer wall thickness at the corners: outer R15 from center (45,-20), inner R12 from the same center \u2192 3 mm \u2713.\n\nWrite the code.\n\nAlso, printability: the check might report overhangs \u2014 everything vertical, no overhangs. Small features: the ear is 3 mm thick. Fine.\n\nLet me build."
+      },
+      {
+        "index": 2,
+        "prompt_kind": "edit",
+        "latency_s": 7.467600506730378,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nL, W, H = 120.0, 70.0, 90.0      # overall length (X), width/depth (Y), height (Z)\nT = 3.0                          # wall thickness\nFLOOR = 4.0                      # floor thickness\nR = 15.0                         # curved-back corner radius (plan view)\nWALL_H = 65.0                    # pocket wall / divider height\nDIV_T = 5.0                      # divider thickness\nRi = R - T                       # matching inner radius -> uniform 3 mm wall\n\nFRONT_Y = W / 2.0                # +35\nBACK_Y = -W / 2.0                # -35\nARC_START = BACK_Y + R           # -20  (where rear corner rounding begins)\nm = R / math.sqrt(2.0)           # arc mid-point offset  10.607\nmi = Ri / math.sqrt(2.0)         # 8.485\n\n# ---------------- outer plan silhouette: rounded (curved) back ----------------\nouter_plan = (\n    cq.Workplane(\"XY\")\n    .moveTo(-L / 2.0, ARC_START)\n    .lineTo(-L / 2.0, FRONT_Y)\n    .lineTo(L / 2.0, FRONT_Y)\n    .lineTo(L / 2.0, ARC_START)\n    .threePointArc((L / 2.0 - R + m, ARC_START - m), (L / 2.0 - R, BACK_Y))\n    .lineTo(-(L / 2.0 - R), BACK_Y)\n    .threePointArc((-(L / 2.0 - R + m), ARC_START - m), (-L / 2.0, ARC_START))\n    .close()\n)\nouter_solid = outer_plan.extrude(WALL_H)\n\n# ---------------- inner cavity: same centre, inner radius -> 3 mm walls ---------\ninner_plan = (\n    cq.Workplane(\"XY\")\n    .moveTo(-(L / 2.0 - T), ARC_START)\n    .lineTo(-(L / 2.0 - T), FRONT_Y + 8.0)\n    .lineTo(L / 2.0 - T, FRONT_Y + 8.0)\n    .lineTo(L / 2.0 - T, ARC_START)\n    .threePointArc((L / 2.0 - R + mi, BACK_Y + mi), (L / 2.0 - R, BACK_Y + T))\n    .lineTo(-(L / 2.0 - R), BACK_Y + T)\n    .threePointArc((-(L / 2.0 - R + mi), BACK_Y + mi), (-(L / 2.0 - T), ARC_START))\n    .close()\n)\ncavity = inner_plan.extrude(WALL_H).translate((0, 0, FLOOR))\n\nbody = outer_solid.cut(cavity)          # floor 4 mm, walls 3 mm, open front + top\n\n# ---------------- 5 mm vertical divider (splits front into two bays) ----------\ndivider = (\n    cq.Workplane(\"XY\")\n    .box(DIV_T, (FRONT_Y + 32.0), WALL_H - FLOOR, centered=(False, False, False))\n    .translate((-DIV_T / 2.0, BACK_Y + T, FLOOR))\n)\n\n# ---------------- 10 mm hanging loop ear on top of the back wall --------------\nEAR_HW = 14.0            # half width  -> 28 mm wide ear\nHOLE_Z = 78.0            # centre of the 10 mm hanging loop\nRF = 4.0                 # top corner radius of the ear\near_profile = (\n    cq.Workplane(\"XZ\", origin=(0, BACK_Y + T, 0))     # sketch in XZ, extrude -Y\n    .moveTo(-EAR_HW, WALL_H - 2.0)\n    .lineTo(-EAR_HW, H - RF)\n    .threePointArc((-(EAR_HW - RF + RF / math.sqrt(2.0)), H - RF + RF / math.sqrt(2.0)),\n                   (-(EAR_HW - RF), H))\n    .lineTo(EAR_HW - RF, H)\n    .threePointArc(((EAR_HW - RF + RF / math.sqrt(2.0)), H - RF + RF / math.sqrt(2.0)),\n                   (EAR_HW, H - RF))\n    .lineTo(EAR_HW, WALL_H - 2.0)\n    .close()\n)\near = ear_profile.extrude(T)\n\nloop_hole = (\n    cq.Workplane(\"XZ\", origin=(0, BACK_Y + 4.0, 0))\n    .center(0, HOLE_Z)\n    .circle(5.0)\n    .extrude(8.0)\n)\n\n# ---------------- assemble ----------------\nresult = body.union(divider).union(ear).cut(loop_hole).clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 120.0,
+            "y": 70.0,
+            "z": 90.0,
+            "min": [
+              -60.0,
+              -35.0,
+              0.0
+            ],
+            "max": [
+              60.0,
+              35.00000000000001,
+              90.0
+            ]
+          },
+          "volume_mm3": 101824.38111816974,
+          "area_mm2": 57513.10137983042,
+          "face_count": 25,
+          "surface_types": {
+            "cylinder": 7,
+            "plane": 18
+          },
+          "cylinder_count": 7,
+          "cylinders": [
+            {
+              "center": [
+                -45.0,
+                -20.0,
+                32.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 65.0,
+              "area": 1531.5264186250245,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                45.0,
+                -20.0,
+                32.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 65.0,
+              "area": 1531.5264186250245,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -40.07359312880713,
+                -15.073593128807133,
+                34.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 17.628747381186827,
+              "depth": 61.0,
+              "area": 1080.0287271469788,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                9.999999999999991,
+                -33.5,
+                85.99999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0000000000000115,
+              "depth": 3.0,
+              "area": 18.849555921538744,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -9.999999999999991,
+                -33.5,
+                85.99999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0000000000000115,
+              "depth": 3.0,
+              "area": 18.849555921538744,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -33.5,
+                78.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "area": 94.2477796076938,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                40.07359312880715,
+                -15.073593128807149,
+                34.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 17.62874738118681,
+              "depth": 61.0,
+              "area": 1080.028727146979,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                -33.5,
+                78.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1347,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -17.5,
+              "outer_area_mm2": 1151.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 0.0,
+              "outer_area_mm2": 1151.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 17.5,
+              "outer_area_mm2": 1151.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.5145,
+            "interior_slice_count": 2,
+            "interior_peak_slice": 7,
+            "interior_peak_mm2": 84.62,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 55.874
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            10.0
+          ],
+          "surface_census": {
+            "cylinder": 7,
+            "plane": 18
+          },
+          "cross_section_mm2": [
+            [
+              4.5,
+              1100.764
+            ],
+            [
+              13.5,
+              1100.764
+            ],
+            [
+              22.5,
+              1100.764
+            ],
+            [
+              31.5,
+              1100.764
+            ],
+            [
+              40.5,
+              1100.764
+            ],
+            [
+              49.5,
+              1100.764
+            ],
+            [
+              58.5,
+              1100.764
+            ],
+            [
+              67.5,
+              84.62
+            ],
+            [
+              76.5,
+              55.874
+            ],
+            [
+              85.5,
+              84.62
+            ]
+          ],
+          "notes": [
+            "end slice areas 1100.8 and 84.6 mm2 at z=4.5 and z=85.5 give a ratio of 13.01"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0193/attempt-2.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            3.0,
+            3.0
+          ],
+          "min_hole_diameter_mm": 10.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 4,
+          "features_complete": 5,
+          "proportions_and_dimensions": 4,
+          "overall_score": 4,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as the requested two-compartment wall pocket: 120 x 70 x 90 bbox, rounded back, central divider, thin walls, floor, and centered 10 mm hanging-loop hole. Proportions are mostly appropriate, though the main pocket body is only about 60 mm high because the loop occupies the upper part of the 90 mm overall height."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "The three points are collinear? Start point (60, -20), mid (60-10.607, -35+10.607) = (49.393, -24.393)? Wait BACK_Y + m = -35 + 10.607 = -24.393. That's wrong! The midpoint should be (55.607, -30.607).\n\nI wrote (L/2 - R + m, BACK_Y + m) = (60-15+10.607, -24.393) = (55.607, -24.393). Wrong in y. The correct midpoint: center (45,-20) + R*(cos(-45), sin(-45)) = (45+10.607, -20-10.607) = (55.607, -30.607) = (L/2 - R + m, ARC_START - m) since ARC_START = -20.\n\nSo use (L/2 - R + m, ARC_START - m). Similarly inner: (L/2 - R + mi, ARC_START - mi).\n\nNote ARC_START - m = -20 - 10.607 = -30.607 \u2713.\n\nAnd the endpoints: (L/2 - R, BACK_Y) = (45, -35) \u2713.\n\nFor the inner: endpoint (45, BACK_Y + T) = (45, -32) \u2713 and midpoint (45+8.485, -20-8.485) = (53.485, -28.485) = (L/2-R+mi, ARC_START-mi) \u2713.\n\nFix both."
+      },
+      {
+        "index": 3,
+        "prompt_kind": "edit",
+        "latency_s": 12.807213518768549,
+        "finish_reason": null,
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "reasoning_tokens": null,
+        "reasoning_chars": 0,
+        "encrypted_reasoning_blobs": 0,
+        "content_chars": 0,
+        "contract_error": null,
+        "program": "import cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nL, W, H = 120.0, 70.0, 90.0      # overall length (X), width/depth (Y), height (Z)\nT = 3.0                          # wall thickness\nFLOOR = 4.0                      # floor thickness\nR = 15.0                         # curved-back corner radius (plan view)\nWALL_H = 65.0                    # pocket wall / divider height\nDIV_T = 5.0                      # divider thickness\nRi = R - T                       # matching inner radius -> uniform 3 mm wall\n\nFRONT_Y = W / 2.0                # +35\nBACK_Y = -W / 2.0                # -35\nARC_START = BACK_Y + R           # -20  (where rear corner rounding begins)\nm = R / math.sqrt(2.0)           # arc mid-point offset  10.607\nmi = Ri / math.sqrt(2.0)         # 8.485\n\n# ---------------- outer plan silhouette: rounded (curved) back ----------------\nouter_plan = (\n    cq.Workplane(\"XY\")\n    .moveTo(-L / 2.0, ARC_START)\n    .lineTo(-L / 2.0, FRONT_Y)\n    .lineTo(L / 2.0, FRONT_Y)\n    .lineTo(L / 2.0, ARC_START)\n    .threePointArc((L / 2.0 - R + m, ARC_START - m), (L / 2.0 - R, BACK_Y))\n    .lineTo(-(L / 2.0 - R), BACK_Y)\n    .threePointArc((-(L / 2.0 - R + m), ARC_START - m), (-L / 2.0, ARC_START))\n    .close()\n)\nouter_solid = outer_plan.extrude(WALL_H)\n\n# ---------------- inner cavity: same centre, inner radius -> 3 mm walls ---------\ninner_plan = (\n    cq.Workplane(\"XY\")\n    .moveTo(-(L / 2.0 - T), ARC_START)\n    .lineTo(-(L / 2.0 - T), FRONT_Y + 8.0)\n    .lineTo(L / 2.0 - T, FRONT_Y + 8.0)\n    .lineTo(L / 2.0 - T, ARC_START)\n    .threePointArc((L / 2.0 - R + mi, ARC_START - mi), (L / 2.0 - R, BACK_Y + T))\n    .lineTo(-(L / 2.0 - R), BACK_Y + T)\n    .threePointArc((-(L / 2.0 - R + mi), ARC_START - mi), (-(L / 2.0 - T), ARC_START))\n    .close()\n)\ncavity = inner_plan.extrude(WALL_H).translate((0, 0, FLOOR))\n\nbody = outer_solid.cut(cavity)          # floor 4 mm, walls 3 mm, open front + top\n\n# ---------------- 5 mm vertical divider (splits front into two bays) ----------\ndivider = (\n    cq.Workplane(\"XY\")\n    .box(DIV_T, (FRONT_Y + 32.0), WALL_H - FLOOR, centered=(False, False, False))\n    .translate((-DIV_T / 2.0, BACK_Y + T, FLOOR))\n)\n\n# ---------------- 10 mm hanging loop ear on top of the back wall --------------\nEAR_HW = 14.0            # half width  -> 28 mm wide ear\nHOLE_Z = 78.0            # centre of the 10 mm hanging loop\nRF = 4.0                 # top corner radius of the ear\near_profile = (\n    cq.Workplane(\"XZ\", origin=(0, BACK_Y + T, 0))     # sketch in XZ, extrude -Y\n    .moveTo(-EAR_HW, WALL_H - 2.0)\n    .lineTo(-EAR_HW, H - RF)\n    .threePointArc((-(EAR_HW - RF + RF / math.sqrt(2.0)), H - RF + RF / math.sqrt(2.0)),\n                   (-(EAR_HW - RF), H))\n    .lineTo(EAR_HW - RF, H)\n    .threePointArc(((EAR_HW - RF + RF / math.sqrt(2.0)), H - RF + RF / math.sqrt(2.0)),\n                   (EAR_HW, H - RF))\n    .lineTo(EAR_HW, WALL_H - 2.0)\n    .close()\n)\near = ear_profile.extrude(T)\n\nloop_hole = (\n    cq.Workplane(\"XZ\", origin=(0, BACK_Y + 4.0, 0))\n    .center(0, HOLE_Z)\n    .circle(5.0)\n    .extrude(8.0)\n)\n\n# ---------------- assemble ----------------\nresult = body.union(divider).union(ear).cut(loop_hole).clean()",
+        "executable": true,
+        "execution_error": null,
+        "measurement": {
+          "units": "mm",
+          "solid_count": 1,
+          "valid": true,
+          "watertight": true,
+          "bbox_mm": {
+            "x": 120.0,
+            "y": 70.0,
+            "z": 90.0,
+            "min": [
+              -60.0,
+              -35.0,
+              0.0
+            ],
+            "max": [
+              60.0,
+              35.00000000000001,
+              90.0
+            ]
+          },
+          "volume_mm3": 99853.8001194759,
+          "area_mm2": 57652.68974796419,
+          "face_count": 25,
+          "surface_types": {
+            "cylinder": 7,
+            "plane": 18
+          },
+          "cylinder_count": 7,
+          "cylinders": [
+            {
+              "center": [
+                -45.0,
+                -20.0,
+                32.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 65.0,
+              "area": 1531.5264186250245,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                45.0,
+                -20.0,
+                32.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 15.0,
+              "depth": 65.0,
+              "area": 1531.5264186250245,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -44.99999999999999,
+                -19.999999999999993,
+                34.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 12.000000000000007,
+              "depth": 61.0,
+              "area": 1149.822911213864,
+              "concave": true,
+              "full_circle": false
+            },
+            {
+              "center": [
+                9.999999999999991,
+                -33.5,
+                85.99999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0000000000000115,
+              "depth": 3.0,
+              "area": 18.849555921538744,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                -9.999999999999991,
+                -33.5,
+                85.99999999999999
+              ],
+              "axis": [
+                0.0,
+                1.0,
+                0.0
+              ],
+              "radius": 4.0000000000000115,
+              "depth": 3.0,
+              "area": 18.849555921538744,
+              "concave": false,
+              "full_circle": false
+            },
+            {
+              "center": [
+                0.0,
+                -33.5,
+                78.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "area": 94.2477796076938,
+              "concave": true,
+              "full_circle": true
+            },
+            {
+              "center": [
+                44.99999999999999,
+                -19.999999999999993,
+                34.5
+              ],
+              "axis": [
+                -0.0,
+                -0.0,
+                1.0
+              ],
+              "radius": 12.000000000000007,
+              "depth": 61.0,
+              "area": 1149.822911213864,
+              "concave": true,
+              "full_circle": false
+            }
+          ],
+          "hole_count": 1,
+          "holes": [
+            {
+              "center": [
+                0.0,
+                -33.5,
+                78.0
+              ],
+              "axis": [
+                -0.0,
+                1.0,
+                -0.0
+              ],
+              "radius": 5.0,
+              "depth": 3.0,
+              "drilled_depth": 3.0,
+              "wall_face_count": 1
+            }
+          ],
+          "external_count": 0,
+          "externals": [],
+          "fill_ratio": 0.1321,
+          "section_axis": "y",
+          "has_cavity": false,
+          "max_inner_loops": 0,
+          "min_wall_mm": null,
+          "sections": [
+            {
+              "axis": "y",
+              "at_mm": -17.5,
+              "outer_area_mm2": 1151.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 0.0,
+              "outer_area_mm2": 1151.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            },
+            {
+              "axis": "y",
+              "at_mm": 17.5,
+              "outer_area_mm2": 1151.0,
+              "inner_loop_count": 0,
+              "inner_area_mm2": 0,
+              "min_wall_mm": null
+            }
+          ]
+        },
+        "features": {
+          "closed_end": "-Z",
+          "blind_bore": false,
+          "bore_depth_mm": 0.0,
+          "thread_like": false,
+          "thread_evidence": {
+            "bspline_faces": 0,
+            "cone_faces": 0,
+            "interior_area_ratio": 1.5145,
+            "interior_slice_count": 2,
+            "interior_peak_slice": 7,
+            "interior_peak_mm2": 84.62,
+            "interior_trough_slice": 8,
+            "interior_trough_mm2": 55.874
+          },
+          "hole_count": 1,
+          "hole_diameters_mm": [
+            10.0
+          ],
+          "surface_census": {
+            "cylinder": 7,
+            "plane": 18
+          },
+          "cross_section_mm2": [
+            [
+              4.5,
+              1068.483
+            ],
+            [
+              13.5,
+              1068.483
+            ],
+            [
+              22.5,
+              1068.483
+            ],
+            [
+              31.5,
+              1068.483
+            ],
+            [
+              40.5,
+              1068.483
+            ],
+            [
+              49.5,
+              1068.483
+            ],
+            [
+              58.5,
+              1068.483
+            ],
+            [
+              67.5,
+              84.62
+            ],
+            [
+              76.5,
+              55.874
+            ],
+            [
+              85.5,
+              84.62
+            ]
+          ],
+          "notes": [
+            "end slice areas 1068.5 and 84.6 mm2 at z=4.5 and z=85.5 give a ratio of 12.63"
+          ]
+        },
+        "montage_png": "results/runs/corpus/v2-0193/attempt-3.png",
+        "gate": {
+          "checks": {
+            "one_solid": true,
+            "valid": true,
+            "watertight": true,
+            "volume_positive": true,
+            "fits_bed": true,
+            "holes_printable": true,
+            "wall_printable": true,
+            "sliced": true
+          },
+          "passes": true,
+          "warnings": [],
+          "wall_readings_mm": [
+            2.999999999999998,
+            2.9999999999999996
+          ],
+          "min_hole_diameter_mm": 10.0,
+          "unmeasured": []
+        },
+        "judge": {
+          "matches_object_intent": 5,
+          "features_complete": 5,
+          "proportions_and_dimensions": 5,
+          "overall_score": 5,
+          "fatal_defects": [],
+          "pass": true,
+          "brief_critique": "Reads as a two-compartment hanging pocket divider: open tray with central divider, rounded back, floor, and centered loop with 10 mm hole. Overall 120 x 70 x 90 mm proportions and requested form are present; no missing or substituted major features."
+        },
+        "judge_error": null,
+        "reply_content": "",
+        "reply_reasoning": "It passed, but I also need to fix the inner plan's threePointArc which has the same bug: (L/2 - R + mi, BACK_Y + mi) \u2014 same error. Wait, the build passed... but the inner arc used the wrong midpoint, which would create a weird cavity. Let me check: inner midpoint I wrote (L/2 - R + mi, BACK_Y + mi) = (53.485, -32+8.485 = -23.515). The correct one is (53.485, -28.485). Are the three points collinear? Start (57,-20), mid (53.485,-23.515), end (45,-32). Check collinearity: vector start\u2192mid = (-3.515, -3.515); mid\u2192end = (-8.485, -8.485). Collinear! So the arc degenerated into a line \u2014 meaning the inner corner is a straight chamfer (45\u00b0), not an arc. That would give varying wall thickness at the corner (thicker... let's see: the outer is R15 arc; the inner is a 45\u00b0 chamfer connecting (57,-20) to (45,-32). The distance from the outer arc center (45,-20) to the chamfer line: the line x + y = ... points (57,-20): x+... let's param: line through (57,-20) and (45,-32): direction (-1,-1), normal (1,-1)/\u221a2. Line: (x-57) - (y+20) = 0 \u2192 x - y = 77. Distance from (45,-20): |45 - (-20) - 77|/\u221a2 = |65-77|/\u221a2 = 12/\u221a2 = 8.485. So min distance from the center to the chamfer is 8.485 < 12, meaning the wall thickness at the corner gets thicker than 3 mm (the inner surface is inside the intended radius). Wait, distance 8.485 from center means the inner boundary is closer to the center than the intended 12 \u2192 more material. So the corner wall is thicker, no thin spot. Fine, but not geometrically uniform. Let me fix it anyway for a proper R12 inner arc.\n\nFix: change to ARC_START - mi.\n\nThen also, the arc mid correctness: (L/2 - R + mi, ARC_START - mi) = (53.485, -28.485) \u2713.\n\nLet me apply the fix and rebuild to verify it still passes."
+      }
+    ],
+    "row_shape": "tool_transcript"
+  },
+  "teacher_model": "deepseek-v4.1-flash-1017:free"
+}
