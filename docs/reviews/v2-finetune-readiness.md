@@ -21,8 +21,8 @@ Revised budget, using the measured rate and no credit for `fla`:
 | corpus | tokens | 1 epoch, 2×A16 @ 474 tok/s | cost |
 |---|---:|---:|---:|
 | raw combined | 77.09M | 45.3 h | $43 |
-| **cleaned, measured** | **26.72M** | **15.7 h** | **$15** |
-| cleaned, 2 epochs | 53.44M | 31.3 h | **$29** |
+| **cleaned, measured** | **34.91M** | **20.5 h** | **$19** |
+| cleaned, 2 epochs | 69.82M | 41.0 h | **$39** |
 
 One card costs the same in dollars and twice the wall clock (31.3 h for one epoch), because the
 price ratio is exactly the card ratio. Two epochs of the full cleaned corpus fit in $60 with room.
@@ -127,6 +127,7 @@ Measured now, with CPU torch in a throwaway environment: 15 loss tests pass.
 | Loss test coverage | **fixed, but still skipped in CI** — torch is behind `[train]` |
 | Mask fix | written, 3 tests pass, **uncommitted**, one shape unresolved |
 | Length grouping | done — `train_sampling_strategy="group_by_length"` |
+| Corpus in git | not tracked; `corpus-v2-clean.manifest.json` pins its sha256 |
 
 ## Open decisions
 
