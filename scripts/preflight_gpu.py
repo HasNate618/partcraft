@@ -360,11 +360,19 @@ def reference_gdn():
 
 
 def gdn_bindings(module) -> list[str]:
-    """Module-level names the model resolves when it calls the gated delta rule."""
+    """Module-level names the model resolves when it calls the gated delta rule.
+
+    ``torch_``-prefixed names are included deliberately. transformers 5.x no longer imports ``fla``
+    at module level; it decorates its own ``torch_chunk_gated_delta_rule`` with
+    ``use_kernel_func_from_hub_with_fallback``, which picks the kernel at call time. The model calls
+    the decorated global by name, so swapping that name is still how you get the reference
+    implementation -- but skipping ``torch_`` (as this did) skipped the only binding there is and
+    left the check reporting "no binding to swap" on every current release.
+    """
     return [
         name
         for name, value in vars(module).items()
-        if callable(value) and "gated_delta_rule" in name and not name.startswith("torch_")
+        if callable(value) and "gated_delta_rule" in name
     ]
 
 
@@ -488,6 +496,13 @@ def check_gdn_gradients(
 
     from partcraft.training import build_examples  # noqa: PLC0415
 
+    # Cheap checks first. Tokenising the corpus takes minutes and this raised only afterwards, so
+    # every invocation paid it before discovering the same thing.
+    reference, module = reference_gdn()
+    names = gdn_bindings(module)
+    if not names:
+        raise RuntimeError(f"{module.__name__} exposes no gated-delta-rule binding to swap")
+
     tokenizer = AutoTokenizer.from_pretrained(base, trust_remote_code=True)
     rows = load_rows(rows_path)
     examples, _dropped = build_examples(
@@ -496,11 +511,6 @@ def check_gdn_gradients(
     if not examples:
         raise RuntimeError(f"{rows_path} has no row that fits {max_length} tokens")
     example = max(examples, key=lambda item: item.tokens)
-
-    reference, module = reference_gdn()
-    names = gdn_bindings(module)
-    if not names:
-        raise RuntimeError(f"{module.__name__} exposes no gated-delta-rule binding to swap")
     from fla.ops.gated_delta_rule import (  # noqa: PLC0415
         chunk_gated_delta_rule as fla_rule,
     )

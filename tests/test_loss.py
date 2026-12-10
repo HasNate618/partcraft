@@ -131,3 +131,56 @@ def test_uneven_chunks_where_some_hold_no_loss_at_all():
         gradient = torch.autograd.grad(loss, hidden)[0]
         expected = torch.autograd.grad(reference, hidden, retain_graph=True)[0]
         assert torch.allclose(gradient, expected, atol=1e-5), f"chunk={chunk} changed the gradient"
+
+
+def _head(torch, weight):
+    """The bias-free vocabulary head the chunked loss expects, around a given weight matrix."""
+    module = torch.nn.Module()
+    module.weight = torch.nn.Parameter(weight)
+    return module
+
+
+def test_bf16_weights_backward_does_not_mix_dtypes():
+    """The GPU failure, reproduced on CPU: index_put refuses bf16 into the fp32 accumulator.
+
+    Every other test here uses fp32 weights, where ``gradient @ weight`` is already fp32 and the
+    dtype mismatch cannot occur. On the rented box the 4-bit weights dequantise to bf16, and the
+    first backward pass raised "Index put requires the source and destination dtypes match".
+    """
+    torch = pytest.importorskip("torch")
+
+    torch.manual_seed(0)
+    hidden = torch.randn(2, 5, 32, dtype=torch.bfloat16, requires_grad=True)
+    head = _head(torch, torch.randn(64, 32, dtype=torch.bfloat16))
+    labels = torch.randint(0, 64, (2, 5))
+    labels[0, :2] = IGNORE_INDEX
+
+    loss = chunked_lm_loss(hidden, head, labels, chunk=3)
+    loss.backward()
+
+    assert hidden.grad is not None and hidden.grad.dtype == torch.bfloat16
+    assert head.weight.grad is not None and head.weight.grad.dtype == torch.bfloat16
+    assert torch.isfinite(hidden.grad.float()).all()
+    assert torch.isfinite(head.weight.grad.float()).all()
+
+
+def test_bf16_gradients_match_the_fp32_reference():
+    """The cast must not change the answer, only its dtype."""
+    torch = pytest.importorskip("torch")
+
+    torch.manual_seed(1)
+    hidden = torch.randn(1, 4, 32)
+    weight = torch.randn(64, 32)
+    labels = torch.randint(0, 64, (1, 4))
+
+    def grads(h, w):
+        h = h.clone().requires_grad_(True)
+        head = _head(torch, w)
+        chunked_lm_loss(h, head, labels, chunk=3).backward()
+        return h.grad.float(), head.weight.grad.float()
+
+    fp32_hidden, fp32_weight = grads(hidden, weight)
+    bf16_hidden, bf16_weight = grads(hidden.bfloat16(), weight.bfloat16())
+
+    torch.testing.assert_close(bf16_hidden, fp32_hidden, atol=5e-2, rtol=5e-2)
+    torch.testing.assert_close(bf16_weight, fp32_weight, atol=5e-2, rtol=5e-2)

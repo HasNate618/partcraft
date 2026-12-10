@@ -87,10 +87,16 @@ class _ChunkedCrossEntropy(torch.autograd.Function):
             chunk_grad_hidden = torch.zeros(
                 stop - start, hidden_size, dtype=torch.float32, device=hidden.device
             )
-            chunk_grad_hidden[mask] = gradient @ weight
+            # The matmul runs in bf16 against bf16 weights, so its result has to be cast back before
+            # it lands in this fp32 accumulator: index_put refuses a bf16 source into a float
+            # destination. Under fp32 weights -- which is all the CPU tests could use -- both sides
+            # are fp32 and the mismatch never appears.
+            chunk_grad_hidden[mask] = (gradient @ weight).float()
             grad_hidden[start:stop] = chunk_grad_hidden
             if grad_weight is not None:
-                grad_weight += gradient.t() @ rows.float()
+                # Both sides upcast: gradient is bf16 by the fold above, rows is bf16 too, and the
+                # accumulator is fp32. Matmul refuses to mix, so the cast has to be explicit.
+                grad_weight += gradient.float().t() @ rows.float()
         return (
             grad_hidden.to(hidden.dtype).reshape(hidden.shape),
             None if grad_weight is None else grad_weight.to(weight.dtype),

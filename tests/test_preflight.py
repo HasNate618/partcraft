@@ -387,3 +387,34 @@ def test_sixty_four_k_fits_once_the_activations_live_on_the_host():
     assert result["status"] == "ok", result.get("note")
     assert result["offloaded_gib"] > 1.0, "the hooks moved nothing, so this number proves nothing"
     assert result["peak_gib"] < 16.0
+
+
+def test_gdn_bindings_finds_the_decorated_torch_name():
+    """transformers 5.x decorates its own torch_ function; skipping torch_ found nothing at all."""
+    from scripts.preflight_gpu import gdn_bindings
+
+    def torch_chunk_gated_delta_rule(*args, **kwargs):
+        return None
+
+    def torch_recurrent_gated_delta_rule(*args, **kwargs):
+        return None
+
+    module = type("m", (), {})()
+    module.torch_chunk_gated_delta_rule = torch_chunk_gated_delta_rule
+    module.torch_recurrent_gated_delta_rule = torch_recurrent_gated_delta_rule
+    module.something_else = lambda: None
+
+    assert sorted(gdn_bindings(module)) == [
+        "torch_chunk_gated_delta_rule",
+        "torch_recurrent_gated_delta_rule",
+    ]
+
+
+def test_gdn_bindings_ignores_unrelated_names():
+    from scripts.preflight_gpu import gdn_bindings
+
+    module = type("m", (), {})()
+    module.attention = lambda: None
+    module.gated_delta_rule_flag = 1  # not callable
+
+    assert gdn_bindings(module) == []
