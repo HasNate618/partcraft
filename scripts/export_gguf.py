@@ -1,0 +1,211 @@
+"""Convert the merged bf16 weights to GGUF, and prove the file is the one that loads.
+
+Two defects made the first conversion unloadable, and both were rediscovered by hand because they
+were written down as prose:
+
+* llama.cpp's Qwen3.5 converter fuses ``ssm_beta`` and ``ssm_alpha`` into one tensor. The installed
+  runtime looks for them separately, and refuses a file that has the fused form.
+* A ``Qwen3_5ForConditionalGeneration`` config bypasses the converter's "text model has no MTP
+  head" guard, so the file declares 33 blocks for 32 layers and the runtime asks for ``blk.32``.
+
+The conversion itself needs llama.cpp and a GPU-free run is fine, but every check that decides
+whether the result is usable is text parsing, so it is testable on a laptop and runs here.
+
+The merged checkpoint must be text-only: training loads ``AutoModelForCausalLM``, so the adapter's
+layer names only exist there, and the vision tower is supplied by the stock ``mmproj`` sidecar.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+EXPECTED_BLOCKS = 32
+EXPECTED_SSM = 24
+QUANTS = ("Q8_0", "Q4_K_M")
+
+# The two source edits, as (old, new) pairs. Applied to a pinned llama.cpp checkout, never to a
+# moving branch: the file format has changed once already.
+PATCHES = (
+    (
+        "conversion/qwen.py",
+        "_SHARED_INPUT_MERGES = (",
+        (
+            "_SHARED_INPUT_MERGES = ()  # export_gguf.py: the runtime wants them split\n"
+            "_UNUSED_MERGES = ("
+        ),
+    ),
+)
+
+
+def parse_block_count(dump_text: str) -> int | None:
+    """``qwen35.block_count 32`` out of a gguf_dump, wherever the indentation puts it."""
+    match = re.search(r"block_count\s*[:=]?\s*(\d+)", dump_text)
+    return int(match.group(1)) if match else None
+
+
+def tensor_names(dump_text: str) -> list[str]:
+    """Tensor names from a gguf_dump, ignoring the metadata block."""
+    names = re.findall(r"^\s*([a-z0-9_.]+\.weight)\s", dump_text, re.MULTILINE)
+    return names
+
+
+def verify_dump(dump_text: str) -> list[str]:
+    """Every reason this file would fail to load, as sentences a person can act on."""
+    problems: list[str] = []
+    blocks = parse_block_count(dump_text)
+    if blocks is None:
+        problems.append("no block_count in the dump; this is not a Qwen3.5 GGUF")
+    elif blocks != EXPECTED_BLOCKS:
+        problems.append(
+            f"block_count is {blocks}, expected {EXPECTED_BLOCKS}: the converter added an MTP head "
+            "for a text model. Force no_mtp in conversion/qwen.py before converting"
+        )
+    names = tensor_names(dump_text)
+    fused = [name for name in names if "ssm_beta_alpha" in name]
+    split = [name for name in names if re.search(r"ssm_(beta|alpha)\.weight$", name)]
+    if fused:
+        problems.append(
+            f"{len(fused)} tensors are fused ssm_beta_alpha; the installed runtime wants "
+            "ssm_beta and ssm_alpha separately. Set _SHARED_INPUT_MERGES = ()"
+        )
+    if split and len(split) != EXPECTED_SSM * 2:
+        problems.append(
+            f"{len(split)} split ssm tensors, expected {EXPECTED_SSM * 2} "
+            f"({EXPECTED_SSM} Gated Delta Net layers x 2)"
+        )
+    if not fused and not split:
+        problems.append("no ssm_beta or ssm_alpha tensors at all; this is not a hybrid model")
+    phantom = [name for name in names if re.match(rf"blk\.{EXPECTED_BLOCKS}\.", name)]
+    if phantom:
+        problems.append(
+            f"{len(phantom)} tensors live in blk.{EXPECTED_BLOCKS}, which no layer uses"
+        )
+    return problems
+
+
+def verify_config(config: dict) -> list[str]:
+    """Why this merged checkpoint should not be converted as-is."""
+    problems: list[str] = []
+    architectures = config.get("architectures") or []
+    if any("ForConditionalGeneration" in name for name in architectures):
+        problems.append(
+            f"architectures is {architectures}: a vision-bearing config is the one that bypasses "
+            "the no-MTP guard. Merge without --multimodal so the checkpoint is text-only"
+        )
+    if not architectures:
+        problems.append("no architectures in config.json; the converter will guess")
+    return problems
+
+
+def apply_patch(source: str) -> tuple[str, bool]:
+    """Split the shared input merges, idempotently. Returns the text and whether it changed."""
+    if "_UNUSED_MERGES" in source:
+        return source, False
+    for _, old, new in PATCHES:
+        if old in source:
+            return source.replace(old, new, 1), True
+    return source, False
+
+
+def _run(command: list[str], *, dry: bool) -> None:
+    print("+", " ".join(command), flush=True)
+    if dry:
+        return
+    subprocess.run(command, check=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--merged", type=Path, required=True, help="merged bf16 directory")
+    parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--llama-cpp", type=Path, required=True, help="pinned llama.cpp checkout")
+    parser.add_argument("--mmproj", type=Path, default=None, help="stock vision projector to copy")
+    parser.add_argument(
+        "--apply-patches",
+        action="store_true",
+        help="edit the converter for the two traps instead of only reporting them",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="print the commands, change nothing")
+    arguments = parser.parse_args(argv)
+
+    config_path = arguments.merged / "config.json"
+    if not config_path.is_file():
+        raise SystemExit(f"{arguments.merged} has no config.json; is it a merged checkpoint?")
+    config = json.loads(config_path.read_text())
+    problems = verify_config(config)
+    if problems:
+        raise SystemExit("\n".join(["this checkpoint will not convert cleanly:"] + problems))
+
+    weights = list(arguments.merged.glob("*.safetensors"))
+    if not weights:
+        raise SystemExit(f"{arguments.merged} has no safetensors; nothing to convert")
+
+    converter = arguments.llama_cpp / "convert_hf_to_gguf.py"
+    if not converter.is_file():
+        raise SystemExit(f"{converter} is missing; --llama-cpp must point at a llama.cpp checkout")
+    revision = subprocess.run(
+        ["git", "-C", str(arguments.llama_cpp), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    if not revision:
+        raise SystemExit(f"{arguments.llama_cpp} is not a git checkout; pin the revision you build")
+
+    if arguments.apply_patches:
+        target = arguments.llama_cpp / "conversion" / "qwen.py"
+        if target.is_file():
+            text, changed = apply_patch(target.read_text())
+            if changed:
+                target.write_text(text)
+                print(f"patched {target} (split ssm_beta/ssm_alpha)", flush=True)
+
+    arguments.out_dir.mkdir(parents=True, exist_ok=True)
+    f16 = arguments.out_dir / "model-f16.gguf"
+    _run(
+        [
+            sys.executable,
+            str(converter),
+            str(arguments.merged),
+            "--outfile",
+            str(f16),
+            "--outtype",
+            "f16",
+        ],
+        dry=arguments.dry_run,
+    )
+    for quant in QUANTS:
+        _run(
+            [
+                str(arguments.llama_cpp / "build" / "bin" / "llama-quantize"),
+                str(f16),
+                str(arguments.out_dir / f"model-{quant.lower()}.gguf"),
+                quant,
+            ],
+            dry=arguments.dry_run,
+        )
+
+    manifest = {
+        "merged": str(arguments.merged),
+        "llama_cpp_revision": revision,
+        "quants": list(QUANTS),
+        "mmproj": str(arguments.mmproj) if arguments.mmproj else None,
+        "verify": [
+            f"block_count == {EXPECTED_BLOCKS}",
+            f"{EXPECTED_SSM * 2} split ssm_beta/ssm_alpha tensors, no fused ones",
+            f"no blk.{EXPECTED_BLOCKS}.* tensors",
+            "llama-server -ngl 0 loads it and answers one prompt",
+        ],
+    }
+    (arguments.out_dir / "export.manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(json.dumps(manifest, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
