@@ -129,10 +129,10 @@ PAGE = """<!doctype html>
 <header>
   <div class="head-row">
     <h1>PartCraft corpus — live</h1>
-    <span class="stat">cases <b id="s-total">–</b></span>
-    <span class="stat">done <b class="ok" id="s-done">–</b></span>
-    <span class="stat">generating <b class="gen" id="s-gen">–</b></span>
-    <span class="stat">failed <b class="bad" id="s-fail">–</b></span>
+    <span class="stat"><span id="l-total">cases</span> <b id="s-total">–</b></span>
+    <span class="stat"><span id="l-done">done</span> <b class="ok" id="s-done">–</b></span>
+    <span class="stat"><span id="l-gen">generating</span> <b class="gen" id="s-gen">–</b></span>
+    <span class="stat"><span id="l-fail">failed</span> <b class="bad" id="s-fail">–</b></span>
     <span class="stat">attempts <b id="s-att">–</b></span>
     <span class="stat">renders <b id="s-png">–</b></span>
     <span id="age"></span>
@@ -152,6 +152,7 @@ PAGE = """<!doctype html>
 <div id="empty" hidden>no cases match</div>
 <script>
 const POLL_MS = 4000;
+let mode = "runs";
 let currentRun = null;
 let runs = [];
 let state = null;
@@ -167,7 +168,9 @@ function esc(s) {
 
 function attemptClass(a) {
   if (a.verdict && a.verdict.pass === false) return "bad";
-  if (a.png) return "ok";
+  if (a.passes === true) return "ok";
+  if (a.passes === false) return "bad";
+  if (a.png || a.stl || a.step) return "ok";
   if (a.py) return "bad";
   return "";
 }
@@ -176,25 +179,29 @@ function cardHTML(c) {
   const atts = c.attempts.map(a => {
     const sel = selected[c.case_id] === a.index ? " sel" : "";
     return `<button class="att ${attemptClass(a)}${sel}" data-case="${esc(c.case_id)}"
-      data-att="${a.index}" title="attempt ${a.index}${a.png ? " · rendered" : ""}${a.py && !a.png ? " · no render" : ""}">A${a.index}</button>`;
+      data-att="${a.index}" title="attempt ${a.index}${a.passes === true ? " · gate pass" : a.passes === false ? " · gate fail" : (a.stl || a.step) ? " · executed" : ""}${a.png ? " · rendered" : ""}">A${a.index}</button>`;
   }).join("");
   const selIdx = selected[c.case_id];
-  const shown = c.attempts.find(a => a.index === selIdx) || c.attempts[c.attempts.length - 1];
-  const badge = c.failed ? "failed" : c.status;
+  const shown = c.attempts.find(a => a.index === selIdx)
+    || c.attempts.find(a => a.index === c.primary)
+    || c.attempts.filter(a => a.png).at(-1)
+    || c.attempts[c.attempts.length - 1];
+  const badge = c.failed ? "failed" : c.passed ? "done" : c.status;
+  const badgeLabel = c.failed ? "failed" : c.passed ? "passed" : c.status;
   const fresh = c.fresh ? " fresh" : "";
   const verdict = shown && shown.verdict ? `
     <div class="verdict">judge: <span class="${shown.verdict.pass ? "pass" : "fail"}">${shown.verdict.pass ? "pass" : "fail"}</span>
       ${shown.verdict.brief_critique ? "— " + esc(shown.verdict.brief_critique) : ""}</div>` : "";
   const render = shown && shown.png
-    ? `<div class="render"><a href="/files/${esc(currentRun)}/${esc(c.case_id)}/${esc(shown.png)}" target="_blank">
-         <img src="/files/${esc(currentRun)}/${esc(c.case_id)}/${esc(shown.png)}" loading="lazy" alt="render"></a></div>`
-    : `<div class="render"><div class="none">${c.status === "pending" ? "waiting for first attempt…" : "no render yet"}</div></div>`;
+    ? `<div class="render"><a href="${esc(shown.png_url)}" target="_blank">
+         <img src="${esc(shown.png_url)}" loading="lazy" alt="render"></a></div>`
+    : `<div class="render"><div class="none">${c.status === "pending" ? "waiting for first attempt…" : shown && (shown.stl || shown.step) ? "no render yet — sweep is filling this in" : "no render yet"}</div></div>`;
   const progOpen = expanded.has(c.case_id);
-  const progSrc = shown && shown.py ? `/files/${esc(currentRun)}/${esc(c.case_id)}/${esc(shown.py)}` : "";
+  const progSrc = shown && (shown.program_url || shown.py) ? (shown.program_url || `/files/${esc(currentRun)}/${esc(c.case_id)}/${esc(shown.py)}`) : "";
   return `<div class="card${fresh}" data-case="${esc(c.case_id)}">
     <div class="card-head">
       <span class="case-id">${esc(c.case_id)}</span>
-      <span class="badge ${badge}">${badge}</span>
+      <span class="badge ${badge}">${badgeLabel}</span>
       <span class="attempts">${atts}</span>
     </div>
     <div class="prompt">${c.category ? `<span class="cat">${esc(c.category)} · ${esc(c.prompt_style || "")}</span>` : ""}${esc(c.prompt || "(prompt not found)")}</div>
@@ -213,9 +220,13 @@ async function loadProgram(details) {
   const caseId = details.dataset.case;
   const c = state?.cases?.find(x => x.case_id === caseId);
   const selIdx = selected[caseId];
-  const shown = c?.attempts?.find(a => a.index === selIdx) || c?.attempts?.at(-1);
-  if (!shown?.py) { pre.textContent = "(no program yet)"; pre.dataset.loaded = "1"; return; }
-  const res = await fetch(`/files/${currentRun}/${caseId}/${shown.py}`);
+  const shown = c?.attempts?.find(a => a.index === selIdx)
+    || c?.attempts?.find(a => a.index === c.primary)
+    || c?.attempts?.filter(a => a.png).at(-1)
+    || c?.attempts?.at(-1);
+  if (!shown || !(shown.program_url || shown.py)) { pre.textContent = "(no program yet)"; pre.dataset.loaded = "1"; return; }
+  const url = shown.program_url || `/files/${currentRun}/${caseId}/${shown.py}`;
+  const res = await fetch(url);
   pre.textContent = res.ok ? await res.text() : `(could not load: HTTP ${res.status})`;
   pre.dataset.loaded = "1";
 }
@@ -225,7 +236,10 @@ function matches(c) {
   const st = document.getElementById("f-status").value;
   const cat = document.getElementById("f-category").value;
   const sty = document.getElementById("f-style").value;
-  if (st && (st === "failed" ? !c.failed : c.status !== st)) return false;
+  if (st === "rendered" && !c.has_render) return false;
+  if (st === "unrendered" && c.has_render) return false;
+  if (st && st !== "rendered" && st !== "unrendered" &&
+      (st === "failed" ? !c.failed : c.status !== st)) return false;
   if (cat && c.category !== cat) return false;
   if (sty && c.prompt_style !== sty) return false;
   if (q && !(c.case_id.toLowerCase().includes(q) || (c.prompt || "").toLowerCase().includes(q)))
@@ -250,14 +264,24 @@ function renderRuns() {
 }
 
 function fillFilterOptions(cases) {
+  if (mode === "merged") {
+    const runs = [...new Set(cases.map(c => c.category).filter(Boolean))].sort();
+    const models = [...new Set(cases.map(c => c.prompt_style).filter(Boolean))].sort();
+    setOptions("f-category", runs, "all runs");
+    setOptions("f-style", models, "all teachers");
+    return;
+  }
   const cats = [...new Set(cases.map(c => c.category).filter(Boolean))].sort();
   const sty = [...new Set(cases.map(c => c.prompt_style).filter(Boolean))].sort();
-  for (const [id, values] of [["f-category", cats], ["f-style", sty]]) {
-    const sel = document.getElementById(id);
-    const cur = sel.value;
-    sel.innerHTML = `<option value="">all</option>` +
-      values.map(v => `<option${v === cur ? " selected" : ""}>${esc(v)}</option>`).join("");
-  }
+  setOptions("f-category", cats, "all");
+  setOptions("f-style", sty, "all");
+}
+
+function setOptions(id, values, allLabel) {
+  const sel = document.getElementById(id);
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">${esc(allLabel)}</option>` +
+    values.map(v => `<option${v === cur ? " selected" : ""}>${esc(v)}</option>`).join("");
 }
 
 function render() {
@@ -268,6 +292,15 @@ function render() {
   document.getElementById("s-fail").textContent = s.failed;
   document.getElementById("s-att").textContent = s.attempts;
   document.getElementById("s-png").textContent = s.renders;
+  if (mode === "merged") {
+    document.getElementById("l-total").textContent = "rows";
+    document.getElementById("l-done").textContent = "rendered";
+    document.getElementById("l-gen").textContent = "missing render";
+    document.getElementById("l-fail").textContent = "gate failed";
+    document.getElementById("s-done").textContent = s.rendered;
+    document.getElementById("s-gen").textContent = s.case_dirs - s.rendered;
+    document.getElementById("s-png").textContent = s.rendered;
+  }
   document.getElementById("age").textContent =
     "updated " + new Date().toLocaleTimeString() +
     (state.run_age ? " · run age " + state.run_age : "");
@@ -292,6 +325,7 @@ function render() {
 }
 
 async function tickRuns() {
+  if (mode === "merged") return;
   try {
     const res = await fetch("/api/runs");
     if (res.ok) {
@@ -306,9 +340,12 @@ async function tickRuns() {
 }
 
 async function tickState(immediate) {
-  if (currentRun) {
+  if (mode === "merged" || currentRun) {
+    const url = mode === "merged"
+      ? `/api/state?limit=${limit}`
+      : `/api/state?run=${encodeURIComponent(currentRun)}&limit=${limit}`;
     try {
-      const res = await fetch(`/api/state?run=${encodeURIComponent(currentRun)}&limit=${limit}`);
+      const res = await fetch(url);
       if (res.ok) { state = await res.json(); render(); }
     } catch (e) { /* keep old DOM */ }
   }
@@ -319,7 +356,21 @@ window.addEventListener("scroll", () => { scrollY = window.scrollY; }, { passive
 for (const id of ["f-search", "f-status", "f-category", "f-style"]) {
   document.getElementById(id).addEventListener("input", () => { if (state) render(); });
 }
-tickRuns().then(() => tickState(true));
+(async function boot() {
+  try {
+    const res = await fetch("/api/mode");
+    if (res.ok) mode = (await res.json()).mode || "runs";
+  } catch (e) { /* default to runs */ }
+  if (mode === "merged") {
+    document.getElementById("runs").hidden = true;
+    document.querySelector("h1").textContent = "PartCraft corpus — merged";
+    document.getElementById("f-status").innerHTML =
+      '<option value="">all</option><option value="rendered">rendered</option>' +
+      '<option value="unrendered">missing render</option><option value="failed">gate failed</option>';
+    document.querySelector('[data-legacy-stats]')?.remove();
+  }
+  tickRuns().then(() => tickState(true));
+})();
 </script>
 </body>
 </html>
@@ -353,6 +404,168 @@ def load_prompts(paths: list[Path]) -> dict[str, dict[str, str]]:
                         "prompt_style": str(row.get("prompt_style", "")),
                     }
     return prompts
+
+
+def _final_program(row: dict) -> str:
+    """The program from the row's last ``build`` call, which is what the run kept."""
+    program = ""
+    for message in row.get("messages") or []:
+        for call in message.get("tool_calls") or []:
+            function = call.get("function") or {}
+            if function.get("name") != "build":
+                continue
+            try:
+                arguments = json.loads(function.get("arguments") or "{}")
+            except json.JSONDecodeError:
+                continue
+            if arguments.get("program"):
+                program = str(arguments["program"])
+    return program
+
+
+class MergedCorpus:
+    """The merged training file as a single flat list, with renders read from their own tree.
+
+    ``data/sft/corpus-v2.jsonl`` is already the union of every teacher run, so there is no run
+    dimension left to pick between: one card per training row, its render looked up in the
+    ``--renders`` tree that ``build_merged_corpus_view.py`` fills from the exported STEP files.
+    """
+
+    def __init__(self, corpus: Path, renders: Path, runs_root: Path, mirror: Path | None):
+        self.corpus = corpus
+        self.renders = renders
+        self.runs_root = runs_root
+        self.mirror = mirror
+        self._lock = threading.Lock()
+        self._cache: tuple[float, dict] | None = None
+        self._rows: list[dict] = []
+        self._programs: dict[tuple[str, int], Path] = {}
+        self._load()
+
+    def _load(self) -> None:
+        for line in self.corpus.open():
+            line = line.strip()
+            if not line:
+                continue
+            row = json.loads(line)
+            case_id = str(row.get("case_id"))
+            source_run = str(row.get("source_run") or "")
+            directory = self._case_dir(source_run, case_id)
+            attempts: dict[int, dict] = {}
+            primary: int | None = None
+            if directory is not None:
+                wanted = _final_program(row).strip()
+                # Only an attempt with an exported STEP can ever be drawn, so the primary card
+                # is chosen inside that set; a final build whose export is missing would
+                # otherwise sit on an empty cell while a renderable earlier attempt exists.
+                drawable = {int(p.stem.split("-", 1)[1])
+                            for p in directory.glob("attempt-*.step")
+                            if p.stem.split("-", 1)[1].isdigit()}
+                for script in directory.glob("attempt-*.py"):
+                    try:
+                        index = int(script.stem.split("-", 1)[1])
+                    except (IndexError, ValueError):
+                        continue
+                    attempts[index] = {"index": index}
+                    self._programs[(case_id, index)] = script
+                    if wanted and primary is None and index in drawable:
+                        try:
+                            if script.read_text().strip() == wanted:
+                                primary = index
+                        except OSError:
+                            pass
+                if primary is None and drawable:
+                    primary = max(drawable)
+            self._rows.append({
+                "case_id": case_id,
+                "prompt": row.get("prompt"),
+                "source_run": source_run,
+                "teacher_model": row.get("teacher_model"),
+                "failing_checks": [str(c) for c in (row.get("failing_checks") or [])],
+                "tokens": row.get("conversation_tokens_estimate"),
+                "primary": primary,
+                "attempts": [attempts[i] for i in sorted(attempts)],
+            })
+
+    def _case_dir(self, run: str, case_id: str) -> Path | None:
+        for base in (self.runs_root, self.mirror):
+            if base is None:
+                continue
+            candidate = base / run / case_id
+            # An empty directory from a run that never got past the prompt is not geometry:
+            # keep looking, since the mirror may hold the same case with its exports.
+            if candidate.is_dir() and any(candidate.glob("attempt-*.py")):
+                return candidate
+        return None
+
+    def state(self, limit: int) -> dict:
+        with self._lock:
+            if self._cache and time.time() - self._cache[0] < STATE_CACHE_S:
+                return self._cache[1]
+        cases: list[dict] = []
+        rendered = 0
+        for row in self._rows:
+            render_dir = self.renders / row["case_id"]
+            attempts = []
+            for attempt in row["attempts"]:
+                png = render_dir / f"attempt-{attempt['index']}.png"
+                png_name = png.name if png.is_file() else None
+                attempts.append({
+                    **attempt,
+                    "png": png_name,
+                    "png_url": (f"/merged/{row['case_id']}/{png_name}"
+                                if png_name else None),
+                    "program_url": f"/api/program?case={row['case_id']}&att={attempt['index']}",
+                })
+            has_render = any(a["png"] for a in attempts)
+            rendered += 1 if has_render else 0
+            cases.append({
+                "case_id": row["case_id"],
+                "prompt": row["prompt"],
+                "source_run": row["source_run"],
+                "teacher_model": row["teacher_model"],
+                "category": row["source_run"],
+                "prompt_style": row["teacher_model"],
+                "status": "done",
+                "passed": not row["failing_checks"],
+                "failed": bool(row["failing_checks"]),
+                "failing_checks": row["failing_checks"],
+                "has_render": has_render,
+                "primary": row["primary"],
+                "fresh": False,
+                "last_activity": 0,
+                "attempts": attempts,
+            })
+        state = {
+            "mode": "merged",
+            "summary": {
+                "case_dirs": len(cases),
+                "done": len(cases),
+                "generating": 0,
+                "pending": sum(1 for c in cases if not c["attempts"]),
+                "failed": sum(1 for c in cases if c["failed"]),
+                "rendered": rendered,
+                "attempts": sum(len(c["attempts"]) for c in cases),
+                "renders": rendered,
+            },
+            "run_age": "",
+            "cases": cases[:limit],
+        }
+        with self._lock:
+            self._cache = (time.time(), state)
+        return state
+
+    def program(self, case_id: str, index: int | None) -> Path | None:
+        if index is None:
+            for row in self._rows:
+                if row["case_id"] == case_id:
+                    index = row["primary"]
+                    break
+        key = (case_id, index)
+        if key in self._programs:
+            return self._programs[key]
+        candidates = sorted(k[1] for k in self._programs if k[0] == case_id)
+        return self._programs[(case_id, candidates[-1])] if candidates else None
 
 
 class Scanner:
@@ -409,10 +622,11 @@ class Scanner:
             entries = list(os.scandir(run_dir))
         except FileNotFoundError:
             entries = []
+        manifest_gates = _load_manifest_gates(run_dir)
         for entry in entries:
             if not entry.is_dir():
                 continue
-            case = self._scan_case(entry)
+            case = self._scan_case(entry, manifest_gates)
             totals[case["status"]] = totals.get(case["status"], 0) + 1
             totals["attempts"] += len(case["attempts"])
             totals["renders"] += sum(1 for a in case["attempts"] if a.get("png"))
@@ -438,12 +652,14 @@ class Scanner:
             "cases": cases[:limit],
         }
 
-    def _scan_case(self, entry: os.DirEntry) -> dict:
+    def _scan_case(self, entry: os.DirEntry,
+                   manifest_gates: dict[str, bool] | None = None) -> dict:
         case_id = entry.name
         attempts: dict[int, dict] = {}
         last_activity = entry.stat().st_mtime
         has_case_json = False
         has_conversation = False
+        conversation_path: Path | None = None
         for child in os.scandir(entry.path):
             match = ATTEMPT_FILE_RE.match(child.name)
             if match:
@@ -478,6 +694,7 @@ class Scanner:
                     pass
             elif child.name == "conversation.json":
                 has_conversation = True
+                conversation_path = Path(child.path)
         attempt_list = [attempts[i] for i in sorted(attempts)]
         if has_case_json:
             status = "done"
@@ -485,7 +702,30 @@ class Scanner:
             status = "generating"
         else:
             status = "pending"
-        failed = status == "done" and not any(a.get("png") for a in attempt_list)
+        # Pass/fail comes from the kernel gate's own recorded verdict, never from whether a
+        # montage PNG exists: a run launched with --no-montage (the supervised 64-way run, to
+        # keep PIL's GIL from serialising the workers) writes no PNGs at all, and reading that
+        # as failure marked every finished case failed. Fallback order: manifest passes_gate,
+        # then conversation gate_summary, then "did any attempt export geometry".
+        gate_map = (_read_gate_summaries(conversation_path)
+                    if conversation_path is not None else {})
+        for attempt in attempt_list:
+            gate = gate_map.get(attempt["index"])
+            if gate:
+                attempt.update({k: v for k, v in gate.items() if v is not None})
+        passed = failed = False
+        if status == "done":
+            manifest_pass = (manifest_gates or {}).get(case_id)
+            if manifest_pass is not None:
+                passed = manifest_pass
+                failed = not passed
+            elif gate_map:
+                passed = any(g.get("passes") for g in gate_map.values())
+                failed = not passed
+            else:
+                passed = any(a.get("stl") or a.get("step") or a.get("png")
+                             for a in attempt_list)
+                failed = not passed
         meta = self.prompts.get(case_id, {})
         return {
             "case_id": case_id,
@@ -493,11 +733,55 @@ class Scanner:
             "category": meta.get("category"),
             "prompt_style": meta.get("prompt_style"),
             "status": status,
+            "passed": passed,
             "failed": failed,
             "fresh": last_activity > time.time() - LIVE_WINDOW_S,
             "last_activity": last_activity,
             "attempts": attempt_list,
         }
+
+
+def _load_manifest_gates(run_dir: Path) -> dict[str, bool]:
+    """case_id -> passes_gate from the run's manifest, for cases it has already recorded."""
+    gates: dict[str, bool] = {}
+    path = run_dir / "manifest.jsonl"
+    try:
+        with path.open() as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                case_id = row.get("case_id")
+                if case_id and "passes_gate" in row:
+                    gates[str(case_id)] = bool(row["passes_gate"])
+    except OSError:
+        pass
+    return gates
+
+
+def _read_gate_summaries(path: Path) -> dict[int, dict]:
+    """attempt index -> {executable, passes} from conversation.json's gate_summary."""
+    try:
+        with path.open() as handle:
+            record = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return {}
+    summary = record.get("gate_summary") if isinstance(record, dict) else None
+    if isinstance(summary, dict):
+        summary = [summary]
+    out: dict[int, dict] = {}
+    for entry in summary or []:
+        if not isinstance(entry, dict):
+            continue
+        index = entry.get("index")
+        if isinstance(index, int):
+            out[index] = {"executable": entry.get("executable"),
+                          "passes": entry.get("passes")}
+    return out
 
 
 def _read_verdict(path: Path) -> dict | None:
@@ -526,7 +810,8 @@ def _human_age(seconds: float) -> str:
 
 
 class Handler(BaseHTTPRequestHandler):
-    scanner: Scanner
+    scanner: Scanner | None = None
+    merged: MergedCorpus | None = None
 
     def log_message(self, fmt: str, *args) -> None:  # keep stdout quiet
         pass
@@ -547,10 +832,32 @@ class Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/api/runs":
             try:
-                payload = {"runs": self.scanner.runs()}
+                payload = {"runs": self.scanner.runs() if self.scanner else []}
             except Exception as error:
                 payload = {"runs": [], "error": str(error)}
             self._send(200, json.dumps(payload).encode(), "application/json")
+            return
+        if parsed.path == "/api/mode":
+            mode = "merged" if self.merged is not None else "runs"
+            self._send(200, json.dumps({"mode": mode}).encode(), "application/json")
+            return
+        if parsed.path == "/api/program":
+            if self.merged is None:
+                self._send(404, b"not found", "text/plain")
+                return
+            case_id = (query.get("case") or [""])[0]
+            try:
+                index = int((query.get("att") or [""])[0])
+            except ValueError:
+                index = None
+            path = self.merged.program(case_id, index)
+            if path is None or not path.is_file():
+                self._send(404, b"no program", "text/plain")
+                return
+            try:
+                self._send(200, path.read_text().encode(), CONTENT_TYPES[".py"])
+            except OSError:
+                self._send(500, b"read error", "text/plain")
             return
         if parsed.path == "/api/state":
             run = (query.get("run") or [""])[0]
@@ -560,18 +867,31 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 pass
             try:
-                state = self.scanner.state(run, limit) if run else {"summary": {}, "cases": []}
+                if self.merged is not None:
+                    state = self.merged.state(limit)
+                else:
+                    state = (self.scanner.state(run, limit) if self.scanner and run
+                             else {"summary": {}, "cases": []})
             except Exception as error:  # surface scan failures instead of hanging the page
                 state = {"summary": {}, "run_age": "?", "cases": [], "error": str(error)}
             self._send(200, json.dumps(state).encode(), "application/json")
             return
+        if parsed.path.startswith("/merged/"):
+            if self.merged is None:
+                self._send(404, b"not found", "text/plain")
+                return
+            self._send_file(unquote(parsed.path[len("/merged/"):]), self.merged.renders)
+            return
         if parsed.path.startswith("/files/"):
-            self._send_file(unquote(parsed.path[len("/files/"):]))
+            if self.scanner is None:
+                self._send(404, b"not found", "text/plain")
+                return
+            self._send_file(unquote(parsed.path[len("/files/"):]), self.scanner.runs_root)
             return
         self._send(404, b"not found", "text/plain")
 
-    def _send_file(self, relative: str) -> None:
-        root = self.scanner.runs_root.resolve()
+    def _send_file(self, relative: str, root: Path) -> None:
+        root = root.resolve()
         target = (root / relative).resolve()
         if not target.is_file() or root not in target.parents:
             self._send(404, b"not found", "text/plain")
@@ -585,23 +905,43 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--runs-root", type=Path, required=True,
+    parser.add_argument("--runs-root", type=Path,
                         help="directory containing one subdirectory per run")
-    parser.add_argument("--prompts", type=Path, nargs="+", required=True,
+    parser.add_argument("--prompts", type=Path, nargs="+",
                         help="prompt JSONL files and/or directories of them (case_id -> prompt)")
+    parser.add_argument("--merged", type=Path,
+                        help="merged training JSONL (e.g. data/sft/corpus-v2.jsonl); "
+                             "serves one flat list with no run picker")
+    parser.add_argument("--renders", type=Path, default=Path("results/merged-renders"),
+                        help="render tree written by build_merged_corpus_view.py")
+    parser.add_argument("--mirror", type=Path, default=Path("results/merged-geometry"),
+                        help="mirrored run trees holding STEP files from another machine")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args()
 
-    runs_root = args.runs_root.resolve()
-    if not runs_root.is_dir():
+    if args.merged is None and not args.runs_root:
+        parser.error("pass --merged or --runs-root")
+    runs_root = args.runs_root.resolve() if args.runs_root else Path("results/runs")
+    if not runs_root.is_dir() and args.merged is None:
         parser.error(f"runs root does not exist: {runs_root}")
 
-    prompts = load_prompts([p.resolve() for p in args.prompts])
-    Handler.scanner = Scanner(runs_root, prompts)
     server = ThreadingHTTPServer((args.host, args.port), Handler)
-    print(f"live corpus dashboard on http://{args.host}:{args.port} "
-          f"watching {runs_root} with {len(prompts)} prompts", flush=True)
+    if args.merged is not None:
+        corpus = args.merged.resolve()
+        if not corpus.is_file():
+            parser.error(f"merged corpus does not exist: {corpus}")
+        Handler.merged = MergedCorpus(corpus, args.renders.resolve(), runs_root,
+                                      args.mirror.resolve() if args.mirror else None)
+        rows = len(Handler.merged._rows)
+        print(f"merged corpus dashboard on http://{args.host}:{args.port} "
+              f"serving {rows} rows from {corpus} "
+              f"(renders: {args.renders})", flush=True)
+    else:
+        prompts = load_prompts([p.resolve() for p in args.prompts])
+        Handler.scanner = Scanner(runs_root, prompts)
+        print(f"live corpus dashboard on http://{args.host}:{args.port} "
+              f"watching {runs_root} with {len(prompts)} prompts", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
