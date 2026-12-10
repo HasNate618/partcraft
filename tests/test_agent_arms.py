@@ -160,7 +160,7 @@ def test_usage_is_accumulated_so_a_cost_per_case_can_be_reported():
 
 
 def test_the_arm_generator_returns_the_loop_program_as_one_response():
-    """The scored object stays one response per case, so the existing judge and report still work."""
+    """One response per case, so the existing judge and report still apply."""
     from partcraft.arms import generate_with_agent
 
     class Teacher:
