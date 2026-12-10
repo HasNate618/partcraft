@@ -17,7 +17,12 @@ RUNS = Path("results/runs")
 def passed_case_ids() -> set[str]:
     passed: set[str] = set()
     for path in RUNS.glob("*/v2-*/conversation.json"):
-        record = json.loads(path.read_text())
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            # A reboot mid-write leaves a truncated transcript. It is not evidence of a passing row,
+            # so the case simply stays in the queue instead of taking the whole rebuild down.
+            continue
         attempts = record.get("gate_summary") or []
         if any(a.get("passes") for a in attempts if isinstance(a, dict)):
             passed.add(record["case_id"])

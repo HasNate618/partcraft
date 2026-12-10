@@ -52,7 +52,11 @@ def _teacher_for(case_json: Path) -> str:
 def load_candidates(runs_root: Path) -> dict[str, list[Candidate]]:
     by_case: dict[str, list[Candidate]] = {}
     for path in sorted(runs_root.glob("*/v2-*/conversation.json")):
-        record = json.loads(path.read_text())
+        try:
+            record = json.loads(path.read_text())
+        except (OSError, ValueError):
+            # A truncated transcript from a reboot is not a row.
+            continue
         attempts = [a for a in (record.get("gate_summary") or []) if isinstance(a, dict)]
         if not any(a.get("passes") for a in attempts):
             continue
