@@ -20,9 +20,12 @@ Revised budget, using the measured rate and no credit for `fla`:
 
 | corpus | tokens | 1 epoch, 2×A16 @ 474 tok/s | cost |
 |---|---:|---:|---:|
-| raw combined (all 2,578 rows) | 78.19M | 45.8 h | **$43** |
-| raw, bucketed to 8k (×1.15 padding) | ~90M slots | 52.7 h | $50 |
-| cleaned (see below) | 36.91M | 21.6 h | **$20** |
+| raw combined | 77.09M | 45.3 h | $43 |
+| **cleaned, measured** | **26.72M** | **15.7 h** | **$15** |
+| cleaned, 2 epochs | 53.44M | 31.3 h | **$29** |
+
+One card costs the same in dollars and twice the wall clock (31.3 h for one epoch), because the
+price ratio is exactly the card ratio. Two epochs of the full cleaned corpus fit in $60 with room.
 
 $60 buys 63.7 h. **The full corpus fits at one epoch.** The remaining risk is that
 per-token cost rises at 32k–64k context, which only the preflight can settle — but the

@@ -26,6 +26,11 @@ sequence, so a plain run's `max_length` is the same number whether one card is p
 The memory that limits `max_length` is the checkpointed layer inputs — one `[seq, 2560]` bf16
 tensor per layer, `seq × 2560 × 2 × 32` bytes:
 
+The cleaned corpus (`data/sft/corpus-v2-clean.jsonl`, 2,578 rows, 26.72M tokens, longest row
+42,366) fits **entirely at 49,152** and 99.3% of it at 32,768. Use 32768 as the default and 49152
+if a row must not be dropped; 64k and above is no longer needed. The table below is the general
+memory budget if a future corpus grows again.
+
 | max_length | checkpointed inputs | one layer's recompute | weights + ctx | total |
 |---|---|---|---|---|
 | 8192 | 1.3 GiB | ~0.5 | 3.3 | ~5.1 GiB |
