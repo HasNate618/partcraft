@@ -204,11 +204,28 @@ def check_drops(kept: int, dropped: dict[str, int], *, allow: bool) -> None:
     if not total or allow or lost / total <= DROP_TOLERANCE:
         return
     share = 100 * lost / total
+    # Only the rows that really are too long can be rescued by raising --max-length, and suggesting
+    # that for a row with nothing to train on sends the reader after the wrong fix.
+    reasons = {
+        reason: count
+        for reason, count in (dropped or {}).items()
+        if count
+    }
+    detail = ", ".join(f"{count} {reason}" for reason, count in sorted(reasons.items()))
     raise SystemExit(
-        f"{lost} of {total} rows ({share:.0f}%) are longer than --max-length and would be dropped,"
-        f" not truncated; the run would train on {kept}. Raise --max-length, or pass --allow-drops"
-        " if that subset is what you meant."
+        f"{lost} of {total} rows ({share:.0f}%) would be dropped, not truncated ({detail}); the run"
+        f" would train on {kept}. Raise --max-length for rows longer than the context, check the"
+        " mask for rows with nothing to train on, or pass --allow-drops if that subset is what you"
+        " meant."
     )
+
+
+def world_size() -> int:
+    """How many ranks torchrun launched, so step counts match what each rank actually runs."""
+    try:
+        return max(1, int(os.environ.get("WORLD_SIZE", "1")))
+    except ValueError:
+        return 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -464,7 +481,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"gpu allocated after load: {used:.1f} GiB of {total:.1f} GiB")
 
     # transformers 5 removed `warmup_ratio`; a step count means the same thing on every version.
-    steps_per_epoch = max(1, summary["optimizer_steps_per_epoch"] // arguments.grad_accum)
+    # The dataloader is split across ranks, so each rank sees 1/world_size of the rows and the
+    # optimizer takes that many fewer steps. Counting globally made warmup twice as long on the
+    # two-card run as the printed number claimed.
+    steps_per_epoch = max(
+        1, summary["optimizer_steps_per_epoch"] // (arguments.grad_accum * world_size())
+    )
     total_steps = max(1, int(round(steps_per_epoch * arguments.epochs)))
     warmup_steps = max(1, int(round(total_steps * arguments.warmup_ratio)))
     print(f"optimizer steps: {total_steps}, warmup: {warmup_steps}")

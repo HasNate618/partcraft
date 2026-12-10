@@ -244,3 +244,80 @@ def test_the_arm_scores_the_last_program_that_passed_not_the_last_one_written():
 
     assert "good" in response.content
     assert "worse" not in response.content
+
+
+def test_a_failing_dfam_result_tells_the_model_what_is_wrong():
+    """Every check gate_from emitted was advisory, so a failure printed "PARTIAL: not gated"."""
+    from types import SimpleNamespace
+
+    from partcraft.agent_arms import verdict_for
+
+    failing = SimpleNamespace(
+        ok=True,
+        error=None,
+        measurement={"bbox_mm": {"x": 300.0, "y": 40.0, "z": 10.0}, "volume_mm3": 12000.0},
+        dfam={
+            "dfam_pass": False,
+            "fits_bed": False,
+            "min_wall_mm": 0.42,
+            "min_hole_diameter_mm": 1.1,
+            "hard_warnings": ["minimum measured wall 0.42 mm is below 0.8 mm"],
+        },
+    )
+
+    text = verdict_for("result = 1", "build #1", result=failing)
+
+    assert "PARTIAL" not in text
+    assert "FAIL printable" in text
+    assert "0.42" in text
+
+
+def test_a_passing_dfam_result_still_reads_as_pass():
+    from types import SimpleNamespace
+
+    from partcraft.agent_arms import verdict_for
+
+    passing = SimpleNamespace(
+        ok=True,
+        error=None,
+        measurement={"bbox_mm": {"x": 1.0, "y": 1.0, "z": 1.0}, "volume_mm3": 1.0},
+        dfam={
+            "dfam_pass": True,
+            "fits_bed": True,
+            "min_wall_mm": 1.2,
+            "min_hole_diameter_mm": 3.0,
+            "hard_warnings": [],
+        },
+    )
+
+    assert verdict_for("result = 1", "build #1", result=passing).startswith("build #1\nPASS")
+
+
+def test_a_tool_call_executes_the_program_once():
+    """A build is an OpenCascade kernel plus a raycast DfAM pass; running it twice halved eval."""
+    from partcraft.agent_arms import run_conversation
+
+    runs: list[str] = []
+
+    def execute(program):
+        runs.append(program)
+        return SimpleNamespace(
+            ok=True,
+            error=None,
+            measurement={"bbox_mm": {"x": 1.0, "y": 1.0, "z": 1.0}},
+            dfam={"dfam_pass": True, "fits_bed": True, "min_wall_mm": 1.2},
+        )
+
+    class Teacher:
+        def __init__(self):
+            self.replies = [
+                Reply(tool_calls=[build("result = 1")]),
+                Reply(content="done"),
+            ]
+
+        def chat(self, messages, *, tools=None):
+            return self.replies.pop(0)
+
+    run_conversation(Teacher().chat, "make a clip", max_calls=3, execute=execute)
+
+    assert runs == ["result = 1"]

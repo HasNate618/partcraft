@@ -445,8 +445,6 @@ def build_examples(
     dropped = {"longer than the context": 0, "nothing to train on": 0}
     for row in rows:
         messages = row["messages"]
-        rendered = _render(tokenizer, messages, enable_thinking=enable_thinking)
-        too_long = rendered is not None and len(rendered) > max_length
         example = build_example(
             tokenizer,
             messages,
@@ -456,6 +454,10 @@ def build_examples(
             enable_thinking=enable_thinking,
         )
         if example is None:
+            # Re-rendered only for the rows that were dropped, to say which way they were dropped.
+            # Doing it first would tokenize all 37.6M tokens twice, on both DDP ranks.
+            rendered = _render(tokenizer, messages, enable_thinking=enable_thinking)
+            too_long = rendered is not None and len(rendered) > max_length
             dropped["longer than the context" if too_long else "nothing to train on"] += 1
             continue
         examples.append(example)

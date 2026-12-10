@@ -518,9 +518,18 @@ def check_gdn_gradients(
     ids = torch.tensor([example.input_ids[-max_length:]], dtype=torch.long, device="cuda:0")
     tail = min(scored, ids.shape[1] - 1)
 
+    # The vocabulary is 248,320, so a full [1, 4096, vocab] logits tensor is 2.0 GiB in bf16 and
+    # 4.0 GiB once cast to fp32 -- on top of 8 GiB of weights, on a card with 15. Only the scored
+    # tail is needed, so the head is applied to the last few positions instead of all of them.
+    backbone = getattr(model, "model", None)
+    head = getattr(model, "lm_head", None)
+    if backbone is None or head is None:
+        raise TypeError(f"{type(model).__name__} exposes no .model/.lm_head to score the tail")
+
     def graded() -> tuple[dict[str, Any], float]:
         model.zero_grad(set_to_none=True)
-        logits = model(input_ids=ids).logits.float()
+        hidden = backbone(input_ids=ids).last_hidden_state[:, -tail - 1 :]
+        logits = head(hidden).float()
         logprob = torch.nn.functional.log_softmax(logits[0, -tail - 1 : -1], dim=-1)
         chosen = logprob.gather(-1, ids[0, -tail:].unsqueeze(-1)).sum()
         chosen.backward()
@@ -653,6 +662,10 @@ def smoke_run(
         ),
     )
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": True})
+    # Without this the frozen embedding makes layer 0's input a leaf that never needs a gradient,
+    # and reentrant checkpointing then discards the graph: loss.backward() raises or silently
+    # produces none. train_lora.py does the same thing for the same reason.
+    model.enable_input_require_grads()
     model.train()
 
     base_model = model.get_base_model()

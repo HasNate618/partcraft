@@ -73,7 +73,9 @@ def wait_for_completion(client, run_id):
         response = client.get(f"/api/runs/{run_id}")
         assert response.status_code == 200
         payload = response.json()
-        if payload["status"] in {"completed", "failed"}:
+        # The receipt is written after the status flips, so returning on status alone handed back
+        # a payload with receipt=None about once in a full suite run.
+        if payload["status"] in {"completed", "failed"} and payload.get("receipt"):
             return payload
         time.sleep(0.05)
     raise AssertionError("run did not finish")

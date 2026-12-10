@@ -122,8 +122,12 @@ def run_conversation(
             arguments = (call.get("function") or {}).get("arguments")
             try:
                 _, note = resolve(state, name, arguments)
-                content = verdict_for(state.program, note, execute=execute)
-                if state.program and _cleared(state.program, execute):
+                # One execution per call: verdict_for and the pass/fail decision read the same
+                # result. Running it twice doubled the wall clock of every eval, and a build is an
+                # OpenCascade kernel plus a raycast DfAM pass in a subprocess.
+                built = _build(state.program, execute)
+                content = verdict_for(state.program, note, result=built)
+                if state.program and _cleared(built):
                     passing = state.program
             except ToolRefused as refusal:
                 content = f"refused: {refusal}"
@@ -142,11 +146,19 @@ def run_conversation(
     return result
 
 
-def _cleared(program: str, execute) -> bool:
-    """Whether this program's build cleared the checks, by the same judge the score uses."""
+def _build(program: str | None, execute):
+    """The execution result, or the exception, so it is run once and reported once."""
+    if program is None:
+        return None
     try:
-        result = execute(program)
-    except Exception:  # noqa: BLE001 - a judge that raises has not cleared anything
+        return execute(program)
+    except Exception as error:  # noqa: BLE001 - the model is told, exactly as a failed build
+        return error
+
+
+def _cleared(result) -> bool:
+    """Whether this build cleared the checks, by the same judge the score uses."""
+    if result is None or isinstance(result, Exception):
         return False
     if not getattr(result, "ok", False):
         return False
@@ -166,21 +178,28 @@ def gate_from(result) -> dict | None:
     if not dfam:
         return None
     wall = dfam.get("min_wall_mm")
+    hole = dfam.get("min_hole_diameter_mm")
+    # "printable" carries the DfAM verdict, and it is the only check here that is *not* advisory:
+    # census_text ignores advisory checks when it decides PASS from FAIL, so a gate made only of
+    # fits_bed/wall_printable/holes_printable reported "PARTIAL: not gated" on every failure and
+    # told the model nothing about the thin wall or the small hole it had just built.
     checks = {
+        "printable": bool(dfam.get("dfam_pass")),
         "fits_bed": dfam.get("fits_bed"),
         "wall_printable": None if wall is None else wall >= 0.8,
-        "holes_printable": None
-        if dfam.get("min_hole_diameter_mm") is None
-        else dfam["min_hole_diameter_mm"] >= 2.0,
+        "holes_printable": None if hole is None else hole >= 2.0,
     }
     return {
         "passes": bool(dfam.get("dfam_pass")),
         "checks": {name: value for name, value in checks.items() if value is not None},
         "wall_readings_mm": [wall] if wall is not None else [],
+        "min_hole_diameter_mm": hole,
+        # The measured numbers, so the failure says what to change rather than only that it failed.
+        "warnings": list(dfam.get("hard_warnings") or []),
     }
 
 
-def verdict_for(program: str | None, note: str, *, execute) -> str:
+def verdict_for(program: str | None, note: str, *, result=None, execute=None) -> str:
     """What the model is told after a tool call: the note, then the kernel's verdict.
 
     ``resolve`` only mutates the program, so the kernel has to run here to say anything true. This
@@ -189,10 +208,12 @@ def verdict_for(program: str | None, note: str, *, execute) -> str:
     """
     if not program:
         return note
-    try:
-        result = execute(program)
-    except Exception as error:  # noqa: BLE001 - the model is told, exactly as a failed build
-        return f"{note}\nfailed: {type(error).__name__}: {error}"
+    if result is None and execute is not None:
+        result = _build(program, execute)
+    if isinstance(result, Exception):
+        return f"{note}\nfailed: {type(result).__name__}: {result}"
+    if result is None:
+        return note
     error = getattr(result, "error", None)
     if error is not None:
         payload = error if isinstance(error, dict) else getattr(error, "__dict__", {})
