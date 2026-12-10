@@ -355,6 +355,16 @@ def main(argv: list[str] | None = None) -> int:
         report_to=[],
         seed=arguments.seed,
         gradient_checkpointing=False,  # enabled on the model, where peft's rewrap cannot undo it
+        # Rows of similar length share a batch, so a batch pads to its own longest row instead of
+        # the corpus's. transformers 5 renamed the old `group_by_length` boolean to this strategy
+        # name; its LengthGroupedSampler infers lengths from the `input_ids` the dataset already
+        # returns, and handles the distributed case.
+        train_sampling_strategy="group_by_length",
+        # Left at the default on purpose. `target_modules="all-linear"` adapts the vision tower too,
+        # and a text-only batch never touches those parameters, so telling DDP not to look for
+        # unused ones makes the second rank's all-reduce fail rather than save time. Turning this
+        # off is only safe once the adapter stops targeting `visual.*`.
+        ddp_find_unused_parameters=True,
     )
     shared = {
         "model": model,

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -219,3 +220,28 @@ def test_offload_with_the_stock_loss_is_refused(monkeypatch):
         train_lora.main(
             ["--rows", "x", "--out", "y", "--offload-activations", "--stock-loss"]
         )
+
+
+# --- the two settings that decide where the money goes -----------------------------
+
+
+def test_training_arguments_ask_for_length_grouping():
+    """Random batches pad to the longest row in the batch; on this corpus that is ~1.8x the work.
+
+    The flag name is transformers 5's: the old `group_by_length` boolean became a sampling strategy.
+    """
+    source = (Path(train_lora.__file__)).read_text()
+
+    assert 'train_sampling_strategy="group_by_length"' in source
+
+
+def test_unused_parameters_stay_enabled_because_vision_lora_params_go_unused():
+    """Turning this off would break the second DDP rank, not speed it up.
+
+    `target_modules="all-linear"` adapts the vision tower as well, and a text-only batch never
+    touches those parameters. With the check disabled, DDP expects a gradient that never arrives.
+    """
+    source = (Path(train_lora.__file__)).read_text()
+
+    assert "ddp_find_unused_parameters=True" in source
+    assert "ddp_find_unused_parameters=False" not in source
