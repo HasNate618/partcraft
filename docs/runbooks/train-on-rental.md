@@ -312,12 +312,32 @@ be deleted once the quants exist.
 
 ## 9. Serve and check it loads
 
+Two servers, one per card — the box is billed for both:
+
 ```bash
-./build/bin/llama-server \
-  -m ../out/partcraft-q8_0.gguf \
-  --mmproj ../models/mmproj/*mmproj*.gguf \
-  -c 32768 -ngl 99 --jinja \
+../llama.cpp/build/bin/llama-server \
+  -m out/model-q8_0.gguf \
+  --mmproj out/*mmproj*.gguf \
+  -c 32768 -ngl 99 --jinja --parallel 2 \
   --host 0.0.0.0 --port 8080
+
+CUDA_VISIBLE_DEVICES=1 ../llama.cpp/build/bin/llama-server \
+  -m out/model-q8_0.gguf \
+  --mmproj out/*mmproj*.gguf \
+  -c 32768 -ngl 99 --jinja --parallel 2 \
+  --host 0.0.0.0 --port 8081
+```
+
+`export_gguf.py` names the quants `model-q8_0.gguf` and `model-q4_k_m.gguf`, and copies the stock
+projector into the same directory.
+
+**Match precision across the pair you are comparing.** Base f16 against tuned bf16 (both ~8 GB, both
+fit one card) or base Q8_0 against tuned Q8_0. Base Q8_0 against tuned bf16 mixes two changes and
+cannot attribute the difference. The base quants come from the same script:
+
+```bash
+python scripts/export_gguf.py --merged models/Qwen3.5-4B --out-dir out-base \
+  --llama-cpp ../llama.cpp --mmproj ../models/mmproj/*mmproj*.gguf
 ```
 
 `-c 32768` matches the `max_length` trained at. `--jinja` is what makes llama-server use the
