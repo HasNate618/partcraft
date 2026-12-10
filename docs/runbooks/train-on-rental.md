@@ -15,7 +15,7 @@ ceiling.
 | | 1×A16 | 2×A16 |
 |---|---|---|
 | Throughput | ~117 tok/s measured (run 1, 2048 ctx) | ~2× that, via DDP |
-| Context | 16384 safe, 24576 to probe | **identical** |
+| Context | 32768 fits 99.3% of rows, 49152 fits all | **identical** |
 | Weights per card | 4-bit 4B, ~2.5 GiB | **identical** |
 
 DDP gives each rank a full replica and a different batch. It splits neither the model nor the
@@ -198,7 +198,7 @@ Prints `rows`, `dropped`, `tokens`, `longest` and `retained_fraction` for each b
 amputated the system prompt in run 1. Pick the smallest budget with `dropped` at or near zero.
 
 The corpus as it stands: 647 rows, median 1,856, p99 3,408, max 5,364 — 100% retained at 8192. The
-16384/24576 question is entirely about future DeepSeek-traced rows, so re-run this the moment the
+32768/49152 question is entirely about future DeepSeek-traced rows, so re-run this the moment the
 corpus is rebuilt.
 
 ## 6. Train
@@ -283,11 +283,11 @@ huggingface-cli download lmstudio-community/Qwen3.5-4B-GGUF \
 ./build/bin/llama-server \
   -m ../out/partcraft-q8_0.gguf \
   --mmproj ../models/mmproj/*mmproj*.gguf \
-  -c 16384 -ngl 99 --jinja \
+  -c 32768 -ngl 99 --jinja \
   --host 0.0.0.0 --port 8080
 ```
 
-`-c 16384` matches the `max_length` trained at. `--jinja` is what makes llama-server use the
+`-c 32768` matches the `max_length` trained at. `--jinja` is what makes llama-server use the
 checkpoint's own chat template, which is the same one the mask was verified against. If the mmproj
 fails to load, the merge dropped `visual.*` — go back to step 7 rather than exporting again.
 
