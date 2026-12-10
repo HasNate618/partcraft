@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from partcraft.training import (
@@ -559,3 +562,42 @@ def test_a_dropped_row_says_why_so_the_fix_is_the_right_one():
 def test_a_negative_target_is_refused_instead_of_wrapping_to_the_last_turn():
     with pytest.raises(ValueError, match="turn -1"):
         build_example(StubTokenizer(), conversation(), [-1])
+
+
+def _real_tokenizer_or_skip():
+    """The Qwen3.5 tokenizer, from the HF cache; skipped loudly when it is not cached here."""
+    from transformers import AutoTokenizer
+
+    snapshot = Path.home() / (
+        ".cache/huggingface/hub/models--Qwen--Qwen3.5-4B/snapshots"
+        "/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+    )
+    if not snapshot.is_dir():
+        pytest.skip(
+            "the Qwen3.5-4B tokenizer is not in the local HF cache; this test needs the real "
+            "tokenizer because the stub cannot exercise offset arithmetic"
+        )
+    return AutoTokenizer.from_pretrained(snapshot)
+
+
+def test_parallel_tokenizing_produces_byte_identical_examples():
+    """Threads only hide latency here; if they changed a mask, they would be a correctness bug.
+
+    Checked against the real tokenizer on real corpus rows rather than a stub, because the thing
+    being parallelised is exactly the offset arithmetic the stub cannot exercise.
+    """
+    tokenizer = _real_tokenizer_or_skip()
+    path = Path("data/sft/corpus-v2-clean.jsonl")
+    if not path.is_file():
+        pytest.skip("corpus is not tracked in git; nothing real to compare against")
+
+    rows = [json.loads(line) for line in path.read_text().splitlines()[:120] if line.strip()]
+
+    serial, serial_dropped = build_examples(tokenizer, rows, max_length=32768, workers=1)
+    parallel, parallel_dropped = build_examples(tokenizer, rows, max_length=32768, workers=8)
+
+    assert serial_dropped == parallel_dropped
+    assert [example.case_id for example in serial] == [example.case_id for example in parallel]
+    for left, right in zip(serial, parallel, strict=True):
+        assert left.input_ids == right.input_ids, left.case_id
+        assert left.labels == right.labels, left.case_id

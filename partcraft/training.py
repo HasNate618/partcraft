@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import bisect
 import json
+import os
 import re
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -430,20 +432,36 @@ def build_example(
     return Example(case_id=case_id, input_ids=input_ids, labels=labels)
 
 
+def default_tokenize_workers() -> int:
+    """How many rows to tokenize at once.
+
+    The tokenizer is Rust and releases the GIL while encoding, so threads give real parallelism
+    here without forking a process that may already hold a CUDA context. Eight is enough to hide
+    the serial cost without starving the dataloader on a shared box.
+    """
+    return max(1, min(8, (os.cpu_count() or 1)))
+
+
 def build_examples(
     tokenizer: Tokenizer,
     rows: Sequence[dict],
     *,
     max_length: int = 16384,
     enable_thinking: bool = False,
+    workers: int | None = None,
 ) -> tuple[list[Example], dict[str, int]]:
-    """Every example the rows can give, plus what was dropped and why."""
-    examples: list[Example] = []
+    """Every example the rows can give, plus what was dropped and why.
+
+    Rows are independent, so they are tokenized concurrently. Encoding one row at a time left
+    eleven of twelve cores idle and made a single corpus pass take minutes; the mask for each row is
+    computed exactly as before, so the output is identical either way.
+    """
     # "longer than the context" is the message ``check_drops`` shows when it refuses a run, so a row
     # that was dropped for having no trainable tokens must not be counted there: raising
     # --max-length would not bring it back.
     dropped = {"longer than the context": 0, "nothing to train on": 0}
-    for row in rows:
+
+    def one(row: dict) -> tuple[Example | None, str | None]:
         messages = row["messages"]
         example = build_example(
             tokenizer,
@@ -453,14 +471,27 @@ def build_examples(
             case_id=str(row.get("case_id", "")),
             enable_thinking=enable_thinking,
         )
-        if example is None:
-            # Re-rendered only for the rows that were dropped, to say which way they were dropped.
-            # Doing it first would tokenize all 37.6M tokens twice, on both DDP ranks.
-            rendered = _render(tokenizer, messages, enable_thinking=enable_thinking)
-            too_long = rendered is not None and len(rendered) > max_length
-            dropped["longer than the context" if too_long else "nothing to train on"] += 1
-            continue
-        examples.append(example)
+        if example is not None:
+            return example, None
+        # Re-rendered only for the rows that were dropped, to say which way they were dropped.
+        # Doing it first would tokenize all 37.6M tokens twice, on both DDP ranks.
+        rendered = _render(tokenizer, messages, enable_thinking=enable_thinking)
+        too_long = rendered is not None and len(rendered) > max_length
+        return None, "longer than the context" if too_long else "nothing to train on"
+
+    count = default_tokenize_workers() if workers is None else max(1, workers)
+    if count == 1 or len(rows) < 32:
+        results = map(one, rows)
+    else:
+        with ThreadPoolExecutor(max_workers=count) as pool:
+            results = pool.map(one, rows)
+
+    examples: list[Example] = []
+    for example, reason in results:
+        if reason is not None:
+            dropped[reason] += 1
+        else:
+            examples.append(example)
     return examples, dropped
 
 
