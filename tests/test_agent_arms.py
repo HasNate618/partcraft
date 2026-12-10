@@ -157,3 +157,33 @@ def test_usage_is_accumulated_so_a_cost_per_case_can_be_reported():
     result = run_conversation(model, "make a clip", execute=lambda program: OkExecution())
 
     assert result.tool_tokens == 150
+
+
+def test_the_arm_generator_returns_the_loop_program_as_one_response():
+    """The scored object stays one response per case, so the existing judge and report still work."""
+    from partcraft.arms import generate_with_agent
+
+    class Teacher:
+        def __init__(self):
+            self.replies = [Reply(tool_calls=[build("result = 7")]), Reply(content="done")]
+
+        def chat(self, messages, *, tools=None):
+            return self.replies.pop(0)
+
+    response = generate_with_agent(Teacher(), max_calls=3)("make a clip")
+
+    assert response.content == "result = 7"
+    assert response.finish_reason == "stop"
+
+
+def test_a_case_that_never_builds_is_reported_rather_than_scored_as_empty_code():
+    from partcraft.arms import generate_with_agent
+
+    class Teacher:
+        def chat(self, messages, *, tools=None):
+            return Reply(content="")
+
+    response = generate_with_agent(Teacher())("make a clip")
+
+    assert response.content == ""
+    assert response.finish_reason == "agent_no_program"

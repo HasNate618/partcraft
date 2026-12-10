@@ -27,7 +27,7 @@ from partcraft.curation import (
     write_index,
 )
 from partcraft.evaluation import Case
-from partcraft.teacher import TeacherClient, TeacherError
+from partcraft.teacher import TeacherClient, TeacherError, TeacherResponse
 
 Generate = Callable[[str], object]
 
@@ -253,6 +253,33 @@ def _server_body(arm: Arm) -> dict | None:
     template.setdefault("enable_thinking", arm.enable_thinking)
     body["chat_template_kwargs"] = template
     return body
+
+
+def generate_with_agent(teacher, *, max_calls: int = 4) -> Generate:
+    """A generator that runs the tool-calling loop and hands back its final program.
+
+    The scored object stays the same: one response per case, executed and judged by the same
+    kernel. What changes is how the model got there -- it may call build and edit, and the harness
+    answers with the verdict, exactly as the training transcripts do.
+    """
+
+    def generate(prompt: str):
+        from partcraft.agent_arms import run_conversation  # noqa: PLC0415 - needs cadquery
+
+        result = run_conversation(
+            lambda messages, tools: teacher.chat(messages, tools=tools),
+            prompt,
+            max_calls=max_calls,
+        )
+        return TeacherResponse(
+            content=result.program or "",
+            usage={"total_tokens": result.tool_tokens},
+            latency_s=0.0,
+            finish_reason="stop" if result.program else "agent_no_program",
+            seed_sent=False,
+        )
+
+    return generate
 
 
 def generate_with(teacher: TeacherClient) -> Generate:

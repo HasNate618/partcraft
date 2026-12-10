@@ -16,7 +16,7 @@ import json
 import os
 from pathlib import Path
 
-from partcraft.arms import Arm, generate_with, run_arm, teacher_for
+from partcraft.arms import Arm, generate_with, generate_with_agent, run_arm, teacher_for
 from partcraft.evaluation import load_cases
 
 
@@ -58,6 +58,12 @@ def main(argv: list[str] | None = None) -> int:
         default=1,
         help="1 is single-shot; 3 is repair@3, where a failure returns with its complaint",
     )
+    parser.add_argument(
+        "--agent-loop",
+        action="store_true",
+        help="let the model call build/edit, as the v2 corpus trains it to",
+    )
+    parser.add_argument("--max-calls", type=int, default=4)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--resume", action="store_true")
@@ -103,6 +109,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {done}/{total}  last={payload.get('status')}")
 
     teacher = teacher_for(arm, os.environ.get("COHERE_API_KEY"))
+    if arguments.agent_loop:
+        generate = generate_with_agent(teacher, max_calls=arguments.max_calls)
+        settings["agent_loop"] = True
+        settings["max_calls"] = arguments.max_calls
+    else:
+        generate = generate_with(teacher)
+        settings["agent_loop"] = False
     repair = None
     if arguments.max_attempts > 1:
         from partcraft.repair import repair_prompt
@@ -110,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         repair = repair_prompt
     tallies = run_arm(
         cases,
-        generate_with(teacher),
+        generate,
         results_dir,
         settings=settings,
         workers=arguments.workers,
