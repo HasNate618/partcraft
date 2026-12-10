@@ -163,3 +163,53 @@ def test_json_round_trip_is_stable():
     """The corpus is JSONL; cleaning must survive a write and a read."""
     cleaned, _ = clean_row(row(train_on=[6], messages=aborted_then_retry()))
     assert json.loads(json.dumps(cleaned)) == cleaned
+
+
+def test_a_kept_dead_turn_keeps_the_thinking_that_explains_it():
+    """The pair is kept precisely so the transcript does not jump from a dead end to code.
+
+    Stripping that turn's reasoning afterwards undoes the reason it was kept: the model would see
+    an empty assistant turn and a nudge, then a program appearing from nowhere.
+    """
+    cleaned, stats = clean_row(row(train_on=[6], messages=aborted_then_retry(fresh=10)))
+
+    assert stats["aborted_pairs"] == 0
+    kept_dead_turn = cleaned["messages"][4]
+    assert kept_dead_turn["role"] == "assistant"
+    assert kept_dead_turn["reasoning_content"] == "x" * 40_000
+    # The earlier tool-call turn is ordinary context and does lose its reasoning.
+    assert stats["stripped_reasoning"] == 1
+
+
+def test_an_ordinary_untrained_turn_still_loses_its_reasoning():
+    messages = [
+        {"role": "system", "content": "S"},
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "first", "reasoning_content": "CONTEXT_THINKING"},
+        {"role": "user", "content": "q2"},
+        {"role": "assistant", "content": "answer", "reasoning_content": "TRAINED"},
+    ]
+    cleaned, stats = clean_row(row(train_on=[4], messages=messages))
+
+    assert "reasoning_content" not in cleaned["messages"][2]
+    assert stats["stripped_reasoning"] == 1
+
+
+def test_the_manifest_pins_what_was_written(tmp_path):
+    """The corpus is not in git, so its hash is the only thing tying a run to its data."""
+    import json
+
+    from scripts.clean_corpus import main, sha256_of
+
+    source = tmp_path / "in.jsonl"
+    source.write_text(json.dumps(row(train_on=[6], messages=aborted_then_retry())) + "\n")
+    out = tmp_path / "out.jsonl"
+
+    assert main(["--in", str(source), "--out", str(out)]) == 0
+
+    manifest = json.loads((tmp_path / "out.manifest.json").read_text())
+    assert manifest["sha256"] == sha256_of(out)
+    assert manifest["rows"] == 1
+    assert manifest["train_targets"] == 1
+    assert manifest["inputs"][0]["sha256"] == sha256_of(source)
+    assert manifest["cleaner"]["dropped_aborted_pairs"] == 1

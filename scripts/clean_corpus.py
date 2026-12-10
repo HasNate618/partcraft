@@ -24,6 +24,7 @@ slightly different.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -73,6 +74,10 @@ def clean_row(
 
     stats = {"trailing": 0, "aborted_pairs": 0, "stripped_reasoning": 0}
     keep = [True] * len(messages)
+    # A pair kept because the retry says little is kept for its reasoning: without it the
+    # transcript jumps from a dead turn to code with nothing explaining the jump. Those turns keep
+    # their thinking even though they are context, not targets.
+    keep_reasoning: set[int] = set()
 
     last = max(train_on)
     for index in range(last + 1, len(messages)):
@@ -95,6 +100,13 @@ def clean_row(
             stats["aborted_pairs"] += 1
             index += 2
             continue
+        if (
+            keep[index]
+            and keep[index + 1]
+            and _is_aborted_assistant(messages[index])
+            and _is_nudge(messages[index + 1])
+        ):
+            keep_reasoning.add(index)
         index += 1
 
     cleaned: list[dict[str, Any]] = []
@@ -103,7 +115,11 @@ def clean_row(
         if not keep[index]:
             continue
         copy = dict(message)
-        if copy.get("role") == "assistant" and index not in train_on:
+        if (
+            copy.get("role") == "assistant"
+            and index not in train_on
+            and index not in keep_reasoning
+        ):
             if copy.pop("reasoning_content", None) is not None:
                 stats["stripped_reasoning"] += 1
         if index in train_on:
@@ -134,6 +150,14 @@ def _refuse_if_targets_moved(before: dict[str, Any], after: dict[str, Any]) -> N
         raise ValueError(f"{case}: a target now points past the end of the conversation")
 
 
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _bytes(row: dict[str, Any]) -> int:
     return len(json.dumps(row, ensure_ascii=False).encode())
 
@@ -142,6 +166,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--in", dest="inputs", type=Path, action="append", required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=None,
+        help="where to record the output's sha256 and counts; defaults beside --out",
+    )
     parser.add_argument(
         "--min-fresh-reasoning",
         type=int,
@@ -175,12 +205,32 @@ def main(argv: list[str] | None = None) -> int:
         for row in cleaned:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
+    manifest_path = arguments.manifest or arguments.out.with_suffix(".manifest.json")
+    manifest = {
+        "path": str(arguments.out),
+        "sha256": sha256_of(arguments.out),
+        "rows": len(cleaned),
+        "bytes": arguments.out.stat().st_size,
+        "train_targets": sum(len(row["train_on"]) for row in cleaned),
+        "inputs": [
+            {"path": str(path), "sha256": sha256_of(path)} for path in arguments.inputs
+        ],
+        "cleaner": {
+            "min_fresh_reasoning": arguments.min_fresh_reasoning,
+            "dropped_trailing": totals["trailing"],
+            "dropped_aborted_pairs": totals["aborted_pairs"],
+            "stripped_reasoning": totals["stripped_reasoning"],
+        },
+    }
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+
     print(
         json.dumps(
             {
                 "rows": len(cleaned),
                 "inputs": [str(path) for path in arguments.inputs],
                 "output": str(arguments.out),
+                "sha256": manifest["sha256"],
                 "mb_before": round(before_bytes / 1e6, 1),
                 "mb_after": round(after_bytes / 1e6, 1),
                 "dropped_trailing": totals["trailing"],

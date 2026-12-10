@@ -298,17 +298,22 @@ installed as base dependencies. Run the arm against the running server:
 
 ```bash
 python scripts/run_arm.py \
-  --cases data/cases/eval.jsonl data/cases/v2_strat60.jsonl \
-  --name partcraft-q8_0-16384 \
+  --cases data/cases/eval-v2/eval.jsonl data/cases/eval-v2/open.jsonl \
+          data/cases/eval-v2/sampled-template.jsonl data/cases/eval-v2/sampled-human.jsonl \
+          data/cases/eval-v2/refusal.jsonl \
+  --name partcraft-q8_0-agent \
   --endpoint http://127.0.0.1:8080 \
   --model partcraft \
   --workers 2
 ```
 
-`data/cases/v2_strat60.jsonl` holds 56 cases drawn stratified across the 14 bank categories (the
-rows carry `case_id` and `prompt` only); `data/cases/eval.jsonl` is the 48-case frozen bank. Run the
-base model as a separate arm over the same cases — the pair is the only comparison that means
-anything, and `scripts/compare_arms.py` is what prices it.
+Score on `data/cases/eval-v2/`, the 363-case five-slice bank. It is the only set verified to be
+disjoint from the training corpus: `data/cases/v2_strat60.jsonl` is **56 of 56 inside
+`corpus-v2-clean.jsonl`**, so scoring on it measures memorisation, and `data/cases/eval.jsonl` is
+Run 1's bank from a different id namespace — its overlap check proves nothing either way.
+
+Run the base model as a separate arm over the same cases — the pair is the only comparison that
+means anything, and `scripts/compare_arms.py` is what prices it.
 
 ## 11. Shut it down
 
