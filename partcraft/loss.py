@@ -48,22 +48,18 @@ class _ChunkedCrossEntropy(torch.autograd.Function):
         flat_hidden = hidden.reshape(-1, hidden.size(-1))
         flat_labels = labels.reshape(-1)
         total = torch.zeros((), dtype=torch.float32, device=hidden.device)
-        scored = 0
         for start, stop in _bounds(flat_labels.numel(), chunk):
             chunk_labels = flat_labels[start:stop]
             mask = chunk_labels.ne(IGNORE_INDEX)
-            rows = int(mask.sum())
-            if rows == 0:
+            if not bool(mask.any()):
                 continue
             # bf16 matmul, then upcast only this chunk: upcasting the weight would be 2.5 GB.
-            rows = flat_hidden[start:stop][mask].to(weight.dtype)
-            logits = (rows @ weight.t()).float()
+            chunk_rows = flat_hidden[start:stop][mask].to(weight.dtype)
+            logits = (chunk_rows @ weight.t()).float()
             total = total + F.cross_entropy(logits, chunk_labels[mask], reduction="sum")
-            scored += rows
         ctx.save_for_backward(hidden, weight, labels)
         ctx.chunk = chunk
         ctx.denominator = denominator
-        ctx.scored = scored
         return total / denominator
 
     @staticmethod

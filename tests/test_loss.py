@@ -107,3 +107,27 @@ def test_a_chunk_of_zero_positions_is_refused() -> None:
     hidden, head, labels = _fixture()
     with pytest.raises(ValueError):
         chunked_lm_loss(hidden, head, labels, chunk=0)
+
+
+def test_uneven_chunks_where_some_hold_no_loss_at_all():
+    """The chunk boundary lands inside the prompt, so chunks differ in size and one is empty.
+
+    A fixture with loss on only the last two positions exercises exactly one non-empty chunk, which
+    is why a shadowed accumulator inside the chunk loop survived here. Real transcripts put loss on
+    a scattered tail, so chunks of different sizes and wholly-empty chunks are the normal case.
+    """
+    hidden, head, labels = _fixture()
+    with torch.no_grad():
+        generator = torch.Generator().manual_seed(3)
+        labels[:] = torch.randint(0, VOCAB, labels.shape, generator=generator)
+        labels[:, :4] = IGNORE_INDEX   # chunk 0 empty at small sizes
+        labels[:, 7:9] = IGNORE_INDEX  # a hole in the middle, so later chunks shrink
+    reference = _reference(hidden, head, labels)
+
+    for chunk in (2, 3, 5, 7):
+        hidden.grad = None
+        loss = chunked_lm_loss(hidden, head, labels, chunk=chunk)
+        assert torch.allclose(loss, reference, atol=1e-6), f"chunk={chunk} changed the value"
+        gradient = torch.autograd.grad(loss, hidden)[0]
+        expected = torch.autograd.grad(reference, hidden, retain_graph=True)[0]
+        assert torch.allclose(gradient, expected, atol=1e-5), f"chunk={chunk} changed the gradient"
