@@ -109,6 +109,28 @@ def _backbone_and_head(model):
     return backbone, head
 
 
+DROP_TOLERANCE = 0.10
+
+
+def check_drops(kept: int, dropped: dict[str, int], *, allow: bool) -> None:
+    """Refuse to train on a fraction of the corpus that nobody chose.
+
+    ``--max-length`` too small for the corpus does not fail: it quietly drops rows and reports a
+    smaller number of examples, so a run costs the same and trains on less. Run 1's default of 4096
+    keeps 443 of the v2 corpus's 2,578 rows, and the only symptom is a summary line nobody reads.
+    """
+    lost = sum(dropped.values())
+    total = kept + lost
+    if not total or allow or lost / total <= DROP_TOLERANCE:
+        return
+    share = 100 * lost / total
+    raise SystemExit(
+        f"{lost} of {total} rows ({share:.0f}%) are longer than --max-length and would be dropped,"
+        f" not truncated; the run would train on {kept}. Raise --max-length, or pass --allow-drops"
+        " if that subset is what you meant."
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The command line, separately from running it, so the defaults can be tested."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -128,7 +150,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=1e-4)
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--grad-accum", type=int, default=8)
-    parser.add_argument("--max-length", type=int, default=4096)
+    parser.add_argument(
+        "--max-length",
+        type=int,
+        default=32768,
+        help="rows longer than this are dropped, not truncated; the default fits 99.3%% of the v2"
+        " corpus and costs nothing when rows are shorter",
+    )
+    parser.add_argument(
+        "--allow-drops",
+        action="store_true",
+        help="train even though more than 10%% of rows do not fit --max-length",
+    )
     parser.add_argument(
         "--dry-run-lengths",
         default=DRY_RUN_LENGTHS,
@@ -216,6 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     summary = packing_summary(examples, batch_size=arguments.batch_size)
     print("examples:", summary, "dropped:", dropped)
+    check_drops(len(examples), dropped, allow=arguments.allow_drops)
 
     class ChunkedLossTrainer(Trainer):
         """Cross-entropy without full-length logits, normalised over the accumulation window.

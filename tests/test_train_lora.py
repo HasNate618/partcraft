@@ -245,3 +245,31 @@ def test_unused_parameters_stay_enabled_because_vision_lora_params_go_unused():
 
     assert "ddp_find_unused_parameters=True" in source
     assert "ddp_find_unused_parameters=False" not in source
+
+
+# --- the length that decides what the run is even about -----------------------------
+
+
+def test_the_default_context_fits_the_corpus_it_ships_with():
+    """Run 1's default of 4096 keeps 443 of 2,578 rows and reports nothing alarming."""
+    arguments = train_lora.build_parser().parse_args(["--rows", "x", "--out", "y"])
+
+    assert arguments.max_length >= 32768
+    assert arguments.allow_drops is False
+
+
+def test_dropping_most_of_the_corpus_is_refused():
+    with pytest.raises(SystemExit, match="would be dropped"):
+        train_lora.check_drops(443, {"longer than the context": 2135}, allow=False)
+
+
+def test_a_small_drop_is_allowed_because_it_is_normal():
+    train_lora.check_drops(2_561, {"longer than the context": 17}, allow=False)
+
+
+def test_an_explicit_choice_to_drop_is_honoured():
+    train_lora.check_drops(443, {"longer than the context": 2135}, allow=True)
+
+
+def test_an_empty_corpus_is_not_a_drop_problem():
+    train_lora.check_drops(0, {}, allow=False)
