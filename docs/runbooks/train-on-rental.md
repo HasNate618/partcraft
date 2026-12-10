@@ -46,7 +46,7 @@ context. The trade is a pass over PCIe: about 0.9 s per step at 64k against a st
 minutes. Verify it rather than trust it:
 
 ```bash
-python scripts/preflight_gpu.py --base models/Qwen3.5-4B --lengths 16384,32768,65536 --offload
+python scripts/preflight_gpu.py --base models/Qwen3.5-4B --lengths 32768,49152 --offload
 ```
 
 Anything that still does not fit is retried with offload and both rows are kept, so the table shows
@@ -130,7 +130,7 @@ minutes and no training.
 ```bash
 python scripts/preflight_gpu.py \
   --base models/Qwen3.5-4B \
-  --rows data/sft/corpus-vault.jsonl \
+  --rows data/sft/corpus-v2-clean.jsonl \
   --skip-smoke \
   --json results/preflight-parity.json
 ```
@@ -140,7 +140,7 @@ Then the full gate, 20 QLoRA steps at every candidate length, with the real opti
 ```bash
 python scripts/preflight_gpu.py \
   --base models/Qwen3.5-4B \
-  --rows data/sft/corpus-vault.jsonl \
+  --rows data/sft/corpus-v2-clean.jsonl \
   --json results/preflight.json
 ```
 
@@ -150,8 +150,8 @@ processes, two 4-bit models, two sets of activations, one NCCL pair:
 ```bash
 torchrun --nproc_per_node=2 scripts/preflight_gpu.py \
   --base models/Qwen3.5-4B \
-  --rows data/sft/corpus-vault.jsonl \
-  --lengths 16384,24576 \
+  --rows data/sft/corpus-v2-clean.jsonl \
+  --lengths 32768,49152 \
   --json results/preflight-ddp.json
 ```
 
@@ -187,10 +187,10 @@ CPU only. No device, no rental needed; run it again whenever the corpus changes.
 
 ```bash
 python scripts/train_lora.py \
-  --rows data/sft/corpus-vault.jsonl \
+  --rows data/sft/corpus-v2-clean.jsonl \
   --base models/Qwen3.5-4B \
   --out /tmp/dry \
-  --dry-run --max-length 16384
+  --dry-run --max-length 32768
 ```
 
 Prints `rows`, `dropped`, `tokens`, `longest` and `retained_fraction` for each budget from 8192 to
@@ -207,11 +207,11 @@ One card:
 
 ```bash
 python scripts/train_lora.py \
-  --rows data/sft/corpus-vault.jsonl \
+  --rows data/sft/corpus-v2-clean.jsonl \
   --base models/Qwen3.5-4B \
   --out adapters/r32 \
   --load-4bit --loss-chunk 256 \
-  --max-length 16384 \
+  --max-length 32768 \
   --rank 32 --alpha 64 \
   --epochs 2 --grad-accum 8
 ```
@@ -220,11 +220,11 @@ Two cards, same command under `torchrun`. Each rank takes its own card from `LOC
 
 ```bash
 torchrun --nproc_per_node=2 scripts/train_lora.py \
-  --rows data/sft/corpus-vault.jsonl \
+  --rows data/sft/corpus-v2-clean.jsonl \
   --base models/Qwen3.5-4B \
   --out adapters/r32 \
   --load-4bit --loss-chunk 256 \
-  --max-length 16384 \
+  --max-length 32768 \
   --rank 32 --alpha 64 \
   --epochs 2 --grad-accum 8
 ```
@@ -243,7 +243,7 @@ lower `--max-length` now rather than at hour four.
 
 ```bash
 python scripts/train_lora.py \
-  --rows data/sft/corpus-vault.jsonl \
+  --rows data/sft/corpus-v2-clean.jsonl \
   --base models/Qwen3.5-4B \
   --out adapters/r32 \
   --merge-only \
