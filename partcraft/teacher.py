@@ -202,6 +202,8 @@ class TeacherResponse:
     latency_s: float
     finish_reason: str | None
     seed_sent: bool
+    # Present only for a tool-calling turn; ``content`` may be empty when the model calls a tool.
+    tool_calls: list[dict] | None = None
 
 
 def build_system_prompt(print_constraints: bool = False) -> str:
@@ -341,6 +343,7 @@ def _response(reply: dict, latency_s: float, *, seed_sent: bool) -> TeacherRespo
         latency_s=latency_s,
         finish_reason=choice.get("finish_reason"),
         seed_sent=seed_sent,
+        tool_calls=message.get("tool_calls") or None,
     )
 
 
@@ -401,7 +404,27 @@ class TeacherClient:
         reply, latency = self._post_with_retries(final)
         return _response(reply, latency, seed_sent="seed" in final)
 
-    def _payload(self, messages: list[dict]) -> dict:
+    def chat(self, messages: list[dict], *, tools: list[dict] | None = None) -> TeacherResponse:
+        """Post a conversation verbatim, tools included.
+
+        ``complete`` composes one program-shaped exchange; a tool-calling agent needs to send the
+        assistant's own tool_calls and the tool results back, which only works if the caller owns
+        the message list.
+        """
+        variants = _payload_variants(self._payload(messages, tools=tools))
+        for variant in variants[:-1]:
+            try:
+                reply, latency = self._post_with_retries(variant)
+            except TeacherHTTPError as exc:
+                if exc.status == 400:
+                    continue
+                raise
+            return _response(reply, latency, seed_sent="seed" in variant)
+        final = variants[-1]
+        reply, latency = self._post_with_retries(final)
+        return _response(reply, latency, seed_sent="seed" in final)
+
+    def _payload(self, messages: list[dict], *, tools: list[dict] | None = None) -> dict:
         payload = {
             "model": self.config.model,
             "messages": messages,
@@ -412,6 +435,8 @@ class TeacherClient:
             payload["seed"] = self.config.seed
         if self.config.extra_body:
             payload.update(self.config.extra_body)
+        if tools:
+            payload["tools"] = tools
         if self.config.reasoning_effort is not None:
             payload["reasoning_effort"] = self.config.reasoning_effort
         if self.config.stream:

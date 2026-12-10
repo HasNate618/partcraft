@@ -1,0 +1,159 @@
+"""The agent loop, driven by a fake model so the conversation shape is provable without a server.
+
+What matters here is not that the loop runs, but that it runs the *same* conversation the corpus
+was trained on: system prompt, tool results, refusals, and stopping rule. A loop that differs from
+training measures a different model.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+
+from partcraft.agent_arms import AGENT_SYSTEM, run_conversation
+
+
+@dataclass
+class Reply:
+    content: str = ""
+    tool_calls: list[dict] | None = None
+    usage: dict = field(default_factory=dict)
+
+
+def call(call_id: str, name: str, arguments: str) -> dict:
+    return {"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}
+
+
+class Scripted:
+    """A model that says what it was told to say, and records what it was asked."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.seen: list[list[dict]] = []
+        self.tools: list = []
+
+    def __call__(self, messages, *, tools=None):
+        self.seen.append([dict(message) for message in messages])
+        self.tools.append(tools)
+        return self.replies.pop(0)
+
+
+class OkExecution:
+    error = None
+    measurement = {"bbox_mm": [10, 10, 10], "volume_mm3": 100.0}
+    gate = {"printable": True, "checks": []}
+
+
+def build(program: str = "result = 1", call_id: str = "c1") -> dict:
+    return call(call_id, "build", json.dumps({"program": program}))
+
+
+def test_the_first_turn_is_the_system_prompt_the_corpus_used():
+    """A different prompt measures a different model, so it is a constant, not a parameter."""
+    model = Scripted([Reply(content="done")])
+
+    run_conversation(model, "make a clip", execute=lambda program: OkExecution())
+
+    first = model.seen[0]
+    assert first[0] == {"role": "system", "content": AGENT_SYSTEM}
+    assert first[1] == {"role": "user", "content": "make a clip"}
+    assert "CadQuery 2.8.0" in AGENT_SYSTEM
+    assert "build(program)" in AGENT_SYSTEM
+
+
+def test_tools_are_offered_on_every_turn():
+    model = Scripted([Reply(tool_calls=[build()]), Reply(content="done")])
+
+    run_conversation(model, "make a clip", execute=lambda program: OkExecution())
+
+    assert all(tools for tools in model.tools)
+
+
+def test_a_build_returns_the_kernel_verdict_as_a_tool_message():
+    """The model has to see what the kernel said, or the next turn is a guess."""
+    model = Scripted([Reply(tool_calls=[build("result = 1")]), Reply(content="done")])
+
+    result = run_conversation(model, "make a clip", execute=lambda program: OkExecution())
+
+    tool_messages = [m for m in result.messages if m["role"] == "tool"]
+    assert len(tool_messages) == 1
+    assert tool_messages[0]["tool_call_id"] == "c1"
+    assert "build #1" in tool_messages[0]["content"]
+
+
+def test_the_program_is_what_the_last_build_produced():
+    model = Scripted([Reply(tool_calls=[build("result = 42")]), Reply(content="summary")])
+
+    result = run_conversation(model, "make a clip", execute=lambda program: OkExecution())
+
+    assert result.program == "result = 42"
+    assert result.builds == 1
+    assert result.stopped == "answered"
+
+
+def test_the_loop_stops_at_the_call_budget_and_says_so():
+    """A model that never stops calling must not loop forever on a metered box."""
+    forever = [Reply(tool_calls=[build(call_id=f"c{i}")]) for i in range(10)]
+    model = Scripted(forever)
+
+    result = run_conversation(
+        model, "make a clip", max_calls=3, execute=lambda program: OkExecution()
+    )
+
+    assert result.calls == 3
+    assert result.stopped == "call_budget"
+
+
+def test_a_refused_tool_call_is_answered_not_fatal():
+    """An edit before any build is refused in the corpus too; the model is told and continues."""
+    model = Scripted(
+        [
+            Reply(tool_calls=[call("c1", "edit", '{"old": "a", "new": "b"}')]),
+            Reply(tool_calls=[build("result = 2", "c2")]),
+            Reply(content="done"),
+        ]
+    )
+
+    result = run_conversation(model, "make a clip", execute=lambda program: OkExecution())
+
+    refusals = [m for m in result.messages if m["role"] == "tool" and "refused" in m["content"]]
+    assert len(refusals) == 1
+    assert "build first" in refusals[0]["content"]
+    assert result.program == "result = 2"
+
+
+def test_an_empty_reply_is_distinguished_from_an_answer():
+    """A reply cut off at the token limit is not a decision to stop."""
+    model = Scripted([Reply(content="   ")])
+
+    result = run_conversation(model, "make a clip", execute=lambda program: OkExecution())
+
+    assert result.stopped == "empty_reply"
+    assert result.program is None
+
+
+def test_a_failing_build_tells_the_model_the_failure_not_the_census():
+    class Failed:
+        error = {"message": "BRep_API: command not done"}
+        measurement = None
+        gate = None
+
+    model = Scripted([Reply(tool_calls=[build()]), Reply(content="done")])
+
+    result = run_conversation(model, "make a clip", execute=lambda program: Failed())
+
+    tool_message = [m for m in result.messages if m["role"] == "tool"][0]
+    assert "BRep_API" in tool_message["content"]
+
+
+def test_usage_is_accumulated_so_a_cost_per_case_can_be_reported():
+    model = Scripted(
+        [
+            Reply(tool_calls=[build()], usage={"total_tokens": 100}),
+            Reply(content="done", usage={"total_tokens": 50}),
+        ]
+    )
+
+    result = run_conversation(model, "make a clip", execute=lambda program: OkExecution())
+
+    assert result.tool_tokens == 150
