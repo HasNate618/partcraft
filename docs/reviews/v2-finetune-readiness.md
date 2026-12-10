@@ -123,9 +123,9 @@ Measured now, with CPU torch in a throwaway environment: 15 loss tests pass.
 | Clean held-out eval | `eval.jsonl` 48, `eval_sampled.jsonl` 175, `eval_open_ended.jsonl` 12 |
 | Paired delta + McNemar | `partcraft/compare.py` — merged into main |
 | GGUF from Run 1 | 6 files; split q8_0 + q4_k_m + mmproj load on a laptop |
-| GGUF export script | **missing**; Run 1 was converted by hand |
-| Loss test coverage | **fixed, but still skipped in CI** — torch is behind `[train]` |
-| Mask fix | written, 3 tests pass, **uncommitted**, one shape unresolved |
+| GGUF export script | done — `scripts/export_gguf.py`, checks testable without llama.cpp |
+| Loss test coverage | fixed locally; **still skipped in CI** — torch is behind `[train]` |
+| Mask fix | done — message-index alignment and the role-header leak |
 | Length grouping | done — `train_sampling_strategy="group_by_length"` |
 | Corpus in git | not tracked; `corpus-v2-clean.manifest.json` pins its sha256 |
 
