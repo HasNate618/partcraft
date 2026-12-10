@@ -17,6 +17,11 @@ exists, "generating" once any attempt file exists, and "pending" while its direc
 still empty. A run counts as live when its directory changed in the last two minutes.
 """
 
+# This file is one HTML document, with its CSS and JS, held in Python strings. A 100-column
+# limit has no meaning inside them and splitting a template literal would change what it
+# renders, so the line-length rule is off for this file only.
+# ruff: noqa: E501
+
 from __future__ import annotations
 
 import argparse

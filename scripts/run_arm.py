@@ -48,12 +48,15 @@ def main(argv: list[str] | None = None) -> int:
     # is what an arm that never passes them would have used anyway.
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument("--top-p", type=float, default=1.0)
+    # None rather than 1.05: an arm that never passes the flag should send the body Arm describes,
+    # and Arm omits the field when it is None. Both arms must still be given the same value, which
+    # is why the flag exists -- greedy decoding loops on this model.
     parser.add_argument("--repetition-penalty", type=float, default=None)
     parser.add_argument(
         "--max-attempts",
         type=int,
         default=1,
-        help="1 is one answer per case; 3 makes this a repair arm",
+        help="1 is single-shot; 3 is repair@3, where a failure returns with its complaint",
     )
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--limit", type=int, default=None)
@@ -65,20 +68,6 @@ def main(argv: list[str] | None = None) -> int:
         "--disable-thinking",
         action="store_true",
         help="send chat_template_kwargs enable_thinking=false; base and tuned must match",
-    )
-    parser.add_argument("--temperature", type=float, default=0.0)
-    parser.add_argument("--top-p", type=float, default=1.0)
-    parser.add_argument(
-        "--repetition-penalty",
-        type=float,
-        default=1.05,
-        help="greedy decoding loops on this model; both arms must be given the same value",
-    )
-    parser.add_argument(
-        "--max-attempts",
-        type=int,
-        default=1,
-        help="1 is single-shot; 3 is repair@3, where a failure returns with its complaint",
     )
     arguments = parser.parse_args(argv)
 
