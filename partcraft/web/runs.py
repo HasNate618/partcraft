@@ -269,6 +269,12 @@ class RunManager:
             receipt = self._load_valid_receipt(run_id)
         except (KeyError, ValueError, OSError):
             return None
+        # The scored program may not be the last attempt (a passing build followed by
+        # worse ones): follow-ups must seed from the program the receipt actually kept.
+        metadata = receipt.get("metadata")
+        final = metadata.get("final_program") if isinstance(metadata, dict) else None
+        if isinstance(final, str) and final.strip():
+            return final
         transcripts = receipt.get("attempt_transcripts")
         if not isinstance(transcripts, list) or not transcripts:
             return None
@@ -348,6 +354,7 @@ class RunManager:
         transcripts: list[dict] = []
         passing_program: str | None = None
         passing_result: ExecutionResult | None = None
+        passing_call: int | None = None
         best_executable_program: str | None = None
         best_executable_result: ExecutionResult | None = None
         last_result: ExecutionResult | None = None
@@ -477,6 +484,7 @@ class RunManager:
                     best_executable_program, best_executable_result = program, result
                 if self._passed(result):
                     passing_program, passing_result = program, result
+                    passing_call = calls
             if refusals > max_calls:
                 break
 
@@ -511,10 +519,20 @@ class RunManager:
             # The loop can end by exhausting its tool-call budget with no closing model turn.
             # Say so in plain language with the last kernel complaint, instead of surfacing
             # a raw traceback as the final answer.
-            if passing_result is None and best_executable_result is not None:
+            budget_note = (
+                f"I ran out of tool calls after {calls} attempt(s). " if calls >= max_calls else ""
+            )
+            if passing_result is not None:
+                if calls >= max_calls:
+                    summary = (
+                        f"{budget_note}Build #{passing_call} passed all checks, so I've "
+                        f"kept that version (later attempts didn't improve it). Tell me "
+                        f"if you'd like me to keep trying from build #{passing_call}."
+                    )
+            elif best_executable_result is not None:
                 summary = (
-                    "Here's the closest build I could get: it produced a valid solid, "
-                    "but it didn't pass all the printability checks. "
+                    f"{budget_note}Here's the closest build I could get: it produced a "
+                    "valid solid, but it didn't pass all the printability checks. "
                     "Ask me to revise it and I'll continue from this version."
                 )
             elif chosen is None:
@@ -524,20 +542,20 @@ class RunManager:
                     else "the model finished without building a part"
                 )
                 summary = (
-                    f"I couldn't build that part. {detail} — try a simpler version of "
-                    "the request, or ask me to keep trying and I'll continue from the "
-                    "last attempt."
+                    f"{budget_note}I couldn't build that part. {detail} — try a simpler "
+                    "version of the request, or ask me to keep trying and I'll continue "
+                    "from the last attempt."
                 )
             elif not chosen.ok:
                 detail = (
                     (chosen.error or {}).get("message")
                     or "the CAD kernel rejected the program"
                 )
+                lead = budget_note or f"I couldn't build that part after {calls} attempt(s). "
                 summary = (
-                    f"I couldn't build that part after {calls} attempt(s). The CAD kernel "
-                    f"kept rejecting the program — last error: {detail}. Try simplifying "
-                    "the request (fewer details can help), or ask me to keep trying and "
-                    "I'll continue from the last attempt."
+                    f"{lead}The CAD kernel kept rejecting the program — last error: "
+                    f"{detail}. Try simplifying the request (fewer details can help), "
+                    "or ask me to keep trying and I'll continue from the last attempt."
                 )
             outcome["summary"] = summary
         if chosen is None:
@@ -561,7 +579,9 @@ class RunManager:
                 self.results_dir,
                 prompt=prompt,
                 execution=failure,
-                metadata=self._receipt_metadata(run_id, messages, parent_run_id, usage_summary),
+                metadata=self._receipt_metadata(
+                    run_id, messages, parent_run_id, usage_summary, chosen_program
+                ),
                 run_id=run_id,
                 attempts=attempts,
                 attempt_transcripts=transcripts,
@@ -583,7 +603,9 @@ class RunManager:
             self.results_dir,
             prompt=prompt,
             execution=chosen,
-            metadata=self._receipt_metadata(run_id, messages, parent_run_id, usage_summary),
+            metadata=self._receipt_metadata(
+                    run_id, messages, parent_run_id, usage_summary, chosen_program
+                ),
             run_id=run_id,
             attempts=attempts,
             attempt_transcripts=transcripts,
@@ -626,6 +648,7 @@ class RunManager:
         messages: list[dict[str, str]],
         parent_run_id: str | None,
         usage: dict | None = None,
+        final_program: str | None = None,
     ) -> dict:
         metadata = {
             "source": "web",
@@ -637,6 +660,8 @@ class RunManager:
         }
         if usage is not None:
             metadata["usage"] = usage
+        if final_program:
+            metadata["final_program"] = final_program
         return metadata
 
     def _retry_info(self, calls: int) -> dict:

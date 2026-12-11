@@ -249,7 +249,7 @@ def test_tool_budget_bounds_repair_rounds(tmp_path):
         assert len(payload["receipt"]["attempts"]) == 6  # PARTCRAFT_MAX_ATTEMPTS default
     # Budget spent with nothing built: the user gets a plain-language explanation and a
     # way forward, not the raw kernel error as the final answer.
-    assert done(events)["message"].startswith("I couldn't build that part")
+    assert done(events)["message"].startswith("I ran out of tool calls after 6 attempt(s).")
     assert "keep trying" in done(events)["message"]
 
 
@@ -269,7 +269,7 @@ def test_model_without_tool_support_fails_honestly(tmp_path):
         payload = wait_for_completion(client, run_id)
     assert payload["status"] == "failed"
     assert payload["receipt"]["execution"]["error"]["code"] == "model_no_tools"
-    assert done(events)["message"].startswith("I couldn't build that part")
+    assert done(events)["message"].startswith("I couldn't build that part.")
 
 
 def test_cad_model_error_is_reported_in_the_done_message(tmp_path):

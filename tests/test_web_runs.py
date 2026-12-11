@@ -1221,6 +1221,7 @@ def test_run_salvages_best_executable_build_when_last_attempt_fails(tmp_path):
         assert payload["receipt"]["execution"]["ok"] is True
         assert payload["receipt"]["execution"]["measurement"]["bbox_mm"]["z"] == 0.4
         assert len(payload["receipt"]["attempts"]) == 2
+        assert "box(20, 20, 0.4)" in payload["receipt"]["metadata"]["final_program"]
         raw_events = client.get(f"/api/runs/{run_id}/events").text
         assert raw_events.count('"stage": "tool"') == 2
         assert raw_events.count('"stage": "tool_result"') == 2
@@ -1234,3 +1235,19 @@ def test_dashboard_shows_each_tool_call_as_a_step():
     assert "payload.stage === 'tool' || payload.stage === 'tool_result'" in js
     assert "data-tone='running'" in html
     assert "data-tone='pass'" in html
+
+
+def test_chat_turn_flow_segments_thinking_and_hides_empty_bubble():
+    root = Path(__file__).resolve().parent.parent
+    js = (root / "docs" / "design-directions" / "dashboard.js").read_text(encoding="utf-8")
+    html = (root / "docs" / "design-directions" / "dashboard.html").read_text(encoding="utf-8")
+    # Each model turn gets its own thinking segment, folded when its tool call starts.
+    assert "function currentThinkingPanel" in js
+    assert "function finishThinkingSegment" in js
+    assert "finishThinkingSegment(state.turn)" in js
+    assert "turn-flow" in html
+    # No glowing/pulsing dot on the thinking summary or running step.
+    assert "thinkingPulse" not in html
+    assert "summary::after" not in html
+    # The reply bubble stays hidden while it would still be empty.
+    assert ".bubble:has(> .stream-tokens:empty)" in html

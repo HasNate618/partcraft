@@ -386,27 +386,15 @@ function ensureTurnParts(message) {
     bubble.className = 'bubble';
     body.append(bubble);
   }
-  // Fixed turn order: thinking panel, harness trace, reply bubble, receipt. The reply is
-  // created/appended first by appendMessage, so the panel and trace are inserted *before*
-  // it -- the answer ends up below the working, where a reader lands after it.
-  let thinking = body.querySelector('.thinking');
-  if (!thinking) {
-    thinking = document.createElement('details');
-    thinking.className = 'thinking';
-    thinking.open = true;
-    thinking.hidden = true;
-    const summary = document.createElement('summary');
-    summary.textContent = 'Thinking…';
-    // Record manual collapse at click time (before the default toggle runs) so streaming
-    // appends never force the panel back open on the next token. Programmatic open/close
-    // (stream start, finalize) does not go through this handler and is unaffected.
-    summary.addEventListener('click', () => {
-      thinking._userCollapsed = thinking.open;
-    });
-    const thinkingBody = document.createElement('pre');
-    thinkingBody.className = 'thinking-body';
-    thinking.append(summary, thinkingBody);
-    bubble.before(thinking);
+  // Chronological flow above the reply: thinking segment, tool step, thinking segment,
+  // tool step, ... The reply bubble comes after the flow, so the answer lands below the
+  // working where a reader finishes. `trace` remains the flow element for callers that
+  // append plain trace lines.
+  let flow = body.querySelector('.turn-flow');
+  if (!flow) {
+    flow = document.createElement('div');
+    flow.className = 'turn-flow';
+    bubble.before(flow);
   }
   let tokens = bubble.querySelector('.stream-tokens');
   if (!tokens) {
@@ -417,40 +405,69 @@ function ensureTurnParts(message) {
     bubble.append(tokens);
     if (existing) tokens.textContent = existing;
   }
-  let trace = body.querySelector('.turn-trace');
-  if (!trace) {
-    trace = document.createElement('div');
-    trace.className = 'turn-trace';
-    bubble.before(trace);
-  }
   let receipt = body.querySelector('.turn-receipt');
   if (!receipt) {
     receipt = document.createElement('div');
     receipt.className = 'turn-receipt';
     body.append(receipt);
   }
-  return {
-    body,
-    bubble,
-    tokens,
-    trace,
-    receipt,
-    thinking,
-    thinkingBody: thinking.querySelector('.thinking-body'),
-    thinkingSummary: thinking.querySelector('summary'),
-  };
+  return { body, bubble, tokens, trace: flow, receipt };
+}
+
+function closeThinkingPanel(panel) {
+  if (!panel) return;
+  const text = panel.querySelector('.thinking-body')?.textContent || '';
+  panel.open = false;
+  panel.dataset.closed = 'true';
+  if (text.trim()) {
+    panel.querySelector('summary').textContent =
+      `Thought process \u00b7 ${formatTokens(text.length)} chars`;
+  } else {
+    panel.hidden = true;
+  }
+}
+
+function currentThinkingPanel(message) {
+  let panel = message._currentThinking;
+  if (panel && (panel.dataset.closed === 'true' || !panel.isConnected)) panel = null;
+  if (panel) return panel;
+  const parts = ensureTurnParts(message);
+  panel = document.createElement('details');
+  panel.className = 'thinking';
+  panel.open = true;
+  const summary = document.createElement('summary');
+  summary.textContent = 'Thinking\u2026';
+  // Record manual collapse at click time (before the default toggle runs) so streaming
+  // appends never force the panel back open on the next token. Programmatic open/close
+  // (segment start, tool call, finalize) does not go through this handler.
+  summary.addEventListener('click', () => {
+    panel._userCollapsed = panel.open;
+  });
+  const thinkingBody = document.createElement('pre');
+  thinkingBody.className = 'thinking-body';
+  panel.append(summary, thinkingBody);
+  parts.trace.append(panel);
+  message._currentThinking = panel;
+  return panel;
+}
+
+function finishThinkingSegment(message) {
+  if (!message) return;
+  closeThinkingPanel(message._currentThinking);
+  message._currentThinking = null;
 }
 
 function appendReasoning(message, text) {
   if (!message || !text) return;
-  const parts = ensureTurnParts(message);
-  parts.thinking.hidden = false;
-  if (!parts.thinking._userCollapsed) parts.thinking.open = true;
-  parts.thinkingBody.append(document.createTextNode(text));
+  const panel = currentThinkingPanel(message);
+  panel.hidden = false;
+  if (!panel._userCollapsed) panel.open = true;
+  const thinkingBody = panel.querySelector('.thinking-body');
+  thinkingBody.append(document.createTextNode(text));
   // The panel scrolls internally as it streams; the chat follows only because the panel
   // itself is in the flow, but its capped height bounds how far the view has to move.
-  if (parts.thinking.open) {
-    parts.thinkingBody.scrollTop = parts.thinkingBody.scrollHeight;
+  if (panel.open) {
+    thinkingBody.scrollTop = thinkingBody.scrollHeight;
   }
   $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
 }
@@ -764,6 +781,9 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
       const key = data.call ?? payload.attempt ?? '';
       const label = data.note || (data.name ? `${data.name} call` : 'Tool call');
       if (payload.stage === 'tool') {
+        // This turn's thinking is done: fold its panel away and focus the tool step;
+        // the next model turn opens a fresh thinking segment below it.
+        finishThinkingSegment(state.turn);
         upsertToolStep(state.turn, key, `${label} — running…`, 'running');
       } else if (data.passed) {
         upsertToolStep(state.turn, key, `${label} — passed`, 'pass');
@@ -1244,17 +1264,10 @@ function finalizeAssistantStream(message, content) {
   const parts = ensureTurnParts(turn);
   const next = content || '';
   if (next) parts.bubble.replaceChildren(renderMarkdown(next));
-  // The turn is done: fold the thinking panel away (the answer below it is the point now)
-  // and hide it entirely when this turn never produced reasoning.
-  if (parts.thinking) {
-    const thought = parts.thinkingBody?.textContent || '';
-    parts.thinking.open = false;
-    if (thought.trim()) {
-      parts.thinkingSummary.textContent = `Thought process · ${formatTokens(thought.length)} chars`;
-    } else {
-      parts.thinking.hidden = true;
-    }
-  }
+  // The turn is done: fold every thinking segment away (the answer below them is the
+  // point now) and hide any segment that never produced reasoning.
+  for (const panel of turn.querySelectorAll('.thinking')) closeThinkingPanel(panel);
+  turn._currentThinking = null;
   delete turn.dataset.streaming;
   if (state.streamMessage === turn) state.streamMessage = null;
   state.turn = turn;
