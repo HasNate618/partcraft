@@ -506,6 +506,8 @@ function resetTranscript() {
   state.streamMessage = null;
   state.turn = null;
   state.evidenceHost = null;
+  state.pendingFinalText = null;
+  state._replayingStored = false;
   $('chatScroll').replaceChildren();
 }
 
@@ -549,12 +551,23 @@ function renderStoredTranscript(receipt) {
   for (const message of messages) {
     appendMessage(message.role, message.content);
   }
-  const turn = appendMessage('assistant', receipt.execution?.ok === true
+  const summary = receipt.metadata?.summary || '';
+  const turn = appendMessage('assistant', '');
+  turn.dataset.streaming = 'true';
+  state.streamMessage = turn;
+  state.turn = turn;
+  state.evidenceHost = ensureTurnParts(turn).receipt;
+  state.activeRunId = receipt.run_id;
+  state.messages = messages.map((message) => ({ role: message.role, content: message.content }));
+  if (summary) state.messages.push({ role: 'assistant', content: summary });
+  // Replay the persisted event stream so thinking segments and tool steps rebuild
+  // exactly as they streamed live; the terminal replay finalizes the bubble with the
+  // model's real summary (persisted in receipt metadata) instead of a canned line.
+  state._replayingStored = true;
+  state.pendingFinalText = summary || (receipt.execution?.ok === true
     ? 'Generated part.step. Geometry and judge evidence are measured locally.'
     : `${receipt.execution?.error?.code || 'run_failed'}: ${receipt.execution?.error?.message || 'Generation failed'}`);
-  const parts = ensureTurnParts(turn);
-  state.turn = turn;
-  state.evidenceHost = parts.receipt;
+  subscribeToRun(receipt.run_id, 0);
 }
 
 function renderReceipt(receipt, status = 'completed') {
@@ -811,6 +824,13 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
     }
     if (isTerminalEvent(payload)) {
       closeEventSource(source);
+      if (state._replayingStored) {
+        // End of a stored-event replay: fold the segments and land the real summary.
+        state._replayingStored = false;
+        const finalText = state.pendingFinalText || '';
+        state.pendingFinalText = null;
+        finalizeAssistantStream(state.turn, finalText);
+      }
       loadRun(runId, payload.stage === 'failed' ? payload.message : '').catch(() => {});
     }
   });
@@ -965,6 +985,15 @@ async function loadRun(runId, eventError = '') {
     await state.viewer.loadStep(artifactUrl(runId, 'part.step'));
     if (!isCurrentRun(generation, runId)) return null;
     renderReceipt(receipt, payload.status);
+    if (state._replayingStored) {
+      // No terminal event in the stored stream (legacy run): land the summary now
+      // rather than leaving an invisible empty bubble. The replay's own terminal
+      // handler is disarmed by clearing the flag.
+      state._replayingStored = false;
+      const finalText = state.pendingFinalText || '';
+      state.pendingFinalText = null;
+      finalizeAssistantStream(state.turn, finalText);
+    }
     if (eventError) appendTrace(state.turn, eventError, 'fail');
     clearViewerError();
     state.geometryGeneration = generation;

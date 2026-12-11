@@ -580,7 +580,8 @@ class RunManager:
                 prompt=prompt,
                 execution=failure,
                 metadata=self._receipt_metadata(
-                    run_id, messages, parent_run_id, usage_summary, chosen_program
+                    run_id, messages, parent_run_id, usage_summary, chosen_program,
+                    summary=outcome["summary"],
                 ),
                 run_id=run_id,
                 attempts=attempts,
@@ -604,7 +605,8 @@ class RunManager:
             prompt=prompt,
             execution=chosen,
             metadata=self._receipt_metadata(
-                    run_id, messages, parent_run_id, usage_summary, chosen_program
+                    run_id, messages, parent_run_id, usage_summary, chosen_program,
+                    summary=outcome["summary"],
                 ),
             run_id=run_id,
             attempts=attempts,
@@ -649,6 +651,7 @@ class RunManager:
         parent_run_id: str | None,
         usage: dict | None = None,
         final_program: str | None = None,
+        summary: str | None = None,
     ) -> dict:
         metadata = {
             "source": "web",
@@ -662,6 +665,10 @@ class RunManager:
             metadata["usage"] = usage
         if final_program:
             metadata["final_program"] = final_program
+        if summary:
+            # The model's closing words (or the plain-language budget ending). Without
+            # this the stored transcript has only the user prompt to rebuild from.
+            metadata["summary"] = summary
         return metadata
 
     def _retry_info(self, calls: int) -> dict:

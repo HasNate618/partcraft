@@ -1222,6 +1222,7 @@ def test_run_salvages_best_executable_build_when_last_attempt_fails(tmp_path):
         assert payload["receipt"]["execution"]["measurement"]["bbox_mm"]["z"] == 0.4
         assert len(payload["receipt"]["attempts"]) == 2
         assert "box(20, 20, 0.4)" in payload["receipt"]["metadata"]["final_program"]
+        assert payload["receipt"]["metadata"]["summary"] == "That is the best I could do."
         raw_events = client.get(f"/api/runs/{run_id}/events").text
         assert raw_events.count('"stage": "tool"') == 2
         assert raw_events.count('"stage": "tool_result"') == 2
@@ -1251,3 +1252,13 @@ def test_chat_turn_flow_segments_thinking_and_hides_empty_bubble():
     assert "summary::after" not in html
     # The reply bubble stays hidden while it would still be empty.
     assert ".bubble:has(> .stream-tokens:empty)" in html
+
+
+def test_stored_transcript_replays_events_and_lands_real_summary():
+    root = Path(__file__).resolve().parent.parent
+    js = (root / "docs" / "design-directions" / "dashboard.js").read_text(encoding="utf-8")
+    # Stored runs replay their persisted events instead of a canned one-line bubble.
+    assert "state._replayingStored = true" in js
+    assert "state.pendingFinalText = summary ||" in js
+    assert "receipt.metadata?.summary" in js
+    assert "subscribeToRun(receipt.run_id, 0)" in js
