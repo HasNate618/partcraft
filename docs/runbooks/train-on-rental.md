@@ -294,13 +294,18 @@ four rather than after.
 ## 7. Merge, on one card
 
 ```bash
-python scripts/train_lora.py \
+CUDA_VISIBLE_DEVICES="" python scripts/train_lora.py \
   --rows data/sft/corpus-v2-clean.jsonl \
   --base models/Qwen3.5-4B \
   --out adapters/r32 \
   --merge-only \
   --merged merged/qwen35-partcraft-bf16
 ```
+
+`CUDA_VISIBLE_DEVICES=""` is load-bearing, not decoration: peft's adapter load ignores the
+`torch_device="cpu"` it is handed and falls back to inferring CUDA whenever a GPU is visible, so a
+mid-training merge (as done for the epoch-1 checkpoint) dies with a CUDA OOM of a few MiB while the
+training ranks hold the cards. Hiding the GPUs makes the CPU merge deterministic.
 
 It merges into `AutoModelForCausalLM` — the class training loaded — and refuses to write a checkpoint
 when the merge changed fewer tensors than the adapter adapts, the failure mode being a merge that
