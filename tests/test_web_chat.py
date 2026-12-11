@@ -246,7 +246,7 @@ def test_tool_budget_bounds_repair_rounds(tmp_path):
         run_id = next(event["run_id"] for event in events if event["stage"] == "run")
         payload = wait_for_completion(client, run_id)
         assert payload["status"] == "failed"
-        assert len(payload["receipt"]["attempts"]) == 4  # PARTCRAFT_MAX_ATTEMPTS default
+        assert len(payload["receipt"]["attempts"]) == 6  # PARTCRAFT_MAX_ATTEMPTS default
     # Budget spent with nothing built: the user gets a plain-language explanation and a
     # way forward, not the raw kernel error as the final answer.
     assert done(events)["message"].startswith("I couldn't build that part")

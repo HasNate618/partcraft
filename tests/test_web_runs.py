@@ -403,13 +403,15 @@ def test_initial_slice_persists_geometry_before_managed_slicing(tmp_path, monkey
             "queued",
             "generating",
             "delta",
+            "tool",
             "executing",
+            "tool_result",
             "completed",
             "slicing",
             "completed",
         ]
-        assert events[4]["terminal"] is False
-        assert events[6]["terminal"] is True
+        assert events[6]["terminal"] is False
+        assert events[8]["terminal"] is True
 
 
 def test_initial_slice_stream_stays_open_and_status_stays_slicing(tmp_path, monkeypatch):
@@ -456,11 +458,13 @@ def test_initial_slice_stream_stays_open_and_status_stays_slicing(tmp_path, monk
                     "queued",
                     "generating",
                     "delta",
+                    "tool",
                     "executing",
+                    "tool_result",
                     "completed",
                     "slicing",
                 ]
-                assert observed[4]["terminal"] is False
+                assert observed[6]["terminal"] is False
                 assert client.get(f"/api/runs/{run_id}").json()["status"] == "slicing"
 
                 release_slicing.set()
@@ -472,7 +476,9 @@ def test_initial_slice_stream_stays_open_and_status_stays_slicing(tmp_path, monk
                 "queued",
                 "generating",
                 "delta",
+                "tool",
                 "executing",
+                "tool_result",
                 "completed",
                 "slicing",
                 "completed",
@@ -1215,3 +1221,16 @@ def test_run_salvages_best_executable_build_when_last_attempt_fails(tmp_path):
         assert payload["receipt"]["execution"]["ok"] is True
         assert payload["receipt"]["execution"]["measurement"]["bbox_mm"]["z"] == 0.4
         assert len(payload["receipt"]["attempts"]) == 2
+        raw_events = client.get(f"/api/runs/{run_id}/events").text
+        assert raw_events.count('"stage": "tool"') == 2
+        assert raw_events.count('"stage": "tool_result"') == 2
+
+
+def test_dashboard_shows_each_tool_call_as_a_step():
+    root = Path(__file__).resolve().parent.parent
+    js = (root / "docs" / "design-directions" / "dashboard.js").read_text(encoding="utf-8")
+    html = (root / "docs" / "design-directions" / "dashboard.html").read_text(encoding="utf-8")
+    assert "function upsertToolStep" in js
+    assert "payload.stage === 'tool' || payload.stage === 'tool_result'" in js
+    assert "data-tone='running'" in html
+    assert "data-tone='pass'" in html

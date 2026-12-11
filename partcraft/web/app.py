@@ -66,7 +66,7 @@ class Settings:
             model_label=os.environ.get("PARTCRAFT_MODEL_LABEL", "Qwen3.5 4B CAD"),
             model_api_key=os.environ.get("PARTCRAFT_MODEL_API_KEY") or None,
             model_timeout_s=float(os.environ.get("PARTCRAFT_MODEL_TIMEOUT_SECONDS", "180")),
-            max_attempts=int(os.environ.get("PARTCRAFT_MAX_ATTEMPTS", "4")),
+            max_attempts=int(os.environ.get("PARTCRAFT_MAX_ATTEMPTS", "6")),
             max_concurrent_runs=int(os.environ.get("PARTCRAFT_MAX_CONCURRENT_RUNS", "1")),
             chat_model_base_url=os.environ.get("PARTCRAFT_CHAT_MODEL_BASE_URL") or None,
             chat_model=os.environ.get("PARTCRAFT_CHAT_MODEL") or None,

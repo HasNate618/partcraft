@@ -455,6 +455,22 @@ function appendReasoning(message, text) {
   $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
 }
 
+function upsertToolStep(message, key, text, tone = '') {
+  if (!message || !text) return;
+  const { trace } = ensureTurnParts(message);
+  let line = [...trace.children].find((child) => child.dataset.stepKey === String(key));
+  if (!line) {
+    line = document.createElement('div');
+    line.className = 'turn-line';
+    line.dataset.stepKey = String(key);
+    trace.append(line);
+  }
+  line.textContent = text;
+  if (tone) line.dataset.tone = tone;
+  else delete line.dataset.tone;
+  $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
+}
+
 function appendTrace(message, text, tone = '') {
   if (!message || !text) return;
   const { trace } = ensureTurnParts(message);
@@ -736,6 +752,26 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
     // arrive by the thousand and would otherwise flood the chat as trace lines.
     if (payload.stage === 'reasoning') {
       appendReasoning(state.turn, payload.message || '');
+      return;
+    }
+    if (payload.stage === 'tool' || payload.stage === 'tool_result') {
+      let data;
+      try {
+        data = JSON.parse(payload.message || '{}');
+      } catch {
+        return;
+      }
+      const key = data.call ?? payload.attempt ?? '';
+      const label = data.note || (data.name ? `${data.name} call` : 'Tool call');
+      if (payload.stage === 'tool') {
+        upsertToolStep(state.turn, key, `${label} — running…`, 'running');
+      } else if (data.passed) {
+        upsertToolStep(state.turn, key, `${label} — passed`, 'pass');
+      } else if (data.ok) {
+        upsertToolStep(state.turn, key, `${label} — built (checks failed)`, '');
+      } else {
+        upsertToolStep(state.turn, key, `${label} — failed${data.code ? ` · ${data.code}` : ''}`, 'fail');
+      }
       return;
     }
     // The generated CadQuery streams as `delta`. That is the harness doing its job, not the

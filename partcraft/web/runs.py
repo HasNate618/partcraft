@@ -62,7 +62,7 @@ class RunManager:
         results_dir: Path,
         model_client: ModelClient,
         events: EventBroker,
-        max_attempts: int = 3,
+        max_attempts: int = 6,
         max_workers: int = 1,
     ) -> None:
         self.results_dir = Path(results_dir)
@@ -433,6 +433,16 @@ class RunManager:
                         break
                     continue
                 calls += 1
+                self._events.publish(
+                    run_id,
+                    "tool",
+                    json.dumps(
+                        {"call": calls, "name": name, "note": note, "state": "running"},
+                        sort_keys=True,
+                    ),
+                    attempt=calls,
+                    terminal=False,
+                )
                 self._set_status(run_id, "executing")
                 self._events.publish(
                     run_id, "executing", "Executing and measuring", attempt=calls, terminal=False
@@ -441,6 +451,27 @@ class RunManager:
                 attempts.append(result)
                 last_result = result
                 observation = verdict_for(program, note, result=result)
+                if not result.ok:
+                    hint = self._failure_hint(result.error)
+                    if hint:
+                        observation = f"{observation}\n{hint}"
+                self._events.publish(
+                    run_id,
+                    "tool_result",
+                    json.dumps(
+                        {
+                            "call": calls,
+                            "name": name,
+                            "note": note,
+                            "ok": result.ok,
+                            "passed": self._passed(result),
+                            "code": (result.error or {}).get("code"),
+                        },
+                        sort_keys=True,
+                    ),
+                    attempt=calls,
+                    terminal=False,
+                )
                 transcript: dict = {"program": program, "feedback": observation}
                 if turn_usage is not None:
                     transcript["usage"] = turn_usage
@@ -722,6 +753,35 @@ class RunManager:
                     run_id, "delta", f"```python\n{program}\n```", attempt=attempt, terminal=False
                 )
         return message
+
+    @staticmethod
+    def _failure_hint(error: dict | None) -> str | None:
+        """A targeted nudge for the kernel errors models most often loop on.
+
+        The traceback already names the line; what it does not say is *why* the selector
+        matched nothing. Appended only to this app's tool observation (the trained
+        census/failure wording in agent_loop is unchanged), e.g. for the crank failure:
+        ``.edges("|Z").fillet(...)`` on a cylinder extruded along Y selects no edges,
+        and the model re-applied the same pattern for four attempts.
+        """
+        if not error:
+            return None
+        text = f"{error.get('message') or ''}\n{error.get('traceback') or ''}".lower()
+        if (
+            "fillets requires that edges be selected" in text
+            or "no suitable edges for chamfer or fillet" in text
+        ):
+            return (
+                "hint: the edge selector matched no edges — check its direction against "
+                "the extrusion axis, select edges from a face of the solid (for example "
+                'faces(">Z").edges() matching the face you mean), or drop the fillet.'
+            )
+        if "cannot find a solid on the stack" in text:
+            return (
+                "hint: fillet/chamfer/edge selection needs an existing solid — extrude "
+                "the profile first, then select edges or faces on that solid."
+            )
+        return None
 
     @staticmethod
     def _passed(result: ExecutionResult) -> bool:
