@@ -43,6 +43,29 @@ PATCHES = (
 )
 
 
+def _dump_command(llama_cpp: Path, gguf: Path) -> list[str]:
+    """How to dump this file, using whatever this llama.cpp layout actually ships.
+
+    ``gguf-py/scripts/gguf_dump.py`` was removed upstream; the dumper is now the ``gguf-dump``
+    console script installed by ``pip install -e gguf-py``. Hardcoding the old path made the
+    verification step fail on a conversion that had in fact worked, which is the worst kind of
+    check: it reports a problem with the exporter rather than with the file.
+    """
+    installed = Path(sys.executable).parent / "gguf-dump"
+    if installed.is_file():
+        return [str(installed), str(gguf)]
+    legacy = llama_cpp / "gguf-py" / "scripts" / "gguf_dump.py"
+    if legacy.is_file():
+        return [sys.executable, str(legacy), str(gguf)]
+    for candidate in llama_cpp.rglob("gguf_dump.py"):
+        return [sys.executable, str(candidate), str(gguf)]
+    raise SystemExit(
+        "no GGUF dumper found: expected the `gguf-dump` console script "
+        f"({installed}) or gguf-py/scripts/gguf_dump.py under {llama_cpp}. "
+        "Install it with `pip install -e <llama.cpp>/gguf-py`."
+    )
+
+
 def parse_block_count(dump_text: str) -> int | None:
     """``qwen35.block_count 32`` out of a gguf_dump, wherever the indentation puts it."""
     match = re.search(r"block_count\s*[:=]?\s*(\d+)", dump_text)
@@ -64,15 +87,20 @@ def verify_dump(dump_text: str) -> list[str]:
     elif blocks != EXPECTED_BLOCKS:
         problems.append(
             f"block_count is {blocks}, expected {EXPECTED_BLOCKS}: the converter added an MTP head "
-            "for a text model. Force no_mtp in conversion/qwen.py before converting"
+            "for a text model. Pass --no-mtp to convert_hf_to_gguf.py"
         )
     names = tensor_names(dump_text)
     fused = [name for name in names if "ssm_beta_alpha" in name]
     split = [name for name in names if re.search(r"ssm_(beta|alpha)\.weight$", name)]
-    if fused:
+    # Either layout is valid, and which one is right depends on the llama.cpp revision: it must be
+    # the one that built llama-server, because that is what will load the file. HEAD emits the
+    # fused tensor and its own loader reads it -- verified on a real Q8_0, which served coherent
+    # output. An earlier revision wanted them split, which is where the "fused is a failure" rule
+    # came from; keeping it would reject a file that works.
+    if fused and len(fused) != EXPECTED_SSM:
         problems.append(
-            f"{len(fused)} tensors are fused ssm_beta_alpha; the installed runtime wants "
-            "ssm_beta and ssm_alpha separately. Set _SHARED_INPUT_MERGES = ()"
+            f"{len(fused)} fused ssm_beta_alpha tensors, expected {EXPECTED_SSM} "
+            f"({EXPECTED_SSM} Gated Delta Net layers)"
         )
     if split and len(split) != EXPECTED_SSM * 2:
         problems.append(
@@ -200,8 +228,7 @@ def main(argv: list[str] | None = None) -> int:
         dump = subprocess.run(
             [
                 sys.executable,
-                str(arguments.llama_cpp / "gguf-py" / "scripts" / "gguf_dump.py"),
-                str(f16),
+                *_dump_command(arguments.llama_cpp, f16),
             ],
             capture_output=True,
             text=True,

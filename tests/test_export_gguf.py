@@ -7,6 +7,7 @@ laptop: the expensive part is the conversion, and the part that decides whether 
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 from scripts.export_gguf import (
     apply_patch,
@@ -49,10 +50,16 @@ def test_a_phantom_block_is_caught_by_name():
     assert any("block_count is 33" in problem for problem in problems)
 
 
-def test_the_fused_ssm_layout_is_caught():
-    problems = verify_dump(dump(blocks=32, fused=24, split=0))
+def test_the_fused_ssm_layout_is_accepted_when_complete():
+    """HEAD emits fused ssm_beta_alpha and its own loader reads it -- verified on a real Q8_0."""
+    assert verify_dump(dump(blocks=32, fused=24, split=0)) == []
 
-    assert any("ssm_beta_alpha" in problem for problem in problems)
+
+def test_a_wrong_fused_count_is_caught():
+    """The count is the check now, not the layout: 24 Gated Delta Net layers, not 23."""
+    problems = verify_dump(dump(blocks=32, fused=23, split=0))
+
+    assert any("23 fused ssm_beta_alpha" in problem for problem in problems)
 
 
 def test_a_wrong_split_count_is_caught():
@@ -215,3 +222,47 @@ def test_apply_patches_refuses_a_checkout_with_no_converter(tmp_path):
                 "--apply-patches",
             ]
         )
+
+
+def test_the_dumper_prefers_the_installed_console_script(tmp_path, monkeypatch):
+    """gguf-py/scripts/gguf_dump.py was removed upstream; hardcoding it fails a good file."""
+    from scripts import export_gguf
+
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    dumper = bindir / "gguf-dump"
+    dumper.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(export_gguf.sys, "executable", str(bindir / "python"))
+
+    command = export_gguf._dump_command(tmp_path / "llama.cpp", tmp_path / "m.gguf")
+
+    assert command[0] == str(dumper)
+    assert command[-1] == str(tmp_path / "m.gguf")
+
+
+def test_the_dumper_falls_back_to_the_legacy_script(tmp_path, monkeypatch):
+    from scripts import export_gguf
+
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    monkeypatch.setattr(export_gguf.sys, "executable", str(bindir / "python"))
+    legacy = tmp_path / "llama.cpp" / "gguf-py" / "scripts" / "gguf_dump.py"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("")
+
+    command = export_gguf._dump_command(tmp_path / "llama.cpp", tmp_path / "m.gguf")
+
+    assert Path(command[0]).name in {"python", "python3", "python3.12"}
+
+
+def test_no_dumper_is_a_clear_error(tmp_path, monkeypatch):
+    import pytest
+
+    from scripts import export_gguf
+
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    monkeypatch.setattr(export_gguf.sys, "executable", str(bindir / "python"))
+
+    with pytest.raises(SystemExit, match="no GGUF dumper found"):
+        export_gguf._dump_command(tmp_path / "llama.cpp", tmp_path / "m.gguf")

@@ -439,3 +439,9 @@ def test_the_backbone_is_reachable_through_a_ddp_wrapper():
     assert train_lora._unwrap(Wrapper()) is Wrapper.module
     assert train_lora._unwrap(Core()) is not None
     assert not hasattr(train_lora._unwrap(Core()), "module")
+
+
+def test_the_adapter_loader_follows_the_merge_device():
+    """--merge-device cpu must move the adapter too, not just the base model."""
+    assert train_lora.adapter_device("cpu") == "cpu"
+    assert train_lora.adapter_device("cuda:1") == "cuda:1"

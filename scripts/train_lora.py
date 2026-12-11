@@ -99,6 +99,17 @@ def merge_class(base: str, *, multimodal: bool = False):
     )
 
 
+def adapter_device(placement: str) -> str:
+    """Where peft should load the adapter tensors.
+
+    ``--merge-device cpu`` only moves the *base*; peft's ``load_peft_weights`` defaults to
+    ``infer_device()``, which is cuda whenever a GPU is visible. On a box that is mid-training the
+    card has no room for even the adapter, and the merge dies with an OOM on device 0 -- which is
+    what happened on a run whose whole point was to merge without touching the GPUs.
+    """
+    return "cpu" if str(placement).startswith("cpu") else str(placement)
+
+
 def modules_in_adapter(keys: list[str]) -> int:
     """How many modules the adapter file actually adapts.
 
@@ -609,7 +620,9 @@ def merge_adapter(arguments) -> int:
         trust_remote_code=True,
     )
     before = {name: tensor.detach().clone() for name, tensor in base.state_dict().items()}
-    merged = PeftModel.from_pretrained(base, str(arguments.out)).merge_and_unload()
+    merged = PeftModel.from_pretrained(
+        base, str(arguments.out), torch_device=adapter_device(placement)
+    ).merge_and_unload()
 
     changed = merge_changed_weights(before, merged.state_dict())
     shortfall = merge_shortfall(changed, modules_in_adapter(adapter_keys(arguments.out)))
