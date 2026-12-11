@@ -352,31 +352,45 @@ be deleted once the quants exist.
 
 ## 9. Serve and check it loads
 
-Two servers, one per card — the box is billed for both:
+Two servers, one per card — the box is billed for both. Serve **full precision first**: the headline
+pair is tuned f16 against base f16, and the quants are a secondary question to spend leftover budget
+on. `export_gguf.py` writes `model-f16.gguf` beside `model-q8_0.gguf` and `model-q4_k_m.gguf`, and
+copies the stock projector into the same directory.
 
 ```bash
 ../llama.cpp/build/bin/llama-server \
-  -m out/model-q8_0.gguf \
+  -m out/model-f16.gguf \
   --mmproj out/*mmproj*.gguf \
   -c 24576 -ngl 99 --jinja --parallel 2 \
   --host 0.0.0.0 --port 8080
 
 CUDA_VISIBLE_DEVICES=1 ../llama.cpp/build/bin/llama-server \
-  -m out/model-q8_0.gguf \
+  -m out/model-f16.gguf \
   --mmproj out/*mmproj*.gguf \
   -c 24576 -ngl 99 --jinja --parallel 2 \
   --host 0.0.0.0 --port 8081
 ```
 
-`export_gguf.py` names the quants `model-q8_0.gguf` and `model-q4_k_m.gguf`, and copies the stock
-projector into the same directory.
+**Match precision across the pair you are comparing.** Tuned f16 against base f16 (both ~8 GB, both
+fit one card), or tuned Q8_0 against base Q8_0. Tuned bf16 against base Q8_0 mixes two changes and
+cannot attribute the difference.
 
-**Match precision across the pair you are comparing.** Base f16 against tuned bf16 (both ~8 GB, both
-fit one card) or base Q8_0 against tuned Q8_0. Base Q8_0 against tuned bf16 mixes two changes and
-cannot attribute the difference. The base quants come from the same script:
+The stock base checkpoint cannot go through `export_gguf.py` directly: its config is
+`Qwen3_5ForConditionalGeneration`, which `verify_config` refuses (a vision-bearing config bypasses
+the no-MTP guard). Make the same text-only copy training merges into, then export that. CPU-only, so
+it can run while training still has the GPUs:
 
 ```bash
-python scripts/export_gguf.py --merged models/Qwen3.5-4B --out-dir out-base \
+CUDA_VISIBLE_DEVICES="" python - <<'EOF'
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+model = AutoModelForCausalLM.from_pretrained("models/Qwen3.5-4B", dtype=torch.bfloat16)
+model.save_pretrained("merged/base-textonly")
+AutoTokenizer.from_pretrained("models/Qwen3.5-4B").save_pretrained("merged/base-textonly")
+EOF
+
+python scripts/export_gguf.py --merged merged/base-textonly --out-dir out-base \
   --llama-cpp ../llama.cpp --mmproj ../models/mmproj/*mmproj*.gguf
 ```
 
@@ -390,82 +404,89 @@ checkpoint is text-only by design, and the vision tower rides in beside it rathe
 
 Eval is not free and it is not small. Sampling 400 corpus rows through the real tokenizer gives
 **8,565 generated tokens per case at the median, 10,515 at the mean** (p90 20,303, max 48,807) — that
-is reasoning, tool-call arguments and summary across every turn. A full 363-case pass is **3.82M
-generated tokens**.
+is reasoning, tool-call arguments and summary across every turn, so a 150-case arm is on the order
+of **1.6M generated tokens** single-shot — agent mode spends more, which is what the pilot measures.
 
-Decode on an A16 is bandwidth-bound, so the cost depends on the arm. Measure it before choosing the
-split rather than trusting the estimate:
+Decode on an A16 is bandwidth-bound, so the cost depends on the arm. Measure it before committing
+the budget rather than trusting an estimate. Pilot the **tuned** arm first — it is the artifact
+being evaluated, and if money runs out mid-eval its numbers are the ones that exist:
 
 ```bash
-python scripts/run_arm.py --cases data/cases/eval-v2/prompts.jsonl \
-  --name pilot-base --agent-loop --max-calls 4 --limit 10 \
-  --endpoint http://127.0.0.1:8080/v1 --model base --workers 4
+python scripts/run_arm.py --cases data/cases/eval-v3/cases-150.jsonl \
+  --name pilot-tuned-f16 --agent-loop --max-calls 4 --limit 10 \
+  --endpoint http://127.0.0.1:8080/v1 http://127.0.0.1:8081/v1 --model partcraft --workers 8
 ```
 
-Ten cases costs about $0.10 and answers two questions at once: does the base model loop on greedy
-decoding (Run 1's failure mode), and what is the real tok/s at 32k context. Then the same command
-with `--name pilot-bf16 --model partcraft` against the merged bf16 server.
+Ten cases answers two questions at once: does the model loop on greedy decoding (Run 1's failure
+mode), and what is the real per-case token cost in agent mode. Then the same command as
+`--name pilot-base-f16 --model base` against the base servers.
 
-**Serve both cards.** The box is $0.942/h whether one card is busy or two, so run a `llama-server`
-per card and `--workers 4`. That roughly halves wall clock at identical dollars, and every number
-below assumes it.
+**Dispatch is dynamic, not a static split.** Passing both endpoints to one `run_arm.py` invocation
+routes each case to whichever server is least busy — the next free card takes the next case, so a
+card that drew the short cases never idles waiting for its preset half to be declared done. Every
+endpoint must serve the same weights under the same settings; `arm.json` records the endpoint list
+and the dispatch rule. `--workers 8` keeps both `--parallel 2` servers fed.
 
-## 11. Eval: the split follows the measurement
+## 11. Eval: tuned f16 first, then base f16, same everything
 
-Eval budget is whatever training left. At the measured 260 tok/s/card, two epochs at 24,576 costs
-about **$17**, not the $42 an earlier estimate assumed, so roughly **$35-40 remains** for eval. That
-is enough for the full 363-case bank on all four arms if the pilot measures ~22 tok/s, and more if
-it measures better. Per-case cost is `tokens x $0.942 / (3600 x tok/s x 2 cards)`, so at the measured
-`T` tok/s:
+The bank is `data/cases/eval-v3/cases-150.jsonl` — the frozen 150-case stratified subset in the
+full case shape the loaders require. These are open-ended cases (`spec: null`): nobody authored
+dimensions to check against, so **geometry is unscored** and the headline rates are execution and
+print-ready. Report per style by joining `case_id` to `prompts-150.jsonl` (`casual` vs
+`dimensioned` are different tests). Do not substitute eval-v2's `prompts.jsonl` (prompt-only rows
+the loader refuses, 49% templated phrasing the corpus never uses) or `v2_strat60.jsonl` (56 of 56
+inside the training corpus — scoring on it measures memorisation).
 
-| measured bf16 tok/s | $/case | 4 arms x N cases | eval cost |
-|---|---|---|---|
-| 18 | 0.076 | 95 | $14 |
-| 22 | 0.063 | 115 | $17 |
-| 30 | 0.046 | 155 | $17 |
-| 40 | 0.034 | 210 | $17 |
-
-The base arm is cheaper — it fails fast and writes shorter answers — and Q8_0/Q4_K_M are cheaper per
-token than bf16, so the four-arm row above is a slight overestimate.
-
-If the pilot lands below 15 tok/s, spend the budget on the claim that matters instead: bf16 against
-base on the full 363-case bank, and the quantized arms on 60 cases each just to show the drop.
+Budget is whatever training left (~$30 expected) divided by the pilot's measured cost. At
+~10.5k generated tokens/case (single-shot corpus-turn figure; the pilot measures the agent-mode
+reality) the 150-case pair is roughly $15–25 at 22 tok/s aggregate. If the pilot says the pair does
+not fit, shrink by making a smaller stratified subset file — **not** `--limit N`, which takes a
+prefix and therefore whole categories.
 
 ```bash
+# tuned first (full precision, both cards, dynamic dispatch)
 python scripts/run_arm.py \
-  --cases data/cases/eval-v2/prompts.jsonl \
-  --name partcraft-bf16-agent \
+  --cases data/cases/eval-v3/cases-150.jsonl \
+  --name tuned-f16 \
   --agent-loop --max-calls 4 \
-  --endpoint http://127.0.0.1:8080/v1 \
-  --model partcraft \
-  --workers 4
+  --endpoint http://127.0.0.1:8080/v1 http://127.0.0.1:8081/v1 \
+  --model partcraft --workers 8
+
+# then base, identical settings, against the base f16 servers
+python scripts/run_arm.py \
+  --cases data/cases/eval-v3/cases-150.jsonl \
+  --name base-f16 \
+  --agent-loop --max-calls 4 \
+  --endpoint http://127.0.0.1:8080/v1 http://127.0.0.1:8081/v1 \
+  --model base --workers 8
 ```
 
-Add `--limit N` for the subset the table gives you. `--endpoint` needs the `/v1` suffix: the client
-appends `/chat/completions` itself.
+`--endpoint` needs the `/v1` suffix: the client appends `/chat/completions` itself. `--resume`
+re-runs only unfinished cases, so a crashed arm costs the remainder, not a restart.
+
+`--agent-loop` is what makes the score mean anything: the v2 corpus trains a two-tool agent, and
+the single-turn runner asks for one fenced program under a different system prompt, so a v2 model
+scored without it fails on a contract it never saw. Every arm gets the flag and the same
+`--max-calls`.
+
+Decoding settings must be identical across arms or the comparison is between two different
+questions. Defaults are greedy (`--temperature 0.0 --top-p 1.0`); if either arm loops, run **both**
+with `--repetition-penalty 1.05`, or Qwen3.5's thinking sampling (`--temperature 0.6 --top-p 0.95`).
 
 `--max-tokens` defaults to 65536. llama-server with `-c 24576` accepts it, vLLM answers HTTP 400
 because prompt plus completion exceeds the window — pass `--max-tokens 16384` if you point this at
 vLLM.
 
-Decoding settings must be identical across arms or the comparison is between two different
-questions. If either arm loops, run **both** with `--repetition-penalty 1.05`, or Qwen3.5's thinking
-sampling (`--temperature 0.6 --top-p 0.95`).
+```bash
+python scripts/compare_arms.py tuned-f16 base-f16 --baseline base-f16 \
+  --cases data/cases/eval-v3/cases-150.jsonl
+```
 
-Score on `data/cases/eval-v2/prompts.jsonl`, the 363-case five-slice bank (identical case ids to the
-five separate files). It is the only set verified to be disjoint from the training corpus:
-`data/cases/v2_strat60.jsonl` is **56 of 56 inside `corpus-v2-clean.jsonl`**, so scoring on it
-measures memorisation, and `data/cases/eval.jsonl` is Run 1's bank from a different id namespace —
-its overlap check proves nothing either way.
-
-`--agent-loop` is what makes the score mean anything: the v2 corpus trains a two-tool agent, and
-the single-turn runner asks for one fenced program under a different system prompt, so a v2 model
-scored without it fails on a contract it never saw. Run every arm — base, bf16, Q8_0, Q4_K_M — with
-the flag and the same `--max-calls`.
-
-Run the base model as a separate arm over the same cases — the pair is the only comparison that
-means anything, and `scripts/compare_arms.py` is what prices it. The 11 refusal cases inside the
-bank are reported by `refusal_report.py`; they are not wins or losses.
+`compare_arms.py` prices the pair (exact McNemar per comparison) and refuses arms that did not
+answer the whole bank. Quantized arms (Q8_0, Q4_K_M — serve those files on both cards, same
+settings, full 150) come only after the f16 pair is banked and only if the pilot's arithmetic
+leaves room. Refusals are not in eval-v3; the 11 eval-v2 refusal cases are reported separately by
+`refusal_report.py` and are not wins or losses.
 
 **Eval has to finish before the box is destroyed.** It needs the GPU: this repo's test machine has
 no CUDA device, and 3.82M tokens through a CPU at 32k context is weeks. The bf16 merged directory is

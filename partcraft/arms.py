@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -272,32 +273,37 @@ def generate_with_agent(teacher, *, max_calls: int = 4) -> Generate:
     """
 
     def generate(prompt: str):
-        from partcraft.agent_arms import run_conversation  # noqa: PLC0415 - needs cadquery
-
-        result = run_conversation(
-            lambda messages, tools: teacher.chat(messages, tools=tools),
-            prompt,
-            max_calls=max_calls,
-        )
-        # The program left ``resolve`` unfenced, and everything downstream expects one fenced block:
-        # ``extract_program`` rejects raw Python, so handing it back as-is scores every case as a
-        # contract violation. A case with no program keeps the model's own words, because a refusal
-        # is a reply and an empty string is not.
-        if result.program:
-            content = f"```python\n{result.program}\n```"
-            reason = "stop"
-        else:
-            content = _last_content(result.messages)
-            reason = "agent_no_program"
-        return TeacherResponse(
-            content=content,
-            usage={"total_tokens": result.tool_tokens},
-            latency_s=0.0,
-            finish_reason=reason,
-            seed_sent=False,
-        )
+        return _run_agent_case(teacher, prompt, max_calls)
 
     return generate
+
+
+def _run_agent_case(teacher, prompt: str, max_calls: int) -> TeacherResponse:
+    """One agent-loop conversation against one endpoint, shaped for the scorer."""
+    from partcraft.agent_arms import run_conversation  # noqa: PLC0415 - needs cadquery
+
+    result = run_conversation(
+        lambda messages, tools: teacher.chat(messages, tools=tools),
+        prompt,
+        max_calls=max_calls,
+    )
+    # The program left ``resolve`` unfenced, and everything downstream expects one fenced block:
+    # ``extract_program`` rejects raw Python, so handing it back as-is scores every case as a
+    # contract violation. A case with no program keeps the model's own words, because a refusal
+    # is a reply and an empty string is not.
+    if result.program:
+        content = f"```python\n{result.program}\n```"
+        reason = "stop"
+    else:
+        content = _last_content(result.messages)
+        reason = "agent_no_program"
+    return TeacherResponse(
+        content=content,
+        usage={"total_tokens": result.tool_tokens},
+        latency_s=0.0,
+        finish_reason=reason,
+        seed_sent=False,
+    )
 
 
 def generate_with(teacher: TeacherClient) -> Generate:
@@ -307,4 +313,77 @@ def generate_with(teacher: TeacherClient) -> Generate:
         # An arm sends the request and nothing else: no feedback, no previous program.
         return teacher.complete(prompt, None)
 
+    return generate
+
+
+class EndpointPool:
+    """Least-busy dispatch over identical servers, so the next free card takes the next case.
+
+    The alternative is a static split of the bank across servers, which idles whichever card drew
+    the shorter cases while the other is still finishing its half. Dispatching per case from one
+    queue means a server's share is decided by how fast it actually answers. Every endpoint in the
+    pool must serve the same weights under the same settings -- the pool changes *where* a case
+    runs, never *how* it is answered, so the arm's identity is unchanged and ``arm.json`` records
+    the whole list.
+    """
+
+    def __init__(self, teachers: Sequence) -> None:
+        if not teachers:
+            raise ValueError("an endpoint pool with no endpoints can answer nothing")
+        self._teachers = list(teachers)
+        self._inflight = [0] * len(self._teachers)
+        self._lock = threading.Lock()
+
+    def acquire(self) -> tuple[int, object]:
+        """Claim the least-busy endpoint. The caller must ``release`` it, even on error."""
+        with self._lock:
+            index = min(range(len(self._inflight)), key=self._inflight.__getitem__)
+            self._inflight[index] += 1
+            return index, self._teachers[index]
+
+    def release(self, index: int) -> None:
+        with self._lock:
+            self._inflight[index] -= 1
+
+    def snapshot(self) -> list[int]:
+        """In-flight counts per endpoint, for tests and progress reporting."""
+        with self._lock:
+            return list(self._inflight)
+
+    def __len__(self) -> int:
+        return len(self._teachers)
+
+
+def generate_with_pool(teachers: Sequence) -> Generate:
+    """``generate_with`` over several identical endpoints, least-busy first."""
+    pool = EndpointPool(teachers)
+
+    def generate(prompt: str):
+        index, teacher = pool.acquire()
+        try:
+            return teacher.complete(prompt, None)
+        finally:
+            pool.release(index)
+
+    generate.pool = pool  # type: ignore[attr-defined]
+    return generate
+
+
+def generate_with_agent_pool(teachers: Sequence, *, max_calls: int = 4) -> Generate:
+    """Agent loop over several identical endpoints.
+
+    A case's whole conversation stays on the one endpoint it started on: switching servers
+    mid-conversation would throw away the prefix cache and re-prefill on every tool turn, and the
+    tool state is per-conversation. Dispatch is per case, at conversation start.
+    """
+    pool = EndpointPool(teachers)
+
+    def generate(prompt: str):
+        index, teacher = pool.acquire()
+        try:
+            return _run_agent_case(teacher, prompt, max_calls)
+        finally:
+            pool.release(index)
+
+    generate.pool = pool  # type: ignore[attr-defined]
     return generate

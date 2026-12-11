@@ -12,11 +12,20 @@ may reach training data.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 from pathlib import Path
 
-from partcraft.arms import Arm, generate_with, generate_with_agent, run_arm, teacher_for
+from partcraft.arms import (
+    Arm,
+    generate_with,
+    generate_with_agent,
+    generate_with_agent_pool,
+    generate_with_pool,
+    run_arm,
+    teacher_for,
+)
 from partcraft.evaluation import load_cases
 
 
@@ -38,7 +47,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, nargs="+", required=True)
     parser.add_argument("--name", required=True, help="arm name, used for the results directory")
-    parser.add_argument("--endpoint", required=True)
+    parser.add_argument(
+        "--endpoint",
+        nargs="+",
+        required=True,
+        help="one or more identical endpoints; with several, cases dispatch to the least busy, "
+        "so a faster server takes the next case instead of idling at the end of a static split",
+    )
     parser.add_argument("--model", required=True)
     parser.add_argument("--results-root", type=Path, default=Path("results/arms"))
     parser.add_argument("--max-tokens", type=int, default=65536)
@@ -90,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
 
     arm = Arm(
         name=arguments.name,
-        endpoint=arguments.endpoint,
+        endpoint=arguments.endpoint[0],
         model=arguments.model,
         max_tokens=arguments.max_tokens,
         reasoning_effort=arguments.reasoning_effort,
@@ -108,13 +123,28 @@ def main(argv: list[str] | None = None) -> int:
         if done % 25 == 0 or done == total:
             print(f"  {done}/{total}  last={payload.get('status')}")
 
-    teacher = teacher_for(arm, os.environ.get("COHERE_API_KEY"))
+    api_key = os.environ.get("COHERE_API_KEY")
+    # One client per endpoint, identical settings: the pool may choose *where* a case runs,
+    # never how it is answered. arm.json carries the whole list so the dispatch is auditable.
+    teachers = [
+        teacher_for(dataclasses.replace(arm, endpoint=endpoint), api_key)
+        for endpoint in arguments.endpoint
+    ]
+    if len(teachers) > 1:
+        settings["endpoints"] = list(arguments.endpoint)
+        settings["dispatch"] = "least-busy endpoint per case (next free server takes next case)"
     if arguments.agent_loop:
-        generate = generate_with_agent(teacher, max_calls=arguments.max_calls)
+        generate = (
+            generate_with_agent_pool(teachers, max_calls=arguments.max_calls)
+            if len(teachers) > 1
+            else generate_with_agent(teachers[0], max_calls=arguments.max_calls)
+        )
         settings["agent_loop"] = True
         settings["max_calls"] = arguments.max_calls
     else:
-        generate = generate_with(teacher)
+        generate = (
+            generate_with_pool(teachers) if len(teachers) > 1 else generate_with(teachers[0])
+        )
         settings["agent_loop"] = False
     repair = None
     if arguments.max_attempts > 1:

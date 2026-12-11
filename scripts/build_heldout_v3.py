@@ -185,6 +185,36 @@ def stratified_subset(
     return sorted(picked, key=lambda row: row["case_id"])
 
 
+def to_case(row: dict) -> dict:
+    """A prompt-bank row as a frozen-bank case row, which is what the runners load.
+
+    ``run_arm.py`` and ``compare_arms.py`` both read through ``load_cases``, which requires the
+    full bank shape. These prompts have no PartSpec -- nobody authored one, and inventing
+    dimensions to check against would fake a geometry score -- so they are ``open_ended`` with
+    ``spec: None``, the same shape as eval-v2's open slice. Scoring then reports execution and
+    print-readiness, with geometry honestly unscored rather than passing against a spec nobody
+    wrote. ``prompt_style``/``category`` ride along for per-slice reporting; the loader ignores
+    keys it does not know.
+    """
+    return {
+        "case_id": row["case_id"],
+        "split": "eval",
+        "tier": 2,
+        "family": "open_ended",
+        "assertable": False,
+        "spec": None,
+        "prompt": row["prompt"],
+        "prompt_style": row.get("prompt_style"),
+        "category": row.get("category"),
+    }
+
+
+def _write_jsonl(path: Path, rows: list[dict]) -> str:
+    payload = "".join(json.dumps(row) + "\n" for row in rows)
+    path.write_text(payload)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", type=int, default=220, help="prompts to keep")
@@ -235,9 +265,8 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     arguments.out_dir.mkdir(parents=True, exist_ok=True)
-    path = arguments.out_dir / "prompts.jsonl"
-    payload = "".join(json.dumps(row) + "\n" for row in kept)
-    path.write_text(payload)
+    prompts_sha = _write_jsonl(arguments.out_dir / "prompts.jsonl", kept)
+    cases_sha = _write_jsonl(arguments.out_dir / "cases.jsonl", [to_case(r) for r in kept])
     styles = Counter(row["prompt_style"] for row in kept)
     manifest = {
         "bank": "eval-v3",
@@ -249,8 +278,26 @@ def main(argv: list[str] | None = None) -> int:
         "styles": dict(styles),
         "refused": dict(gate_counts),
         "held_out_prompts": len(held),
-        "prompts_sha256": hashlib.sha256(payload.encode()).hexdigest(),
+        "prompts_sha256": prompts_sha,
+        "cases_file": "cases.jsonl",
+        "cases_sha256": cases_sha,
     }
+    if arguments.subset:
+        subset = stratified_subset(kept, arguments.subset, seed=arguments.subset_seed)
+        name = f"prompts-{arguments.subset}.jsonl"
+        cases_name = f"cases-{arguments.subset}.jsonl"
+        manifest["subset"] = {
+            "file": name,
+            "cases_file": cases_name,
+            "cases": len(subset),
+            "seed": arguments.subset_seed,
+            "styles": dict(Counter(r["prompt_style"] for r in subset)),
+            "categories": len({r["category"] for r in subset}),
+            "sha256": _write_jsonl(arguments.out_dir / name, subset),
+            "cases_sha256": _write_jsonl(
+                arguments.out_dir / cases_name, [to_case(r) for r in subset]
+            ),
+        }
     (arguments.out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(json.dumps(manifest, indent=2))
     return 0 if kept else 1

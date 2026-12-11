@@ -188,3 +188,32 @@ def test_a_subset_at_least_as_large_as_the_bank_returns_everything():
 
     assert len(stratified_subset(bank, 20, seed=1)) == 20
     assert len(stratified_subset(bank, 99, seed=1)) == 20
+
+
+# --- the case-row shape ------------------------------------------------------------
+
+
+def test_to_case_round_trips_through_the_bank_loader(tmp_path):
+    """run_arm and compare_arms load through load_cases, which refuses prompt-only rows -- the
+    serving shape (case_id+prompt) is not a bank shape. to_case is the bridge, and open_ended
+    with spec=None is the established shape for a case nobody authored dimensions for."""
+    from partcraft.evaluation import load_cases, validate_cases
+    from scripts.build_heldout_v3 import to_case
+
+    row = {
+        "case_id": "heldout3-0001",
+        "prompt": "A pen cup for a 90 mm desk tidy.",
+        "prompt_style": "dimensioned",
+        "category": "organizers",
+    }
+    path = tmp_path / "cases.jsonl"
+    path.write_text(json.dumps(to_case(row)) + "\n")
+
+    cases = load_cases(path)
+    validate_cases(cases)
+
+    assert len(cases) == 1
+    assert cases[0].family == "open_ended"
+    assert cases[0].spec is None
+    assert cases[0].assertable is False
+    assert cases[0].split == "eval"
