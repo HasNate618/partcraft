@@ -3,9 +3,12 @@ import json
 import httpx
 import pytest
 
+from partcraft.agent_loop import TOOL_SPECS
+from partcraft.prompts import CAD_SYSTEM_PROMPT, CAD_SYSTEM_PROMPT_SHA256
 from partcraft.web.model import (
     NAME_SYSTEM_PROMPT,
     SYSTEM_PROMPT,
+    SYSTEM_PROMPT_SHA256,
     ModelError,
     OpenAIModelClient,
 )
@@ -63,7 +66,7 @@ def test_list_models_rejects_malformed_payload():
     assert caught.value.code == "model_list_unavailable"
 
 
-def test_health_and_generate():
+def test_health_and_agent_stream():
     requests = []
 
     def handler(request):
@@ -79,63 +82,39 @@ def test_health_and_generate():
 
     client = _client(handler)
     assert client.health() is True
-    output = client.generate([{"role": "user", "content": "make a part"}])
-    assert output == "```python\nresult = 1\n```"
+    events = list(
+        client.agent_stream(
+            [
+                {"role": "system", "content": CAD_SYSTEM_PROMPT},
+                {"role": "user", "content": "make a part"},
+            ]
+        )
+    )
+    assert events[-1]["content"] == "```python\nresult = 1\n```"
     assert [(request.method, request.url.path) for request in requests] == [
         ("GET", "/v1/models"),
         ("POST", "/v1/chat/completions"),
     ]
     payload = json.loads(requests[-1].content)
-    assert payload == {
-        "model": "test-model",
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": "make a part"},
-        ],
-        "temperature": 0.2,
-        "max_tokens": 16384,
-        "stream": False,
-    }
-    assert payload["messages"][0]["content"] == (
-        "You generate CadQuery Python programs for PartCraft.\n"
-        "Return exactly one fenced python code block and no surrounding prose.\n"
-        "The program must import cadquery as cq and assign its final Workplane or Shape "
-        "to `result`.\n"
-        "Use millimetres. Do not invent printability or measurement claims.\n"
-    )
+    # The trained contract (spec I4/I5/A5): canonical prompt, build/edit tools, thinking on.
+    assert payload["messages"][0] == {"role": "system", "content": CAD_SYSTEM_PROMPT}
+    assert payload["tools"] == TOOL_SPECS
+    assert payload["tool_choice"] == "auto"
+    assert payload["temperature"] == 0.6
+    assert payload["top_p"] == 0.95
+    assert payload["top_k"] == 20
+    assert payload["max_tokens"] == 16384
+    # Thinking is the server/model default: the app must not force it either way.
+    assert "chat_template_kwargs" not in payload
+    assert payload["stream"] is True
+    assert payload["stream_options"] == {"include_usage": True}
 
 
-def test_feedback_is_sorted_json_and_appended_last():
-    requests = []
-
-    def handler(request):
-        requests.append(request)
-        if request.method == "POST" and request.url.path == "/v1/chat/completions":
-            return httpx.Response(
-                200,
-                json={"choices": [{"message": {"content": "```python\nresult = 1\n```"}}]},
-            )
-        raise AssertionError(f"unexpected request: {request.method} {request.url.path}")
-
-    client = _client(handler)
-    feedback = {"z_axis": {"z_value": 10, "a_value": 2}, "a_reason": "failed"}
-    messages = [{"role": "user", "content": "make a part"}]
-    client.generate(messages, feedback=feedback)
-
-    assert len(requests) == 1
-    payload = json.loads(requests[0].content)
-    assert payload["messages"] == [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        *messages,
-        {
-            "role": "user",
-            "content": (
-                "The previous CadQuery attempt failed. Fix the program using "
-                "this typed harness feedback:\n"
-                '{"a_reason": "failed", "z_axis": {"a_value": 2, "z_value": 10}}'
-            ),
-        },
-    ]
+def test_web_system_prompt_is_the_training_prompt_verbatim():
+    # Spec I4: the app must not quietly substitute its own stub for CAD_SYSTEM_PROMPT.
+    assert SYSTEM_PROMPT == CAD_SYSTEM_PROMPT
+    assert SYSTEM_PROMPT_SHA256 == CAD_SYSTEM_PROMPT_SHA256
+    assert "build_part" not in SYSTEM_PROMPT
 
 
 @pytest.mark.parametrize("payload", [{"data": [None]}, None, []])
@@ -149,7 +128,7 @@ def test_malformed_message_is_a_model_error():
         lambda request: httpx.Response(200, json={"choices": [{"message": None}]})
     )
     with pytest.raises(ModelError) as caught:
-        client.generate([{"role": "user", "content": "make a part"}])
+        list(client.chat_stream([{"role": "user", "content": "make a part"}]))
     assert caught.value.code == "model_invalid_response"
 
 
@@ -161,19 +140,18 @@ def test_empty_content_is_a_model_error():
                 "choices": [
                     {
                         "finish_reason": "length",
-                        "message": {"content": "", "reasoning": "still thinking"},
+                        "message": {"content": ""},
                     }
                 ]
             },
         )
     )
     with pytest.raises(ModelError) as caught:
-        client.generate([{"role": "user", "content": "make a part"}])
+        list(client.chat_stream([{"role": "user", "content": "make a part"}]))
     assert caught.value.code == "model_empty_response"
-    assert "completion token budget" in str(caught.value)
 
 
-def test_stream_yields_content_and_ignores_reasoning():
+def test_stream_yields_content_and_captures_reasoning():
     chunks = [
         {"choices": [{"delta": {"reasoning": "hidden"}}]},
         {"choices": [{"delta": {"content": "```python\n"}}]},
@@ -191,36 +169,51 @@ def test_stream_yields_content_and_ignores_reasoning():
         )
     )
 
-    assert "".join(
-        client.generate_stream([{"role": "user", "content": "make a part"}])
-    ) == "```python\nresult = 1\n```"
+    events = list(client.chat_stream([{"role": "user", "content": "make a part"}]))
+    assert "".join(e["content"] for e in events if e["type"] == "delta") == (
+        "```python\nresult = 1\n```"
+    )
+    # Native thinking is training signal, not noise: it streams as reasoning events and is
+    # carried on the final event as reasoning_content for the transcript.
+    assert [e for e in events if e["type"] == "reasoning"][0]["content"] == "hidden"
+    assert events[-1]["reasoning_content"] == "hidden"
 
 
 def test_stream_falls_back_to_normal_json_response():
     client = _client(
         lambda request: httpx.Response(
             200,
-            json={"choices": [{"message": {"content": "result = 1"}}]},
+            json={
+                "choices": [{"message": {"content": "result = 1"}}],
+                "usage": {"prompt_tokens": 11, "completion_tokens": 3, "total_tokens": 14},
+            },
         )
     )
 
-    assert list(
-        client.generate_stream([{"role": "user", "content": "make a part"}])
-    ) == ["result = 1"]
+    events = list(client.chat_stream([{"role": "user", "content": "make a part"}]))
+    assert events == [
+        {
+            "type": "final",
+            "content": "result = 1",
+            "reasoning_content": "",
+            "tool_calls": [],
+            "usage": {"prompt_tokens": 11, "completion_tokens": 3, "total_tokens": 14},
+        }
+    ]
 
 
 def test_stream_rejects_empty_content():
     client = _client(
         lambda request: httpx.Response(
             200,
-            text='data: {\"choices\":[{\"delta\":{\"reasoning\":\"hidden\"}}]}\n\n'
+            text='data: {\"choices\":[{\"delta\":{}}]}\n\n'
             'data: [DONE]\n\n',
             headers={"Content-Type": "text/event-stream"},
         )
     )
 
     with pytest.raises(ModelError) as caught:
-        list(client.generate_stream([{"role": "user", "content": "make a part"}]))
+        list(client.chat_stream([{"role": "user", "content": "make a part"}]))
     assert caught.value.code == "model_empty_response"
 
 
@@ -255,60 +248,8 @@ def test_transport_failure_is_model_unavailable():
     client = _client(handler)
     assert client.health() is False
     with pytest.raises(ModelError) as caught:
-        client.generate([{"role": "user", "content": "make a part"}])
+        list(client.agent_stream([{"role": "user", "content": "make a part"}]))
     assert caught.value.code == "model_unavailable"
-
-
-def test_generate_with_program_puts_it_in_an_assistant_turn():
-    requests = []
-
-    def handler(request):
-        requests.append(request)
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": {"content": "```python\nresult = 1\n```"}}]},
-        )
-
-    client = _client(handler)
-    client.generate(
-        [{"role": "user", "content": "make it taller"}],
-        program="```python\nresult = 0\n```",
-    )
-
-    payload = json.loads(requests[0].content)
-    assert payload["messages"] == [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": "make it taller"},
-        {"role": "assistant", "content": "```python\nresult = 0\n```"},
-        {
-            "role": "user",
-            "content": (
-                "Revise the program above to satisfy the latest request and return "
-                "exactly one fenced python code block."
-            ),
-        },
-    ]
-
-
-def test_generate_puts_program_before_feedback():
-    requests = []
-
-    def handler(request):
-        requests.append(request)
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": {"content": "```python\nresult = 1\n```"}}]},
-        )
-
-    client = _client(handler)
-    client.generate(
-        [{"role": "user", "content": "make a cube"}],
-        feedback={"code": "api_hallucination", "message": "nope", "stage": "execute"},
-        program="result = 0",
-    )
-
-    roles = [message["role"] for message in json.loads(requests[0].content)["messages"]]
-    assert roles == ["system", "user", "assistant", "user", "user"]
 
 
 def test_chat_stream_assembles_native_tool_calls():
@@ -355,9 +296,11 @@ def test_chat_stream_assembles_native_tool_calls():
     assert events[-1] == {
         "type": "final",
         "content": "Hang on. ",
+        "reasoning_content": "",
         "tool_calls": [
             {"id": "call_1", "name": "build_part", "arguments": '{"notes": "40 mm"}'}
         ],
+        "usage": None,
     }
     payload = json.loads(requests[0].content)
     assert payload["tools"] == [{"x": 1}]
@@ -396,6 +339,8 @@ def test_chat_stream_reads_tool_calls_from_plain_json():
         {
             "type": "final",
             "content": "",
+            "reasoning_content": "",
+            "usage": None,
             "tool_calls": [
                 {
                     "id": "call_9",
@@ -417,3 +362,59 @@ def test_chat_stream_rejects_an_empty_turn():
     with pytest.raises(ModelError) as caught:
         list(client.chat_stream([{"role": "user", "content": "hi"}]))
     assert caught.value.code == "model_empty_response"
+
+
+def test_stream_captures_usage_from_the_empty_choices_chunk():
+    chunks = [
+        {"choices": [{"delta": {"content": "hi"}}]},
+        {"choices": [], "usage": {"prompt_tokens": 42, "completion_tokens": 7, "total_tokens": 49}},
+    ]
+    body = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
+    client = _client(
+        lambda request: httpx.Response(
+            200, text=body, headers={"Content-Type": "text/event-stream"}
+        )
+    )
+    events = list(client.chat_stream([{"role": "user", "content": "hi"}]))
+    assert events[-1]["usage"] == {
+        "prompt_tokens": 42,
+        "completion_tokens": 7,
+        "total_tokens": 49,
+    }
+
+
+def test_model_context_tokens_reads_meta_n_ctx_and_caches():
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "other", "meta": {"n_ctx": 8192}},
+                    {"id": "test-model", "meta": {"n_ctx": 32768}},
+                ]
+            },
+        )
+
+    client = _client(handler)
+    assert client.model_context_tokens() == 32768
+    assert client.model_context_tokens() == 32768
+    assert len(calls) == 1
+
+
+def test_chat_stream_leaves_thinking_to_the_server_default():
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "hi"}}]}
+        )
+
+    client = _client(handler)
+    list(client.chat_stream([{"role": "user", "content": "hi"}]))
+    payload = json.loads(requests[0].content)
+    assert "chat_template_kwargs" not in payload
+    assert "tools" not in payload

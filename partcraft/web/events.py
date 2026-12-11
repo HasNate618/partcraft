@@ -32,10 +32,21 @@ class RunEvent:
 
 
 class EventBroker:
+    """Run-event log plus live subscriptions.
+
+    Lock discipline matters here: reasoning streams publish thousands of events, and
+    subscribers/reload churn constantly reads the log. The lock is therefore held only to
+    assign an id, append one line, and snapshot subscriber queues — never for file reads
+    or JSON parsing, which happen outside it (an earlier version parsed the whole file
+    under the lock in publish/_subscribe and wedged the whole dashboard under load).
+    """
+
     def __init__(self, results_dir: Path) -> None:
         self.results_dir = Path(results_dir)
         self._lock = threading.Lock()
         self._subscribers: dict[str, list[queue.Queue[RunEvent]]] = {}
+        # Next event id per run, seeded once from disk (outside the lock, then merged).
+        self._next_id: dict[str, int] = {}
 
     def _path(self, run_id: str) -> Path:
         return self.results_dir / "runs" / run_id / "events.jsonl"
@@ -46,14 +57,33 @@ class EventBroker:
             return []
         events = []
         for line in path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
+            if not line.strip():
+                continue
+            try:
                 events.append(RunEvent(**json.loads(line)))
+            except (ValueError, TypeError):
+                # A crash mid-append can leave a partial tail line; events are an ephemeral
+                # UI stream, so skip the corrupt line instead of failing every reader.
+                continue
         return events
+
+    def _seed_from_disk(self, run_id: str) -> None:
+        """Merge the on-disk max id into the counter. Reads happen outside the lock."""
+        if run_id in self._next_id:
+            return
+        events = self.read(run_id)
+        floor = (events[-1].id + 1) if events else 1
+        with self._lock:
+            self._next_id[run_id] = max(self._next_id.get(run_id, 1), floor)
 
     def latest_event_id(self, run_id: str) -> int:
         with self._lock:
-            events = self.read(run_id)
-            return events[-1].id if events else 0
+            nxt = self._next_id.get(run_id)
+        if nxt is not None:
+            return nxt - 1
+        self._seed_from_disk(run_id)
+        with self._lock:
+            return self._next_id.get(run_id, 1) - 1
 
     def publish(
         self,
@@ -64,9 +94,13 @@ class EventBroker:
         attempt: int | None = None,
         terminal: bool | None = None,
     ) -> RunEvent:
+        if run_id not in self._next_id:
+            self._seed_from_disk(run_id)
+        path = self._path(run_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock:
             event = RunEvent(
-                id=len(self.read(run_id)) + 1,
+                id=self._next_id[run_id],
                 run_id=run_id,
                 stage=stage,
                 attempt=attempt,
@@ -74,14 +108,20 @@ class EventBroker:
                 created_at=datetime.now(UTC).isoformat(),
                 terminal=terminal,
             )
-            path = self._path(run_id)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a", encoding="utf-8") as handle:
+            with path.open("r+" if path.exists() else "a+", encoding="utf-8") as handle:
+                size = handle.seek(0, 2)
+                if size > 0:
+                    handle.seek(size - 1)
+                    if handle.read(1) != "\n":
+                        handle.write("\n")
+                handle.seek(0, 2)
                 handle.write(json.dumps(event.to_dict(), sort_keys=True) + "\n")
                 handle.flush()
-            for subscriber in list(self._subscribers.get(run_id, [])):
-                subscriber.put_nowait(event)
-            return event
+            self._next_id[run_id] = event.id + 1
+            subscribers = list(self._subscribers.get(run_id, []))
+        for subscriber in subscribers:
+            subscriber.put_nowait(event)
+        return event
 
     def subscribe(
         self, run_id: str, *, last_event_id: int = 0
@@ -93,16 +133,21 @@ class EventBroker:
         self, run_id: str, *, last_event_id: int = 0
     ) -> tuple[list[RunEvent], queue.Queue[RunEvent], bool]:
         subscriber: queue.Queue[RunEvent] = queue.Queue()
+        # Register first (under the lock, no IO) so anything published while the replay
+        # snapshot is being read lands in the queue; stream() dedupes by id afterwards.
         with self._lock:
-            events = self.read(run_id)
-            replay = [event for event in events if event.id > last_event_id]
-            # A consumed terminal closes the stream only when no later event
-            # exists. Non-terminal generation completion must keep waiting for
-            # requested slicing, including when new events arrive after replay.
-            terminal_consumed = bool(events) and (
-                events[-1].id <= last_event_id and events[-1].is_terminal
-            )
             self._subscribers.setdefault(run_id, []).append(subscriber)
+        events = self.read(run_id)
+        with self._lock:
+            floor = (events[-1].id + 1) if events else 1
+            self._next_id[run_id] = max(self._next_id.get(run_id, 1), floor)
+        replay = [event for event in events if event.id > last_event_id]
+        # A consumed terminal closes the stream only when no later event
+        # exists. Non-terminal generation completion must keep waiting for
+        # requested slicing, including when new events arrive after replay.
+        terminal_consumed = bool(events) and (
+            events[-1].id <= last_event_id and events[-1].is_terminal
+        )
         return replay, subscriber, terminal_consumed
 
     def unsubscribe(self, run_id: str, subscriber: queue.Queue[RunEvent]) -> None:
@@ -120,6 +165,7 @@ class EventBroker:
         try:
             if terminal_consumed:
                 return
+            floor = replay[-1].id if replay else last_event_id
             for event in replay:
                 yield format_sse(event)
                 if event.is_terminal and event == replay[-1]:
@@ -130,6 +176,9 @@ class EventBroker:
                 except queue.Empty:
                     yield ": keepalive\n\n"
                     continue
+                if event.id <= floor:
+                    continue  # already delivered via the replay snapshot
+                floor = event.id
                 yield format_sse(event)
                 if event.is_terminal:
                     return

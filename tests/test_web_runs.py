@@ -11,13 +11,28 @@ from partcraft.web.app import Settings, create_app
 from partcraft.web.artifacts import sanitize_receipt
 from partcraft.web.model import ModelError
 
+CUBE_PROGRAM = "import cadquery as cq\nresult = cq.Workplane('XY').box(20, 20, 20)"
+
+
+def _build_call(program=CUBE_PROGRAM):
+    return {
+        "id": "call-build",
+        "name": "build",
+        "arguments": json.dumps({"program": program}),
+    }
+
 
 class FakeModel:
+    """A CAD-agent client: builds the cube on turn one, summarises after the tool result."""
+
     def health(self):
         return True
 
-    def generate(self, messages, feedback=None):
-        return "```python\nimport cadquery as cq\nresult = cq.Workplane('XY').box(20, 20, 20)\n```"
+    def chat_stream(self, messages, tools=None):
+        if messages and messages[-1].get("role") == "tool":
+            yield {"type": "final", "content": "Built the cube.", "tool_calls": []}
+        else:
+            yield {"type": "final", "content": "", "tool_calls": [_build_call()]}
 
 
 class ConfigurableFakeModel(FakeModel):
@@ -29,10 +44,14 @@ class ConfigurableFakeModel(FakeModel):
 
 
 class StreamingFakeModel(FakeModel):
-    def generate_stream(self, messages, feedback=None):
-        yield "```python\n"
-        yield "import cadquery as cq\n"
-        yield "result = cq.Workplane('XY').box(20, 20, 20)\n```"
+    def chat_stream(self, messages, tools=None):
+        if messages and messages[-1].get("role") == "tool":
+            yield {"type": "final", "content": "Built the cube.", "tool_calls": []}
+            return
+        yield {"type": "delta", "content": "```python\n"}
+        yield {"type": "delta", "content": "import cadquery as cq\n"}
+        yield {"type": "delta", "content": "result = cq.Workplane('XY').box(20, 20, 20)\n```"}
+        yield {"type": "final", "content": "", "tool_calls": [_build_call()]}
 
     def name_session(self, messages):
         return "20 mm cube"
@@ -54,18 +73,19 @@ class BlockingModel(FakeModel):
         self.started = threading.Event()
         self.release = threading.Event()
 
-    def generate(self, messages, feedback=None):
+    def chat_stream(self, messages, tools=None):
         self.started.set()
         assert self.release.wait(timeout=10)
-        return super().generate(messages, feedback)
+        yield from super().chat_stream(messages, tools=tools)
 
 
 class FailingModel:
     def health(self):
         return True
 
-    def generate(self, messages, feedback=None):
+    def chat_stream(self, messages, tools=None):
         raise ModelError("model_unavailable", "offline")
+        yield  # pragma: no cover
 
 
 def wait_for_completion(client, run_id):
@@ -382,13 +402,14 @@ def test_initial_slice_persists_geometry_before_managed_slicing(tmp_path, monkey
         assert [event["stage"] for event in events] == [
             "queued",
             "generating",
+            "delta",
             "executing",
             "completed",
             "slicing",
             "completed",
         ]
-        assert events[3]["terminal"] is False
-        assert events[5]["terminal"] is True
+        assert events[4]["terminal"] is False
+        assert events[6]["terminal"] is True
 
 
 def test_initial_slice_stream_stays_open_and_status_stays_slicing(tmp_path, monkeypatch):
@@ -434,11 +455,12 @@ def test_initial_slice_stream_stays_open_and_status_stays_slicing(tmp_path, monk
                 assert [event["stage"] for event in observed] == [
                     "queued",
                     "generating",
+                    "delta",
                     "executing",
                     "completed",
                     "slicing",
                 ]
-                assert observed[3]["terminal"] is False
+                assert observed[4]["terminal"] is False
                 assert client.get(f"/api/runs/{run_id}").json()["status"] == "slicing"
 
                 release_slicing.set()
@@ -449,6 +471,7 @@ def test_initial_slice_stream_stays_open_and_status_stays_slicing(tmp_path, monk
             assert [event["stage"] for event in observed] == [
                 "queued",
                 "generating",
+                "delta",
                 "executing",
                 "completed",
                 "slicing",
@@ -1054,3 +1077,141 @@ def test_active_run_status_and_metadata_are_visible_before_completion(tmp_path):
         finally:
             model.release.set()
         assert wait_for_completion(client, run_id)["status"] == "completed"
+
+
+def test_dashboard_chat_ui_has_thinking_panel_markdown_and_wider_chat():
+    root = Path(__file__).resolve().parent.parent
+    js = (root / "docs" / "design-directions" / "dashboard.js").read_text(encoding="utf-8")
+    html = (root / "docs" / "design-directions" / "dashboard.html").read_text(encoding="utf-8")
+    # Reasoning is diverted to its own panel instead of flooding the trace.
+    assert "appendReasoning" in js
+    assert "payload.stage === 'reasoning'" in js
+    assert "thinking-body" in html
+    # Replies render markdown; no composer hint text or context meter bar is shown.
+    assert "function renderMarkdown" in js
+    assert "contextMeter" not in html
+    assert "updateContextMeter" not in js
+    assert "Changes create a new revision" not in html
+    # Chat column is the wider layout.
+    assert "minmax(0, 1fr) 480px" in html
+
+
+def test_new_part_clears_the_viewer_geometry():
+    root = Path(__file__).resolve().parent.parent
+    js = (root / "docs" / "design-directions" / "dashboard.js").read_text(encoding="utf-8")
+    viewer = (root / "prototypes" / "cad-viewer" / "viewer.js").read_text(encoding="utf-8")
+    # The viewer can unload its model without being disposed.
+    assert "clear() {" in viewer
+    # New part uses the full-session reset, geometry included.
+    assert "function startNewPart()" in js
+    assert "state.viewer?.clear?.()" in js
+    assert "document.querySelector('.new-part').addEventListener('click', startNewPart)" in js
+
+
+def test_model_settings_dialog_is_a_compact_bottom_left_panel():
+    root = Path(__file__).resolve().parent.parent
+    html = (root / "docs" / "design-directions" / "dashboard.html").read_text(encoding="utf-8")
+    dialog_css = html[html.index(".model-dialog {") : html.index(".model-dialog::backdrop")]
+    assert "position: fixed" in dialog_css
+    assert "left: 16px" in dialog_css
+    assert "bottom: 16px" in dialog_css
+    assert "min(340px" in dialog_css
+
+
+def test_chat_shows_only_streamed_thinking_without_stage_chatter():
+    root = Path(__file__).resolve().parent.parent
+    js = (root / "docs" / "design-directions" / "dashboard.js").read_text(encoding="utf-8")
+    html = (root / "docs" / "design-directions" / "dashboard.html").read_text(encoding="utf-8")
+    # Manual collapse is respected: later reasoning tokens must not force the panel open.
+    assert "_userCollapsed" in js
+    # Taller thinking panel, and no redundant bubble label or queued/generating trace lines.
+    assert "max-height: 320px" in html
+    assert "stream-stage" not in js
+    assert "stream-stage" not in html
+
+
+def test_model_settings_dialog_pops_without_dimming_the_page():
+    root = Path(__file__).resolve().parent.parent
+    html = (root / "docs" / "design-directions" / "dashboard.html").read_text(encoding="utf-8")
+    assert ".model-dialog::backdrop { background: transparent; }" in html
+    assert "@keyframes modelDialogPop" in html
+    assert "transform-origin: bottom left" in html
+
+
+def test_active_run_detail_includes_messages_for_reload_resume(tmp_path):
+    model = BlockingModel()
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=model,
+    )
+    messages = [{"role": "user", "content": "20 mm cube"}]
+    with TestClient(app) as client:
+        try:
+            run_id = client.post("/api/runs", json={"messages": messages}).json()["run_id"]
+            assert model.started.wait(timeout=5)
+            detail = client.get(f"/api/runs/{run_id}").json()
+            assert detail["status"] == "generating"
+            assert detail["messages"] == messages
+        finally:
+            model.release.set()
+
+
+def test_dashboard_reattaches_to_in_flight_run_on_load():
+    root = Path(__file__).resolve().parent.parent
+    js = (root / "docs" / "design-directions" / "dashboard.js").read_text(encoding="utf-8")
+    assert "if (activeRun) return selectRun(activeRun.run_id)" in js
+    assert "subscribeToRun(runId, 0)" in js
+
+
+class ThinThenBadModel:
+    """Builds an executable-but-unprintable thin plate, then a broken program, then stops."""
+
+    def __init__(self):
+        self.turns = 0
+
+    def health(self):
+        return True
+
+    def chat_stream(self, messages, tools=None):
+        self.turns += 1
+        if self.turns == 1:
+            program = "import cadquery as cq\nresult = cq.Workplane('XY').box(20, 20, 0.4)"
+        elif self.turns == 2:
+            program = "import cadquery as cq\nresult = cq.Workplane('XY').notARealMethod()"
+        else:
+            yield {"type": "final", "content": "That is the best I could do.", "tool_calls": []}
+            return
+        yield {
+            "type": "final",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": f"call-{self.turns}",
+                    "name": "build",
+                    "arguments": json.dumps({"program": program}),
+                }
+            ],
+        }
+
+
+def test_run_salvages_best_executable_build_when_last_attempt_fails(tmp_path):
+    app = create_app(
+        results_dir=tmp_path,
+        model_base_url="http://model.test/v1",
+        model="fake",
+        model_client=ThinThenBadModel(),
+    )
+    with TestClient(app) as client:
+        run_id = client.post(
+            "/api/runs",
+            json={"messages": [{"role": "user", "content": "make a thin plate"}]},
+        ).json()["run_id"]
+        payload = wait_for_completion(client, run_id)
+        # The thin plate executed (valid solid) even though print checks fail and the
+        # later attempt broke: the run completes with the plate instead of erroring.
+        assert payload["status"] == "completed"
+        assert payload["receipt"]["execution"]["ok"] is True
+        assert payload["receipt"]["execution"]["measurement"]["bbox_mm"]["z"] == 0.4
+        assert len(payload["receipt"]["attempts"]) == 2

@@ -29,6 +29,10 @@ const state = {
   evidenceHost: null,
 };
 
+function formatTokens(value) {
+  return Number.isFinite(value) ? Math.round(value).toLocaleString('en-US') : '—';
+}
+
 function formatNumber(value, digits = 2) {
   return Number.isFinite(value)
     ? value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })
@@ -382,6 +386,28 @@ function ensureTurnParts(message) {
     bubble.className = 'bubble';
     body.append(bubble);
   }
+  // Fixed turn order: thinking panel, harness trace, reply bubble, receipt. The reply is
+  // created/appended first by appendMessage, so the panel and trace are inserted *before*
+  // it -- the answer ends up below the working, where a reader lands after it.
+  let thinking = body.querySelector('.thinking');
+  if (!thinking) {
+    thinking = document.createElement('details');
+    thinking.className = 'thinking';
+    thinking.open = true;
+    thinking.hidden = true;
+    const summary = document.createElement('summary');
+    summary.textContent = 'Thinking…';
+    // Record manual collapse at click time (before the default toggle runs) so streaming
+    // appends never force the panel back open on the next token. Programmatic open/close
+    // (stream start, finalize) does not go through this handler and is unaffected.
+    summary.addEventListener('click', () => {
+      thinking._userCollapsed = thinking.open;
+    });
+    const thinkingBody = document.createElement('pre');
+    thinkingBody.className = 'thinking-body';
+    thinking.append(summary, thinkingBody);
+    bubble.before(thinking);
+  }
   let tokens = bubble.querySelector('.stream-tokens');
   if (!tokens) {
     const existing = bubble.textContent || '';
@@ -395,7 +421,7 @@ function ensureTurnParts(message) {
   if (!trace) {
     trace = document.createElement('div');
     trace.className = 'turn-trace';
-    body.append(trace);
+    bubble.before(trace);
   }
   let receipt = body.querySelector('.turn-receipt');
   if (!receipt) {
@@ -403,7 +429,30 @@ function ensureTurnParts(message) {
     receipt.className = 'turn-receipt';
     body.append(receipt);
   }
-  return { body, bubble, tokens, trace, receipt };
+  return {
+    body,
+    bubble,
+    tokens,
+    trace,
+    receipt,
+    thinking,
+    thinkingBody: thinking.querySelector('.thinking-body'),
+    thinkingSummary: thinking.querySelector('summary'),
+  };
+}
+
+function appendReasoning(message, text) {
+  if (!message || !text) return;
+  const parts = ensureTurnParts(message);
+  parts.thinking.hidden = false;
+  if (!parts.thinking._userCollapsed) parts.thinking.open = true;
+  parts.thinkingBody.append(document.createTextNode(text));
+  // The panel scrolls internally as it streams; the chat follows only because the panel
+  // itself is in the flow, but its capped height bounds how far the view has to move.
+  if (parts.thinking.open) {
+    parts.thinkingBody.scrollTop = parts.thinkingBody.scrollHeight;
+  }
+  $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
 }
 
 function appendTrace(message, text, tone = '') {
@@ -425,6 +474,21 @@ function resetTranscript() {
   state.turn = null;
   state.evidenceHost = null;
   $('chatScroll').replaceChildren();
+}
+
+// New part: a whole-session reset, not just a cleared transcript. The geometry in the
+// viewport, the receipt/evidence readouts and the token meter all describe the previous
+// part, so they go too; beginRunTransition invalidates any in-flight load or stream.
+function startNewPart() {
+  beginRunTransition();
+  state.viewer?.clear?.();
+  resetTranscript();
+  $('partName').textContent = 'New part';
+  $('partMeta').textContent = 'describe a part to begin';
+  $('revPill').textContent = 'rev —';
+  $('composerInput').value = '';
+  $('composerInput').placeholder = 'Describe a part to build…';
+  $('composerInput').focus();
 }
 
 function renderReceiptlessFailure(message) {
@@ -607,6 +671,7 @@ async function loadRecentRuns() {
           : run)
         : payload.runs;
       renderSidebar(runs);
+      return runs;
     }
   } catch {
     // Sidebar refresh is ancillary to the selected run's evidence.
@@ -667,11 +732,21 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
     if (!isCurrent()) return;
     const eventId = Number(event.lastEventId || payload.id);
     if (Number.isInteger(eventId) && eventId >= 0) state.eventCursor = eventId;
+    // Native thinking goes to its own collapsible panel, never the trace: reasoning chunks
+    // arrive by the thousand and would otherwise flood the chat as trace lines.
+    if (payload.stage === 'reasoning') {
+      appendReasoning(state.turn, payload.message || '');
+      return;
+    }
     // The generated CadQuery streams as `delta`. That is the harness doing its job, not the
     // conversation, so it belongs in the trace, never in the reply text.
     if (payload.stage === 'delta') return;
     state.runStatus = payload.stage;
-    appendTrace(state.turn, payload.message, payload.stage === 'failed' ? 'fail' : '');
+    // Routine stage chatter (queued/generating/executing/…) stays out of the chat: the
+    // thinking panel already shows the model working, and the header shows the stage.
+    if (payload.stage === 'failed') {
+      appendTrace(state.turn, payload.message, 'fail');
+    }
     $('viewportStatus').textContent = payload.message;
     if (payload.stage === 'slicing') {
       setSliceReady(false, 'Slicing…');
@@ -743,9 +818,11 @@ async function readChatStream(response, generation, measuring) {
       if (event.stage === 'delta') {
         text += event.message || '';
         updateAssistantDelta(stream, event.message || '');
+      } else if (event.stage === 'reasoning') {
+        appendReasoning(stream, event.message || '');
       } else if (event.stage === 'stage' || event.stage === 'tool') {
         const message = event.message || 'Working…';
-        appendTrace(stream, message, message.startsWith('Build failed') ? 'fail' : '');
+        if (message.startsWith('Build failed')) appendTrace(stream, message, 'fail');
       } else if (event.stage === 'run' && event.run_id) {
         runId = event.run_id;
         state.activeRunId = runId;
@@ -764,7 +841,7 @@ async function readChatStream(response, generation, measuring) {
   }
 
   finalizeAssistantStream(stream, text);
-  const reply = (stream.querySelector('.stream-tokens')?.textContent || '').trim();
+  const reply = text.trim();
   if (reply) state.messages.push({ role: 'assistant', content: reply });
   if (runId) scheduleSidebarRefresh();
   return runId;
@@ -795,7 +872,20 @@ async function loadRun(runId, eventError = '') {
       $('viewportStatus').textContent = payload.status || 'run active';
       if (payload.status === 'slicing') setSliceReady(false, 'Slicing…');
       if (['queued', 'generating', 'executing', 'retrying', 'slicing'].includes(payload.status)) {
-        subscribeToRun(runId);
+        // Resuming (page reload or sidebar click mid-run): rebuild the conversation and an
+        // empty streaming turn, then replay the run's events from the start so the thinking
+        // panel refills instead of sitting empty while the model keeps working.
+        if (!document.querySelector('#chatScroll .message')) {
+          const history = Array.isArray(payload.messages) ? payload.messages : [];
+          for (const message of history) appendMessage(message.role, message.content);
+          if (history.length) {
+            state.messages = history.map((m) => ({ role: m.role, content: m.content }));
+          }
+          state.turn = appendMessage('assistant', '');
+          state.turn.dataset.streaming = 'true';
+          state.streamMessage = state.turn;
+        }
+        subscribeToRun(runId, 0);
       }
       await loadRecentRuns();
       return null;
@@ -924,6 +1014,128 @@ function setupViewerControls() {
   });
 }
 
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function inlineMarkdown(escaped) {
+  const codeSpans = [];
+  let out = escaped.replace(/`([^`\n]+)`/g, (match, code) => {
+    codeSpans.push(code);
+    return `\u0000${codeSpans.length - 1}\u0000`;
+  });
+  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/(^|[^*])\*([^\n*]+)\*/g, '$1<em>$2</em>');
+  out = out.replace(/(^|[^_])_([^\n_]+)_/g, '$1<em>$2</em>');
+  out = out.replace(/\u0000(\d+)\u0000/g, (match, index) => `<code>${codeSpans[Number(index)]}</code>`);
+  return out;
+}
+
+// A small, safe markdown subset for assistant replies: the source is escaped first and only
+// http(s) links are honoured, so model output can never inject markup into the page.
+function renderMarkdown(source) {
+  const root = document.createElement('div');
+  root.className = 'md';
+  const inline = (text) => inlineMarkdown(escapeHtml(text));
+  const cells = (line) => line.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim());
+  const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) { i += 1; continue; }
+    if (/^```/.test(line)) {
+      i += 1;
+      const buf = [];
+      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+      i += 1;
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.textContent = buf.join('\n');
+      pre.append(code);
+      root.append(pre);
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    if (heading) {
+      const el = document.createElement(`h${heading[1].length}`);
+      el.innerHTML = inline(heading[2]);
+      root.append(el);
+      i += 1;
+      continue;
+    }
+    if (/^---+$/.test(line.trim())) {
+      root.append(document.createElement('hr'));
+      i += 1;
+      continue;
+    }
+    if (/^\s*>\s?/.test(line)) {
+      const buf = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ''));
+      const quote = document.createElement('blockquote');
+      quote.innerHTML = buf.map(inline).join('<br>');
+      root.append(quote);
+      continue;
+    }
+    if (line.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+      const table = document.createElement('table');
+      const headRow = document.createElement('tr');
+      for (const cell of cells(line)) {
+        const th = document.createElement('th');
+        th.innerHTML = inline(cell);
+        headRow.append(th);
+      }
+      const thead = document.createElement('thead');
+      thead.append(headRow);
+      table.append(thead);
+      i += 2;
+      const tbody = document.createElement('tbody');
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        const row = document.createElement('tr');
+        for (const cell of cells(lines[i++])) {
+          const td = document.createElement('td');
+          td.innerHTML = inline(cell);
+          row.append(td);
+        }
+        tbody.append(row);
+      }
+      table.append(tbody);
+      root.append(table);
+      continue;
+    }
+    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
+    const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (bullet || numbered) {
+      const list = document.createElement(bullet ? 'ul' : 'ol');
+      const pattern = bullet ? /^\s*[-*+]\s+/ : /^\s*\d+[.)]\s+/;
+      while (i < lines.length && pattern.test(lines[i])) {
+        const item = document.createElement('li');
+        item.innerHTML = inline(lines[i++].replace(pattern, ''));
+        list.append(item);
+      }
+      root.append(list);
+      continue;
+    }
+    const buf = [line];
+    i += 1;
+    while (
+      i < lines.length && lines[i].trim()
+      && !/^```/.test(lines[i]) && !/^#{1,6}\s/.test(lines[i])
+      && !/^\s*>\s?/.test(lines[i]) && !/^\s*[-*+]\s+/.test(lines[i])
+      && !/^\s*\d+[.)]\s+/.test(lines[i]) && !/^---+$/.test(lines[i].trim())
+    ) buf.push(lines[i++]);
+    const paragraph = document.createElement('p');
+    paragraph.innerHTML = buf.map(inline).join('<br>');
+    root.append(paragraph);
+  }
+  return root;
+}
+
 function appendMessage(role, content) {
   const message = document.createElement('div');
   message.className = `message ${role}`;
@@ -934,7 +1146,8 @@ function appendMessage(role, content) {
   who.textContent = role === 'user' ? 'You' : state.modelLabel;
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
-  bubble.textContent = content;
+  if (role === 'assistant' && content) bubble.append(renderMarkdown(content));
+  else bubble.textContent = content;
   body.append(who, bubble);
   message.append(body);
   $('chatScroll').append(message);
@@ -973,10 +1186,8 @@ function beginAssistantStream(measuring) {
   const body = message.querySelector('.message-body');
   body.querySelector('.bubble')?.replaceChildren();
   const parts = ensureTurnParts(message);
-  const stage = document.createElement('div');
-  stage.className = 'stream-stage';
-  stage.textContent = 'Thinking…';
-  parts.bubble.insertBefore(stage, parts.tokens);
+  // No "Thinking…" label in the bubble: the thinking panel above it already shows the
+  // model working, and the bubble stays empty until the reply itself streams in.
   message.dataset.streaming = 'true';
   state.streamMessage = message;
   state.turn = message;
@@ -995,16 +1206,19 @@ function updateAssistantDelta(message, text) {
 function finalizeAssistantStream(message, content) {
   const turn = message?.isConnected ? message : appendMessage('assistant', '');
   const parts = ensureTurnParts(turn);
-  const current = parts.tokens.textContent || '';
   const next = content || '';
-  if (next && next !== current) {
-    if (next.startsWith(current)) {
-      parts.tokens.append(document.createTextNode(next.slice(current.length)));
-    } else if (!current) {
-      parts.tokens.textContent = next;
+  if (next) parts.bubble.replaceChildren(renderMarkdown(next));
+  // The turn is done: fold the thinking panel away (the answer below it is the point now)
+  // and hide it entirely when this turn never produced reasoning.
+  if (parts.thinking) {
+    const thought = parts.thinkingBody?.textContent || '';
+    parts.thinking.open = false;
+    if (thought.trim()) {
+      parts.thinkingSummary.textContent = `Thought process · ${formatTokens(thought.length)} chars`;
+    } else {
+      parts.thinking.hidden = true;
     }
   }
-  parts.bubble.querySelector('.stream-stage')?.remove();
   delete turn.dataset.streaming;
   if (state.streamMessage === turn) state.streamMessage = null;
   state.turn = turn;
@@ -1141,14 +1355,7 @@ function setupActions() {
     $('sliceBtn').querySelector('span').textContent = 'Download G-code';
   });
 
-  document.querySelector('.new-part').addEventListener('click', () => {
-    beginRunTransition();
-    state.messages = [];
-    state.streamMessage = null;
-    $('chatScroll').replaceChildren();
-    $('composerInput').value = '';
-    $('composerInput').focus();
-  });
+  document.querySelector('.new-part').addEventListener('click', startNewPart);
 }
 
 function applyModelLabel(label, available = null) {
@@ -1300,7 +1507,9 @@ function setupModelSettings() {
       fetch('/api/health')
         .then((healthResponse) => healthResponse.ok ? healthResponse.json() : null)
         .then((health) => {
-          if (health?.ok) applyModelLabel(health.model_label || health.model, health.model_available);
+          if (health?.ok) {
+            applyModelLabel(health.model_label || health.model, health.model_available);
+          }
         })
         .catch(() => {});
     } catch (error) {
@@ -1360,9 +1569,14 @@ export async function initDashboard() {
     document.body.dataset.dashboardMode = state.mode;
 
     if (state.mode === 'live') {
-      await loadRecentRuns();
+      const runs = await loadRecentRuns();
       const requestedRun = new URLSearchParams(location.search).get('run');
       if (requestedRun) return selectRun(requestedRun);
+      // A reload mid-run must reattach to the in-flight run (the server keeps it going)
+      // instead of landing on an empty "New part" screen while the model runs on.
+      const activeRun = (runs || state.sidebarRuns || []).find((run) =>
+        ['queued', 'generating', 'executing', 'retrying', 'slicing'].includes(run.status));
+      if (activeRun) return selectRun(activeRun.run_id);
       resetTranscript();
       $('partName').textContent = 'New part';
       $('partMeta').textContent = 'describe a part to begin';

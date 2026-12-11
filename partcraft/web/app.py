@@ -18,7 +18,7 @@ from partcraft.web.artifacts import (
     sanitize_receipt,
     valid_run_id,
 )
-from partcraft.web.chat import sse_events
+from partcraft.web.chat import direct_sse_events, sse_events
 from partcraft.web.events import EventBroker
 from partcraft.web.model import ModelError, OpenAIModelClient
 from partcraft.web.runs import ModelClient, RunManager
@@ -48,6 +48,12 @@ class Settings:
     model_timeout_s: float
     max_attempts: int
     max_concurrent_runs: int
+    # Optional separate general chat model for the interview layer (spec I6). Unset by
+    # default: chat then goes straight to the CAD agent loop, and the fine-tuned CAD model
+    # is never asked to interview.
+    chat_model_base_url: str | None = None
+    chat_model: str | None = None
+    chat_model_api_key: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -60,8 +66,11 @@ class Settings:
             model_label=os.environ.get("PARTCRAFT_MODEL_LABEL", "Qwen3.5 4B CAD"),
             model_api_key=os.environ.get("PARTCRAFT_MODEL_API_KEY") or None,
             model_timeout_s=float(os.environ.get("PARTCRAFT_MODEL_TIMEOUT_SECONDS", "180")),
-            max_attempts=int(os.environ.get("PARTCRAFT_MAX_ATTEMPTS", "3")),
+            max_attempts=int(os.environ.get("PARTCRAFT_MAX_ATTEMPTS", "4")),
             max_concurrent_runs=int(os.environ.get("PARTCRAFT_MAX_CONCURRENT_RUNS", "1")),
+            chat_model_base_url=os.environ.get("PARTCRAFT_CHAT_MODEL_BASE_URL") or None,
+            chat_model=os.environ.get("PARTCRAFT_CHAT_MODEL") or None,
+            chat_model_api_key=os.environ.get("PARTCRAFT_CHAT_MODEL_API_KEY") or None,
         )
 
 
@@ -76,6 +85,10 @@ def create_app(
     max_attempts: int | None = None,
     max_concurrent_runs: int | None = None,
     model_client: ModelClient | None = None,
+    chat_model_client: object | None = None,
+    chat_model_base_url: str | None = None,
+    chat_model: str | None = None,
+    chat_model_api_key: str | None = None,
 ) -> FastAPI:
     env = Settings.from_env()
     stored = load_model_settings(results_dir or env.results_dir)
@@ -107,6 +120,13 @@ def create_app(
             if max_concurrent_runs is not None
             else env.max_concurrent_runs
         ),
+        chat_model_base_url=chat_model_base_url
+        if chat_model_base_url is not None
+        else env.chat_model_base_url,
+        chat_model=chat_model if chat_model is not None else env.chat_model,
+        chat_model_api_key=chat_model_api_key
+        if chat_model_api_key is not None
+        else env.chat_model_api_key,
     )
 
     def make_model_client(*, base_url: str, model: str, api_key: str | None):
@@ -122,6 +142,13 @@ def create_app(
         model=settings.model,
         api_key=settings.model_api_key,
     )
+    chat_client = chat_model_client
+    if chat_client is None and (settings.chat_model_base_url or settings.chat_model):
+        chat_client = make_model_client(
+            base_url=settings.chat_model_base_url or settings.model_base_url,
+            model=settings.chat_model or settings.model,
+            api_key=settings.chat_model_api_key,
+        )
     event_broker = EventBroker(settings.results_dir)
     manager = RunManager(
         results_dir=settings.results_dir,
@@ -138,6 +165,7 @@ def create_app(
 
     app = FastAPI(title="PartCraft", lifespan=lifespan)
     app.state.manager = manager
+    app.state.chat_client = chat_client
     runtime_model = {
         "base_url": settings.model_base_url,
         "model": settings.model,
@@ -170,6 +198,7 @@ def create_app(
             "ok": True,
             **public_model_settings(),
             "model_available": manager.model_health(),
+            "model_context_tokens": manager.model_context_tokens(),
             "results_dir": str(settings.results_dir),
         }
 
@@ -244,16 +273,22 @@ def create_app(
 
     @app.post("/api/chat")
     def chat(payload: ChatRequest):
-        with runtime_lock:
-            model_client = manager.model_client
         messages = [message.model_dump() for message in payload.messages]
-        return StreamingResponse(
-            sse_events(
-                client=model_client,
+        if chat_client is None:
+            events = direct_sse_events(
                 manager=manager,
                 messages=messages,
                 parent_run_id=payload.parent_run_id,
-            ),
+            )
+        else:
+            events = sse_events(
+                client=chat_client,
+                manager=manager,
+                messages=messages,
+                parent_run_id=payload.parent_run_id,
+            )
+        return StreamingResponse(
+            events,
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )

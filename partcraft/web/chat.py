@@ -1,9 +1,13 @@
-"""The conversation turn: interview the user, then call a tool that builds the part.
+"""The conversation turn, in two deployments.
 
-The harness owns the CAD loop. The chat model never emits code; it asks questions in prose and
-calls ``build_part`` or ``edit_part``. A tool call generates one CadQuery program, executes it in
-the sandbox, and hands the model back a structured result -- including its own program and the
-exact kernel error when execution failed, so the next attempt repairs instead of restarting.
+Default (``direct_turn``): the user's brief goes straight into the trained CAD agent loop
+(``partcraft/web/runs.py``) -- the fine-tuned model was never trained to interview (spec I6).
+
+Optional (``run_turn``): when a *separate* general chat model is configured, it interviews the
+user in prose and calls ``build_part``/``edit_part``; it never emits code. A tool call runs the
+same CAD agent loop and hands the chat model back a structured result -- including its own
+program and the exact kernel error when execution failed, so the next attempt repairs instead
+of restarting.
 
 Two guards matter here. A reply that contains CadQuery code is a protocol violation, not a build:
 it is withdrawn, the model is told so once, and nothing is executed. And the prose the user sees
@@ -235,6 +239,7 @@ def run_turn(
     current_program = manager.current_program(parent_run_id)
     last_run_id = parent_run_id
     turn_parent = parent_run_id
+    last_usage: dict | None = None
     tool_calls_used = 0
     corrected = False
     rounds = 0
@@ -247,6 +252,11 @@ def run_turn(
         emitted = 0
         try:
             for event in chat_stream(conversation, tools=CHAT_TOOLS):
+                if event.get("type") == "reasoning":
+                    piece = event.get("content") or ""
+                    if piece:
+                        yield {"stage": "reasoning", "message": piece}
+                    continue
                 if event.get("type") != "delta":
                     final = event
                     continue
@@ -271,15 +281,21 @@ def run_turn(
                 conversation.append({"role": "assistant", "content": content})
                 conversation.append({"role": "user", "content": CODE_CORRECTION})
                 continue
-            yield {"stage": "done", "message": visible, "run_id": last_run_id}
+            done = {"stage": "done", "message": visible, "run_id": last_run_id}
+            if last_usage is not None:
+                done["usage"] = last_usage
+            yield done
             return
 
         if tool_calls_used >= max_tool_calls:
-            yield {
+            done = {
                 "stage": "done",
                 "message": visible or "Stopping after several build attempts.",
                 "run_id": last_run_id,
             }
+            if last_usage is not None:
+                done["usage"] = last_usage
+            yield done
             return
 
         calls = calls[: max_tool_calls - tool_calls_used]
@@ -314,6 +330,8 @@ def run_turn(
             )
             last_run_id = run_id
             turn_parent = run_id
+            if isinstance(outcome.get("usage"), dict):
+                last_usage = outcome["usage"]
             result = _tool_result(outcome)
             if result.get("ok"):
                 current_program = outcome.get("program") or current_program
@@ -327,11 +345,74 @@ def run_turn(
             )
             yield {"stage": "tool", "message": _describe(result), "run_id": run_id}
 
-    yield {
+    done = {
         "stage": "done",
         "message": last_visible or "Stopping after several attempts without a usable part.",
         "run_id": last_run_id,
     }
+    if last_usage is not None:
+        done["usage"] = last_usage
+    yield done
+
+
+def direct_turn(
+    *,
+    manager: RunManager,
+    messages: list[dict[str, str]],
+    parent_run_id: str | None = None,
+) -> Iterator[dict[str, Any]]:
+    """The default chat turn: the user's words go straight to the CAD agent loop.
+
+    The fine-tuned CAD model was trained to choose sensible dimensions and build, never to
+    interview (spec I6), so by default no model sits between the user and that loop.
+    ``run_turn`` above remains for deployments that configure a *separate* general chat model
+    to interview first and hand the CAD model a clean brief. A follow-up turn seeds the
+    harness-held program from the parent run, so an edit lands on the same text.
+    """
+    if not looks_like_part_request(messages):
+        # Conversational turns are answered by the model itself (tool-free chat reply),
+        # never by a canned string and never by the CAD build loop, which would try to
+        # build something nobody asked for. No run is created.
+        try:
+            reply = manager.chat_reply(messages)
+        except ModelError as exc:
+            yield {"stage": "failed", "message": str(exc), "code": exc.code}
+            return
+        except Exception as exc:  # noqa: BLE001 - a broken turn must still close honestly
+            yield {"stage": "failed", "message": str(exc), "code": "chat_failed"}
+            return
+        yield {"stage": "done", "message": reply, "run_id": parent_run_id}
+        return
+    current_program = manager.current_program(parent_run_id)
+    yield {
+        "stage": "stage",
+        "message": "Editing the part" if current_program else "Building the part",
+    }
+    run_id = manager.start(messages, parent_run_id)
+    yield {"stage": "run", "run_id": run_id}
+    outcome = manager.run_now(
+        run_id=run_id,
+        messages=messages,
+        parent_run_id=parent_run_id,
+        previous_program=current_program,
+    )
+    result = _tool_result(outcome)
+    yield {"stage": "tool", "message": _describe(result), "run_id": run_id}
+    summary = str(outcome.get("summary") or "").strip()
+    done = {"stage": "done", "message": summary or _describe(result), "run_id": run_id}
+    if isinstance(outcome.get("usage"), dict):
+        done["usage"] = outcome["usage"]
+    yield done
+
+
+def direct_sse_events(**kwargs: Any) -> Iterator[str]:
+    """Wrap ``direct_turn`` as a text/event-stream body."""
+    try:
+        for event in direct_turn(**kwargs):
+            yield f"data: {json.dumps(event, sort_keys=True, allow_nan=False)}\n\n"
+    except Exception as exc:  # a broken turn must still close the stream honestly
+        payload = {"stage": "failed", "message": str(exc), "code": "chat_failed"}
+        yield f"data: {json.dumps(payload, sort_keys=True)}\n\n"
 
 
 def sse_events(**kwargs: Any) -> Iterator[str]:

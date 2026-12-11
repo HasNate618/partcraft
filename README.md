@@ -201,6 +201,14 @@ It expects an OpenAI-compatible model server (`PARTCRAFT_MODEL_BASE_URL`, defaul
 key stays in memory and is never returned or written to disk. Generated CadQuery still runs through
 the bounded subprocess executor, so do not expose this service on a public interface.
 
+The dashboard drives the CAD model through the same harness it was trained on
+(`partcraft/agent_loop.py`): the canonical `CAD_SYSTEM_PROMPT`, `build`/`edit` tool calls, the
+kernel census returned as tool observations. Thinking settings are left to the server/model
+default — the app does not force them either way. Chat therefore goes straight from
+brief to build; if you want an interviewing layer, point `PARTCRAFT_CHAT_MODEL_BASE_URL` /
+`PARTCRAFT_CHAT_MODEL` at a separate general chat model — the fine-tuned CAD model is never asked
+to interview (spec I6).
+
 ## Where things live
 
 | path | what it is |

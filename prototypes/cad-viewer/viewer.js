@@ -426,6 +426,12 @@ export function createCadViewer(container, { onStatus = () => {} } = {}) {
   return {
     loadStep,
     loadStl,
+    clear() {
+      // Invalidate any in-flight load so a pending STEP/STL cannot resurrect the old
+      // model after the caller has moved on to a new part.
+      loadGeneration += 1;
+      clearModel();
+    },
     loadFile,
     fit,
     zoom,

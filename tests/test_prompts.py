@@ -29,6 +29,16 @@ def test_prompt_contains_no_literal_fence():
     assert "```" not in prompts.CAD_SYSTEM_PROMPT
 
 
+def test_every_stage_references_the_same_prompt_digest():
+    # Spec I4: teacher distillation, SFT, evaluation and the web app quote one prompt.
+    from partcraft import agent_arms
+    from partcraft.web import model as web_model
+
+    assert agent_arms.AGENT_SYSTEM == prompts.CAD_SYSTEM_PROMPT
+    assert web_model.SYSTEM_PROMPT == prompts.CAD_SYSTEM_PROMPT
+    assert web_model.SYSTEM_PROMPT_SHA256 == prompts.CAD_SYSTEM_PROMPT_SHA256
+
+
 def test_prompt_stays_short():
     """v1's failure mode was a prompt long enough to argue with itself.
 

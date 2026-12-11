@@ -30,20 +30,11 @@ from partcraft.agent_loop import (
     tool_turn,
 )
 
-# The system prompt the corpus was built with. Kept here as a constant so an eval cannot quietly
-# drift from training: a different prompt measures a different model.
-AGENT_SYSTEM = (
-    'You are an expert CAD engineer writing CadQuery 2.8.0 programs for 3D printing.\n'
-    'Use the tools: build(program) returns the kernel verdict; edit(old, new) changes one '
-    'passage and rebuilds. Call build before you answer: summarising an unbuilt part is a '
-    'failure, and fix what it reports rather than guessing.\n'
-    'Think about the real form, sub-features, print orientation and dimensions; if omitted, '
-    'pick sensible ones.\n'
-    'Every program you pass to build is a single complete fenced python code block (import '
-    'cadquery as cq) assigning one valid watertight solid to `result`, in millimetres.\n'
-    'Once the gate passes, finish with a short summary of the part and its dimensions; no '
-    'need to repeat the code.'
-)
+# The system prompt the corpus was built with, imported rather than restated so an eval cannot
+# drift from training: a different prompt measures a different model (spec I4).
+from partcraft.prompts import CAD_SYSTEM_PROMPT  # noqa: E402
+
+AGENT_SYSTEM = CAD_SYSTEM_PROMPT
 
 DEFAULT_MAX_CALLS = 4
 
