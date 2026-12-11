@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import threading
 from collections.abc import Iterator
@@ -65,6 +66,9 @@ class EventBroker:
                 # A crash mid-append can leave a partial tail line; events are an ephemeral
                 # UI stream, so skip the corrupt line instead of failing every reader.
                 continue
+        # Concurrent publishers assign ids under the lock but write outside it (see
+        # publish), so file order may differ from id order by a hair; sort by id.
+        events.sort(key=lambda event: event.id)
         return events
 
     def _seed_from_disk(self, run_id: str) -> None:
@@ -108,17 +112,27 @@ class EventBroker:
                 created_at=datetime.now(UTC).isoformat(),
                 terminal=terminal,
             )
-            with path.open("r+" if path.exists() else "a+", encoding="utf-8") as handle:
-                size = handle.seek(0, 2)
-                if size > 0:
-                    handle.seek(size - 1)
-                    if handle.read(1) != "\n":
-                        handle.write("\n")
-                handle.seek(0, 2)
-                handle.write(json.dumps(event.to_dict(), sort_keys=True) + "\n")
-                handle.flush()
             self._next_id[run_id] = event.id + 1
             subscribers = list(self._subscribers.get(run_id, []))
+        # Serialize and append outside the lock: the critical section above is only the
+        # id assignment + subscriber snapshot. A single O_APPEND write keeps lines whole
+        # under concurrency, and readers sort by id in case two publishers race.
+        payload = (json.dumps(event.to_dict(), sort_keys=True) + "\n").encode("utf-8")
+        prefix = b""
+        try:
+            with path.open("rb") as handle:
+                handle.seek(0, 2)
+                if handle.tell() > 0:
+                    handle.seek(-1, 2)
+                    if handle.read(1) != b"\n":
+                        prefix = b"\n"
+        except FileNotFoundError:
+            pass
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+        try:
+            os.write(fd, prefix + payload)
+        finally:
+            os.close(fd)
         for subscriber in subscribers:
             subscriber.put_nowait(event)
         return event
