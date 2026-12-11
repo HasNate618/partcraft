@@ -48,11 +48,14 @@ out invalid. That is a different problem, and it is what the next training run a
 
 Full write-up, method and every caveat: [`docs/research/finetune-run-1.md`](docs/research/finetune-run-1.md).
 
-> **Status:** this is the **SFT v1** number. Run 1 shipped with two known training defects — a
-> six-token mask shift on the 59 multi-turn rows, and head-truncation that amputated the system
-> prompt on ~82 of 647 rows over 2,048 tokens. Both are fixed, and a 4,096-token Run 2 with a
-> corrected chunked loss is in progress. The table above will be regenerated, not hand-edited, when
-> it lands.
+> **Status:** the table above is **SFT v1** — 647 transcripts at a 2,048-token budget. Run 1
+> shipped with two training defects, a six-token mask shift on the 59 multi-turn rows and head
+> truncation that amputated the system prompt on ~82 of 647 rows. Both are fixed, along with
+> three more found afterwards in the mask and the chunked loss. The v2 corpus is 2,578 rows and
+> 37.6M tokens, and the v2 fine-tune is training now at the longest context that fits a 16 GB
+> card — 24,576 tokens, which keeps 85.5% of rows and 17.2M supervised tokens. The table above
+> will be regenerated, not hand-edited, when it lands — v1 numbers stay here until then because
+> they are what has actually been measured.
 
 ## Why a kernel and a slicer
 
@@ -76,19 +79,32 @@ run untrusted programs from strangers through it.
 ## How the data and the model fit in
 
 ```
-request ──► teacher or spec ──► curated transcript ──► SFT (QLoRA) ──► DPO ──► arm
+request ──► teacher or spec ──► curated transcript ──► SFT (QLoRA) ──► arm
                                       │
                                       ▼
  CadQuery program ─► subprocess executor ─► OCCT measure ─► DfAM ─► STL ─► PrusaSlicer ─► receipt
 ```
 
-The corpus is not scraped code. It is 647 transcripts where each assistant turn was accepted only
-because the program it emitted passed the same funnel that scores the eval, across three tiers
+Repairs also yield preference pairs — the program that failed, the program that fixed it, and the
+verdict that separates them — which is what a DPO or verifier-driven stage would consume. That stage
+is **not built**: [`partcraft/pairs.py`](partcraft/pairs.py) prepares the data and stops there.
+
+The corpus is not scraped code. Run 1 used 647 transcripts where each assistant turn was accepted
+only because the program it emitted passed the same funnel that scores the eval, across three tiers
 (194 / 264 / 189), including 59 two-turn revisions and 50 repair transcripts where the model is
 handed the kernel's traceback and has to fix its own part. Requests come from a deterministic
-sampler and from teacher models, and every row carries its provenance. See
-[`docs/design.md`](docs/design.md) for the full design and
-[`docs/revised-plan.md`](docs/revised-plan.md) for the curation plan.
+sampler and from teacher models, and every row carries its provenance.
+
+The v2 corpus rebuilds that idea at 2,578 rows and 37.6M tokens in total, of which 17.2M are
+supervised at the 24,576-token context this hardware allows. Two things changed.
+Cleaning removed the bytes that were never trained on — aborted assistant turns whose reasoning ran
+to 40-60k characters, 63% of the corpus by size and 0% by supervision — while keeping 15% of the
+aborted-turn pairs so the "ran out of space, continue" recovery stays in the data as context.
+And the loss mask was rebuilt: it had been training, on 73 rows, either the wrong turn or the user's
+next question. The corpus is generated rather than tracked;
+`data/sft/corpus-v2-clean.manifest.json` pins its sha256 and counts, which ties a run to its data
+better than a file that has to be regenerated anyway. See [`docs/design.md`](docs/design.md) for the
+full design and [`docs/revised-plan.md`](docs/revised-plan.md) for the curation plan.
 
 ## Quickstart
 
@@ -98,7 +114,7 @@ three gigabytes of torch on every test run.
 ```sh
 nix develop
 uv sync --python 3.12
-make test       # 732 fast tests; the 185 slow ones each pay a subprocess + slicer toll
+make test       # ~1,096 fast tests; the 186 slow ones each pay a subprocess + slicer toll
 make test-all   # everything, including the slow lane
 make lint
 ```
@@ -131,8 +147,10 @@ Weights and per-run renders are gitignored (GitHub rejects files over 100 MB and
 reproducible from the corpus plus a GPU hour). What is checked in is the evidence that does not need
 a GPU to verify:
 
-- `data/cases/` — the frozen eval bank, 235 cases across three suites
-- `data/manifests/corpus-vault.jsonl` — the curated corpus, one row per accepted transcript
+- `data/cases/` — the frozen v1 eval bank, 235 cases across three suites
+- `data/cases/eval-v2/` — the v2 bank, 363 cases in five slices, verified disjoint from the v2
+  corpus by prompt text rather than by id (ids prove nothing: corpus rows carry reworded prompts)
+- `data/manifests/corpus-vault.jsonl` — the v1 curated corpus, one row per accepted transcript
 - `results/arms/*/arm.json` — the endpoint and model id behind each checked-in arm; the arm runner
   writes the decoding settings into the same file when it generates one
 - `results/summary.md` — phase-0 harness evidence, regenerated by `make evidence`
@@ -154,8 +172,10 @@ identically is how a benchmark lies without lying.
 
 ## Run the fine-tune locally
 
-The merged weights are on the Hub (`hasnate/partcraft-qwen35-4b`). Convert them to GGUF and serve
-with llama.cpp; no GPU is required to serve, but a small one helps.
+The merged weights were trained on the v1 corpus and were removed from the Hub
+(`hasnate/partcraft-qwen35-4b`) along with it; the GGUF numbers below were measured on that build.
+Convert merged bf16 to GGUF and serve with llama.cpp; no GPU is required to serve, but a small one
+helps.
 
 ```bash
 llama-server -m partcraft-cad-q4_k_m.gguf -ngl 99 -c 32768 -np 1 --jinja \
@@ -190,6 +210,8 @@ the bounded subprocess executor, so do not expose this service on a public inter
 | `data/manifests/` | curated corpus and request manifests |
 | `docs/design.md` | the full design: contract, safety boundary, measurement schema, phases |
 | `docs/revised-plan.md` | the curation and training plan, including the four-tier verification stack |
+| `docs/runbooks/train-on-rental.md` | how to run the fine-tune on rented GPUs, with the measured memory ceiling and what each flag buys |
+| `scripts/export_gguf.py` | bf16 to GGUF plus quants, verifying the dump instead of trusting the converter |
 | `docs/research/finetune-run-1.md` | the first measured fine-tune, its defects, and its costs |
 | `docs/research/3d-coder-training-survey.md` | survey of published CAD-code systems and what they actually measured |
 | `results/teacher-pilot/renders/` | measured renders from the teacher pilot, each with its label SHA |
@@ -205,6 +227,10 @@ the bounded subprocess executor, so do not expose this service on a public inter
 - **One base model at one size.** The result is about Qwen3.5-4B on this harness; it is not evidence
   that fine-tuning scales, and the cloud teacher's ceiling is reported separately.
 - **The corpus cost $88.68 in teacher API spend.** Cheap GPU hours do not make the data free.
+- **24,576 tokens is a hardware ceiling, not a choice.** On a 16 GB A16 that is the longest context
+  that trains; 32,768 OOMs in the backward pass even with checkpointed inputs parked on the host.
+  The model's own window is 262,144, so it accepts longer inputs — it was simply never fine-tuned
+  there, and quality beyond 24,576 is unmeasured rather than claimed.
 
 ## License and data provenance
 
