@@ -106,3 +106,26 @@ def test_prompt_selection_is_disjoint_from_eval_and_deduped():
     )
     prompts = {row["prompt"] for row in picked}
     assert prompts == {"make a hook 10 mm wide", "make a tray"}
+
+
+def test_prompts_interleave_styles_instead_of_running_in_blocks():
+    """A style-major sweep would spend the first half on casual prompts only."""
+    rows = [
+        {"case_id": f"c{i}", "prompt": f"make a casual thing {i}"} for i in range(20)
+    ] + [{"case_id": f"d{i}", "prompt": f"make it {10 + i} mm wide"} for i in range(20)]
+    picked = select_prompts(rows, [], count=20, seed=5)
+    first_half = {"dimensioned" if "mm" in r["prompt"] else "casual" for r in picked[:10]}
+    assert first_half == {"casual", "dimensioned"}
+
+
+def test_tasks_are_sample_major_so_each_pass_covers_every_prompt():
+    from collect_rft_rollouts import ordered_tasks
+
+    prompts = [{"case_id": f"p{i}"} for i in range(5)]
+    tasks = ordered_tasks(prompts, 4)
+    assert len(tasks) == 20
+    # The first 5 submissions are five different prompts, all at sample 0.
+    assert [row["case_id"] for row, _ in tasks[:5]] == [f"p{i}" for i in range(5)]
+    assert {sample for _, sample in tasks[:5]} == {0}
+    # And the sweep is complete: every (prompt, sample) pair exactly once.
+    assert len({(row["case_id"], sample) for row, sample in tasks}) == 20

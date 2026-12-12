@@ -67,7 +67,21 @@ def select_prompts(corpus_rows, eval_texts, *, count, seed):
         shuffled = list(members)
         random.Random(_stratum_seed(seed, style)).shuffle(shuffled)
         picked.extend(shuffled[: allocation.get(style, 0)])
+    # Styles must interleave, not run in blocks: the sweep is submitted in order, so a style-major
+    # list would spend the whole first half of the run on casual prompts and, if stopped early,
+    # leave a dataset drawn from one style only.
+    random.Random(_stratum_seed(seed, "interleave")).shuffle(picked)
     return picked
+
+
+def ordered_tasks(prompts, k):
+    """Sample-major tasks: consecutive submissions are different prompts.
+
+    Prompt-major order puts all k samples of one prompt next to each other, so a 16-worker sweep
+    works through ~4 prompts at a time and each prompt's winners arrive late. Sample-major means
+    one pass over every prompt, then a second, so any prefix of the run is representative.
+    """
+    return [(row, sample) for sample in range(k) for row in prompts]
 
 
 class _Capture:
@@ -271,7 +285,7 @@ def main(argv=None) -> int:
             handle.write(json.dumps(record, sort_keys=True) + "\n")
         return "passed" if record.get("passed") else "failed"
 
-    tasks = [(row, sample) for row in prompts for sample in range(args.k)]
+    tasks = ordered_tasks(prompts, args.k)
     tally = {"passed": 0, "failed": 0, "skipped": 0}
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as executor:
         futures = [executor.submit(work, row, sample) for row, sample in tasks]
