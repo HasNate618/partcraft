@@ -129,3 +129,23 @@ def test_tasks_are_sample_major_so_each_pass_covers_every_prompt():
     assert {sample for _, sample in tasks[:5]} == {0}
     # And the sweep is complete: every (prompt, sample) pair exactly once.
     assert len({(row["case_id"], sample) for row, sample in tasks}) == 20
+
+
+def test_the_frozen_prompt_list_only_grows_by_appending(tmp_path):
+    """Widening the sweep must not disturb prompts already rolling: freeze, then append."""
+    from collect_rft_rollouts import resolve_prompts
+
+    rows = [
+        {"case_id": f"c{i}", "prompt": f"casual prompt {i}"} for i in range(30)
+    ] + [{"case_id": f"d{i}", "prompt": f"make it {i + 2} mm tall"} for i in range(30)]
+    path = tmp_path / "prompts.jsonl"
+
+    first = resolve_prompts(rows, [], count=12, seed=3, prompts_path=path)
+    assert len(first) == 12
+    widened = resolve_prompts(rows, [], count=20, seed=3, prompts_path=path)
+    assert len(widened) == 20
+    # The original twelve lead, untouched and in order.
+    assert widened[:12] == first
+    assert [r["case_id"] for r in widened[12:]] == [r["case_id"] for r in widened if r not in first]
+    # Shrinking the count reads the frozen prefix back.
+    assert resolve_prompts(rows, [], count=12, seed=3, prompts_path=path) == first

@@ -187,6 +187,38 @@ def collect_one(client, prompt, *, source_case_id, sample, execute, judge=None, 
     return record
 
 
+def resolve_prompts(corpus_rows, eval_texts, *, count, seed, prompts_path):
+    """The sweep's prompt list, frozen to a file so extensions only append.
+
+    Selection shuffles each stratum with a seed that does not depend on ``count``, so selecting
+    at a larger count yields the earlier selection as a prefix per stratum; the extension is
+    exactly the new rows, appended in selection order. Completed rollouts keyed by case_id are
+    therefore never disturbed by widening the sweep.
+    """
+    path = Path(prompts_path)
+    if not path.is_file():
+        prompts = select_prompts(corpus_rows, eval_texts, count=count, seed=seed)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w") as handle:
+            for row in prompts:
+                handle.write(json.dumps(row, sort_keys=True) + "\n")
+        print(f"froze {len(prompts)} prompts -> {path}")
+        return prompts
+    pinned = [
+        json.loads(line) for line in path.read_text().splitlines() if line.strip()
+    ]
+    if count <= len(pinned):
+        return pinned[:count]
+    chosen = select_prompts(corpus_rows, eval_texts, count=count, seed=seed)
+    pinned_ids = {row["case_id"] for row in pinned}
+    added = [row for row in chosen if row["case_id"] not in pinned_ids]
+    with path.open("a") as handle:
+        for row in added:
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
+    print(f"extended frozen prompt list: +{len(added)} prompts -> {len(pinned) + len(added)}")
+    return pinned + added
+
+
 def _default_execute():
     from partcraft.executor import execute  # noqa: PLC0415 - needs cadquery on the box
 
@@ -213,6 +245,7 @@ def main(argv=None) -> int:
     parser.add_argument("--temperature", type=float, default=0.75)
     parser.add_argument("--seed", type=int, default=20261212)
     parser.add_argument("--out", default="data/rft/epoch2-rollouts.jsonl")
+    parser.add_argument("--prompts", default="data/rft/prompts.jsonl")
     args = parser.parse_args(argv)
 
     corpus_rows = [
@@ -226,7 +259,9 @@ def main(argv=None) -> int:
         )
         if row.get("prompt")
     ]
-    prompts = select_prompts(corpus_rows, eval_texts, count=args.count, seed=args.seed)
+    prompts = resolve_prompts(
+        corpus_rows, eval_texts, count=args.count, seed=args.seed, prompts_path=args.prompts
+    )
     print(f"selected {len(prompts)} prompts -> {len(prompts) * args.k} rollouts")
 
     out = Path(args.out)
