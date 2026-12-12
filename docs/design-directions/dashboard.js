@@ -686,8 +686,10 @@ function isCurrentRun(generation, runId) {
     && state.activeRunId === runId;
 }
 
-function beginRunTransition() {
-  closeEventSource();
+function beginRunTransition(keepSource = false) {
+  // A stored-run replay (selectRun -> renderStoredTranscript -> loadRun) must not have its
+  // EventSource closed here: that killed the replay before any steps rendered.
+  if (!keepSource) closeEventSource();
   const generation = ++state.loadGeneration;
   state.activeRunId = null;
   syncActiveSidebar();
@@ -831,6 +833,10 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
         const finalText = state.pendingFinalText || '';
         state.pendingFinalText = null;
         finalizeAssistantStream(state.turn, finalText);
+      } else if (state.turn) {
+        // Replay already landed its summary via loadRun's fallback: still fold the last
+        // thinking segment the replay opened after that finalize.
+        finishThinkingSegment(state.turn);
       }
       loadRun(runId, payload.stage === 'failed' ? payload.message : '').catch(() => {});
     }
@@ -929,7 +935,8 @@ async function readChatStream(response, generation, measuring) {
 }
 
 async function loadRun(runId, eventError = '') {
-  const generation = beginRunTransition();
+  const keepReplay = state._replayingStored && state.activeRunId === runId;
+  const generation = beginRunTransition(keepReplay);
   state.activeRunId = runId;
   syncActiveSidebar();
   $('viewportStatus').textContent = 'loading run…';

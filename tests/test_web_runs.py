@@ -1364,3 +1364,14 @@ def test_always_truncated_turn_stops_after_two_nudges(tmp_path):
     assert payload["receipt"]["execution"]["error"]["code"] == "no_build"
     # Initial generation + exactly two nudges, then the run ends honestly.
     assert len(model.prompts) == 3
+
+
+def test_select_run_replay_survives_load_run_transition():
+    root = Path(__file__).resolve().parent.parent
+    js = (root / "docs" / "design-directions" / "dashboard.js").read_text(encoding="utf-8")
+    # loadRun must not close the EventSource that renderStoredTranscript just opened
+    # to replay a finished run's events, or the steps never rebuild.
+    assert "function beginRunTransition(keepSource = false)" in js
+    assert "if (!keepSource) closeEventSource();" in js
+    assert "const keepReplay = state._replayingStored && state.activeRunId === runId;" in js
+    assert "const generation = beginRunTransition(keepReplay);" in js
