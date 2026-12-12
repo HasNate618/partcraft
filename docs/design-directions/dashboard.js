@@ -522,6 +522,7 @@ function startNewPart() {
   $('partMeta').textContent = 'describe a part to begin';
   $('revPill').textContent = 'rev —';
   $('composerInput').value = '';
+  $('composerInput').style.height = 'auto';
   $('composerInput').placeholder = 'Describe a part to build…';
   $('composerInput').focus();
 }
@@ -859,7 +860,11 @@ async function chatTurn(parentRunId, generation, measuring) {
   const response = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages: state.messages, parent_run_id: parentRunId }),
+    body: JSON.stringify({
+      messages: state.messages,
+      parent_run_id: parentRunId,
+      reasoning_effort: $('reasoningSelect')?.value || 'high',
+    }),
   });
   if (!response.ok || !response.body) {
     throw new Error(`Chat failed: ${response.status}`);
@@ -1304,13 +1309,30 @@ function finalizeAssistantStream(message, content) {
   return turn;
 }
 
+function growComposer(input) {
+  input.style.height = 'auto';
+  input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+}
+
 function setupChat() {
+  const composerInput = $('composerInput');
+  composerInput.addEventListener('input', () => growComposer(composerInput));
+  growComposer(composerInput);
+  const reasoningSelect = $('reasoningSelect');
+  const savedLevel = localStorage.getItem('partcraft-reasoning-effort');
+  if (savedLevel && ['off', 'low', 'medium', 'high'].includes(savedLevel)) {
+    reasoningSelect.value = savedLevel;
+  }
+  reasoningSelect.addEventListener('change', () => {
+    localStorage.setItem('partcraft-reasoning-effort', reasoningSelect.value);
+  });
   const send = async () => {
     if (state.disposed || !state.viewer) return;
     const input = $('composerInput');
     const content = input.value.trim();
     if (!content) return;
     input.value = '';
+    growComposer(input);
     appendMessage('user', content);
     const measuring = appendMeasuring();
     try {

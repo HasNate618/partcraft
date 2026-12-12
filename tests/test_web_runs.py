@@ -1262,3 +1262,15 @@ def test_stored_transcript_replays_events_and_lands_real_summary():
     assert "state.pendingFinalText = summary ||" in js
     assert "receipt.metadata?.summary" in js
     assert "subscribeToRun(receipt.run_id, 0)" in js
+
+
+def test_composer_has_reasoning_selector_and_autogrow():
+    root = Path(__file__).resolve().parent.parent
+    html = (root / "docs" / "design-directions" / "dashboard.html").read_text(encoding="utf-8")
+    js = (root / "docs" / "design-directions" / "dashboard.js").read_text(encoding="utf-8")
+    assert 'id="reasoningSelect"' in html
+    for level in ("off", "low", "medium", "high"):
+        assert f'value="{level}"' in html
+    assert "function growComposer" in js
+    assert "reasoning_effort: $('reasoningSelect')?.value" in js
+    assert "partcraft-reasoning-effort" in js

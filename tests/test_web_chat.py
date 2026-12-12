@@ -399,3 +399,35 @@ def test_direct_chat_reports_token_usage_to_frontend_and_receipt(tmp_path):
     receipt_usage = payload["receipt"]["metadata"]["usage"]
     assert receipt_usage == done_usage
     assert payload["receipt"]["attempt_transcripts"][0]["usage"]["prompt_tokens"] == 1234
+
+
+class RecordingCADModel(CADModel):
+    def __init__(self, programs=()):
+        super().__init__(programs=programs)
+        self.level_calls = []
+
+    def chat_stream(self, messages, tools=None, reasoning_effort=None, max_tokens=None):
+        self.level_calls.append((reasoning_effort, max_tokens))
+        yield from super().chat_stream(messages, tools=tools)
+
+
+def test_reasoning_level_threads_to_model_and_receipt(tmp_path):
+    model = RecordingCADModel(programs=[GOOD])
+    with build_client(tmp_path, model) as client:
+        response = client.post(
+            "/api/chat",
+            json={
+                "messages": [{"role": "user", "content": "make a 20 mm cube"}],
+                "reasoning_effort": "low",
+            },
+        )
+        assert response.status_code == 200, response.text
+        events = [
+            json.loads(line.removeprefix("data: "))
+            for line in response.text.splitlines()
+            if line.startswith("data: ")
+        ]
+        run_id = next(event["run_id"] for event in events if event["stage"] == "run")
+        payload = wait_for_completion(client, run_id)
+    assert model.level_calls == [("low", 4096), ("low", 4096)]
+    assert payload["receipt"]["metadata"]["reasoning_effort"] == "low"

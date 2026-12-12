@@ -219,16 +219,20 @@ class OpenAIModelClient:
         return message.get("content")
 
     def agent_stream(
-        self, messages: Iterable[dict[str, Any]]
+        self,
+        messages: Iterable[dict[str, Any]],
+        *,
+        reasoning_effort: str | None = None,
+        max_tokens: int = 16384,
     ) -> Iterator[dict[str, Any]]:
         """One CAD-agent turn exactly as trained: build/edit tools and I5 sampling.
 
         The v2 fine-tune was trained on carried ``build``/``edit`` tool conversations under
         ``CAD_SYSTEM_PROMPT`` with native thinking traces, so the app's CAD turn offers those
-        tools (``agent_loop.TOOL_SPECS``) and no fenced-block contract. Thinking is *not*
-        forced either way here: the server/model default decides (llama.cpp's Qwen template
-        defaults to thinking on). Sampling stays I5-shaped because greedy decoding is
-        explicitly wrong for this model family.
+        tools (``agent_loop.TOOL_SPECS``) and no fenced-block contract. ``reasoning_effort``
+        is the caller-selected level (off/low/medium/high) passed through to the server;
+        ``None`` keeps the server/model default. Sampling stays I5-shaped because greedy
+        decoding is explicitly wrong for this model family.
         """
         yield from self.chat_stream(
             messages,
@@ -236,7 +240,8 @@ class OpenAIModelClient:
             temperature=0.6,
             top_p=0.95,
             top_k=20,
-            max_tokens=16384,
+            max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
         )
 
     def chat_stream(
@@ -248,6 +253,7 @@ class OpenAIModelClient:
         max_tokens: int = 4096,
         top_p: float | None = None,
         top_k: int | None = None,
+        reasoning_effort: str | None = None,
     ) -> Iterator[dict[str, Any]]:
         """Stream one chat turn, returning prose deltas and any assembled tool calls.
 
@@ -271,7 +277,10 @@ class OpenAIModelClient:
             payload["top_p"] = top_p
         if top_k is not None:
             payload["top_k"] = top_k
-        # No chat_template_kwargs: thinking is the server/model default, not ours to force.
+        if reasoning_effort:
+            # Caller-selected level (off/low/medium/high) passed through as-is; servers
+            # whose template honors reasoning_effort apply it, others ignore it.
+            payload["reasoning_effort"] = reasoning_effort
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"

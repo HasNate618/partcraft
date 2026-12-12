@@ -279,6 +279,7 @@ def create_app(
                 manager=manager,
                 messages=messages,
                 parent_run_id=payload.parent_run_id,
+                reasoning_effort=payload.reasoning_effort,
             )
         else:
             events = sse_events(
@@ -286,6 +287,7 @@ def create_app(
                 manager=manager,
                 messages=messages,
                 parent_run_id=payload.parent_run_id,
+                reasoning_effort=payload.reasoning_effort,
             )
         return StreamingResponse(
             events,
@@ -300,6 +302,7 @@ def create_app(
             messages=messages,
             parent_run_id=payload.parent_run_id,
             slice_part=payload.slice,
+            reasoning_effort=payload.reasoning_effort,
         )
         return {"run_id": run_id, "status": "queued", "events_url": f"/api/runs/{run_id}/events"}
 

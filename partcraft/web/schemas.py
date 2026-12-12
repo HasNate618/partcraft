@@ -19,12 +19,14 @@ class CreateRunRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=50)
     parent_run_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     slice: bool = False
+    reasoning_effort: str | None = Field(default=None, max_length=16)
 
 
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     messages: list[ChatMessage] = Field(min_length=1, max_length=50)
     parent_run_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    reasoning_effort: str | None = Field(default=None, max_length=16)
 
 
 def _validate_base_url(value: str) -> str:

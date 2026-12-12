@@ -217,6 +217,7 @@ def run_turn(
     messages: list[dict[str, str]],
     parent_run_id: str | None = None,
     max_tool_calls: int = MAX_TOOL_CALLS,
+    reasoning_effort: str | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Stream one conversation turn, yielding SSE-shaped payloads.
 
@@ -327,6 +328,7 @@ def run_turn(
                 messages=build_messages,
                 parent_run_id=turn_parent,
                 previous_program=previous,
+                reasoning_effort=reasoning_effort,
             )
             last_run_id = run_id
             turn_parent = run_id
@@ -360,6 +362,7 @@ def direct_turn(
     manager: RunManager,
     messages: list[dict[str, str]],
     parent_run_id: str | None = None,
+    reasoning_effort: str | None = None,
 ) -> Iterator[dict[str, Any]]:
     """The default chat turn: the user's words go straight to the CAD agent loop.
 
@@ -374,7 +377,7 @@ def direct_turn(
         # never by a canned string and never by the CAD build loop, which would try to
         # build something nobody asked for. No run is created.
         try:
-            reply = manager.chat_reply(messages)
+            reply = manager.chat_reply(messages, reasoning_effort=reasoning_effort)
         except ModelError as exc:
             yield {"stage": "failed", "message": str(exc), "code": exc.code}
             return
@@ -395,6 +398,7 @@ def direct_turn(
         messages=messages,
         parent_run_id=parent_run_id,
         previous_program=current_program,
+        reasoning_effort=reasoning_effort,
     )
     result = _tool_result(outcome)
     yield {"stage": "tool", "message": _describe(result), "run_id": run_id}

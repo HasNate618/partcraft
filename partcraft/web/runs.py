@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import threading
 import time
@@ -53,6 +54,12 @@ class ModelClient(Protocol):
     """
 
     def health(self) -> bool: ...
+
+
+# Caller-selected reasoning levels (composer selector) -> generation token cap. The level
+# itself is passed to the server as ``reasoning_effort``; the cap is what makes low/medium
+# measurably quicker on servers whose template ignores the effort value (this model's does).
+REASONING_MAX_TOKENS = {"off": 16384, "low": 4096, "medium": 8192, "high": 16384}
 
 
 class RunManager:
@@ -210,6 +217,7 @@ class RunManager:
         messages: list[dict[str, str]],
         parent_run_id: str | None,
         slice_part: bool,
+        reasoning_effort: str | None = None,
     ) -> str:
         run_id = self._register(messages, parent_run_id)
         self._executor.submit(
@@ -218,6 +226,7 @@ class RunManager:
             messages=messages,
             parent_run_id=parent_run_id,
             slice_part=slice_part,
+            reasoning_effort=reasoning_effort,
         )
         return run_id
 
@@ -233,6 +242,7 @@ class RunManager:
         parent_run_id: str | None,
         previous_program: str | None = None,
         slice_part: bool = False,
+        reasoning_effort: str | None = None,
     ) -> dict:
         """Run a registered run to completion in the calling thread."""
         return self._run_sync(
@@ -241,6 +251,7 @@ class RunManager:
             parent_run_id=parent_run_id,
             slice_part=slice_part,
             previous_program=previous_program,
+            reasoning_effort=reasoning_effort,
         )
 
     def build_now(
@@ -250,6 +261,7 @@ class RunManager:
         parent_run_id: str | None,
         previous_program: str | None = None,
         slice_part: bool = False,
+        reasoning_effort: str | None = None,
     ) -> dict:
         """Register and run one build to completion, for the chat tool loop."""
         run_id = self.start(messages, parent_run_id)
@@ -259,6 +271,7 @@ class RunManager:
             parent_run_id=parent_run_id,
             previous_program=previous_program,
             slice_part=slice_part,
+            reasoning_effort=reasoning_effort,
         )
 
     def current_program(self, run_id: str | None) -> str | None:
@@ -289,12 +302,14 @@ class RunManager:
         messages: list[dict[str, str]],
         parent_run_id: str | None,
         slice_part: bool,
+        reasoning_effort: str | None = None,
     ) -> None:
         self._run_sync(
             run_id=run_id,
             messages=messages,
             parent_run_id=parent_run_id,
             slice_part=slice_part,
+            reasoning_effort=reasoning_effort,
         )
 
     # -- CAD agent loop -----------------------------------------------------
@@ -315,6 +330,7 @@ class RunManager:
         parent_run_id: str | None,
         slice_part: bool,
         previous_program: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> dict:
         """Drive one CAD-agent conversation to completion and persist its receipt.
 
@@ -323,6 +339,7 @@ class RunManager:
         the model sees that program in its first user turn and can ``edit`` an exact passage,
         exactly as a mid-conversation edit looks in training.
         """
+        level = reasoning_effort if reasoning_effort in REASONING_MAX_TOKENS else None
         prompt = self._prompt(messages)
         artifact_dir = self.results_dir / "runs" / run_id
         artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -376,7 +393,7 @@ class RunManager:
                 )
             turn_usage: dict | None = None
             try:
-                message = self._cad_reply(run_id, conversation, turn)
+                message = self._cad_reply(run_id, conversation, turn, level)
             except ModelError as exc:
                 generation_error = {"code": exc.code, "message": str(exc), "stage": "generate"}
                 break
@@ -581,7 +598,7 @@ class RunManager:
                 execution=failure,
                 metadata=self._receipt_metadata(
                     run_id, messages, parent_run_id, usage_summary, chosen_program,
-                    summary=outcome["summary"],
+                    summary=outcome["summary"], reasoning_effort=level,
                 ),
                 run_id=run_id,
                 attempts=attempts,
@@ -606,7 +623,7 @@ class RunManager:
             execution=chosen,
             metadata=self._receipt_metadata(
                     run_id, messages, parent_run_id, usage_summary, chosen_program,
-                    summary=outcome["summary"],
+                    summary=outcome["summary"], reasoning_effort=level,
                 ),
             run_id=run_id,
             attempts=attempts,
@@ -652,6 +669,7 @@ class RunManager:
         usage: dict | None = None,
         final_program: str | None = None,
         summary: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> dict:
         metadata = {
             "source": "web",
@@ -669,13 +687,36 @@ class RunManager:
             # The model's closing words (or the plain-language budget ending). Without
             # this the stored transcript has only the user prompt to rebuild from.
             metadata["summary"] = summary
+        if reasoning_effort:
+            metadata["reasoning_effort"] = reasoning_effort
         return metadata
 
     def _retry_info(self, calls: int) -> dict:
         return {"mode": "agent_loop", "max_attempts": self.max_attempts, "tool_calls": calls}
 
+    @staticmethod
+    def _level_kwargs(callable_: object, level: str | None) -> dict:
+        """Level kwargs a client callable actually accepts (scripted fakes may not)."""
+        if level is None:
+            return {}
+        try:
+            params = inspect.signature(callable_).parameters  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return {}
+        accepts_all = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        kwargs: dict = {}
+        if accepts_all or "reasoning_effort" in params:
+            kwargs["reasoning_effort"] = level
+        if accepts_all or "max_tokens" in params:
+            kwargs["max_tokens"] = REASONING_MAX_TOKENS[level]
+        return kwargs
+
     def _cad_reply(
-        self, run_id: str, conversation: list[dict], attempt: int
+        self,
+        run_id: str,
+        conversation: list[dict],
+        attempt: int,
+        reasoning_effort: str | None = None,
     ) -> dict:
         """One model turn in the trained shape, as an OpenAI assistant message dict.
 
@@ -691,9 +732,13 @@ class RunManager:
         if agent_stream is not None or chat_stream is not None:
             stream = agent_stream if agent_stream is not None else None
             if stream is not None:
-                events = stream(conversation)
+                events = stream(conversation, **self._level_kwargs(stream, reasoning_effort))
             else:
-                events = chat_stream(conversation, tools=TOOL_SPECS)
+                events = chat_stream(
+                    conversation,
+                    tools=TOOL_SPECS,
+                    **self._level_kwargs(chat_stream, reasoning_effort),
+                )
             return self._collect_stream(run_id, events, attempt)
 
         chat = getattr(client, "chat", None)
@@ -997,7 +1042,9 @@ class RunManager:
             model_client = self.model_client
         return model_client.health()
 
-    def chat_reply(self, messages: list[dict[str, str]]) -> str:
+    def chat_reply(
+        self, messages: list[dict[str, str]], reasoning_effort: str | None = None
+    ) -> str:
         """Answer a conversational (non-build) turn with the model itself, tools off.
 
         Greetings and small talk must come from the model like everything else; the CAD
@@ -1020,7 +1067,10 @@ class RunManager:
         if chat_stream is not None:
             parts: list[str] = []
             final: dict = {}
-            for event in chat_stream(conversation):
+            level = (
+                reasoning_effort if reasoning_effort in REASONING_MAX_TOKENS else None
+            )
+            for event in chat_stream(conversation, **self._level_kwargs(chat_stream, level)):
                 if not isinstance(event, dict):
                     continue
                 if event.get("type") == "final":
