@@ -204,6 +204,9 @@ class TeacherResponse:
     seed_sent: bool
     # Present only for a tool-calling turn; ``content`` may be empty when the model calls a tool.
     tool_calls: list[dict] | None = None
+    # The model's thinking for this turn, kept separate from ``content`` so a caller building
+    # training rows can persist it without scraping <think> tags back out of the content.
+    reasoning_content: str = ""
 
 
 def build_system_prompt(print_constraints: bool = False) -> str:
@@ -344,6 +347,7 @@ def _response(reply: dict, latency_s: float, *, seed_sent: bool) -> TeacherRespo
         finish_reason=choice.get("finish_reason"),
         seed_sent=seed_sent,
         tool_calls=message.get("tool_calls") or None,
+        reasoning_content=message.get("reasoning_content") or message.get("reasoning") or "",
     )
 
 

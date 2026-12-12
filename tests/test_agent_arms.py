@@ -321,3 +321,55 @@ def test_a_tool_call_executes_the_program_once():
     run_conversation(Teacher().chat, "make a clip", max_calls=3, execute=execute)
 
     assert runs == ["result = 1"]
+
+
+def _passing_execution():
+    return SimpleNamespace(
+        ok=True,
+        error=None,
+        measurement={"bbox_mm": {"x": 1, "y": 1, "z": 1}},
+        dfam={"dfam_pass": True, "fits_bed": True, "min_wall_mm": 1.2},
+    )
+
+
+def test_stop_on_pass_ends_the_case_at_the_first_passing_build():
+    """Rollout collection must not record post-PASS rebuilds: the loop stops at the pass."""
+    model = Scripted([
+        Reply(tool_calls=[build("result = 1")]),
+        Reply(tool_calls=[build("result = 2")]),
+        Reply(content="done"),
+    ])
+    result = run_conversation(
+        model, "make a clip", execute=lambda program: _passing_execution(), stop_on_pass=True
+    )
+    assert result.stopped == "passed"
+    assert result.calls == 1
+    assert result.program == "result = 1"
+    assert len(model.replies) == 2  # the model was never asked again
+
+
+def test_without_stop_on_pass_the_loop_keeps_editing_past_a_pass():
+    """Eval parity: the default loop is the trained loop, rebuilds included."""
+    model = Scripted([
+        Reply(tool_calls=[build("result = 1")]),
+        Reply(tool_calls=[build("result = 2")]),
+        Reply(content="done"),
+    ])
+    result = run_conversation(model, "make a clip", execute=lambda program: _passing_execution())
+    assert result.stopped == "answered"
+    assert result.calls == 2
+    assert result.program == "result = 2"
+
+
+def test_stop_on_pass_answers_the_rest_of_the_turn_without_running_it():
+    """A turn that ends mid-tool-calls is a shape training never showed; answer, don't execute."""
+    model = Scripted([
+        Reply(tool_calls=[build("result = 1"), build("result = 9", call_id="c2")]),
+        Reply(content="done"),
+    ])
+    result = run_conversation(
+        model, "make a clip", execute=lambda program: _passing_execution(), stop_on_pass=True
+    )
+    assert result.calls == 1
+    tool_messages = [m for m in result.messages if m["role"] == "tool"]
+    assert "already passed" in tool_messages[1]["content"]

@@ -63,11 +63,18 @@ def run_conversation(
     max_calls: int = DEFAULT_MAX_CALLS,
     tools: Sequence[dict] = TOOL_SPECS,
     execute: Callable[[str], Any] | None = None,
+    stop_on_pass: bool = False,
 ) -> AgentResult:
     """Drive one case until the model answers, or until it has spent its tool calls.
 
     A refused tool call is answered with the refusal text rather than ending the case: the corpus
     contains those refusals, and a model that recovers from one is doing what it was trained to do.
+
+    ``stop_on_pass`` ends the case at the first build that clears the checks (``stopped`` =
+    ``"passed"``) instead of letting the model keep editing a part that already passed. Off by
+    default: eval arms must see the loop exactly as trained, rebuilds included. Rollout
+    collection for rejection-sampled fine-tuning turns it on, so a trace cannot contain a
+    post-PASS rebuild.
     """
     messages: list[dict] = [
         {"role": "system", "content": system},
@@ -99,7 +106,7 @@ def run_conversation(
 
         # Every requested call is answered, even past the budget: a turn that ends with tool calls
         # and no tool results is a shape the model never saw, and some servers reject it outright.
-        for call in requested:
+        for index, call in enumerate(requested):
             if result.calls >= max_calls:
                 result.stopped = "call_budget"
                 messages.append(
@@ -111,6 +118,7 @@ def run_conversation(
                 continue
             name = (call.get("function") or {}).get("name") or ""
             arguments = (call.get("function") or {}).get("arguments")
+            just_passed = False
             try:
                 _, note = resolve(state, name, arguments)
                 # One execution per call: verdict_for and the pass/fail decision read the same
@@ -120,10 +128,23 @@ def run_conversation(
                 content = verdict_for(state.program, note, result=built)
                 if state.program and _cleared(built):
                     passing = state.program
+                    just_passed = True
             except ToolRefused as refusal:
                 content = f"refused: {refusal}"
             messages.append(tool_turn(str(call.get("id") or ""), content))
             result.calls += 1
+            if just_passed and stop_on_pass:
+                result.stopped = "passed"
+                for remaining in requested[index + 1:]:
+                    messages.append(
+                        tool_turn(
+                            str(remaining.get("id") or ""),
+                            "not run: the build already passed; the case is complete",
+                        )
+                    )
+                break
+        if result.stopped == "passed":
+            break
     else:
         result.stopped = "call_budget"
 

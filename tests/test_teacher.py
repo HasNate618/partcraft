@@ -802,3 +802,19 @@ def test_streaming_falls_back_to_one_json_document_when_the_gateway_ignores_stre
 def test_streaming_is_off_by_default_so_existing_arms_keep_their_transport():
     assert make_client().config.stream is False
     assert "stream" not in make_client()._payload([{"role": "user", "content": "x"}])
+
+
+def test_response_carries_the_reasoning_separately_from_content():
+    """Training rows persist thinking; the response must not bury it in content or drop it."""
+    from partcraft.teacher import _response
+
+    reply = {
+        "choices": [{
+            "message": {"content": "answer", "reasoning_content": "thinking aloud"},
+            "finish_reason": "stop",
+        }],
+        "usage": {"total_tokens": 3},
+    }
+    response = _response(reply, 0.1, seed_sent=False)
+    assert response.content == "answer"
+    assert response.reasoning_content == "thinking aloud"
