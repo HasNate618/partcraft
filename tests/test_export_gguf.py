@@ -266,3 +266,63 @@ def test_no_dumper_is_a_clear_error(tmp_path, monkeypatch):
 
     with pytest.raises(SystemExit, match="no GGUF dumper found"):
         export_gguf._dump_command(tmp_path / "llama.cpp", tmp_path / "m.gguf")
+
+
+# --- the real gguf_dump format -------------------------------------------------------
+#
+# The fixtures above use the readout format this module was first written against
+# (`name  dtype`). The dumper now prints `index | bytes | shape | dtype | name`, which
+# the line-anchored regex read as zero tensors -- a healthy file reported as "not a
+# hybrid model". These lines are copied from a real dump of an epoch-2 f16.
+
+
+def _real_dump(*, blocks: int = 32, fused: int = 24) -> str:
+    lines = [
+        f"      8: UINT32     |        1 | qwen35.block_count = {blocks}",
+        "      2:       2560 |  2560,     1,     1,     1 | F32     | blk.0.attn_norm.weight",
+    ]
+    for index in range(fused):
+        lines.append(
+            f"{index + 3:7d}:     163840 |  2560,    64,     1,     1 | F16     "
+            f"| blk.{index}.ssm_beta_alpha.weight"
+        )
+    return "\n".join(lines)
+
+
+def test_tensor_names_are_read_from_the_real_dump_format():
+    names = tensor_names(_real_dump())
+
+    assert "blk.0.ssm_beta_alpha.weight" in names
+    assert "blk.0.attn_norm.weight" in names
+    assert all(name.endswith(".weight") for name in names)
+
+
+def test_a_healthy_real_dump_has_nothing_to_report():
+    assert verify_dump(_real_dump()) == []
+
+
+def test_a_real_dump_with_the_wrong_fused_count_is_caught():
+    problems = verify_dump(_real_dump(fused=23))
+
+    assert any("23 fused ssm_beta_alpha" in problem for problem in problems)
+
+
+def test_apply_patch_refuses_a_result_that_no_longer_compiles():
+    """On a converter whose context differs from the pattern, the replacement dedents a line
+    into a block it does not belong to. Writing that file moves the failure into the converter
+    with a misleading traceback; refusing here keeps the checkout intact."""
+    source = (
+        "class Converter:\n"
+        "    _SHARED_INPUT_MERGES = (\n"
+        "        (r'x', ('a', 'b')),\n"
+        "    )\n"
+        "    def build(self):\n"
+        "        pass\n"
+    )
+
+    try:
+        apply_patch(source)
+    except ValueError as error:
+        assert "--no-mtp" in str(error)
+    else:
+        raise AssertionError("apply_patch accepted text that does not compile")

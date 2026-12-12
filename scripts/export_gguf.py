@@ -73,8 +73,17 @@ def parse_block_count(dump_text: str) -> int | None:
 
 
 def tensor_names(dump_text: str) -> list[str]:
-    """Tensor names from a gguf_dump, ignoring the metadata block."""
-    names = re.findall(r"^\s*([a-z0-9_.]+\.weight)\s", dump_text, re.MULTILINE)
+    """Tensor names from a gguf_dump, ignoring the metadata block.
+
+    The current dumper prints `index | bytes | shape | dtype | name`, so the name is the last
+    token on its line; the older readout this was written against put it first. Either way the
+    name is the token that ends in `.weight`, and metadata lines (`qwen35.block_count = 32`)
+    never carry one. Anchoring to line start matched only the invented fixture format and saw
+    zero tensors in a real dump -- which read as "not a hybrid model" on a healthy file.
+    """
+    names = []
+    for token in re.findall(r"[a-z0-9_.]+\.weight", dump_text):
+        names.append(token)
     return names
 
 
@@ -132,12 +141,26 @@ def verify_config(config: dict) -> list[str]:
 
 
 def apply_patch(source: str) -> tuple[str, bool]:
-    """Split the shared input merges, idempotently. Returns the text and whether it changed."""
+    """Split the shared input merges, idempotently. Returns the text and whether it changed.
+
+    The patched text must still compile: on a llama.cpp revision whose surrounding code differs
+    from the pattern this was written against, the replacement dedents a line into a block it does
+    not belong to and the converter dies with an IndentationError that points at the converter,
+    not at this patch. Refusing loudly here keeps the checkout intact.
+    """
     if "_UNUSED_MERGES" in source:
         return source, False
     for _, old, new in PATCHES:
         if old in source:
-            return source.replace(old, new, 1), True
+            patched = source.replace(old, new, 1)
+            try:
+                compile(patched, "<patched converter>", "exec")
+            except SyntaxError as error:
+                raise ValueError(
+                    f"the {old!r} patch no longer applies cleanly to this converter "
+                    f"({error}); convert with --no-mtp instead of patching"
+                ) from error
+            return patched, True
     return source, False
 
 
@@ -217,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
             str(f16),
             "--outtype",
             "f16",
+            "--no-mtp",
         ],
         dry=arguments.dry_run,
     )
