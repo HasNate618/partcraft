@@ -1375,3 +1375,46 @@ def test_select_run_replay_survives_load_run_transition():
     assert "if (!keepSource) closeEventSource();" in js
     assert "const keepReplay = state._replayingStored && state.activeRunId === runId;" in js
     assert "const generation = beginRunTransition(keepReplay);" in js
+
+
+class EndlessReasoningModel:
+    def __init__(self):
+        self.started = threading.Event()
+
+    def health(self):
+        return True
+
+    def chat_stream(self, messages, tools=None):
+        self.started.set()
+        while True:
+            yield {"type": "reasoning", "content": "thinking... "}
+            time.sleep(0.01)
+
+
+def test_stop_button_endpoint_ends_run_mid_generation(tmp_path):
+    model = EndlessReasoningModel()
+    with TestClient(create_app(results_dir=tmp_path, model_client=model)) as client:
+        created = client.post(
+            "/api/runs", json={"messages": [{"role": "user", "content": "make a cube"}]}
+        )
+        assert created.status_code == 202, created.text
+        run_id = created.json()["run_id"]
+        assert model.started.wait(timeout=10)
+        stopped = client.post(f"/api/runs/{run_id}/stop")
+        assert stopped.status_code == 200, stopped.text
+        assert stopped.json()["status"] == "stopping"
+        payload = wait_for_completion(client, run_id)
+        again = client.post(f"/api/runs/{run_id}/stop")
+        assert again.status_code == 404
+    assert payload["status"] == "failed"
+    assert payload["receipt"]["execution"]["error"]["code"] == "stopped"
+    assert payload["receipt"]["retry"]["tool_calls"] == 0
+
+
+def test_composer_has_stop_button():
+    root = Path(__file__).resolve().parent.parent
+    html = (root / "docs" / "design-directions" / "dashboard.html").read_text(encoding="utf-8")
+    js = (root / "docs" / "design-directions" / "dashboard.js").read_text(encoding="utf-8")
+    assert 'id="stopBtn"' in html
+    assert "function syncStopButton" in js
+    assert "/api/runs/${runId}/stop" in js

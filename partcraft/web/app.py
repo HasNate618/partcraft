@@ -46,7 +46,7 @@ class Settings:
     model_label: str
     model_api_key: str | None
     model_timeout_s: float
-    max_attempts: int
+    max_attempts: int | None
     max_concurrent_runs: int
     # Optional separate general chat model for the interview layer (spec I6). Unset by
     # default: chat then goes straight to the CAD agent loop, and the fine-tuned CAD model
@@ -66,7 +66,8 @@ class Settings:
             model_label=os.environ.get("PARTCRAFT_MODEL_LABEL", "Qwen3.5 4B CAD"),
             model_api_key=os.environ.get("PARTCRAFT_MODEL_API_KEY") or None,
             model_timeout_s=float(os.environ.get("PARTCRAFT_MODEL_TIMEOUT_SECONDS", "180")),
-            max_attempts=int(os.environ.get("PARTCRAFT_MAX_ATTEMPTS", "6")),
+            # 0 (the default) means no tool-call budget; a positive value caps builds.
+            max_attempts=int(os.environ.get("PARTCRAFT_MAX_ATTEMPTS", "0")) or None,
             max_concurrent_runs=int(os.environ.get("PARTCRAFT_MAX_CONCURRENT_RUNS", "1")),
             chat_model_base_url=os.environ.get("PARTCRAFT_CHAT_MODEL_BASE_URL") or None,
             chat_model=os.environ.get("PARTCRAFT_CHAT_MODEL") or None,
@@ -305,6 +306,12 @@ def create_app(
             reasoning_effort=payload.reasoning_effort,
         )
         return {"run_id": run_id, "status": "queued", "events_url": f"/api/runs/{run_id}/events"}
+
+    @app.post("/api/runs/{run_id}/stop")
+    def stop_run(run_id: str):
+        if manager.request_stop(run_id):
+            return {"run_id": run_id, "status": "stopping"}
+        raise HTTPException(404, "run not found or already finished")
 
     @app.get("/api/runs")
     def list_runs(limit: int = 20):

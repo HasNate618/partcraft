@@ -239,14 +239,15 @@ def test_follow_up_edit_seeds_the_current_program(tmp_path):
     assert GOOD in seeded
 
 
-def test_tool_budget_bounds_repair_rounds(tmp_path):
+def test_tool_budget_bounds_repair_rounds(tmp_path, monkeypatch):
+    monkeypatch.setenv("PARTCRAFT_MAX_ATTEMPTS", "6")
     model = CADModel(programs=[BAD_API], always_build=True)
     with build_client(tmp_path, model) as client:
         events = chat(client, [{"role": "user", "content": "make a 20 mm cube"}])
         run_id = next(event["run_id"] for event in events if event["stage"] == "run")
         payload = wait_for_completion(client, run_id)
         assert payload["status"] == "failed"
-        assert len(payload["receipt"]["attempts"]) == 6  # PARTCRAFT_MAX_ATTEMPTS default
+        assert len(payload["receipt"]["attempts"]) == 6  # explicit PARTCRAFT_MAX_ATTEMPTS=6
     # Budget spent with nothing built: the user gets a plain-language explanation and a
     # way forward, not the raw kernel error as the final answer.
     assert done(events)["message"].startswith("I ran out of tool calls after 6 attempt(s).")
@@ -431,3 +432,15 @@ def test_reasoning_level_threads_to_model_and_receipt(tmp_path):
         payload = wait_for_completion(client, run_id)
     assert model.level_calls == [("low", 4096), ("low", 4096)]
     assert payload["receipt"]["metadata"]["reasoning_effort"] == "low"
+
+
+def test_no_tool_call_budget_by_default(tmp_path):
+    # Seven failing builds then a good one: past the old budget of 6, still completes.
+    model = CADModel(programs=[BAD_API] * 7 + [GOOD])
+    with build_client(tmp_path, model) as client:
+        events = chat(client, [{"role": "user", "content": "make a 20 mm cube"}])
+        run_id = next(event["run_id"] for event in events if event["stage"] == "run")
+        payload = wait_for_completion(client, run_id)
+    assert payload["status"] == "completed"
+    assert len(payload["receipt"]["attempts"]) == 8
+    assert payload["receipt"]["retry"]["max_attempts"] is None

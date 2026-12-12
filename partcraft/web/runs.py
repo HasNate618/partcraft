@@ -63,6 +63,10 @@ class ModelClient(Protocol):
 REASONING_MAX_TOKENS = {"off": 16384, "low": 4096, "medium": 8192, "high": 16384}
 
 
+class _StopRequested(Exception):
+    """Raised inside stream collection when the user stops the run mid-generation."""
+
+
 class RunManager:
     def __init__(
         self,
@@ -70,18 +74,21 @@ class RunManager:
         results_dir: Path,
         model_client: ModelClient,
         events: EventBroker,
-        max_attempts: int = 6,
+        max_attempts: int | None = None,
         max_workers: int = 1,
     ) -> None:
         self.results_dir = Path(results_dir)
         self.model_client = model_client
         self._events = events
+        # None = no tool-call budget (the model decides when it is done; the stop button
+        # is the bound). PARTCRAFT_MAX_ATTEMPTS > 0 reinstates a finite budget.
         self.max_attempts = max_attempts
         self._executor = ThreadPoolExecutor(
             max_workers=max_workers, thread_name_prefix="partcraft-run"
         )
         self._status: dict[str, str] = {}
         self._run_metadata: dict[str, dict] = {}
+        self._stop_events: dict[str, threading.Event] = {}
         self._retired_clients: list[ModelClient] = []
         self._lock = threading.Lock()
         self._context_tokens: int | None = None
@@ -202,6 +209,7 @@ class RunManager:
         with self._lock:
             self._status[run_id] = "queued"
             self._run_metadata[run_id] = metadata
+            self._stop_events[run_id] = threading.Event()
         self._events.publish(run_id, "queued", "Run queued", attempt=None)
         if getattr(self.model_client, "name_session", None) is not None:
             threading.Thread(
@@ -275,6 +283,16 @@ class RunManager:
             reasoning_effort=reasoning_effort,
         )
 
+    def request_stop(self, run_id: str) -> bool:
+        """Ask an active run to stop at its next cooperative check. False if not active."""
+        with self._lock:
+            event = self._stop_events.get(run_id)
+            active = self._status.get(run_id) in ACTIVE_STATUSES
+        if event is None or not active:
+            return False
+        event.set()
+        return True
+
     def current_program(self, run_id: str | None) -> str | None:
         """Return the last program a run generated, for chat-driven edits."""
         if not run_id:
@@ -341,6 +359,7 @@ class RunManager:
         exactly as a mid-conversation edit looks in training.
         """
         level = reasoning_effort if reasoning_effort in REASONING_MAX_TOKENS else None
+        stop_event = self._stop_events.get(run_id) or threading.Event()
         prompt = self._prompt(messages)
         artifact_dir = self.results_dir / "runs" / run_id
         artifact_dir.mkdir(parents=True, exist_ok=True)
@@ -366,7 +385,10 @@ class RunManager:
             {"role": "user", "content": brief},
         ]
         state = ProgramState(program=previous_program)
-        max_calls = max(1, self.max_attempts)
+        max_calls = self.max_attempts if self.max_attempts else float("inf")
+        # Refused calls never spend a build slot, so they need their own bound or a model
+        # that only fumbles arguments loops forever now that the call budget is optional.
+        refusal_cap = self.max_attempts if self.max_attempts else 10
 
         attempts: list[ExecutionResult] = []
         transcripts: list[dict] = []
@@ -394,8 +416,28 @@ class RunManager:
                     run_id, stage, "Generating CadQuery", attempt=turn, terminal=False
                 )
             turn_usage: dict | None = None
+            if stop_event.is_set():
+                generation_error = {
+                    "code": "stopped",
+                    "message": "Stopped by user",
+                    "stage": "generate",
+                }
+                self._events.publish(
+                    run_id, "failed", "Stopped by user", attempt=turn, terminal=False
+                )
+                break
             try:
-                message = self._cad_reply(run_id, conversation, turn, level)
+                message = self._cad_reply(run_id, conversation, turn, level, stop_event)
+            except _StopRequested:
+                generation_error = {
+                    "code": "stopped",
+                    "message": "Stopped by user",
+                    "stage": "generate",
+                }
+                self._events.publish(
+                    run_id, "failed", "Stopped by user", attempt=turn, terminal=False
+                )
+                break
             except ModelError as exc:
                 generation_error = {"code": exc.code, "message": str(exc), "stage": "generate"}
                 break
@@ -454,6 +496,16 @@ class RunManager:
                 # but there is nothing left to try. End the run; with no build it receipts
                 # as no_build below.
                 break
+            if stop_event.is_set():
+                generation_error = {
+                    "code": "stopped",
+                    "message": "Stopped by user",
+                    "stage": "generate",
+                }
+                self._events.publish(
+                    run_id, "failed", "Stopped by user", attempt=turn, terminal=False
+                )
+                break
             if not first_turn:
                 # Publish the repair stage only now that this turn actually calls a tool; a
                 # closing summary turn is not a repair and must not read as one in the log.
@@ -483,7 +535,7 @@ class RunManager:
                 except ToolRefused as refusal:
                     refusals += 1
                     conversation.append(tool_turn(call_id, f"refused: {refusal}"))
-                    if refusals > max_calls:
+                    if refusals > refusal_cap:
                         break
                     continue
                 calls += 1
@@ -532,7 +584,7 @@ class RunManager:
                 if self._passed(result):
                     passing_program, passing_result = program, result
                     passing_call = calls
-            if refusals > max_calls:
+            if refusals > refusal_cap:
                 break
 
         usage_summary: dict | None = None
@@ -670,7 +722,7 @@ class RunManager:
             }
         )
         if chosen.ok:
-            if slice_part:
+            if slice_part and not stop_event.is_set():
                 self._events.publish(
                     run_id, "completed", "Run completed", attempt=calls, terminal=False
                 )
@@ -747,6 +799,7 @@ class RunManager:
         conversation: list[dict],
         attempt: int,
         reasoning_effort: str | None = None,
+        stop_event: threading.Event | None = None,
     ) -> dict:
         """One model turn in the trained shape, as an OpenAI assistant message dict.
 
@@ -769,7 +822,7 @@ class RunManager:
                     tools=TOOL_SPECS,
                     **self._level_kwargs(chat_stream, reasoning_effort),
                 )
-            return self._collect_stream(run_id, events, attempt)
+            return self._collect_stream(run_id, events, attempt, stop_event)
 
         chat = getattr(client, "chat", None)
         if chat is not None:
@@ -781,7 +834,9 @@ class RunManager:
             "this model endpoint cannot drive the CAD tool loop (no build/edit tool calling)",
         )
 
-    def _collect_stream(self, run_id: str, events, attempt: int) -> dict:
+    def _collect_stream(
+        self, run_id: str, events, attempt: int, stop_event: threading.Event | None = None
+    ) -> dict:
         parts: list[str] = []
         reasoning_parts: list[str] = []
         buffer: list[str] = []
@@ -789,6 +844,11 @@ class RunManager:
         streamed_anything = False
         final: dict = {"content": "", "tool_calls": []}
         for event in events:
+            if stop_event is not None and stop_event.is_set():
+                close = getattr(events, "close", None)
+                if callable(close):
+                    close()
+                raise _StopRequested()
             if not isinstance(event, dict):
                 continue
             kind = event.get("type")

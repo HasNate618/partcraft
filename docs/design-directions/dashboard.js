@@ -781,6 +781,7 @@ function subscribeToRun(runId, afterEventId = state.eventCursor) {
     if (!isCurrent()) return;
     const eventId = Number(event.lastEventId || payload.id);
     if (Number.isInteger(eventId) && eventId >= 0) state.eventCursor = eventId;
+    syncStopButton();
     // Native thinking goes to its own collapsible panel, never the trace: reasoning chunks
     // arrive by the thousand and would otherwise flood the chat as trace lines.
     if (payload.stage === 'reasoning') {
@@ -914,6 +915,7 @@ async function readChatStream(response, generation, measuring) {
         runId = event.run_id;
         state.activeRunId = runId;
         state.runStatus = 'generating';
+        syncStopButton();
         syncActiveSidebar();
         loadRecentRuns();
         subscribeToRun(runId, 0);
@@ -947,6 +949,7 @@ async function loadRun(runId, eventError = '') {
     const payload = await response.json();
     if (!isCurrentRun(generation, runId)) return null;
     state.runStatus = payload.status;
+    syncStopButton();
     if (payload.status === 'slicing') updateSidebarRunStatus(runId, 'slicing');
     state.eventCursor = Number.isInteger(payload.last_event_id) && payload.last_event_id >= 0
       ? payload.last_event_id
@@ -1310,10 +1313,19 @@ function finalizeAssistantStream(message, content) {
   for (const panel of turn.querySelectorAll('.thinking')) closeThinkingPanel(panel);
   turn._currentThinking = null;
   delete turn.dataset.streaming;
+  syncStopButton();
   if (state.streamMessage === turn) state.streamMessage = null;
   state.turn = turn;
   $('chatScroll').scrollTop = $('chatScroll').scrollHeight;
   return turn;
+}
+
+function syncStopButton() {
+  const stop = $('stopBtn');
+  if (!stop) return;
+  const active = Boolean(state.activeRunId)
+    && ['queued', 'generating', 'executing', 'retrying', 'slicing'].includes(state.runStatus || '');
+  stop.hidden = !active;
 }
 
 function growComposer(input) {
@@ -1332,6 +1344,22 @@ function setupChat() {
   }
   reasoningSelect.addEventListener('change', () => {
     localStorage.setItem('partcraft-reasoning-effort', reasoningSelect.value);
+  });
+  $('stopBtn').addEventListener('click', async () => {
+    const runId = state.activeRunId;
+    const stop = $('stopBtn');
+    if (!runId || stop.disabled) return;
+    stop.disabled = true;
+    stop.textContent = 'Stopping…';
+    try {
+      await fetch(`/api/runs/${runId}/stop`, { method: 'POST' });
+    } catch {
+      // The run may already have finished; syncing below reflects reality.
+    } finally {
+      stop.disabled = false;
+      stop.textContent = '■ Stop';
+      syncStopButton();
+    }
   });
   const send = async () => {
     if (state.disposed || !state.viewer) return;
