@@ -19,6 +19,7 @@ from partcraft.agent_loop import (
     ToolRefused,
     assistant_turn,
     finished,
+    nudge_turn,
     resolve,
     tool_calls,
     tool_turn,
@@ -377,6 +378,7 @@ class RunManager:
         last_result: ExecutionResult | None = None
         calls = 0
         refusals = 0
+        nudges = 0
         summary = ""
         generation_error: dict | None = None
         last_usage: dict | None = None
@@ -416,12 +418,40 @@ class RunManager:
                     terminal=False,
                 )
             conversation.append(assistant_turn(message))
+            # Truncation, teacher-style (scripts/pretrial_teacher.py): the provider says the
+            # reply hit the cap, or it did not and the reply is empty -- both are the same
+            # failure and both deserve the nudge rather than the end of the run. A cut-off
+            # call can carry half a program; drop it and keep the turn as prose so the nudge
+            # has somewhere to go. Bounded: after 2 nudges, fall through to the endings below.
+            truncated = message.get("finish_reason") == "length" or (
+                not tool_calls(message) and not str(message.get("content") or "").strip()
+            )
+            if truncated and tool_calls(message) and not self._calls_parse(message):
+                message = dict(message)
+                message["tool_calls"] = []
+                conversation[-1] = assistant_turn(message)
+            if truncated and nudges < 2:
+                nudges += 1
+                conversation.append(
+                    nudge_turn(
+                        "You ran out of output space before calling a tool. Do not restart: "
+                        "call build now with the program you have already designed."
+                    )
+                )
+                self._events.publish(
+                    run_id,
+                    "retrying",
+                    "Output budget spent thinking — nudging to build",
+                    attempt=turn,
+                    terminal=False,
+                )
+                continue
             if finished(message):
                 summary = str(message.get("content") or "").strip()
                 break
             if not tool_calls(message):
-                # Reasoning-only or empty reply: not a decision to stop, and retrying the same
-                # turn forever would burn the budget. End the run; with no build it receipts
+                # Reasoning-only or empty reply with nudges spent: not a decision to stop,
+                # but there is nothing left to try. End the run; with no build it receipts
                 # as no_build below.
                 break
             if not first_turn:
@@ -815,6 +845,8 @@ class RunManager:
         message: dict = {"content": content, "tool_calls": calls}
         if reasoning:
             message["reasoning_content"] = reasoning
+        if isinstance(final.get("finish_reason"), str):
+            message["finish_reason"] = final["finish_reason"]
         if isinstance(final.get("usage"), dict):
             message["usage"] = final["usage"]
         # Surface the program to the UI stream when the model itself streamed no visible text
@@ -826,6 +858,18 @@ class RunManager:
                     run_id, "delta", f"```python\n{program}\n```", attempt=attempt, terminal=False
                 )
         return message
+
+    @staticmethod
+    def _calls_parse(message: dict) -> bool:
+        """True when every tool call in the reply carries complete JSON arguments."""
+        for call in tool_calls(message):
+            arguments = (call.get("function") or {}).get("arguments")
+            if isinstance(arguments, str) and arguments.strip():
+                try:
+                    json.loads(arguments)
+                except json.JSONDecodeError:
+                    return False
+        return True
 
     @staticmethod
     def _passed(result: ExecutionResult) -> bool:

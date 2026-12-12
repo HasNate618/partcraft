@@ -1274,3 +1274,93 @@ def test_composer_has_reasoning_selector_and_autogrow():
     assert "function growComposer" in js
     assert "reasoning_effort: $('reasoningSelect')?.value" in js
     assert "partcraft-reasoning-effort" in js
+
+
+class TruncatedThenBuildsModel:
+    """First reply is cut off mid-reasoning at the token cap; after the nudge it builds."""
+
+    def __init__(self):
+        self.prompts = []
+
+    def health(self):
+        return True
+
+    def chat_stream(self, messages, tools=None):
+        self.prompts.append([dict(message) for message in messages])
+        if len(self.prompts) == 1:
+            yield {"type": "reasoning", "content": "a complete design, still deliberating..."}
+            yield {
+                "type": "final",
+                "content": "",
+                "reasoning_content": "a complete design, still deliberating...",
+                "tool_calls": [],
+                "finish_reason": "length",
+            }
+            return
+        if messages and messages[-1].get("role") == "tool":
+            yield {"type": "final", "content": "Built the cube.", "tool_calls": []}
+            return
+        yield {
+            "type": "final",
+            "content": "",
+            "tool_calls": [_build_call()],
+            "finish_reason": "stop",
+        }
+
+
+class AlwaysTruncatedModel:
+    def __init__(self):
+        self.prompts = []
+
+    def health(self):
+        return True
+
+    def chat_stream(self, messages, tools=None):
+        self.prompts.append([dict(message) for message in messages])
+        yield {"type": "reasoning", "content": "still thinking..."}
+        yield {
+            "type": "final",
+            "content": "",
+            "reasoning_content": "still thinking...",
+            "tool_calls": [],
+            "finish_reason": "length",
+        }
+
+
+def test_truncated_turn_is_nudged_then_builds(tmp_path):
+    model = TruncatedThenBuildsModel()
+    with TestClient(create_app(results_dir=tmp_path, model_client=model)) as client:
+        created = client.post(
+            "/api/runs", json={"messages": [{"role": "user", "content": "make a 20 mm cube"}]}
+        )
+        assert created.status_code == 202, created.text
+        run_id = created.json()["run_id"]
+        payload = wait_for_completion(client, run_id)
+        events = event_payloads(client, run_id)
+    assert payload["status"] == "completed"
+    assert payload["receipt"]["execution"]["ok"] is True
+    second_prompt = model.prompts[1]
+    assert any(
+        "<tool_response>" in str(m.get("content") or "")
+        and "call build now" in str(m.get("content") or "")
+        for m in second_prompt
+    )
+    assert any(
+        e.get("stage") == "retrying" and "nudging to build" in (e.get("message") or "")
+        for e in events
+    )
+
+
+def test_always_truncated_turn_stops_after_two_nudges(tmp_path):
+    model = AlwaysTruncatedModel()
+    with TestClient(create_app(results_dir=tmp_path, model_client=model)) as client:
+        created = client.post(
+            "/api/runs", json={"messages": [{"role": "user", "content": "make a 20 mm cube"}]}
+        )
+        assert created.status_code == 202, created.text
+        run_id = created.json()["run_id"]
+        payload = wait_for_completion(client, run_id)
+    assert payload["status"] == "failed"
+    assert payload["receipt"]["execution"]["error"]["code"] == "no_build"
+    # Initial generation + exactly two nudges, then the run ends honestly.
+    assert len(model.prompts) == 3

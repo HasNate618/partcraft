@@ -314,6 +314,17 @@ def tool_turn(call_id: str, content: str) -> dict:
     return {"role": "tool", "tool_call_id": call_id, "content": content}
 
 
+def nudge_turn(text: str) -> dict:
+    """A harness prompt that does not read as a new user request.
+
+    Wrapped in <tool_response> for the same reason the render turn was: Qwen3.5 decides whether to
+    keep prior reasoning by whether the last user turn starts with <tool_response>. A bare user turn
+    here would silently drop every thinking block before it -- the trace this corpus exists to
+    keep. (Mirrors scripts/pretrial_teacher.py:nudge_turn, which adds its prompt_kind there.)
+    """
+    return {"role": "user", "content": f"<tool_response>\n{text}\n</tool_response>"}
+
+
 def finished(message: dict) -> bool:
     """The model ends the loop by answering without calling a tool.
 

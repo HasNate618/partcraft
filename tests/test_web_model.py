@@ -198,6 +198,7 @@ def test_stream_falls_back_to_normal_json_response():
             "reasoning_content": "",
             "tool_calls": [],
             "usage": {"prompt_tokens": 11, "completion_tokens": 3, "total_tokens": 14},
+            "finish_reason": None,
         }
     ]
 
@@ -301,6 +302,7 @@ def test_chat_stream_assembles_native_tool_calls():
             {"id": "call_1", "name": "build_part", "arguments": '{"notes": "40 mm"}'}
         ],
         "usage": None,
+        "finish_reason": None,
     }
     payload = json.loads(requests[0].content)
     assert payload["tools"] == [{"x": 1}]
@@ -341,6 +343,7 @@ def test_chat_stream_reads_tool_calls_from_plain_json():
             "content": "",
             "reasoning_content": "",
             "usage": None,
+            "finish_reason": None,
             "tool_calls": [
                 {
                     "id": "call_9",

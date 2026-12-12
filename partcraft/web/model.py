@@ -293,6 +293,14 @@ class OpenAIModelClient:
                     data = response.json()
                     message = self._assistant_message(data)
                     usage = data.get("usage") if isinstance(data, dict) else None
+                    raw_choices = data.get("choices") if isinstance(data, dict) else None
+                    finish_reason = (
+                        raw_choices[0].get("finish_reason")
+                        if isinstance(raw_choices, list)
+                        and raw_choices
+                        and isinstance(raw_choices[0], dict)
+                        else None
+                    )
                     content = message.get("content")
                     text = content if isinstance(content, str) else ""
                     reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
@@ -307,6 +315,7 @@ class OpenAIModelClient:
                         "reasoning_content": str(reasoning),
                         "tool_calls": calls,
                         "usage": usage if isinstance(usage, dict) else None,
+                        "finish_reason": finish_reason,
                     }
                     return
 
@@ -314,6 +323,7 @@ class OpenAIModelClient:
                 reasoning_parts: list[str] = []
                 calls: dict[int, dict[str, str]] = {}
                 usage: dict | None = None
+                finish_reason: str | None = None
                 for line in response.iter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -333,6 +343,8 @@ class OpenAIModelClient:
                         delta = choices[0]["delta"]
                         if not isinstance(delta, dict):
                             raise TypeError("delta must be an object")
+                        if isinstance(choices[0].get("finish_reason"), str):
+                            finish_reason = choices[0]["finish_reason"]
                     except (ValueError, KeyError, IndexError, TypeError) as exc:
                         raise ModelError(
                             "model_invalid_response",
@@ -363,6 +375,7 @@ class OpenAIModelClient:
                     "reasoning_content": reasoning_text,
                     "tool_calls": final_calls,
                     "usage": usage,
+                    "finish_reason": finish_reason,
                 }
         except ModelError:
             raise
