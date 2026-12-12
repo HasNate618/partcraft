@@ -1286,7 +1286,7 @@ class TruncatedThenBuildsModel:
         return True
 
     def chat_stream(self, messages, tools=None):
-        self.prompts.append([dict(message) for message in messages])
+        self.prompts.append((tools is not None, [dict(message) for message in messages]))
         if len(self.prompts) == 1:
             yield {"type": "reasoning", "content": "a complete design, still deliberating..."}
             yield {
@@ -1316,7 +1316,7 @@ class AlwaysTruncatedModel:
         return True
 
     def chat_stream(self, messages, tools=None):
-        self.prompts.append([dict(message) for message in messages])
+        self.prompts.append((tools is not None, [dict(message) for message in messages]))
         yield {"type": "reasoning", "content": "still thinking..."}
         yield {
             "type": "final",
@@ -1339,7 +1339,7 @@ def test_truncated_turn_is_nudged_then_builds(tmp_path):
         events = event_payloads(client, run_id)
     assert payload["status"] == "completed"
     assert payload["receipt"]["execution"]["ok"] is True
-    second_prompt = model.prompts[1]
+    second_prompt = model.prompts[1][1]
     assert any(
         "<tool_response>" in str(m.get("content") or "")
         and "call build now" in str(m.get("content") or "")
@@ -1363,7 +1363,9 @@ def test_always_truncated_turn_stops_after_two_nudges(tmp_path):
     assert payload["status"] == "failed"
     assert payload["receipt"]["execution"]["error"]["code"] == "no_build"
     # Initial generation + exactly two nudges, then the run ends honestly.
-    assert len(model.prompts) == 3
+    # (The fourth recorded call is the tool-free closing summary attempt.)
+    assert len([prompt for prompt in model.prompts if prompt[0]]) == 3
+    assert len(model.prompts) == 4
 
 
 def test_select_run_replay_survives_load_run_transition():

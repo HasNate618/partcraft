@@ -618,43 +618,28 @@ class RunManager:
             # The loop can end by exhausting its tool-call budget with no closing model turn.
             # Say so in plain language with the last kernel complaint, instead of surfacing
             # a raw traceback as the final answer.
-            budget_note = (
-                f"I ran out of tool calls after {calls} attempt(s). " if calls >= max_calls else ""
+            # Silent ending (truncation nudges spent, or a bare finish with nothing said):
+            # let the model close naturally, tool-free, with the facts. The terse lines in
+            # _fallback_summary remain only for when even that produces nothing.
+            facts = self._closing_facts(
+                passing_call=passing_call,
+                passing_result=passing_result,
+                best_executable_result=best_executable_result,
+                chosen=chosen,
+                generation_error=generation_error,
+                calls=calls,
+                max_calls=max_calls,
             )
-            if passing_result is not None:
-                if calls >= max_calls:
-                    summary = (
-                        f"{budget_note}Build #{passing_call} passed all checks, so I've "
-                        f"kept that version (later attempts didn't improve it). Tell me "
-                        f"if you'd like me to keep trying from build #{passing_call}."
-                    )
-            elif best_executable_result is not None:
-                summary = (
-                    f"{budget_note}Here's the closest build I could get: it produced a "
-                    "valid solid, but it didn't pass all the printability checks. "
-                    "Ask me to revise it and I'll continue from this version."
-                )
-            elif chosen is None:
-                detail = (
-                    generation_error.get("message")
-                    if generation_error
-                    else "the model finished without building a part"
-                )
-                summary = (
-                    f"{budget_note}I couldn't build that part. {detail} — try a simpler "
-                    "version of the request, or ask me to keep trying and I'll continue "
-                    "from the last attempt."
-                )
-            elif not chosen.ok:
-                detail = (
-                    (chosen.error or {}).get("message")
-                    or "the CAD kernel rejected the program"
-                )
-                lead = budget_note or f"I couldn't build that part after {calls} attempt(s). "
-                summary = (
-                    f"{lead}The CAD kernel kept rejecting the program — last error: "
-                    f"{detail}. Try simplifying the request (fewer details can help), "
-                    "or ask me to keep trying and I'll continue from the last attempt."
+            summary = self._closing_summary(
+                run_id, conversation, facts, turn, level, stop_event
+            )
+            if not summary:
+                summary = self._fallback_summary(
+                    passing_call=passing_call,
+                    passing_result=passing_result,
+                    best_executable_result=best_executable_result,
+                    chosen=chosen,
+                    generation_error=generation_error,
                 )
             outcome["summary"] = summary
         if chosen is None:
@@ -918,6 +903,133 @@ class RunManager:
                     run_id, "delta", f"```python\n{program}\n```", attempt=attempt, terminal=False
                 )
         return message
+
+    @staticmethod
+    def _bbox_text(result: ExecutionResult | None) -> str:
+        box = ((result.measurement or {}).get("bbox_mm") if result else None) or {}
+        try:
+            return f"{box['x']:g} x {box['y']:g} x {box['z']:g} mm"
+        except (KeyError, TypeError, ValueError):
+            return "unknown size"
+
+    @classmethod
+    def _closing_facts(
+        cls,
+        *,
+        passing_call: int | None,
+        passing_result: ExecutionResult | None,
+        best_executable_result: ExecutionResult | None,
+        chosen: ExecutionResult | None,
+        generation_error: dict | None,
+        calls: int,
+        max_calls: float,
+    ) -> str:
+        """What actually happened, handed to the model for its closing summary."""
+        parts: list[str] = []
+        if calls >= max_calls:
+            parts.append(
+                f"The tool-call budget of {int(max_calls)} is spent after {calls} attempt(s)."
+            )
+        if passing_result is not None:
+            parts.append(
+                f"Build #{passing_call} passed all checks ({cls._bbox_text(passing_result)}) "
+                "and is the version shown to the user."
+            )
+            later = calls - (passing_call or 0)
+            if later > 0:
+                parts.append(f"{later} later attempt(s) did not pass and were discarded.")
+        elif best_executable_result is not None:
+            parts.append(
+                "No build passed all checks. The version shown produced a valid solid "
+                "but failed some checks."
+            )
+        elif chosen is not None and not chosen.ok:
+            error = chosen.error or {}
+            parts.append(
+                f"No build succeeded. Last error: {error.get('code', 'run_failed')}: "
+                f"{error.get('message', '')}"
+            )
+        elif generation_error:
+            parts.append(
+                f"The run ended without a completed build: {generation_error.get('message')}"
+            )
+        else:
+            parts.append("The run ended without a completed build.")
+        return " ".join(parts)
+
+    @classmethod
+    def _fallback_summary(
+        cls,
+        *,
+        passing_call: int | None,
+        passing_result: ExecutionResult | None,
+        best_executable_result: ExecutionResult | None,
+        chosen: ExecutionResult | None,
+        generation_error: dict | None,
+    ) -> str:
+        """Terse factual ending, only when the natural closing turn produced nothing."""
+        if passing_result is not None:
+            return (
+                f"Built part.step ({cls._bbox_text(passing_result)}). "
+                f"Build #{passing_call} passed all checks."
+            )
+        if best_executable_result is not None:
+            return (
+                "Built part.step, but it did not pass all the checks. "
+                "Ask me to revise it and I'll continue from this version."
+            )
+        if chosen is None:
+            detail = (
+                generation_error.get("message")
+                if generation_error
+                else "the model finished without building a part"
+            )
+            return (
+                f"I couldn't build that part. {detail} — try a simpler version of "
+                "the request, or ask me to keep trying and I'll continue from the "
+                "last attempt."
+            )
+        detail = (chosen.error or {}).get("message") or "the CAD kernel rejected the program"
+        return (
+            f"I couldn't build that part. Last error: {detail} — try simplifying "
+            "the request, or ask me to keep trying and I'll continue from the last attempt."
+        )
+
+    def _closing_summary(
+        self,
+        run_id: str,
+        conversation: list[dict],
+        facts: str,
+        attempt: int,
+        level: str | None,
+        stop_event: threading.Event,
+    ) -> str:
+        """One last tool-free turn so the model closes in its own words. Empty on any failure."""
+        if stop_event.is_set():
+            return ""
+        with self._lock:
+            client = self.model_client
+        convo = [
+            *conversation,
+            nudge_turn(
+                f"{facts} Reply with a short plain summary for the user covering what "
+                "was built or what went wrong. Do not call any tools."
+            ),
+        ]
+        chat_stream = getattr(client, "chat_stream", None)
+        agent_stream = getattr(client, "agent_stream", None)
+        stream = chat_stream or agent_stream
+        if stream is None:
+            return ""
+        kwargs = self._level_kwargs(stream, level)
+        if "max_tokens" in kwargs:
+            kwargs["max_tokens"] = 2048
+        try:
+            events = stream(convo, **kwargs)
+            message = self._collect_stream(run_id, events, attempt, stop_event)
+        except Exception:  # noqa: BLE001 - the terse fallback below covers every failure
+            return ""
+        return str(message.get("content") or "").strip()
 
     @staticmethod
     def _calls_parse(message: dict) -> bool:

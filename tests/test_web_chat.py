@@ -79,6 +79,18 @@ class CADModel:
         }
 
 
+
+class SummarisingCADModel(CADModel):
+    """Tool-free turns answer with a closing summary instead of the greeting."""
+
+    def chat_stream(self, messages, tools=None, enable_thinking=None):
+        if tools is None:
+            reply = "I could not build that part; every attempt failed in the kernel."
+            yield {"type": "delta", "content": reply}
+            yield {"type": "final", "content": reply, "tool_calls": [], "usage": self.usage}
+            return
+        yield from super().chat_stream(messages, tools=tools)
+
 class InterviewModel:
     """A scripted separate chat model: prose replies and build_part/edit_part calls."""
 
@@ -241,7 +253,7 @@ def test_follow_up_edit_seeds_the_current_program(tmp_path):
 
 def test_tool_budget_bounds_repair_rounds(tmp_path, monkeypatch):
     monkeypatch.setenv("PARTCRAFT_MAX_ATTEMPTS", "6")
-    model = CADModel(programs=[BAD_API], always_build=True)
+    model = SummarisingCADModel(programs=[BAD_API], always_build=True)
     with build_client(tmp_path, model) as client:
         events = chat(client, [{"role": "user", "content": "make a 20 mm cube"}])
         run_id = next(event["run_id"] for event in events if event["stage"] == "run")
@@ -250,8 +262,8 @@ def test_tool_budget_bounds_repair_rounds(tmp_path, monkeypatch):
         assert len(payload["receipt"]["attempts"]) == 6  # explicit PARTCRAFT_MAX_ATTEMPTS=6
     # Budget spent with nothing built: the user gets a plain-language explanation and a
     # way forward, not the raw kernel error as the final answer.
-    assert done(events)["message"].startswith("I ran out of tool calls after 6 attempt(s).")
-    assert "keep trying" in done(events)["message"]
+    # The silent ending closes with the model's own summary (tool-free closing turn).
+    assert done(events)["message"].startswith("I could not build that part")
 
 
 def test_chat_requires_at_least_one_message(tmp_path):
@@ -444,3 +456,49 @@ def test_no_tool_call_budget_by_default(tmp_path):
     assert payload["status"] == "completed"
     assert len(payload["receipt"]["attempts"]) == 8
     assert payload["receipt"]["retry"]["max_attempts"] is None
+
+
+class PassThenFailSilentModel:
+    """Passes, fails a later attempt, then finishes silently (no summary of its own)."""
+
+    def __init__(self):
+        self.closing_prompt = None
+        self.stage = 0
+
+    def health(self):
+        return True
+
+    def model_context_tokens(self):
+        return 32768
+
+    def chat_stream(self, messages, tools=None, enable_thinking=None):
+        if tools is None:
+            self.closing_prompt = [dict(message) for message in messages]
+            reply = "Keeping build #1; the later attempt failed."
+            yield {"type": "final", "content": reply, "tool_calls": []}
+            return
+        self.stage += 1
+        if self.stage == 1:
+            call = _call("build", {"program": GOOD})
+            yield {"type": "final", "content": "", "tool_calls": [call]}
+        elif self.stage == 2:
+            call = _call("build", {"program": BAD_API})
+            yield {"type": "final", "content": "", "tool_calls": [call]}
+        else:
+            yield {"type": "final", "content": "", "tool_calls": []}
+
+
+def test_silent_ending_closes_with_natural_model_summary(tmp_path):
+    model = PassThenFailSilentModel()
+    with build_client(tmp_path, model) as client:
+        events = chat(client, [{"role": "user", "content": "make a 20 mm cube"}])
+        run_id = next(event["run_id"] for event in events if event["stage"] == "run")
+        payload = wait_for_completion(client, run_id)
+    assert payload["status"] == "completed"
+    assert payload["receipt"]["execution"]["ok"] is True
+    assert done(events)["message"] == "Keeping build #1; the later attempt failed."
+    assert payload["receipt"]["metadata"]["summary"] == done(events)["message"]
+    assert model.closing_prompt is not None
+    joined = " ".join(str(m.get("content") or "") for m in model.closing_prompt)
+    assert "Build #1 passed all checks" in joined
+    assert "later attempt(s) did not pass" in joined
