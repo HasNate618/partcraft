@@ -156,7 +156,7 @@ def test_view_png_rasterises_the_montage_the_loop_attaches(tmp_path):
     assert output.is_file() and output.stat().st_size > 0
     assert output.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     assert metadata["path"] == str(output)
-    assert metadata["views"] == ["Front", "Right", "Top", "Isometric"]
+    assert metadata["views"] == ["Isometric", "Front", "Right", "Top"]
 
     svg_text = " ".join(ET.parse(metadata["svg_path"]).getroot().itertext())
     assert "Measured dimensions" not in svg_text
@@ -180,7 +180,7 @@ def test_the_montage_is_four_named_views_and_carries_no_measurements(tmp_path):
     assert root.attrib["width"] == "1024"
     assert root.attrib["height"] == "1092"
     assert [group.attrib["data-view"] for group in root.findall("svg:g", SVG_NS)] == [
-        "Front", "Right", "Top", "Isometric",
+        "Isometric", "Front", "Right", "Top",
     ]
 
     text = " ".join(root.itertext())
@@ -234,7 +234,7 @@ def test_every_montage_view_sits_centred_in_its_own_cell(tmp_path):
     metadata = render_views_png(shape, measure_solid(shape), tmp_path / "montage.png")
     extents, _ = _view_geometry(Path(metadata["svg_path"]))
 
-    for index, name in enumerate(("Front", "Right", "Top", "Isometric")):
+    for index, name in enumerate(("Isometric", "Front", "Right", "Top")):
         x0, x1, y0, y1 = extents[name]
         assert (x0 + x1) / 2 == pytest.approx((index % 2) * 512 + 256, abs=1.0), name
         assert (y0 + y1) / 2 == pytest.approx(

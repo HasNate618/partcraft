@@ -234,6 +234,29 @@ class RasteriserMissingError(RuntimeError):
     """No SVG-to-PNG converter is installed, so a PNG montage cannot be produced."""
 
 
+def _default_sans_family() -> str:
+    """Best-effort sans family for resvg when the dev shell did not name one.
+
+    The worker subprocess inherits only a handful of env vars (see executor), so the shell's
+    PARTCRAFT_FONT_* may never arrive; without a family resvg maps CSS sans-serif to Arial,
+    finds nothing installed under that name, and every label rasterises blank. fc-match names
+    whatever this machine actually has; DejaVu Sans is the fallback (dev shell + most desktops).
+    """
+    fc_match = shutil.which("fc-match")
+    if fc_match is not None:
+        try:
+            completed = subprocess.run(
+                [fc_match, "sans-serif", "--format=%{family}"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+            family = (completed.stdout or "").split(",")[0].strip()
+            if family:
+                return family
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return "DejaVu Sans"
+
+
 def rasterise_svg(svg_path: Path, png_path: Path, *, width: int = 1400) -> str:
     """Rasterise ``svg_path`` to ``png_path`` and return the name of the tool used.
 
@@ -253,7 +276,7 @@ def rasterise_svg(svg_path: Path, png_path: Path, *, width: int = 1400) -> str:
     png_path = Path(png_path)
     png_path.parent.mkdir(parents=True, exist_ok=True)
     font_dir = os.environ.get("PARTCRAFT_FONT_DIR")
-    font_family = os.environ.get("PARTCRAFT_FONT_FAMILY")
+    font_family = os.environ.get("PARTCRAFT_FONT_FAMILY") or _default_sans_family()
 
     resvg = shutil.which("resvg")
     if resvg is not None:
@@ -308,10 +331,10 @@ def _run(command: list[str]) -> None:
 # chose rather than hardcoded, so it stays correct if that choice moves.
 MONTAGE_VIEWS: tuple[tuple[str, tuple[float, float, float], tuple[float, float, float],
                            tuple[float, float, float]], ...] = (
+    ("Isometric", (1.0, -1.0, 1.0), (1.0, 1.0, 0.0), (-1.0, 1.0, 2.0)),
     ("Front", (0.0, -1.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
     ("Right", (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
     ("Top", (0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
-    ("Isometric", (1.0, -1.0, 1.0), (1.0, 1.0, 0.0), (-1.0, 1.0, 2.0)),
 )
 
 # Clearance inside each cell so a silhouette never touches its neighbour, the stroke width in
@@ -320,7 +343,7 @@ MONTAGE_VIEWS: tuple[tuple[str, tuple[float, float, float], tuple[float, float, 
 # four views are the whole point of the picture.
 # Bumped when the montage's geometry or labels change, so a re-render can tell a current card from
 # one drawn by an older renderer. A file timestamp cannot: it only knows when something was written.
-MONTAGE_VERSION = 2
+MONTAGE_VERSION = 3
 MONTAGE_INSET = 14.0
 MONTAGE_STROKE_PX = 1.4
 MONTAGE_LABEL_PX = 34
@@ -445,6 +468,7 @@ def _montage_view(
     return group
 
 
+
 def render_views_png(
     shape: cq.Shape,
     measurement: dict,
@@ -452,6 +476,7 @@ def render_views_png(
     *,
     cell: int = 512,
     hidden_edges: bool = False,
+    views: tuple | None = None,
 ) -> dict:
     """Write the PNG the loop shows the model: four views on one scale, and no numbers.
 
@@ -459,7 +484,8 @@ def render_views_png(
     only thing either is given besides the prompt. The program and any reasoning trace stay out of
     the image, so a plausible-looking program cannot earn marks for a part that is not there.
 
-    The layout is a 2x2 grid -- front, right, top, isometric -- filling the canvas at ``cell``
+    The layout is a 2x2 grid in ``views`` order (MONTAGE_VIEWS by default: isometric,
+    front, right, top) filling the canvas at ``cell``
     pixels a view, with one thin caption strip naming them and no measured-dimension card. The card
     that used to sit below the views took half the canvas to restate numbers the tool text already
     gives exactly, and a model shown a number in pixels treats it as a measurement rather than as a
@@ -476,11 +502,13 @@ def render_views_png(
     """
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    if views is None:
+        views = MONTAGE_VIEWS
 
     box = shape.BoundingBox()
     scale = min(
         (cell - 2 * MONTAGE_INSET) / _projected_diameter(_unit(projection), box)
-        for _, projection, _, _ in MONTAGE_VIEWS
+        for _, projection, _, _ in views
     )
     canvas_width = 2 * cell
     canvas_height = 2 * (cell + MONTAGE_LABEL_PX)
@@ -505,7 +533,7 @@ def render_views_png(
     style = ET.SubElement(root, _tag("style"))
     style.text = "text { font-family: sans-serif; fill: #172033; }"
 
-    for index, (name, projection, right, up) in enumerate(MONTAGE_VIEWS):
+    for index, (name, projection, right, up) in enumerate(views):
         root.append(
             _montage_view(
                 shape,
@@ -523,7 +551,7 @@ def render_views_png(
             )
         )
 
-    for index, (name, *_) in enumerate(MONTAGE_VIEWS):
+    for index, (name, *_) in enumerate(views):
         _text(
             root,
             (index % 2) * cell + MONTAGE_INSET,
@@ -563,7 +591,7 @@ def render_views_png(
     return {
         "path": str(output_path),
         "svg_path": str(svg_path),
-        "views": [name for name, *_ in MONTAGE_VIEWS],
+        "views": [name for name, *_ in views],
         "measurement_sha256": digest,
         "rasteriser": tool,
     }

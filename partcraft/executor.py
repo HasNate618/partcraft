@@ -104,6 +104,10 @@ def execute(
             # OCP's manylinux wheel needs the graphical libraries supplied by
             # shell.nix on NixOS; no ambient Python paths are inherited.
             "LD_LIBRARY_PATH": os.environ.get("LD_LIBRARY_PATH", ""),
+            # Font config for the renderer's rasteriser: without these the worker's resvg
+            # maps sans-serif to a missing Arial and every view label rasterises blank.
+            "PARTCRAFT_FONT_DIR": os.environ.get("PARTCRAFT_FONT_DIR", ""),
+            "PARTCRAFT_FONT_FAMILY": os.environ.get("PARTCRAFT_FONT_FAMILY", ""),
         }
         if min_wall_mm is not None:
             # A living hinge is thin by design, so the floor that judges walls would fail it.

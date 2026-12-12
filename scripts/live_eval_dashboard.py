@@ -569,7 +569,7 @@ class EvalScanner:
             # labelled SVG until the backfill sweep draws their part.png from part.step.
             if (run_dir / "part.png").is_file():
                 png_url = f"/files/{arm}/runs/{case_id}/runs/{run_id}/part.png"
-            elif (run_dir / "part.svg").is_file():
+            if (run_dir / "part.svg").is_file():
                 svg_url = f"/files/{arm}/runs/{case_id}/runs/{run_id}/part.svg"
 
         error = _error_text(row.get("error"))
