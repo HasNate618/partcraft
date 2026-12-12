@@ -419,6 +419,7 @@ being evaluated, and if money runs out mid-eval its numbers are the ones that ex
 ```bash
 python scripts/run_arm.py --cases data/cases/eval-v3/cases-150.jsonl \
   --name pilot-tuned-f16 --agent-loop --max-calls 4 --limit 10 \
+  --temperature 0.6 --top-p 0.95 --top-k 20 --presence-penalty 0.0 \
   --endpoint http://127.0.0.1:8080/v1 http://127.0.0.1:8081/v1 --model partcraft --workers 8
 ```
 
@@ -449,11 +450,12 @@ not fit, shrink by making a smaller stratified subset file — **not** `--limit 
 prefix and therefore whole categories.
 
 ```bash
-# tuned first (full precision, both cards, dynamic dispatch)
+# tuned first (full precision, both cards, dynamic dispatch). Sampling per spec I5.
 python scripts/run_arm.py \
   --cases data/cases/eval-v3/cases-150.jsonl \
   --name tuned-f16 \
   --agent-loop --max-calls 4 \
+  --temperature 0.6 --top-p 0.95 --top-k 20 --presence-penalty 0.0 \
   --endpoint http://127.0.0.1:8080/v1 http://127.0.0.1:8081/v1 \
   --model partcraft --workers 8
 
@@ -462,6 +464,7 @@ python scripts/run_arm.py \
   --cases data/cases/eval-v3/cases-150.jsonl \
   --name base-f16 \
   --agent-loop --max-calls 4 \
+  --temperature 0.6 --top-p 0.95 --top-k 20 --presence-penalty 0.0 \
   --endpoint http://127.0.0.1:8080/v1 http://127.0.0.1:8081/v1 \
   --model base --workers 8
 ```
@@ -475,8 +478,14 @@ scored without it fails on a contract it never saw. Every arm gets the flag and 
 `--max-calls`.
 
 Decoding settings must be identical across arms or the comparison is between two different
-questions. Defaults are greedy (`--temperature 0.0 --top-p 1.0`); if either arm loops, run **both**
-with `--repetition-penalty 1.05`, or Qwen3.5's thinking sampling (`--temperature 0.6 --top-p 0.95`).
+questions, and they are not ours to choose freely: spec I5
+(`docs/specs/partcraft-v2-freeform-thinking.md`) binds base and tuned evaluation arms to thinking
+mode with thinking-safe sampling — `--temperature 0.6 --top-p 0.95 --top-k 20
+--presence-penalty 0.0`, thinking **on** (the CLI default; do not pass `--disable-thinking`).
+Greedy (`--temperature 0.0`, the `run_arm.py` defaults) is explicitly banned by I5 because it
+causes repetition loops in thinking mode. The teacher reference arm is exempt (A3: I5 binds the
+student arms; a teacher's sampling is a curation knob) — which is one more reason it is a
+reference, not a controlled arm.
 
 `--max-tokens` defaults to 65536. llama-server with `-c 24576` accepts it, vLLM answers HTTP 400
 because prompt plus completion exceeds the window — pass `--max-tokens 16384` if you point this at

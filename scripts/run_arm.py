@@ -38,6 +38,10 @@ def _extra_body(arguments) -> dict:
     body: dict = {"top_p": arguments.top_p}
     if arguments.repetition_penalty is not None:
         body["repetition_penalty"] = arguments.repetition_penalty
+    if arguments.top_k is not None:
+        body["top_k"] = arguments.top_k
+    if arguments.presence_penalty is not None:
+        body["presence_penalty"] = arguments.presence_penalty
     if arguments.disable_thinking:
         body["chat_template_kwargs"] = {"enable_thinking": False}
     return body
@@ -63,6 +67,12 @@ def main(argv: list[str] | None = None) -> int:
     # is what an arm that never passes them would have used anyway.
     parser.add_argument("--temperature", type=float, default=0.0)
     parser.add_argument("--top-p", type=float, default=1.0)
+    # Spec I5 (docs/specs/partcraft-v2-freeform-thinking.md): evaluation arms run thinking-safe
+    # sampling -- temperature 0.6, top_p 0.95, top_k 20, presence_penalty 0.0 -- because greedy
+    # decoding loops in thinking mode. These flags exist so that contract can be sent, not just
+    # recorded; defaults stay unset so an arm that never passes them omits the fields entirely.
+    parser.add_argument("--top-k", type=int, default=None)
+    parser.add_argument("--presence-penalty", type=float, default=None)
     # None rather than 1.05: an arm that never passes the flag should send the body Arm describes,
     # and Arm omits the field when it is None. Both arms must still be given the same value, which
     # is why the flag exists -- greedy decoding loops on this model.
