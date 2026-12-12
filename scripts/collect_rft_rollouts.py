@@ -247,7 +247,7 @@ def main(argv=None) -> int:
                 extra_body={"top_k": 20},
             )
             record = collect_one(
-                teacher_for(arm),
+                teacher_for(arm, api_key=""),
                 prompt_row["prompt"],
                 source_case_id=prompt_row["case_id"],
                 sample=sample,
