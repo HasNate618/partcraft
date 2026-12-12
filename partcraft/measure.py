@@ -485,7 +485,21 @@ def measure_solid(shape: cq.Shape) -> dict:
     """Return deterministic, JSON-serializable measurements in millimetres."""
     solids = shape.Solids()
     if len(solids) != 1:
-        raise ValueError(f"expected exactly one solid, found {len(solids)}")
+        # Name each solid's extent: a bare count leaves the repair blind to which piece
+        # floats apart from the rest (the common case is a rotated/translated part that
+        # never volumetrically meets the main body).
+        lines = [f"expected exactly one solid, found {len(solids)}"]
+        for index, solid in enumerate(
+            sorted(solids, key=lambda item: item.Volume(), reverse=True), 1
+        ):
+            bounds = solid.BoundingBox()
+            lines.append(
+                f"solid {index}: volume={solid.Volume():.1f}mm3 "
+                f"bbox x[{bounds.xmin:.1f},{bounds.xmax:.1f}] "
+                f"y[{bounds.ymin:.1f},{bounds.ymax:.1f}] "
+                f"z[{bounds.zmin:.1f},{bounds.zmax:.1f}]"
+            )
+        raise ValueError("\n".join(lines))
 
     solid = solids[0]
     bounds = solid.BoundingBox()

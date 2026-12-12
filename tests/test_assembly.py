@@ -146,3 +146,19 @@ def test_a_threaded_pair_one_size_too_small_stays_unverifiable():
 
     assert result["status"] in {"fail", "assembly_unverifiable"}
     assert result["status"] != "pass"
+
+
+def test_measure_solid_names_each_solid_when_several():
+    main = cq.Workplane("XY").box(20, 20, 50).val()
+    floater = cq.Workplane("XY").box(30, 10, 5).translate((0, 0, 80)).val()
+    shape = cq.Compound.makeCompound([main, floater])
+
+    with pytest.raises(ValueError) as caught:
+        measure_solid(shape)
+
+    message = str(caught.value)
+    assert "expected exactly one solid, found 2" in message
+    # Largest first: the main body, then the floater with its own extent.
+    assert "solid 1: volume=20000.0mm3" in message
+    assert "solid 2: volume=1500.0mm3" in message
+    assert "z[77.5,82.5]" in message
