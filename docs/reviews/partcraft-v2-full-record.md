@@ -1,8 +1,8 @@
 # PartCraft v2 — Full Record
 
-> **Compiled:** 2026-12-12 16:39:00 UTC (teacher-arm recount time; see §6.6 — the teacher top-up was still running at compile time, so teacher counts are a labelled snapshot, not a final arm result).
+> **Compiled:** 2026-12-12 16:39:00 UTC; teacher-arm figures updated to the final completed arm (recount 2026-12-12 17:21:45 UTC; see §6.6 — all 150 cases now have `curation.json`, so teacher counts are final, not a snapshot).
 > **Sources (read in full):** `docs/reviews/v2-record/01-code-and-training.md` (code & training), `02-evals-and-results.md` (evals & results), `03-data.md` (data), `04-process-and-costs.md` (process, timeline, costs, incidents). Primary sources consulted for conflicts: `box-pull/eval-v3/compare.txt`, arm `arm.json` files, `data/sft/corpus-v2-clean.manifest.json`, `box-pull/stage2/stage2-rft.manifest.json`, `data/cases/eval-v3/manifest.json`, `box-pull/meta/provenance-epoch2.txt` et al..
-> **Rules of this compile:** verified numbers are preserved exactly; no figure is invented. **UNVERIFIED** markers from the sources are kept. Where the four source files or their secondary sources conflict, the primary source (pulled records / `compare.txt` / manifests) is preferred and the conflict is flagged in a `> **Conflict note:**` block. The teacher arm is still running its top-up: §6 teacher numbers are the fresh recount at the labelled time below, superseding the 83-case snapshot in source 02.
+> **Rules of this compile:** verified numbers are preserved exactly; no figure is invented. **UNVERIFIED** markers from the sources are kept. Where the four source files or their secondary sources conflict, the primary source (pulled records / `compare.txt` / manifests) is preferred and the conflict is flagged in a `> **Conflict note:**` block. The teacher arm is complete (150/150 cases): §6 teacher numbers are the final recount at 2026-12-12 17:21:45 UTC, superseding source 02's earlier snapshot.
 
 ## Contents
 
@@ -29,7 +29,7 @@
 
 - **Stage-2 verdict: nominal regression, not statistically separated, and confounded.** Stage-2 is −9.3 pts on exec vs epoch-2 (44.0% vs 53.3%; 28 stage-2-only wins vs 42 tuned-only losses; McNemar exact p = 0.1196; paired-bootstrap 95% CI [−20.0, +1.3] pts — recomputed in source 02, **not** present in `box-pull/eval-v3/compare.txt`). E2E print-ready is −4.7 pts (p = 0.4704) and e2e geometry is +3.0 pts on the shared-scored subset (p = 0.7905). The 150-case bank cannot separate stage-2 from epoch-2, and the stage-2 arm ran on the box (2 servers, 12 workers, q8_0 KV, reasoning budget 6144) while epoch-2/base ran locally behind a single recorded endpoint with **UNVERIFIED** server flags — so no part of the delta can be attributed to model vs harness from these records (§6, §7). Epoch-2 (`tuned-q8`) remains the best verified student artifact on this bank.
 - **Both tuned arms crush base** (vs-base paired deltas match `compare.txt` exactly: stage-2 exec +41.3 pts, tuned exec +50.7 pts, both p ≤ 3.8e-16 recomputed). The dominant tuned/stage-2 failure is now `invalid_solid@measure` (32/35 cases: programs ran but produced zero/≥2 solids or non-watertight results), replacing base's dominant `api_hallucination@execute` (85).
-- **Teacher reference (partial, still topping up):** see the labelled fresh recount in §6.6 (at compile time: 96 of 150 attempted, 82/96 = 85.4% exec) — an upper-bound reference on an incomplete, non-random subset, not a completed 150-case arm.
+- **Teacher reference (completed 150-case arm):** see the final recount in §6.6 (2026-12-12 17:21:45 UTC: 149 attempted + 1 transport-degraded, 132 exec-ok = 88.0% of the bank, 132/149 = 88.6% of attempted; curation tallies success 132 / failed 17 / transport_error 1).
 - **Box status: pending destruction, cost accruing.** The rented Vultr box (`vcg-a16-12c-120g-32vram`, instance `fdd6099c-9ca2-4468-839d-f7385c8c828e`, $0.942/h) had **not been destroyed** at record time because the Vultr API key in `~/.vultr-cli.yaml` expired; destruction is pending key renewal (expiry itself UNVERIFIED from repo sources). Every further hour adds $0.942 (§2, §7).
 - **What was shipped:** epoch-2 LoRA (r32, 2 epochs, 24,576 context, checkpoint parking) trained on the cleaned 2,578-row corpus (6,641 targets), merged text-only and exported to GGUF Q8_0; stage-2 was on-policy RFT (1,056 rollouts → 155 winners + 275 anchors = 430 rows; §5) trained 2 epochs further. Epoch 3 was deliberately deferred (loss already flat; §2.4).
 - **Identified box cost ≈ $36.87** (residency lower bound $40.03), inside the $60 planning frame; the undestroyed box is the only open-ended term (§2.2).
@@ -1264,14 +1264,13 @@ files above. Measurement claims quoted from commit messages and
    installing `prusa-slicer` before rollouts/eval; whether and when it was
    installed on this box is **UNVERIFIED** from the pulled logs (the collector
    records a print verdict "when prusa-slicer is present", `95c1b40c`).
-10. **Teacher read-timeouts + top-up (2026-12-12, still open).** The one
+10. **Teacher read-timeouts + top-up (2026-12-12; top-up now complete).** The one
     curation-recorded transport timeout is `heldout3-0036`:
     `TeacherTransportError: … The read operation timed out`
     (2026-12-12T15:30:09Z, per `docs/reviews/v2-record/02-evals-and-results.md`
-    teacher-arm section). The teacher arm is an in-progress top-up snapshot:
-    96/150 cases attempted at compile recount 2026-12-12 16:39:00 UTC, 1 degraded, 53 empty dirs (this supersedes the 83/66 snapshot in the incident text below) whose cause —
-    "not yet run (top-up pending)" vs "timed out before any record was
-    flushed" — is **UNVERIFIED** from the records (ibid.). Distinct timeouts
+    teacher-arm section). The teacher arm top-up is now complete: at the final
+    recount 2026-12-12 17:21:45 UTC, 149/150 cases are attempted, 1 is degraded
+    (`heldout3-0036`), and 0 dirs are empty. Distinct timeouts
     not to conflate: `heldout3-0072` is `timeout@execute` (generated program
     exceeded the 60 s execution wall), and base-q8's 15 no-attempt cases are
     HTTP 500 tool-call JSON parse failures, not read timeouts (ibid.).
@@ -1329,9 +1328,9 @@ Anchor filter (recomputed over all 2,578 clean rows): 572 rows survive `crisp_an
 Training path details (chunked loss, mask, offload, merge guards) are identical to stage 1 and documented in §4; the stage-2 delta is the data above, not a new trainer. The stage-1 epoch-2 run for reference: 101,800 s (28.28 h, $26.64), 276/276 steps, train_loss 0.48, at 24,576 context with checkpoint parking (11.21 GiB peak; 374/2,578 rows dropped whole).
 ## 6. Evals and results
 
-> From source 02 (recomputed there from raw records; definitions replicate `partcraft/compare.py` / `partcraft/evaluation.py`), cross-checked against `box-pull/eval-v3/compare.txt`. **Teacher-arm numbers in this section are the fresh recount at 2026-12-12 16:39:00 UTC (§6.6), not source 02's earlier 83-case snapshot** — every teacher figure below has been replaced accordingly and labelled. All other arms are finished 150-case arms and are preserved exactly as in source 02.
+> From source 02 (recomputed there from raw records; definitions replicate `partcraft/compare.py` / `partcraft/evaluation.py`), cross-checked against `box-pull/eval-v3/compare.txt`. **Teacher-arm numbers in this section are the final recount of the completed arm at 2026-12-12 17:21:45 UTC (§6.6)** — every teacher figure below has been replaced accordingly and labelled. All other arms are finished 150-case arms and are preserved exactly as in source 02.
 
-> **Teacher rows updated to fresh recount:** source 02's teacher rows were computed at 83 attempted cases; the arm kept running. In this compiled §6 every teacher figure has been **replaced with the fresh recount at 2026-12-12 16:39:00 UTC** (96 attempted, 82 exec-ok = 85.4%) and labelled FRESH where it appears. Source 02's 83-case snapshot is preserved only in the provenance note in §6.6. Non-teacher rows are unchanged and authoritative.
+> **Teacher rows updated to final recount:** the arm has finished all 150 cases. In this compiled §6 every teacher figure has been **replaced with the final recount at 2026-12-12 17:21:45 UTC** (149 attempted + 1 degraded, 132 exec-ok = 88.0% of the bank) and labelled FINAL where it appears. Non-teacher rows are unchanged and authoritative.
 
 ### Definitions and denominator caveats (read before the tables)
 
@@ -1342,14 +1341,14 @@ Training path details (chunked loss, mask, offload, merge guards) are identical 
 - **Geometry**: since `spec=null` for all 150 cases, `spec_pass` is always `None` and
   geometry = `checks_pass` = "all `prompt_checks` on the attempt have status `pass`".
   `prompt_checks` exist for only a subset of dimensioned exec-ok cases
-  (tuned 19, stage2 17, teacher 17, base 0, pilot 0). Why those cases were checked is
+  (tuned 19, stage2 17, teacher 30, base 0, pilot 0). Why those cases were checked is
   **UNVERIFIED** — neither `cases-150.jsonl` nor `prompts-150.jsonl` carries a checks
-  field. Conditional geometry rates therefore rest on 17–19 selected cases, not 150.
+  field. Conditional geometry rates therefore rest on 17–19 selected cases for the student arms (30 for teacher), not 150.
   Base has no checks at all because its 4 exec-ok cases are all casual.
 - **Print-ready**: `print_verdict.print_ready` when present. Exec-ok cases with no
   `print_verdict` (attempt top-level `error` instead) are print-unscored:
   tuned `heldout3-0047` (`exceeds_bed`: 264.0 mm part vs 250×210×210 bed),
-  teacher `heldout3-0048` (`slice_error`: slicer produced no G-code).
+  teacher `heldout3-0048` and `heldout3-0050` (both `slice_error`: slicer produced no G-code).
 - **End-to-end (e2e)**: scored value if present; else `None` (unscored) if exec-ok,
   else `False`. Hence e2e denominators exclude exec-ok-but-unscored cases and differ
   per arm/metric. The `unscored` column in `compare.txt`'s ladder is the *print-ready*
@@ -1363,27 +1362,28 @@ Training path details (chunked loss, mask, offload, merge guards) are identical 
 | tuned-q8 (epoch2, local) | 150 | 80/150 = 53.3% | 80/150 = 53.3% | 9/19 = 47.4% | 9/89 = 10.1% | 72/79 = 91.1% | 72/149 = 48.3% |
 | stage2-q8 (box) | 150 | 66/150 = 44.0% | 66/150 = 44.0% | 11/17 = 64.7% | 11/101 = 10.9% | 65/66 = 98.5% | 65/150 = 43.3% |
 | base-q8 (local) | 135 (+15 degraded) | 4/135 = 3.0% | 4/150 = 2.7% | 0/0 — no checks | 0/146 = 0.0% | 4/4 = 100% | 4/150 = 2.7% |
-| teacher-deepseek (partial, FRESH 2026-12-12 16:39:00 UTC) | 96 (+1 degraded, 53 empty) | 82/96 = 85.4% | not defined (35.3% of bank missing) | 13/17 = 76.5% | 13/31 = 41.9% of attempted | 78/81 = 96.3% | 78/95 = 82.1% of attempted |
+| teacher-deepseek (completed, FINAL 2026-12-12 17:21:45 UTC) | 149 (+1 degraded) | 132/149 = 88.6% | 132/150 = 88.0% | 18/30 = 60.0% | 18/48 = 37.5% | 126/130 = 96.9% | 126/148 = 85.1% |
 | pilot-tuned-q8 | 4 of 4 present | 3/4 = 75.0% | n/a (4-case pilot) | 0/0 — no checks | 0/1 scored (3 unscored) | 3/3 = 100% | 3/4 = 75.0% |
 
-Print-unscored exec-ok cases: tuned 1 (`heldout3-0047`), teacher 1
-(`heldout3-0048`), stage2 0, base 0, pilot 0. Exec-ok-but-print-false: tuned 7
-(0049, 0063, 0071, 0083, 0200, 0205, 0218), stage2 1 (0103), teacher 3 (0066, 0069, 0120).
+Print-unscored exec-ok cases: tuned 1 (`heldout3-0047`), teacher 2
+(`heldout3-0048`, `heldout3-0050`), stage2 0, base 0, pilot 0. Exec-ok-but-print-false: tuned 7
+(0049, 0063, 0071, 0083, 0200, 0205, 0218), stage2 1 (0103), teacher 4 (0066, 0069, 0120, 0192).
+Teacher e2e denominators above are bank denominators (the 1 degraded case counts as a failure, as for base); attempted-only equivalents are geometry 18/47 and print-ready 126/147 (§6.6).
 
 ### Failure-code taxonomy (`execution.error.code@stage`, last attempt)
 
 | failure (code@stage) | tuned-q8 | base-q8 | stage2-q8 | teacher-deepseek | pilot-tuned-q8 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | api_hallucination@execute | 5 | 85 | 10 | 3 | 0 |
-| invalid_solid@measure | 32 | 5 | 35 | 1 | 0 |
+| invalid_solid@measure | 32 | 5 | 35 | 3 | 0 |
 | contract_violation@execute | 11 | 36 | 20 | 0 | 0 |
 | kernel_exception@execute | 20 | 4 | 17 | 1 | 1 |
 | timeout@execute | 0 | 0 | 0 | 2 | 0 |
-| contract_violation@contract | 1 | 1 | 1 | 7 | 0 |
+| contract_violation@contract | 1 | 1 | 1 | 8 | 0 |
 | syntax_error@compile | 1 | 0 | 1 | 0 | 0 |
-| **sum of attempt errors** | **70** | **131** | **84** | **14** | **1** |
+| **sum of attempt errors** | **70** | **131** | **84** | **17** | **1** |
 | exec-fail with no attempt (transport, curation only) | 0 | 15 | 0 | 1 | 0 |
-| exec-ok, no error | 80 | 4 | 66 | 77 | 3 |
+| exec-ok, no error | 80 | 4 | 66 | 132 | 3 |
 
 Every attempted exec-failure has an `execution.error`; there are no error-but-exec-ok
 attempts. Base's failure table sums to 131, not 146 exec-failures, because its 15
@@ -1399,18 +1399,18 @@ dominated by `api_hallucination@execute` (85).
 | tuned-q8 | 42/79 = 53.2% | 38/71 = 53.5% | 38/78 = 48.7% | 34/71 = 47.9% | 0/37 | 9/52 = 17.3% |
 | stage2-q8 | 34/79 = 43.0% | 32/71 = 45.1% | 33/79 = 41.8% | 32/71 = 45.1% | 0/45 | 11/56 = 19.6% |
 | base-q8 | 4/79 bank = 5.1% (4/72 attempted) | 0/71 bank = 0% (0/63 attempted) | 4/79 = 5.1% | 0/71 | 0/75 | 0/71 |
-| teacher-deepseek (attempted only, FRESH) | 44/53 = 83.0% | 38/43 = 88.4% | 41/52 scored | 37/43 scored | 0/9 scored (44 unscored) | 13/22 scored |
+| teacher-deepseek (completed, FINAL) | 69/79 = 87.3% (69/78 attempted) | 63/71 = 88.7% | 64/77 scored (83.1%) | 62/71 scored (87.3%) | 0/10 scored (69 unscored) | 18/38 scored (47.4%) |
 | pilot-tuned-q8 | 3/4 casual only | — (no dimensioned cases) | 3/4 | — | 0/1 scored (3 unscored) | — |
 
 Geometry-by-style is degenerate for casual prompts: no casual case in any arm has
 prompt checks, so casual geometry e2e is 0/(exec-failures) with every exec-ok casual
 case unscored. All checked geometry is in the dimensioned subset (19 tuned / 17 stage2 /
-17 teacher of 71 dimensioned cases). Exec rates are near-identical across styles for
+30 teacher of 71 dimensioned cases). Exec rates are near-identical across styles for
 tuned (53.2 vs 53.5%) and stage2 (43.0 vs 45.1%); base's 4 successes are all casual.
 
 ### Token usage per case
 
-`usage` contains only `total_tokens` in every attempt of every arm (535 attempts checked at fresh recount: 150+135+150+96+4) — there is no prompt/completion split in the records, so any
+`usage` contains only `total_tokens` in every attempt of every arm (588 attempts checked at final recount: 150+135+150+149+4) — there is no prompt/completion split in the records, so any
 prompt-vs-completion breakdown is **UNVERIFIED**. `total_tokens` is per attempt
 (= per case here, one attempt each) and, under `agent_loop`/`max_calls: 4`, aggregates
 the case's calls as recorded by the harness. Distributions over attempted cases:
@@ -1420,7 +1420,7 @@ the case's calls as recorded by the harness. Distributions over attempted cases:
 | tuned-q8 | 150 | 2,625,373 | 17,502 | 17,931 | 12,578 | 21,812 | 25,952 | 33,725 |
 | stage2-q8 | 150 | 2,155,956 | 14,373 | 14,124 | 10,189 | 18,098 | 22,628 | 30,709 |
 | base-q8 | 135 | 1,386,762 | 10,272 | 9,587 | 8,054 | 11,331 | 15,048 | 27,458 |
-| teacher-deepseek | 96 | 2,824,094 | 29,418 | 25,405 | 14,509 | 36,776 | 59,708 | 124,642 |
+| teacher-deepseek | 149 | 4,829,638 | 32,414 | 25,650 | 14,708 | 41,375 | 66,173 | 125,162 |
 | pilot-tuned-q8 | 4 | 76,240 | 19,060 | 18,684 | 14,470 | 23,274 | 25,164 | 26,425 |
 
 By outcome (mean/median tokens): tuned pass 16,669/16,499 (n=80) vs fail
@@ -1545,9 +1545,9 @@ exec delta (p=0.12) confounds model and harness; no part of it can be attributed
 either from these records alone. **UNVERIFIED** which local flags would be needed to
 deconfound (re-running one arm under the other's harness).
 
-### Teacher arm state (in-progress top-up — FRESH recount 2026-12-12 16:39:00 UTC, full detail in §6.6)
+### Teacher arm state (completed — FINAL recount 2026-12-12 17:21:45 UTC, full detail in §6.6)
 
-At the fresh recount (2026-12-12 16:39:00 UTC): **96 of 150** run dirs have `attempts.jsonl`, **1** (`heldout3-0036`) has `curation.json` only (transport read-timeout), **53 are empty** (heldout3-0103, heldout3-0126, heldout3-0129, heldout3-0133, heldout3-0137, heldout3-0144, heldout3-0145, heldout3-0149, heldout3-0152, heldout3-0155, heldout3-0156, heldout3-0161, heldout3-0162, heldout3-0164, heldout3-0166, heldout3-0167, heldout3-0168, heldout3-0170, heldout3-0172, heldout3-0173, heldout3-0175, heldout3-0176, heldout3-0177, heldout3-0178, heldout3-0179, heldout3-0180, heldout3-0181, heldout3-0182, heldout3-0183, heldout3-0185, heldout3-0186, heldout3-0187, heldout3-0189, heldout3-0192, heldout3-0195, heldout3-0196, heldout3-0197, heldout3-0198, heldout3-0200, heldout3-0201, heldout3-0202, heldout3-0204, heldout3-0205, heldout3-0206, heldout3-0207, heldout3-0211, heldout3-0212, heldout3-0213, heldout3-0214, heldout3-0215, heldout3-0216, heldout3-0217, heldout3-0218). Exec on attempted: 82/96 = 85.4%; failures: `api_hallucination@execute` x3, `contract_violation@contract` x7, `invalid_solid@measure` x1, `kernel_exception@execute` x1, `timeout@execute` x2. `compare_arms` still cannot score this arm (`covers_whole_bank` requires `curation.json` for every case). Full fresh tables (geometry/print/tokens/by-style) are in §6.6–§6.7; source 02's earlier 83/66 snapshot is preserved there as a superseded provenance note only. Empty-dir cause (pending top-up vs unrecorded timeout) remains **UNVERIFIED**.
+At the final recount (2026-12-12 17:21:45 UTC): all **150 of 150** run dirs have `curation.json` (status success 132 / failed 17 / transport_error 1); **149** have `attempts.jsonl` (one attempt line each), **1** (`heldout3-0036`) has `curation.json` only (transport read-timeout), and **0 are empty**. Exec on attempted: 132/149 = 88.6% (132/150 = 88.0% of the bank, degraded counted as fail); failures: `api_hallucination@execute` x3, `contract_violation@contract` x8, `invalid_solid@measure` x3, `kernel_exception@execute` x1, `timeout@execute` x2. The `covers_whole_bank` curation condition is now met (every bank case has a `curation.json`). Full final tables (geometry/print/tokens/by-style) are in §6.6–§6.7.
 
 ### Cross-check summary vs `box-pull/eval-v3/compare.txt`
 
@@ -1578,11 +1578,9 @@ Discrepancies / flags:
   reasoning budget, context size, worker count. Not in `arm.json` or metadata.
 - Per-case routed endpoint for stage2 (all attempts record :8080).
 - Prompt/completion token split (only `total_tokens` recorded, all arms).
-- Why only 17–19 of the dimensioned exec-ok cases carry `prompt_checks`, and why
+- Why only a subset of dimensioned exec-ok cases carry `prompt_checks` (19 tuned / 17 stage2 / 30 teacher), and why
   base's 4 exec-ok cases carry none (consistent with "checks only on some
   dimensioned cases", selection rule not in any source file).
-- Cause of teacher's 53 empty dirs at fresh recount (pending top-up vs unrecorded timeouts), and any
-  changes after this snapshot.
 - Any harness-vs-model attribution of the stage2-vs-epoch2 delta, and of token-use
   differences, pending a same-harness re-run.
 
@@ -1593,31 +1591,30 @@ Discrepancies / flags:
 - Official compare output: `box-pull/eval-v3/compare.txt`; definitions in `partcraft/compare.py`, `partcraft/evaluation.py`, `scripts/compare_arms.py`.
 - Box launch + run log: `box-pull/meta/scripts/eval_v3_box.sh`, `box-pull/logs/eval-v3.log`, `box-pull/logs/eval-status.txt`; conflicting secondary descriptions in `docs/runbooks/stage2-rft-and-eval.md` and `box-pull/meta/provenance-epoch2.txt`.
 
-### 6.6 Teacher arm — FRESH RECOUNT at compile time (supersedes source 02 snapshot)
+### 6.6 Teacher arm — FINAL recount (completed arm)
 
-> **Recount time: 2026-12-12 16:39:00 UTC** (UTC), counted directly from `results/arms/teacher-deepseek/runs/*/{curation.json,attempts.jsonl}` by the compiler, because the arm was still running its top-up. **This is the teacher-arm number set to cite from this compiled record.** Source 02's snapshot (83 attempted / 66 empty, computed earlier on 2026-12-12) is preserved in the note at the end of this subsection for provenance only and must not be quoted as current state. Counts will drift upward while the top-up continues.
+> **Recount time: 2026-12-12 17:21:45 UTC** (UTC), counted directly from `results/arms/teacher-deepseek/runs/*/{curation.json,attempts.jsonl}` by the compiler, now that the arm has finished. **This is the teacher-arm number set to cite from this compiled record.**
+> Provenance only: source 02's earlier 83-attempted snapshot existed and is superseded — do not cite it as current state.
 
-Fresh recount (150 run dirs):
+Final recount (150 run dirs):
 
-- **96 dirs with `attempts.jsonl`** (one attempt line each; last-line = only-line semantics as in §6 preamble), **1 with `curation.json` only** (`heldout3-0036`), **53 empty dirs** (neither file): heldout3-0103, heldout3-0126, heldout3-0129, heldout3-0133, heldout3-0137, heldout3-0144, heldout3-0145, heldout3-0149, heldout3-0152, heldout3-0155, heldout3-0156, heldout3-0161, heldout3-0162, heldout3-0164, heldout3-0166, heldout3-0167, heldout3-0168, heldout3-0170, heldout3-0172, heldout3-0173, heldout3-0175, heldout3-0176, heldout3-0177, heldout3-0178, heldout3-0179, heldout3-0180, heldout3-0181, heldout3-0182, heldout3-0183, heldout3-0185, heldout3-0186, heldout3-0187, heldout3-0189, heldout3-0192, heldout3-0195, heldout3-0196, heldout3-0197, heldout3-0198, heldout3-0200, heldout3-0201, heldout3-0202, heldout3-0204, heldout3-0205, heldout3-0206, heldout3-0207, heldout3-0211, heldout3-0212, heldout3-0213, heldout3-0214, heldout3-0215, heldout3-0216, heldout3-0217, heldout3-0218.
-- **Exec (attempted): 82/96 = 85.4%.** Failures by `code@stage`: `api_hallucination@execute` ×3, `contract_violation@contract` ×7, `invalid_solid@measure` ×1, `kernel_exception@execute` ×1, `timeout@execute` ×2 (sum 14).
-- **Geometry:** prompt-checked 13/17 = 76.5% conditional; e2e (attempted denominators, §6 definitions) 13/31 = 41.9%.
-- **Print-ready:** conditional 78/81 = 96.3%; e2e (attempted, exec-ok-but-unscored excluded) 78/95 = 82.1%. Exec-ok print-unscored: `heldout3-0048`; exec-ok print-false count 3.
-- **Tokens (attempted, `total_tokens` only — no prompt/completion split exists):** n=96, sum 2,824,094, mean 29,418, median 25,405, p25 14,509, p75 36,776, p90 59,708, max 124,642 (percentiles by linear interpolation; source-02 percentile method unstated — treat cross-snapshot percentile comparisons as approximate).
-- **By style (attempted only):** casual 44/53 exec (83.0% of 79 bank), dimensioned 38/43 exec (88.4% of 71 bank); print e2e casual 41/52, dimensioned 37/43; geometry e2e casual 0/9 (exec-ok unscored 44), dimensioned 13/22.
-- The one curation-only case remains a transport error (read timeout, `heldout3-0036` in source 02). `compare_arms` still cannot score this arm: `covers_whole_bank` requires `curation.json` for every bank case (empty dirs missing → arm excluded).
+- **150 dirs with `curation.json`** (status success 132 / failed 17 / transport_error 1), **149 with `attempts.jsonl`** (one attempt line each; last-line = only-line semantics as in §6 preamble), **1 with `curation.json` only** (`heldout3-0036`), **0 empty dirs**.
+- **Exec: attempted 132/149 = 88.6%; bank 132/150 = 88.0%** (the 1 degraded case counted as fail, §6 definitions). Failures by `code@stage`: `api_hallucination@execute` ×3, `contract_violation@contract` ×8, `invalid_solid@measure` ×3, `kernel_exception@execute` ×1, `timeout@execute` ×2 (sum 17).
+- **Geometry:** prompt-checked 18/30 = 60.0% conditional; e2e bank 18/48 = 37.5% (attempted-only e2e 18/47 = 38.3%).
+- **Print-ready:** conditional 126/130 = 96.9%; e2e bank 126/148 = 85.1% (attempted-only e2e 126/147 = 85.7%). Exec-ok print-unscored: `heldout3-0048`, `heldout3-0050` (both `slice_error`); exec-ok print-false count 4 (`heldout3-0066`, `heldout3-0069`, `heldout3-0120`, `heldout3-0192`).
+- **Tokens (attempted, `total_tokens` only — no prompt/completion split exists):** n=149, sum 4,829,638, mean 32,414, median 25,650, min 2,818, p25 14,708, p75 41,375, p90 66,173, max 125,162 (percentiles by linear interpolation, the method that exactly reproduces the other arms' token tables in §6).
+- **By style:** casual exec 69/79 = 87.3% of bank (69/78 = 88.5% attempted), dimensioned 63/71 = 88.7%; print e2e casual 64/77 bank (64/76 attempted), dimensioned 62/71; geometry e2e casual 0/10 bank (0/9 attempted; exec-ok unscored 69), dimensioned 18/38.
+- The one curation-only case is a transport error (read timeout, `heldout3-0036`). The `covers_whole_bank` curation condition is now met (every bank case has a `curation.json`); bank and attempted denominators differ only by this 1 casual degraded case.
 
-> **Superseded source-02 snapshot (provenance only — do not cite as current):** 83 attempted (77 exec-ok = 92.8%; geometry conditional 13/17 = 76.5%; print conditional 74/76 = 97.4%), 1 degraded (`heldout3-0036`), 66 empty; failures api_hallucination ×3, invalid_solid ×1, kernel_exception ×1, timeout@execute ×1; tokens n=83 sum 1,960,363 mean 23,619 median 22,991. The top-up gained 13 attempted cases between source 02's computation and this recount.
+> **Conflict note (teacher):** source 02 and source 04 (§3.10) describe the earlier incomplete arm. The final recount above supersedes both for current state; the mechanism distinction (`heldout3-0036` transport read-timeout vs `heldout3-0072` `timeout@execute` vs base HTTP-500 tool-call parse failures) is unchanged.
 
-> **Conflict note (teacher):** source 02 and source 04 (§3.10) both describe the 83-attempted snapshot. The fresh recount above supersedes both for current state; the mechanism caveats (empty-dir cause UNVERIFIED, tail-heavy missingness, `heldout3-0036` vs `heldout3-0072` vs base HTTP-500 distinctions) are unchanged.
+### 6.7 Corrected headline row (teacher, final)
 
-### 6.7 Corrected headline row (teacher, fresh)
-
-| arm | attempted /150 | exec_ok (attempted) | geometry conditional | geometry e2e (attempted) | print-ready conditional | print-ready e2e (attempted) |
+| arm | attempted /150 | exec_ok (attempted) | geometry conditional | geometry e2e (bank) | print-ready conditional | print-ready e2e (bank) |
 |---|---:|---:|---:|---:|---:|---:|
-| teacher-deepseek (FRESH recount 2026-12-12 16:39:00 UTC) | 96 (+1 degraded, 53 empty) | 82/96 = 85.4% | 13/17 = 76.5% | 13/31 = 41.9% | 78/81 = 96.3% | 78/95 = 82.1% |
+| teacher-deepseek (FINAL recount 2026-12-12 17:21:45 UTC) | 149 (+1 degraded) | 132/149 = 88.6% | 18/30 = 60.0% | 18/48 = 37.5% | 126/130 = 96.9% | 126/148 = 85.1% |
 
-Base/epoch-2/stage-2/pilot rows: see the Headline tallies table above (unchanged from source 02 / `compare.txt`).
+Teacher attempted-only e2e equivalents (degraded case excluded): geometry 18/47 = 38.3%, print-ready 126/147 = 85.7%. Base/epoch-2/stage-2/pilot rows: see the Headline tallies table above (unchanged from source 02 / `compare.txt`).
 
 > **Conflict note (stage2-vs-tuned citation):** the −9.3 pts / [−20.0, +1.3] / p=0.1196 stage2-vs-epoch2 row is verified by recomputation in source 02 but **does not exist in `box-pull/eval-v3/compare.txt`** (which contains only the two vs-base comparisons). Cite source 02's recomputation, not `compare.txt`, for that row. Conversely, all vs-base rates/deltas/wins/losses in §6.3 match `compare.txt` exactly (its p=0.0000 entries are rounded; exact recomputed p≤3.8e-16 for exec rows).
 ## 7. Downfalls, open risks, and unfinished items
@@ -1632,14 +1629,14 @@ Base/epoch-2/stage-2/pilot rows: see the Headline tallies table above (unchanged
 
 - **Box vs local serving differs and local flags are UNVERIFIED** (slots, KV type q8 vs f16, reasoning budget, context, workers — none in local `arm.json`). Two secondary sources conflict and neither evidences the local Q8 runs: the stage-2 runbook *planned* box flags (`-c 49152 --parallel 2 --reasoning-budget 6144`) for a 50-case baseline, and `provenance-epoch2.txt` describes f16 serving (`-c 49152 --parallel 2`, ports 8080/8081) contradicting the local single-endpoint Q8 `arm.json`.
 - **Stage-2 routing anomaly:** all 150 stage-2 attempts record `metadata.endpoint = http://127.0.0.1:8080/v1` despite least-busy dispatch over :8080/:8081 — per-case routed server UNVERIFIED (metadata may store the configured primary). Pulled `server0/1.log` are epoch-2 f16 servers, not the stage-2 eval servers.
-- **Geometry is mostly unscored:** `spec=null` for all 150 bank cases; conditional geometry rests on 17–19 selected dimensioned cases per arm (selection rule UNVERIFIED — no checks field in either bank file; base's 4 exec-ok cases are all casual with no checks). `compare.txt`'s "unscored" column hides geometry-unscored counts (tuned 61, stage2 49, base 4).
+- **Geometry is mostly unscored:** `spec=null` for all 150 bank cases; conditional geometry rests on 17–19 selected dimensioned cases per student arm (30 for teacher; selection rule UNVERIFIED — no checks field in either bank file; base's 4 exec-ok cases are all casual with no checks). `compare.txt`'s "unscored" column hides geometry-unscored counts (tuned 61, stage2 49, base 4).
 - **Tokens:** only `total_tokens` recorded (no prompt/completion split) in every arm; token gaps (incl. stage-2 cheaper: mean 14,373 vs tuned 17,502) are UNVERIFIED as model effects given the harness confound.
 - **Agent-loop PASS ≠ corpus PASS:** live-loop verdicts are kernel+DfAM only (no slicer); corpus rows carried kernel+DfAM+pinned slicer (§4.2–§4.3). `print_ready=None` periods (missing `prusa-slicer` on box) may affect collector verdicts — install timing UNVERIFIED (§4.5.9 of source 04).
 
 ### 7.3 UNVERIFIED items (carried from all four sources)
 
 - Local tuned/base/pilot server flags (slots/KV/reasoning/context/workers); stage-2 per-case routed endpoint; prompt/completion token split.
-- Why only 17–19 dimensioned exec-ok cases carry `prompt_checks` (selection rule in no source file).
+- Why only a subset of dimensioned exec-ok cases carry `prompt_checks` (19 tuned / 17 stage2 / 30 teacher; selection rule in no source file).
 - "Variant F" selection baseline (label occurs once in the tree; rules verified, alternatives UNVERIFIED); corpus-v2 64k split code/threshold; runbook token-prose basis; sampled-human rewrite input provenance (`/tmp` path in assembler defaults).
 - Gradient-equivalence / parity claims in commit messages not re-run in source 01; export conversions not re-run there; offload/park measurements from runbook/commit messages not re-measured; fla op/grad parity still `unverified`, fast path evidenced by throughput only.
 - Provision→setup duration and stopped `tuned-f16` interval cost on the box; rollout-restart causes; `stage2-refusal` completion (no `ARM-DONE` in pulled status) and `base-refusal` completion.
@@ -1649,7 +1646,7 @@ Base/epoch-2/stage-2/pilot rows: see the Headline tallies table above (unchanged
 ### 7.4 Unfinished / open items
 
 1. **Destroy the box — OPEN, COST ACCRUING.** Instance `fdd6099c-9ca2-4468-839d-f7385c8c828e` alive at $0.942/h; destruction pending Vultr API key renewal (`~/.vultr-cli.yaml` expired per task brief; expiry UNVERIFIED from repo sources, contents not read). This is the single open cost item and the first action for whoever picks this up.
-2. **Teacher top-up — OPEN.** At fresh recount (2026-12-12 16:39:00 UTC): 96/150 attempted, 1 degraded, 53 empty; arm excluded from `compare_arms` until whole. Empty-dir cause (pending vs lost-to-timeout) UNVERIFIED. Re-recount before citing.
+2. **Teacher arm — COMPLETE.** At the final recount (2026-12-12 17:21:45 UTC): 150/150 cases have `curation.json` (success 132 / failed 17 / transport_error 1), 149 attempted + 1 degraded (`heldout3-0036` transport read-timeout), 0 empty; exec 132/150 = 88.0% of the bank. The only remaining caveat is that single degraded case, counted as a fail in bank denominators (attempted-only denominators are in §6.6).
 3. **Refusal arms — UNVERIFIED completion.** Pulled `eval-status.txt` ends at `ARM-START stage2-refusal 2026-12-12T16:11:06Z`; no completion record for `stage2-refusal` or `base-refusal` in pulled files. (Refusal-11 bank and loader shape exist: §3.2, HEAD `5a57181a`.)
 4. **Epoch 3 — deferred by decision** (§2.3); reopening requires new evidence, not just budget.
 5. **CI gap:** `tests/test_loss.py` still skipped without the `[train]` extra (`46688eb3`) — the shadowing-bug survival mechanism is not closed.
@@ -1675,7 +1672,7 @@ Base/epoch-2/stage-2/pilot rows: see the Headline tallies table above (unchanged
 
 | artifact | local path |
 |---|---|
-| Eval arms (150-case Q8) | `results/arms/tuned-q8/` (epoch-2 local), `results/arms/base-q8/`, `results/arms/stage2-q8/` (box, pulled), `results/arms/pilot-tuned-q8/` (4 cases), `results/arms/teacher-deepseek/` (in-progress top-up; §6.6) |
+| Eval arms (150-case Q8) | `results/arms/tuned-q8/` (epoch-2 local), `results/arms/base-q8/`, `results/arms/stage2-q8/` (box, pulled), `results/arms/pilot-tuned-q8/` (4 cases), `results/arms/teacher-deepseek/` (completed 150-case arm; §6.6) |
 | Official compare output | `box-pull/eval-v3/compare.txt` (vs-base comparisons only) |
 | Box logs | `box-pull/logs/{train,setup,post-train,prep-base,eval-v3,eval-status,eval-tuned,pilot-tuned,rollouts}.log` (+ `server0.log`, `server1.log` — epoch-2 f16 serving) |
 | Stage-2 chain | `box-pull/stage2/chain-status.txt`, `box-pull/stage2/{stage2-train,build-stage2}.log` |
@@ -1761,7 +1758,7 @@ From source 01 appendix (verified there via `git log`/`git show`) and source 04 
 | §3 | 03 §§1–2 (+ §3 summary) |
 | §4 | 01 §§1–5 + appendix; incidents from 04 §3 |
 | §5 | 03 §3 + 01 §3.2 (`stop_on_pass`) + 04 §2/§3.8 timings and ordering fix |
-| §6 | 02 (non-teacher verbatim) + fresh teacher recount §6.6–§6.7 at compile time |
+| §6 | 02 (non-teacher verbatim) + final teacher recount §6.6–§6.7 at 2026-12-12 17:21:45 UTC |
 | §7 | Synthesised from all four |
 
 *End of compiled record.*
