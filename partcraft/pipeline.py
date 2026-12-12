@@ -47,7 +47,7 @@ def run_program(
         "export_stl": True,
         "stl_path": artifact_dir / "part.stl",
         "step_path": artifact_dir / "part.step",
-        "render_path": artifact_dir / "part.svg",
+        "render_path": artifact_dir / "part.png",
     }
     attempts = []
     transcripts = []

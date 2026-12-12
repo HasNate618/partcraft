@@ -691,6 +691,7 @@ def test_run_summaries_include_only_existing_allowlisted_artifacts(tmp_path):
         assert listed[0]["artifacts"] == {
             "part.step": f"/api/runs/{run_id}/artifacts/part.step",
             "part.stl": f"/api/runs/{run_id}/artifacts/part.stl",
+            "part.png": f"/api/runs/{run_id}/artifacts/part.png",
             "part.svg": f"/api/runs/{run_id}/artifacts/part.svg",
             "receipt.json": f"/api/runs/{run_id}/artifacts/receipt.json",
         }
@@ -819,7 +820,7 @@ def test_receipt_artifact_is_sanitized(tmp_path, monkeypatch, relative):
             f"/api/runs/{run_id}/artifacts/part.stl"
         )
         assert payload["execution"]["render_path"] == (
-            f"/api/runs/{run_id}/artifacts/part.svg"
+            f"/api/runs/{run_id}/artifacts/part.png"
         )
         assert payload["attempts"][0]["step_path"] == (
             f"/api/runs/{run_id}/artifacts/part.step"

@@ -11,6 +11,7 @@ ALLOWED_ARTIFACTS = {
     "part.step": "application/step",
     "part.stl": "model/stl",
     "part.svg": "image/svg+xml",
+    "part.png": "image/png",
     "part.gcode": "text/plain",
     "receipt.json": "application/json",
 }
@@ -37,7 +38,6 @@ def sanitize_receipt(receipt: dict, run_id: str, results_dir: Path) -> dict:
     path_fields = (
         ("step_path", "part.step"),
         ("stl_path", "part.stl"),
-        ("render_path", "part.svg"),
     )
     executions = [safe.get("execution") or {}]
     executions.extend(safe.get("attempts") or [])
@@ -45,6 +45,12 @@ def sanitize_receipt(receipt: dict, run_id: str, results_dir: Path) -> dict:
         for field, name in path_fields:
             if execution.get(field):
                 execution[field] = artifact_url(run_id, name)
+        if execution.get("render_path"):
+            # Runs before the renderer switch point at the labelled SVG; current runs at the
+            # PNG montage. Keying the artifact name off the recorded suffix keeps both servable.
+            render_name = ("part.png" if str(execution["render_path"]).endswith(".png")
+                           else "part.svg")
+            execution["render_path"] = artifact_url(run_id, render_name)
     verdict = safe.get("print_verdict") or {}
     slicer = verdict.get("slicer") or {}
     configured_root = str(results_dir)

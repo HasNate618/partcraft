@@ -297,12 +297,31 @@ def _run_agent_case(teacher, prompt: str, max_calls: int) -> TeacherResponse:
     else:
         content = _last_content(result.messages)
         reason = "agent_no_program"
+    # Token totals are summed across turns, because this response stands for the whole case. The
+    # per-turn detail (and with it whether a case died at the thinking cap or the slot context)
+    # travels beside them: without it a case total cannot tell the three failure modes apart.
+    prompt_tokens = sum(t.get("prompt_tokens") or 0 for t in result.turns)
+    completion_tokens = sum(t.get("completion_tokens") or 0 for t in result.turns)
+    usage = {"total_tokens": result.tool_tokens}
+    if prompt_tokens or completion_tokens:
+        usage["prompt_tokens"] = prompt_tokens
+        usage["completion_tokens"] = completion_tokens
+    agent = {
+        "stopped": result.stopped,
+        "scored": result.scored,
+        "calls": result.calls,
+        "max_calls": max_calls,
+        "builds": result.builds,
+        "edits": result.edits,
+        "turns": result.turns,
+    }
     return TeacherResponse(
         content=content,
-        usage={"total_tokens": result.tool_tokens},
+        usage=usage,
         latency_s=0.0,
         finish_reason=reason,
         seed_sent=False,
+        agent=agent,
     )
 
 

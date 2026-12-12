@@ -744,6 +744,7 @@ def execute_attempt(
         "prompt_hash": prompt_hash,
         "spec_hash": spec_hash,
         "code_hash": code_hash,
+        **({"agent": response.agent} if getattr(response, "agent", None) else {}),
         **teacher_settings,
     }
     saved = run_program(

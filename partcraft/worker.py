@@ -19,7 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from partcraft.dfam import check_dfam  # noqa: E402
 from partcraft.errors import ErrorInfo  # noqa: E402
 from partcraft.measure import measure_solid, result_shape  # noqa: E402
-from partcraft.render import render_labelled_svg  # noqa: E402
+from partcraft.render import render_labelled_svg, render_views_png  # noqa: E402
 
 RECEIPT_PATH = Path(sys.argv[4])
 
@@ -202,7 +202,14 @@ def main() -> int:
 
     if render_path is not None:
         try:
-            render_labelled_svg(shape, measurement, render_path)
+            # A .png path gets the montage the agent loop and judge actually grade; a .svg
+            # path is a caller built before the switch (a long-running harness holds its
+            # paths in memory across the deploy), and PNG bytes in a .svg file would corrupt
+            # every consumer that keys content-type off the suffix.
+            if render_path.suffix == ".png":
+                render_views_png(shape, measurement, render_path)
+            else:
+                render_labelled_svg(shape, measurement, render_path)
         except Exception as exc:
             _emit(_failure("kernel_exception", "render", exc))
             return 0

@@ -207,6 +207,10 @@ class TeacherResponse:
     # The model's thinking for this turn, kept separate from ``content`` so a caller building
     # training rows can persist it without scraping <think> tags back out of the content.
     reasoning_content: str = ""
+    # What an agent-loop run cost beyond a single completion: turns taken, calls spent against the
+    # budget, and how the loop ended (``answered``/``call_budget``/``passed``). Absent for a plain
+    # one-shot completion, so a reader can tell the two arm shapes apart without guessing.
+    agent: dict | None = None
 
 
 def build_system_prompt(print_constraints: bool = False) -> str:

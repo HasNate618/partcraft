@@ -160,6 +160,88 @@ def test_usage_is_accumulated_so_a_cost_per_case_can_be_reported():
     assert result.tool_tokens == 150
 
 
+def test_each_turn_records_what_it_cost_and_how_full_the_context_was():
+    """A case total cannot say whether it died at the thinking cap, the context wall, or the budget."""
+    model = Scripted(
+        [
+            Reply(
+                tool_calls=[build()],
+                usage={"prompt_tokens": 900, "completion_tokens": 6100, "total_tokens": 7000},
+            ),
+            Reply(
+                content="done",
+                usage={"prompt_tokens": 8200, "completion_tokens": 300, "total_tokens": 8500},
+            ),
+        ]
+    )
+
+    result = run_conversation(model, "make a clip", execute=lambda program: OkExecution())
+
+    assert [turn["turn"] for turn in result.turns] == [1, 2]
+    assert [turn["prompt_tokens"] for turn in result.turns] == [900, 8200]
+    assert [turn["completion_tokens"] for turn in result.turns] == [6100, 300]
+    assert result.turns[0]["tool_calls"] == 1
+    assert result.turns[1]["tool_calls"] == 0
+
+
+def test_a_server_that_reports_no_prompt_tokens_is_not_read_as_zero():
+    """Missing is not zero: a 0 would look like an empty context and hide a silent server."""
+    model = Scripted([Reply(content="done", usage={"total_tokens": 40})])
+
+    result = run_conversation(model, "make a clip", execute=lambda program: OkExecution())
+
+    assert result.turns[0]["prompt_tokens"] is None
+    assert result.turns[0]["completion_tokens"] is None
+    assert result.turns[0]["total_tokens"] == 40
+
+
+def test_the_arm_response_carries_the_loop_diagnosis_and_per_turn_usage():
+    """The attempt record is where this has to land, so it must survive the response shape."""
+    from partcraft.arms import generate_with_agent
+
+    class Teacher:
+        def __init__(self):
+            self.replies = [
+                Reply(
+                    tool_calls=[build()],
+                    usage={"prompt_tokens": 500, "completion_tokens": 2500, "total_tokens": 3000},
+                ),
+                Reply(
+                    content="done",
+                    usage={"prompt_tokens": 3100, "completion_tokens": 200, "total_tokens": 3300},
+                ),
+            ]
+
+        def chat(self, messages, *, tools=None):
+            return self.replies.pop(0)
+
+    response = generate_with_agent(Teacher(), max_calls=4)("make a clip")
+
+    assert response.agent["calls"] == 1
+    assert response.agent["max_calls"] == 4
+    assert response.agent["stopped"] == "answered"
+    assert len(response.agent["turns"]) == 2
+    assert response.usage["prompt_tokens"] == 3600
+    assert response.usage["completion_tokens"] == 2700
+
+
+def test_a_budget_exhausted_case_says_so_in_the_record():
+    """'It failed on its last call' and 'it gave up early' are different failures."""
+    from partcraft.arms import generate_with_agent
+
+    class Teacher:
+        def __init__(self):
+            self.replies = [Reply(tool_calls=[build()]), Reply(tool_calls=[build()])]
+
+        def chat(self, messages, *, tools=None):
+            return self.replies.pop(0)
+
+    response = generate_with_agent(Teacher(), max_calls=2)("make a clip")
+
+    assert response.agent["stopped"] == "call_budget"
+    assert response.agent["calls"] == 2
+
+
 def test_the_arm_generator_returns_the_loop_program_as_one_response():
     """One response per case, so the existing judge and report still apply."""
     from partcraft.arms import generate_with_agent

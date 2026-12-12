@@ -53,6 +53,10 @@ class AgentResult:
     edits: int = 0
     stopped: str = "answered"
     tool_tokens: int = 0
+    # One entry per model turn: what the turn cost and how full the slot context was. Without it a
+    # case total cannot say whether it died at the thinking cap, the context wall, or the call
+    # budget, and those are three different diagnoses of the same failure.
+    turns: list[dict] = field(default_factory=list)
 
 
 def run_conversation(
@@ -97,7 +101,18 @@ def run_conversation(
             "tool_calls": getattr(reply, "tool_calls", None),
         }
         messages.append(assistant_turn(message))
-        result.tool_tokens += int((getattr(reply, "usage", None) or {}).get("total_tokens") or 0)
+        usage = getattr(reply, "usage", None) or {}
+        result.tool_tokens += int(usage.get("total_tokens") or 0)
+        result.turns.append(
+            {
+                "turn": len(result.turns) + 1,
+                "prompt_tokens": _int_or_none(usage.get("prompt_tokens")),
+                "completion_tokens": _int_or_none(usage.get("completion_tokens")),
+                "total_tokens": _int_or_none(usage.get("total_tokens")),
+                "finish_reason": getattr(reply, "finish_reason", None),
+                "tool_calls": len(tool_calls(message)),
+            }
+        )
 
         requested = tool_calls(message)
         if not requested:
@@ -156,6 +171,13 @@ def run_conversation(
     result.builds = state.builds
     result.edits = state.edits
     return result
+
+
+def _int_or_none(value) -> int | None:
+    """A count from a server's usage block, keeping a missing figure distinguishable from zero."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
 
 
 def _build(program: str | None, execute):

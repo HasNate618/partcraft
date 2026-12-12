@@ -897,7 +897,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_file(self, relative: str, root: Path) -> None:
         root = root.resolve()
-        target = (root / relative).resolve()
+        # Lexical normalisation only: resolve() stats the filesystem, and a target under a
+        # directory this process cannot traverse yet resolves to a wrong path that then
+        # fails the parent check -- the file 404s even though it exists (seen on the eval box).
+        target = Path(os.path.normpath(root / relative))
         if not target.is_file() or root not in target.parents:
             self._send(404, b"not found", "text/plain")
             return
