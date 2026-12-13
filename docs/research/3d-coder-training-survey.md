@@ -7,7 +7,7 @@ and cited below; **[CLAIM]** = author or vendor assertion without independent re
 Survey compiled 2026-11-28. Read-only research: no GPU, no model inference, no API calls to
 models. All evidence is from Hugging Face model/dataset cards and APIs, arXiv full texts,
 GitHub READMEs, and one vendor technical report PDF. Nothing under
-`/home/nate/Projects/PartCraft` was modified.
+the repository was modified.
 
 **Purpose.** Judge whether *PartCraft*'s recipe — Qwen3.5-4B + BF16 LoRA r=32 SFT on 3–10k
 kernel-verified examples, vision tower loaded and frozen — is behind the state of the art or in

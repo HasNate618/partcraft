@@ -37,7 +37,7 @@ Primary sources (all fetched directly, `?`/`.md` rendered form):
 | `[INFERENCE]` | My reasoning from documented facts. Not vendor-stated. May be wrong. |
 | `[NOT PUBLISHED]` | The number exists operationally but Cohere does not publish it. I do **not** substitute an estimate. |
 
-No live model calls, no signups, no spend, nothing under `/home/nate/Projects/PartCraft` was modified.
+No live model calls, no signups, no spend, nothing in the repository was modified.
 
 ---
 
