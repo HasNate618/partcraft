@@ -313,6 +313,7 @@ def _run_agent_case(teacher, prompt: str, max_calls: int) -> TeacherResponse:
         "max_calls": max_calls,
         "builds": result.builds,
         "edits": result.edits,
+        "first_pass_call": result.first_pass_call,
         "turns": result.turns,
     }
     return TeacherResponse(

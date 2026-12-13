@@ -57,6 +57,10 @@ class AgentResult:
     # case total cannot say whether it died at the thinking cap, the context wall, or the call
     # budget, and those are three different diagnoses of the same failure.
     turns: list[dict] = field(default_factory=list)
+    # 1-based index of the first call whose program cleared the checks, or None. With the per-turn
+    # outcomes this makes the call-budget curve computable from one unlimited run: a case passes
+    # under cap k iff first_pass_call <= k, because scoring keeps the last passing program.
+    first_pass_call: int | None = None
 
 
 def run_conversation(
@@ -103,16 +107,16 @@ def run_conversation(
         messages.append(assistant_turn(message))
         usage = getattr(reply, "usage", None) or {}
         result.tool_tokens += int(usage.get("total_tokens") or 0)
-        result.turns.append(
-            {
-                "turn": len(result.turns) + 1,
-                "prompt_tokens": _int_or_none(usage.get("prompt_tokens")),
-                "completion_tokens": _int_or_none(usage.get("completion_tokens")),
-                "total_tokens": _int_or_none(usage.get("total_tokens")),
-                "finish_reason": getattr(reply, "finish_reason", None),
-                "tool_calls": len(tool_calls(message)),
-            }
-        )
+        entry = {
+            "turn": len(result.turns) + 1,
+            "prompt_tokens": _int_or_none(usage.get("prompt_tokens")),
+            "completion_tokens": _int_or_none(usage.get("completion_tokens")),
+            "total_tokens": _int_or_none(usage.get("total_tokens")),
+            "finish_reason": getattr(reply, "finish_reason", None),
+            "tool_calls": len(tool_calls(message)),
+            "call_results": [],
+        }
+        result.turns.append(entry)
 
         requested = tool_calls(message)
         if not requested:
@@ -122,8 +126,10 @@ def run_conversation(
         # Every requested call is answered, even past the budget: a turn that ends with tool calls
         # and no tool results is a shape the model never saw, and some servers reject it outright.
         for index, call in enumerate(requested):
+            name = (call.get("function") or {}).get("name") or ""
             if result.calls >= max_calls:
                 result.stopped = "call_budget"
+                entry["call_results"].append({"name": name, "skipped": "call_budget"})
                 messages.append(
                     tool_turn(
                         str(call.get("id") or ""),
@@ -131,9 +137,9 @@ def run_conversation(
                     )
                 )
                 continue
-            name = (call.get("function") or {}).get("name") or ""
             arguments = (call.get("function") or {}).get("arguments")
             just_passed = False
+            outcome: dict = {"name": name}
             try:
                 _, note = resolve(state, name, arguments)
                 # One execution per call: verdict_for and the pass/fail decision read the same
@@ -141,16 +147,28 @@ def run_conversation(
                 # OpenCascade kernel plus a raycast DfAM pass in a subprocess.
                 built = _build(state.program, execute)
                 content = verdict_for(state.program, note, result=built)
-                if state.program and _cleared(built):
+                just_passed = bool(state.program and _cleared(built))
+                if just_passed:
                     passing = state.program
-                    just_passed = True
+                outcome["ok"] = bool(getattr(built, "ok", False))
+                outcome["passed"] = just_passed
             except ToolRefused as refusal:
                 content = f"refused: {refusal}"
+                outcome["refused"] = True
+            entry["call_results"].append(outcome)
+            if just_passed and result.first_pass_call is None:
+                result.first_pass_call = result.calls + 1
             messages.append(tool_turn(str(call.get("id") or ""), content))
             result.calls += 1
             if just_passed and stop_on_pass:
                 result.stopped = "passed"
                 for remaining in requested[index + 1:]:
+                    entry["call_results"].append(
+                        {
+                            "name": (remaining.get("function") or {}).get("name") or "",
+                            "skipped": "passed",
+                        }
+                    )
                     messages.append(
                         tool_turn(
                             str(remaining.get("id") or ""),

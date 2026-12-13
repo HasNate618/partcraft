@@ -242,6 +242,73 @@ def test_a_budget_exhausted_case_says_so_in_the_record():
     assert response.agent["calls"] == 2
 
 
+class Passed:
+    ok = True
+    error = None
+    dfam = {"dfam_pass": True}
+
+
+class FailedExec:
+    ok = False
+    error = {"message": "BRep_API: command not done"}
+    dfam = {"dfam_pass": False, "hard_warnings": ["thin wall"]}
+
+
+def test_each_call_records_whether_it_executed_and_cleared():
+    """The call-budget curve needs per-call outcomes, not just per-turn token counts."""
+    outcomes = iter([FailedExec(), Passed()])
+    model = Scripted(
+        [
+            Reply(tool_calls=[build("result = 1", "c1")]),
+            Reply(tool_calls=[build("result = 2", "c2")]),
+            Reply(content="done"),
+        ]
+    )
+
+    result = run_conversation(model, "make a clip", execute=lambda program: next(outcomes))
+
+    assert result.first_pass_call == 2
+    first, second = result.turns[0]["call_results"][0], result.turns[1]["call_results"][0]
+    assert first == {"name": "build", "ok": False, "passed": False}
+    assert second == {"name": "build", "ok": True, "passed": True}
+
+
+def test_a_case_that_never_clears_has_no_first_pass_call():
+    model = Scripted([Reply(tool_calls=[build()]), Reply(content="done")])
+
+    result = run_conversation(model, "make a clip", execute=lambda program: FailedExec())
+
+    assert result.first_pass_call is None
+
+
+def test_a_refused_call_is_recorded_as_refused_not_as_a_failed_build():
+    model = Scripted(
+        [
+            Reply(tool_calls=[call("c1", "edit", '{"old": "a", "new": "b"}')]),
+            Reply(content="done"),
+        ]
+    )
+
+    result = run_conversation(model, "make a clip", execute=lambda program: Passed())
+
+    assert result.turns[0]["call_results"] == [{"name": "edit", "refused": True}]
+    assert result.first_pass_call is None
+
+
+def test_the_arm_response_carries_first_pass_call():
+    """The attempt record must expose it, or the curve cannot be built after the run."""
+    from partcraft.arms import generate_with_agent
+
+    class Teacher:
+        def chat(self, messages, *, tools=None):
+            return Reply(content="done")
+
+    response = generate_with_agent(Teacher(), max_calls=4)("make a clip")
+
+    assert response.agent["first_pass_call"] is None
+    assert "call_results" in response.agent["turns"][0]
+
+
 def test_the_arm_generator_returns_the_loop_program_as_one_response():
     """One response per case, so the existing judge and report still apply."""
     from partcraft.arms import generate_with_agent
