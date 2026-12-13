@@ -28,7 +28,7 @@
 | stage-2 (`stage2-q8`, box) | **44.0% (66/150)** | 43.3% (65/150) | 10.9% (11/101) |
 
 - **Stage-2 verdict: nominal regression, not statistically separated, and confounded.** Stage-2 is −9.3 pts on exec vs epoch-2 (44.0% vs 53.3%; 28 stage-2-only wins vs 42 tuned-only losses; McNemar exact p = 0.1196; paired-bootstrap 95% CI [−20.0, +1.3] pts — recomputed in source 02, **not** present in `box-pull/eval-v3/compare.txt`). E2E print-ready is −4.7 pts (p = 0.4704) and e2e geometry is +3.0 pts on the shared-scored subset (p = 0.7905). The 150-case bank cannot separate stage-2 from epoch-2, and the stage-2 arm ran on the box (2 servers, 12 workers, q8_0 KV, reasoning budget 6144) while epoch-2/base ran locally behind a single recorded endpoint with **UNVERIFIED** server flags — so no part of the delta can be attributed to model vs harness from these records (§6, §7). Epoch-2 (`tuned-q8`) remains the best verified student artifact on this bank.
-- **Both tuned arms crush base** (vs-base paired deltas match `compare.txt` exactly: stage-2 exec +41.3 pts, tuned exec +50.7 pts, both p ≤ 3.8e-16 recomputed). The dominant tuned/stage-2 failure is now `invalid_solid@measure` (32/35 cases: programs ran but produced zero/≥2 solids or non-watertight results), replacing base's dominant `api_hallucination@execute` (85).
+- **Both tuned arms crush base** (vs-base paired deltas match `compare.txt` exactly: stage-2 exec +41.3 pts, tuned exec +50.7 pts, both p ≤ 3.8e-16 recomputed). The dominant tuned/stage-2 failure is now `invalid_solid@measure` (32/35 cases: programs ran but produced zero/≥2 solids or non-watertight results), replacing base's dominant `api_hallucination@execute` (96).
 - **Teacher reference (completed 150-case arm):** see the final recount in §6.6 (2026-12-12 17:21:45 UTC: 149 attempted + 1 transport-degraded, 132 exec-ok = 88.0% of the bank, 132/149 = 88.6% of attempted; curation tallies success 132 / failed 17 / transport_error 1).
 - **Box status: destroyed (post-record update).** The rented Vultr box (`vcg-a16-12c-120g-32vram`, $0.942/h) had not been destroyed at original record time (the Vultr API key in `~/.vultr-cli.yaml` had expired). It has since been destroyed, so no further $0.942/h accrues; the exact idle interval after the last pulled log line remains UNVERIFIED (§2, §7).
 - **What was shipped:** epoch-2 LoRA (r32, 2 epochs, 24,576 context, checkpoint parking) trained on the cleaned 2,578-row corpus (6,641 targets), merged text-only and exported to GGUF Q8_0; stage-2 was on-policy RFT (1,056 rollouts → 155 winners + 275 anchors = 430 rows; §5) trained 2 epochs further. Epoch 3 was deliberately deferred (loss already flat; §2.4).
@@ -1357,7 +1357,7 @@ Training path details (chunked loss, mask, offload, merge guards) are identical 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | tuned-q8 (epoch2, local) | 150 | 80/150 = 53.3% | 80/150 = 53.3% | 9/19 = 47.4% | 9/89 = 10.1% | 72/79 = 91.1% | 72/149 = 48.3% |
 | stage2-q8 (box) | 150 | 66/150 = 44.0% | 66/150 = 44.0% | 11/17 = 64.7% | 11/101 = 10.9% | 65/66 = 98.5% | 65/150 = 43.3% |
-| base-q8 (local) | 135 (+15 degraded) | 4/135 = 3.0% | 4/150 = 2.7% | 0/0 — no checks | 0/146 = 0.0% | 4/4 = 100% | 4/150 = 2.7% |
+| base-q8 (local) | 149 (+1 degraded) | 4/149 = 2.7% | 4/150 = 2.7% | 0/0 — no checks | 0/146 = 0.0% | 4/4 = 100% | 4/150 = 2.7% |
 | teacher-deepseek (completed, FINAL 2026-12-12 17:21:45 UTC) | 149 (+1 degraded) | 132/149 = 88.6% | 132/150 = 88.0% | 18/30 = 60.0% | 18/48 = 37.5% | 126/130 = 96.9% | 126/148 = 85.1% |
 | pilot-tuned-q8 | 4 of 4 present | 3/4 = 75.0% | n/a (4-case pilot) | 0/0 — no checks | 0/1 scored (3 unscored) | 3/3 = 100% | 3/4 = 75.0% |
 
@@ -1370,23 +1370,24 @@ Teacher e2e denominators above are bank denominators (the 1 degraded case counts
 
 | failure (code@stage) | tuned-q8 | base-q8 | stage2-q8 | teacher-deepseek | pilot-tuned-q8 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| api_hallucination@execute | 5 | 85 | 10 | 3 | 0 |
+| api_hallucination@execute | 5 | 96 | 10 | 3 | 0 |
 | invalid_solid@measure | 32 | 5 | 35 | 3 | 0 |
-| contract_violation@execute | 11 | 36 | 20 | 0 | 0 |
+| contract_violation@execute | 11 | 39 | 20 | 0 | 0 |
 | kernel_exception@execute | 20 | 4 | 17 | 1 | 1 |
 | timeout@execute | 0 | 0 | 0 | 2 | 0 |
 | contract_violation@contract | 1 | 1 | 1 | 8 | 0 |
 | syntax_error@compile | 1 | 0 | 1 | 0 | 0 |
-| **sum of attempt errors** | **70** | **131** | **84** | **17** | **1** |
-| exec-fail with no attempt (transport, curation only) | 0 | 15 | 0 | 1 | 0 |
+| **sum of attempt errors** | **70** | **145** | **84** | **17** | **1** |
+| exec-fail with no attempt (transport, curation only) | 0 | 1 | 0 | 1 | 0 |
 | exec-ok, no error | 80 | 4 | 66 | 132 | 3 |
 
 Every attempted exec-failure has an `execution.error`; there are no error-but-exec-ok
-attempts. Base's failure table sums to 131, not 146 exec-failures, because its 15
-transport-error cases never produced an attempt (see teacher/base notes below).
+attempts. Base's failure table sums to 145, not 146 exec-failures, because its 1
+remaining transport-error case never produced an attempt (the original 15 were
+retried 2026-12-12: 14 failed normally, 1 re-errored; see teacher/base notes below).
 The dominant tuned/stage2 failure is now `invalid_solid@measure` (32/35) — programs
 that ran but produced zero or ≥2 solids / non-watertight results — whereas base is
-dominated by `api_hallucination@execute` (85).
+dominated by `api_hallucination@execute` (96).
 
 ### Per-style rates (join to `cases-150.jsonl`: 79 casual / 71 dimensioned)
 
@@ -1406,7 +1407,7 @@ tuned (53.2 vs 53.5%) and stage2 (43.0 vs 45.1%); base's 4 successes are all cas
 
 ### Token usage per case
 
-`usage` contains only `total_tokens` in every attempt of every arm (588 attempts checked at final recount: 150+135+150+149+4) — there is no prompt/completion split in the records, so any
+`usage` contains only `total_tokens` in every attempt of every arm (602 attempts checked at final recount: 150+149+150+149+4; the 14 base-q8 retry records from 2026-12-12 also carry prompt/completion splits) — for the pre-retry arms there is no prompt/completion split in the records, so any
 prompt-vs-completion breakdown is **UNVERIFIED**. `total_tokens` is per attempt
 (= per case here, one attempt each) and, under `agent_loop`/`max_calls: 4`, aggregates
 the case's calls as recorded by the harness. Distributions over attempted cases:
@@ -1415,7 +1416,7 @@ the case's calls as recorded by the harness. Distributions over attempted cases:
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | tuned-q8 | 150 | 2,625,373 | 17,502 | 17,931 | 12,578 | 21,812 | 25,952 | 33,725 |
 | stage2-q8 | 150 | 2,155,956 | 14,373 | 14,124 | 10,189 | 18,098 | 22,628 | 30,709 |
-| base-q8 | 135 | 1,386,762 | 10,272 | 9,587 | 8,054 | 11,331 | 15,048 | 27,458 |
+| base-q8 | 149 | 1,539,823 | 10,334 | 9,587 | 8,069 | 11,349 | 15,291 | 27,458 |
 | teacher-deepseek | 149 | 4,829,638 | 32,414 | 25,650 | 14,708 | 41,375 | 66,173 | 125,162 |
 | pilot-tuned-q8 | 4 | 76,240 | 19,060 | 18,684 | 14,470 | 23,274 | 25,164 | 26,425 |
 
@@ -1559,9 +1560,11 @@ Discrepancies / flags:
    that file; it must come from a separate compare run that was not pulled.
 2. Ladder "unscored" = print-ready unscored only (tuned 1; base/stage2 0). Geometry
    unscored (tuned 61, stage2 49, base 4) is invisible in that column.
-3. Base denominators include its 15 degraded transport-error cases as exec failures
-   (exec 4/150, geometry e2e 0/146), while its failure table sums to 131 attempts —
-   the 15 appear in neither the failure rows nor as successes.
+3. Base denominators include its 1 remaining degraded transport-error case as an exec
+   failure (exec 4/150, geometry e2e 0/146), while its failure table sums to 145
+   attempts — the 1 appears in neither the failure rows nor as successes. (The
+   original 15 degraded cases were retried 2026-12-12: 14 failed normally, 1
+   re-errored with the same oversized-tool-call HTTP 500.)
 4. "Same decoding settings; only the model differs" (file header) is inaccurate for
    stage2-vs-local arms w.r.t. endpoints/dispatch and (unrecorded) server flags.
 5. Conditional print-ready rows in compare.txt (100% vs 100%, n=1) rest on the single

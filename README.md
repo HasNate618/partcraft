@@ -31,7 +31,7 @@ agent loop, thinking on, 4 tool calls max, one attempt:
 
 Tuned vs base on execution: +50.7 points, 79 wins / 3 losses, McNemar
 p = 3.8e-20. The failure profile moved too: base mostly invents CadQuery
-API (85 cases) or misuses it; the tuned model mostly gets the API right and
+API (96 cases) or misuses it; the tuned model mostly gets the API right and
 now fails on solid validity (32 cases: zero, multiple or non-watertight
 solids). Geometry is scored only on the 19 dimensioned cases that carry
 checks, so execution and print-ready are the claims to quote. Details:
