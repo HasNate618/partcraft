@@ -455,3 +455,48 @@ def test_the_adapter_loader_follows_the_merge_device():
     """--merge-device cpu must move the adapter too, not just the base model."""
     assert train_lora.adapter_device("cpu") == "cpu"
     assert train_lora.adapter_device("cuda:1") == "cuda:1"
+
+
+# --- what a published adapter says its base is --------------------------------------
+
+
+def test_a_local_base_directory_becomes_the_hub_id_it_came_from(tmp_path):
+    """--base is usually a local path; a published adapter must not name one nobody else has."""
+    base = tmp_path / "models/Qwen3.5-4B"
+    base.mkdir(parents=True)
+    (base / "config.json").write_text(json.dumps({"_name_or_path": "Qwen/Qwen3.5-4B"}))
+
+    assert train_lora.canonical_base_id(str(base)) == "Qwen/Qwen3.5-4B"
+
+
+def test_an_unrecognisable_recorded_name_keeps_the_argument_as_given(tmp_path):
+    """No config, a bare name, or a path in the record: do not invent an id."""
+    assert train_lora.canonical_base_id(str(tmp_path / "missing")) == str(tmp_path / "missing")
+
+    base = tmp_path / "local"
+    base.mkdir()
+    (base / "config.json").write_text(json.dumps({"_name_or_path": "snapshot-abc123"}))
+    assert train_lora.canonical_base_id(str(base)) == str(base)
+
+
+def test_stamping_rewrites_the_saved_adapter_config(tmp_path):
+    """The written config is what PeftModel.from_pretrained resolves, so it is the one to fix."""
+    out = tmp_path / "adapter"
+    out.mkdir()
+    (out / "adapter_config.json").write_text(
+        json.dumps({"base_model_name_or_path": "models/Qwen3.5-4B", "r": 32})
+    )
+    base = tmp_path / "models/Qwen3.5-4B"
+    base.mkdir(parents=True)
+    (base / "config.json").write_text(json.dumps({"_name_or_path": "Qwen/Qwen3.5-4B"}))
+
+    train_lora.stamp_base_id(out, str(base))
+
+    saved = json.loads((out / "adapter_config.json").read_text())
+    assert saved["base_model_name_or_path"] == "Qwen/Qwen3.5-4B"
+    assert saved["r"] == 32
+
+
+def test_stamping_a_directory_without_a_config_does_nothing(tmp_path):
+    """A run that saved no config must not fail after the expensive part is already done."""
+    train_lora.stamp_base_id(tmp_path / "empty", "Qwen/Qwen3.5-4B")

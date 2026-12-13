@@ -18,6 +18,12 @@ thickness, slicing to G-code). That judgeability is the design bet: training
 data, eval verdicts and headline numbers all come from the same mechanical
 funnel, not from a model grading another model.
 
+I built all of it: the data pipeline that curated the corpus, the training
+code (including the loss mask and a custom chunked cross-entropy), the
+evaluation harness with its kernel and slicer judges, and the serving stack
+behind the dashboard. The model is one output of that work; the harness is
+the other, and it is what makes the number checkable.
+
 ## Results
 
 Eval-v3 bank, 150 frozen held-out cases (79 casual / 71 dimensioned), Q8_0,
@@ -153,9 +159,17 @@ claimed to change the headline.
 - One pinned printer profile (250 x 210 x 210 mm bed); print-ready means
   it slices, not that anyone printed it.
 - One connected solid per request; assemblies refused.
-- Text-only checkpoint; no vision weights or image inputs.
+- Text-only checkpoint. The base model is vision-capable and its projector
+  can be attached, but nothing here was trained or measured with images.
 - One training run per arm, one attempt per case: run variance unmeasured.
 - 24,576 tokens was a hardware ceiling, not a design choice.
+
+Vision is an option rather than a rebuild: attaching the base `mmproj` next
+to the GGUFs loads as a multimodal server with these text-only weights on
+top. The untested idea that made it interesting is self-critique, since every
+attempt already writes `part.png` and nothing consumes it. See the
+[model card](MODEL_CARD.md#vision-is-available-but-unused) for what was and
+was not measured there.
 
 Builds on a v1 run (58.7% executable on 235 cases from a 6.0% base) that
 shipped with a mask shift and head truncation, both found by re-deriving

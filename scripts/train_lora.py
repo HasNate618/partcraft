@@ -99,6 +99,38 @@ def merge_class(base: str, *, multimodal: bool = False):
     )
 
 
+def canonical_base_id(base: str) -> str:
+    """The hub id a saved adapter should name as its base.
+
+    ``--base`` is often a local directory (``models/Qwen3.5-4B`` on the rented box), and peft copies
+    whatever it was handed into ``base_model_name_or_path``. A published adapter then names a path
+    nobody else has, and ``PeftModel.from_pretrained`` fails unless the caller overrides it. The
+    base's own ``config.json`` records the hub id it came from (``_name_or_path``), so prefer that
+    when it looks like ``org/name``; otherwise keep the argument as given.
+    """
+    try:
+        recorded = json.loads((Path(base) / "config.json").read_text())
+    except (OSError, ValueError):
+        return base
+    name = str(recorded.get("_name_or_path") or "")
+    looks_like_id = name.count("/") == 1 and " " not in name and ".." not in name
+    return name if looks_like_id else base
+
+
+def stamp_base_id(out, base: str) -> None:
+    """Rewrite ``base_model_name_or_path`` in a just-saved adapter to the hub id.
+
+    A silent no-op when no config was written, so this cannot be the reason a run fails after the
+    expensive part is finished.
+    """
+    path = Path(out) / "adapter_config.json"
+    if not path.is_file():
+        return
+    payload = json.loads(path.read_text())
+    payload["base_model_name_or_path"] = canonical_base_id(base)
+    path.write_text(json.dumps(payload, indent=2) + "\n")
+
+
 def adapter_device(placement: str) -> str:
     """Where peft should load the adapter tensors.
 
@@ -587,6 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     arguments.out.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(arguments.out)
     tokenizer.save_pretrained(arguments.out)
+    stamp_base_id(arguments.out, arguments.base)
     print(f"adapter written to {arguments.out}")
 
     if arguments.merged is not None:
