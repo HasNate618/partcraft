@@ -8,6 +8,7 @@ network: the generator call is the only part that needs the real API.
 from __future__ import annotations
 
 import json
+import shutil
 from collections import Counter
 from pathlib import Path
 
@@ -129,6 +130,8 @@ def test_a_missing_file_is_skipped_rather_than_fatal(tmp_path):
 
 def test_the_subscription_key_is_never_written_to_the_bank(tmp_path):
     """The key is read at run time; a manifest that recorded it would leak on commit."""
+    if shutil.which("vultr") is None:
+        pytest.skip("the vultr CLI is a local-only tool and is not installed here")
     key = subscription_key()
     manifest = json.loads((Path("data/cases/eval-v3") / "manifest.json").read_text()) if (
         Path("data/cases/eval-v3") / "manifest.json"

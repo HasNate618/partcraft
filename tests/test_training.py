@@ -566,8 +566,6 @@ def test_a_negative_target_is_refused_instead_of_wrapping_to_the_last_turn():
 
 def _real_tokenizer_or_skip():
     """The Qwen3.5 tokenizer, from the HF cache; skipped loudly when it is not cached here."""
-    from transformers import AutoTokenizer
-
     snapshot = Path.home() / (
         ".cache/huggingface/hub/models--Qwen--Qwen3.5-4B/snapshots"
         "/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
@@ -577,7 +575,8 @@ def _real_tokenizer_or_skip():
             "the Qwen3.5-4B tokenizer is not in the local HF cache; this test needs the real "
             "tokenizer because the stub cannot exercise offset arithmetic"
         )
-    return AutoTokenizer.from_pretrained(snapshot)
+    transformers = pytest.importorskip("transformers", reason="training extra")
+    return transformers.AutoTokenizer.from_pretrained(snapshot)
 
 
 def test_parallel_tokenizing_produces_byte_identical_examples():
