@@ -1,13 +1,14 @@
 # Docs index
 
-Everything here is written to be read. Start with the first two if you are evaluating the project;
-the rest is the working record behind them.
+Everything here is written to be read. Start with the full v2 record if you are evaluating the
+project; the rest is the working record behind it.
 
 ## The two that matter
 
 | doc | what it answers |
 | --- | --- |
-| [`research/finetune-run-1.md`](research/finetune-run-1.md) | **The result and the method.** 6.0% → 58.7% executable on 235 frozen cases, the exact decoding contract both arms ran under, what was trained, the four defects the run exposed, and what the next run must fix. |
+| [`reviews/partcraft-v2-full-record.md`](reviews/partcraft-v2-full-record.md) | **The v2 result and the whole process.** 2.7% → 53.3% executable on 150 frozen cases, dataset curation and cleaning, the training path and its silent mask/loss bugs, the stage-2 RFT attempt and its confound, costs, and every unfinished item. |
+| [`research/finetune-run-1.md`](research/finetune-run-1.md) | **The v1 run (history).** 6.0% → 58.7% executable on 235 frozen cases, the exact decoding contract both arms ran under, what was trained, the four defects the run exposed, and what the next run must fix. |
 | [`design.md`](design.md) | **The whole design.** The model output contract, the subprocess safety boundary, the measurement schema, the print judge, the training recipe, and the phase gates. Long on purpose; every claim has a section number the write-up can cite. |
 
 ## Plans

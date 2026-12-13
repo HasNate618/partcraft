@@ -65,7 +65,7 @@ happened mid-session outside what this clone records is therefore
 ## 2. The rented box run
 
 Box: Vultr `vcg-a16-12c-120g-32vram`, 2× A16 16 GB, instance
-`fdd6099c-9ca2-4468-839d-f7385c8c828e`, region ewr
+`<instance-id-redacted>`, region ewr
 (`box-pull/meta/provenance-epoch2.txt:5`; plan and $0.942/h rate in
 `docs/runbooks/train-on-rental.md` §1). The box is billed per wall-clock hour
 whether or not a job is running (runbook §12).
@@ -84,7 +84,7 @@ whether or not a job is running (runbook §12).
 | Stage-2 LoRA train | `train_runtime` **5,498 s = 1.53 h**, train_loss 0.3682, 52/52 steps, 2 epochs (`box-pull/stage2/stage2-train.log` final line: `{'train_runtime': '5498', … 'epoch': '2'}`); `TRAIN-DONE rc=0 2026-12-12T14:06:39Z` | ≈2026-12-12T12:35Z → 14:06:39Z (start derived) | **$1.44** |
 | Stage-2 merge + export | `MERGE rc=0 14:07:06Z`, `EXPORT rc=0 14:08:30Z`, `CHAIN-DONE 14:08:30Z` (`chain-status.txt`, incl. `box-pull/meta/stage2-export.manifest.json`) | 14:06:39Z → 14:08:30Z = 1.9 min | ≈ $0.03 |
 | `stage2-q8` eval arm (150 cases) | `ARM-START stage2-q8 2026-12-12T14:08:47Z` → `ARM-DONE stage2-q8 rc=0 16:10:52Z` (`box-pull/logs/eval-status.txt`); 66 success / 84 failed (`box-pull/logs/eval-v3.log`) | **2.03 h** | **$1.92** |
-| `stage2-refusal` arm (11 cases) | `ARM-START stage2-refusal 2026-12-12T16:11:06Z`; no `ARM-DONE` line in the pulled `eval-status.txt` | started 2026-12-12T16:11:06Z; outcome/duration **UNVERIFIED** | ≥ $0.00 and accruing |
+| `stage2-refusal` arm (11 cases) | `ARM-START stage2-refusal 2026-12-12T16:11:06Z`; no `ARM-DONE` line in the pulled `eval-status.txt` | started 2026-12-12T16:11:06Z; outcome/duration **UNVERIFIED** | ≥ $0.00, final cost UNVERIFIED |
 | Idle after last recorded activity | box **not destroyed** (see below) | from 2026-12-12T16:11:06Z onward | **$0.942/h, ongoing** |
 
 ### Cost table and budget frames
@@ -108,7 +108,7 @@ Rate: $0.942/h (`docs/runbooks/train-on-rental.md` §1; same figure in
 | Merges/exports/builds (minutes each) | ~0.1 | ~$0.10 | ~$36.87 |
 | **Identified-phase subtotal** | **~39.2** | **~$36.87** | |
 | Residency lower bound: setup-done 2026-12-10T21:41Z → last known box activity 2026-12-12T16:11:06Z | 42.49 | $40.03 | covers the subtotal plus gaps (provisioning, waits, stopped `tuned-f16` interval) |
-| Provisioning before setup-done + stopped-`tuned-f16` runtime + refusal arm + post-16:11Z idle | **UNVERIFIED** | **UNVERIFIED**, accruing at $0.942/h | |
+| Provisioning before setup-done + stopped-`tuned-f16` runtime + refusal arm + post-16:11Z idle | **UNVERIFIED** | **UNVERIFIED** (box destroyed after record time; idle interval not recorded) | |
 
 Reading against the frames: identified phases (~$36.87) and even the full
 residency lower bound ($40.03) sit **inside the $60 budget** (63.7 h), leaving
@@ -116,21 +116,14 @@ residency lower bound ($40.03) sit **inside the $60 budget** (63.7 h), leaving
 headroom. The stage-2 runbook's own planning figure — "~$30 remaining
 (~31.8 h)" as of 2026-12-12 (`docs/runbooks/stage2-rft-and-eval.md` header) —
 is consistent with this order of magnitude. The open-ended term is the
-undestroyed box: every further hour adds $0.942 until destruction.
+post-record idle time before the box was destroyed is UNVERIFIED and not included above.
 
-### Box not yet destroyed — idle burn flagged
+### Box destroyed after record time
 
-The instance (`fdd6099c-9ca2-4468-839d-f7385c8c828e`,
-`box-pull/meta/provenance-epoch2.txt:5`) had **not been destroyed** at doc
-time: per the task brief, the Vultr API key in `~/.vultr-cli.yaml` expired and
-destruction is pending key renewal. The file exists (mtime 2026-12-05); its
-contents were not read and expiry is **UNVERIFIED** from repo sources. Cost
-consequence is not in doubt: $0.942/h continues to accrue with no job running
-(the last pulled status line is `ARM-START stage2-refusal
-2026-12-12T16:11:06Z`, `box-pull/logs/eval-status.txt`). At doc time this is
-pure idle burn until the key is renewed and the destroy call is made; the
-runbook's §12 warning — "this is the one step that costs money for nothing" —
-applies verbatim.
+The instance (`<instance-id-redacted>`,
+`box-pull/meta/provenance-epoch2.txt:5`) had **not been destroyed** at original doc time (Vultr API key in `~/.vultr-cli.yaml` had expired; destruction then pending renewal). The box has since been destroyed, so the $0.942/h idle burn has stopped; exact destruction time is UNVERIFIED. The file exists (mtime 2026-12-05); its
+contents were not read and expiry is **UNVERIFIED** from repo sources. The last pulled status line is `ARM-START stage2-refusal 2026-12-12T16:11:06Z`
+(`box-pull/logs/eval-status.txt`); idle cost after that line is UNVERIFIED.
 
 ## 3. Major incidents and their fixes
 
@@ -250,8 +243,7 @@ applies verbatim.
 
 ## 5. What remains undone / open at doc time
 
-1. **Destroy the box (open, cost accruing).** Instance
-   `fdd6099c-…` still alive at $0.942/h; destroy pending Vultr API key
+1. **Destroy the box — done (post-record update).** Instance destroyed after record time; no longer adds $0.942/h. Exact destruction time UNVERIFIED.
    renewal (`~/.vultr-cli.yaml`, §2). This is the single open cost item.
 2. **`stage2-refusal` / `base-refusal` arms.** Pulled `eval-status.txt` ends
    at `ARM-START stage2-refusal 2026-12-12T16:11:06Z` with no `ARM-DONE`;

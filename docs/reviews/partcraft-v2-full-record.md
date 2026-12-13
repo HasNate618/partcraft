@@ -30,9 +30,9 @@
 - **Stage-2 verdict: nominal regression, not statistically separated, and confounded.** Stage-2 is −9.3 pts on exec vs epoch-2 (44.0% vs 53.3%; 28 stage-2-only wins vs 42 tuned-only losses; McNemar exact p = 0.1196; paired-bootstrap 95% CI [−20.0, +1.3] pts — recomputed in source 02, **not** present in `box-pull/eval-v3/compare.txt`). E2E print-ready is −4.7 pts (p = 0.4704) and e2e geometry is +3.0 pts on the shared-scored subset (p = 0.7905). The 150-case bank cannot separate stage-2 from epoch-2, and the stage-2 arm ran on the box (2 servers, 12 workers, q8_0 KV, reasoning budget 6144) while epoch-2/base ran locally behind a single recorded endpoint with **UNVERIFIED** server flags — so no part of the delta can be attributed to model vs harness from these records (§6, §7). Epoch-2 (`tuned-q8`) remains the best verified student artifact on this bank.
 - **Both tuned arms crush base** (vs-base paired deltas match `compare.txt` exactly: stage-2 exec +41.3 pts, tuned exec +50.7 pts, both p ≤ 3.8e-16 recomputed). The dominant tuned/stage-2 failure is now `invalid_solid@measure` (32/35 cases: programs ran but produced zero/≥2 solids or non-watertight results), replacing base's dominant `api_hallucination@execute` (85).
 - **Teacher reference (completed 150-case arm):** see the final recount in §6.6 (2026-12-12 17:21:45 UTC: 149 attempted + 1 transport-degraded, 132 exec-ok = 88.0% of the bank, 132/149 = 88.6% of attempted; curation tallies success 132 / failed 17 / transport_error 1).
-- **Box status: pending destruction, cost accruing.** The rented Vultr box (`vcg-a16-12c-120g-32vram`, instance `fdd6099c-9ca2-4468-839d-f7385c8c828e`, $0.942/h) had **not been destroyed** at record time because the Vultr API key in `~/.vultr-cli.yaml` expired; destruction is pending key renewal (expiry itself UNVERIFIED from repo sources). Every further hour adds $0.942 (§2, §7).
+- **Box status: destroyed (post-record update).** The rented Vultr box (`vcg-a16-12c-120g-32vram`, $0.942/h) had not been destroyed at original record time (the Vultr API key in `~/.vultr-cli.yaml` had expired). It has since been destroyed, so no further $0.942/h accrues; the exact idle interval after the last pulled log line remains UNVERIFIED (§2, §7).
 - **What was shipped:** epoch-2 LoRA (r32, 2 epochs, 24,576 context, checkpoint parking) trained on the cleaned 2,578-row corpus (6,641 targets), merged text-only and exported to GGUF Q8_0; stage-2 was on-policy RFT (1,056 rollouts → 155 winners + 275 anchors = 430 rows; §5) trained 2 epochs further. Epoch 3 was deliberately deferred (loss already flat; §2.4).
-- **Identified box cost ≈ $36.87** (residency lower bound $40.03), inside the $60 planning frame; the undestroyed box is the only open-ended term (§2.2).
+- **Identified box cost ≈ $36.87** (residency lower bound $40.03), inside the $60 planning frame; the box has since been destroyed, so this total no longer grows (§2.2).
 
 > **Conflict note (headline):** `box-pull/eval-v3/compare.txt`'s header claims "same decoding settings; only the model differs." Sampling settings do match (§6.5), but serving harness does not (box vs local). Prefer the `arm.json` files + `box-pull/meta/scripts/eval_v3_box.sh` over that header sentence.
 ## 2. Process, timeline, decisions, and costs
@@ -93,7 +93,7 @@ happened mid-session outside what this clone records is therefore
 ### 2. The rented box run
 
 Box: Vultr `vcg-a16-12c-120g-32vram`, 2× A16 16 GB, instance
-`fdd6099c-9ca2-4468-839d-f7385c8c828e`, region ewr
+`<instance-id-redacted>`, region ewr
 (`box-pull/meta/provenance-epoch2.txt:5`; plan and $0.942/h rate in
 `docs/runbooks/train-on-rental.md` §1). The box is billed per wall-clock hour
 whether or not a job is running (runbook §12).
@@ -112,7 +112,7 @@ whether or not a job is running (runbook §12).
 | Stage-2 LoRA train | `train_runtime` **5,498 s = 1.53 h**, train_loss 0.3682, 52/52 steps, 2 epochs (`box-pull/stage2/stage2-train.log` final line: `{'train_runtime': '5498', … 'epoch': '2'}`); `TRAIN-DONE rc=0 2026-12-12T14:06:39Z` | ≈2026-12-12T12:35Z → 14:06:39Z (start derived) | **$1.44** |
 | Stage-2 merge + export | `MERGE rc=0 14:07:06Z`, `EXPORT rc=0 14:08:30Z`, `CHAIN-DONE 14:08:30Z` (`chain-status.txt`, incl. `box-pull/meta/stage2-export.manifest.json`) | 14:06:39Z → 14:08:30Z = 1.9 min | ≈ $0.03 |
 | `stage2-q8` eval arm (150 cases) | `ARM-START stage2-q8 2026-12-12T14:08:47Z` → `ARM-DONE stage2-q8 rc=0 16:10:52Z` (`box-pull/logs/eval-status.txt`); 66 success / 84 failed (`box-pull/logs/eval-v3.log`) | **2.03 h** | **$1.92** |
-| `stage2-refusal` arm (11 cases) | `ARM-START stage2-refusal 2026-12-12T16:11:06Z`; no `ARM-DONE` line in the pulled `eval-status.txt` | started 2026-12-12T16:11:06Z; outcome/duration **UNVERIFIED** | ≥ $0.00 and accruing |
+| `stage2-refusal` arm (11 cases) | `ARM-START stage2-refusal 2026-12-12T16:11:06Z`; no `ARM-DONE` line in the pulled `eval-status.txt` | started 2026-12-12T16:11:06Z; outcome/duration **UNVERIFIED** | ≥ $0.00, final cost UNVERIFIED |
 | Idle after last recorded activity | box **not destroyed** (see below) | from 2026-12-12T16:11:06Z onward | **$0.942/h, ongoing** |
 
 #### Cost table and budget frames
@@ -136,29 +136,25 @@ Rate: $0.942/h (`docs/runbooks/train-on-rental.md` §1; same figure in
 | Merges/exports/builds (minutes each) | ~0.1 | ~$0.10 | ~$36.87 |
 | **Identified-phase subtotal** | **~39.2** | **~$36.87** | |
 | Residency lower bound: setup-done 2026-12-10T21:41Z → last known box activity 2026-12-12T16:11:06Z | 42.49 | $40.03 | covers the subtotal plus gaps (provisioning, waits, stopped `tuned-f16` interval) |
-| Provisioning before setup-done + stopped-`tuned-f16` runtime + refusal arm + post-16:11Z idle | **UNVERIFIED** | **UNVERIFIED**, accruing at $0.942/h | |
+| Provisioning before setup-done + stopped-`tuned-f16` runtime + refusal arm + post-16:11Z idle | **UNVERIFIED** | **UNVERIFIED** (box destroyed after record time; idle interval not recorded) | |
 
 Reading against the frames: identified phases (~$36.87) and even the full
 residency lower bound ($40.03) sit **inside the $60 budget** (63.7 h), leaving
 ≈23.6 h of that frame; against the ~$97 (≈103.0 h) frame there is ≈62 h of
 headroom. The stage-2 runbook's own planning figure — "~$30 remaining
 (~31.8 h)" as of 2026-12-12 (`docs/runbooks/stage2-rft-and-eval.md` header) —
-is consistent with this order of magnitude. The open-ended term is the
-undestroyed box: every further hour adds $0.942 until destruction.
+is consistent with this order of magnitude. Post-record idle time before the box was destroyed is UNVERIFIED and not included above.
 
-#### Box not yet destroyed — idle burn flagged
+#### Box destroyed after record time
 
-The instance (`fdd6099c-9ca2-4468-839d-f7385c8c828e`,
-`box-pull/meta/provenance-epoch2.txt:5`) had **not been destroyed** at doc
-time: per the task brief, the Vultr API key in `~/.vultr-cli.yaml` expired and
-destruction is pending key renewal. The file exists (mtime 2026-12-05); its
-contents were not read and expiry is **UNVERIFIED** from repo sources. Cost
-consequence is not in doubt: $0.942/h continues to accrue with no job running
-(the last pulled status line is `ARM-START stage2-refusal
-2026-12-12T16:11:06Z`, `box-pull/logs/eval-status.txt`). At doc time this is
-pure idle burn until the key is renewed and the destroy call is made; the
-runbook's §12 warning — "this is the one step that costs money for nothing" —
-applies verbatim.
+The instance had **not been destroyed** at original doc time: per the task
+brief, the Vultr API key in `~/.vultr-cli.yaml` had expired and destruction
+was pending key renewal. The box has since been destroyed (post-record
+update), so the $0.942/h idle burn has stopped. The last pulled status line
+is `ARM-START stage2-refusal 2026-12-12T16:11:06Z`
+(`box-pull/logs/eval-status.txt`); the exact destruction time and the idle
+cost between that line and destruction are UNVERIFIED and excluded from the
+totals above.
 ### 2.3 Key decisions, with dates
 
 | decision | date | source |
@@ -175,7 +171,7 @@ applies verbatim.
 
 ### 2.4 Cost reading (summary)
 
-Identified phases total **~$36.87**; the residency lower bound (setup-done 2026-12-10T21:41Z → last known box activity 2026-12-12T16:11:06Z, 42.49 h) is **$40.03**. Both sit inside the $60 frame (63.7 h at $0.942/h) and the ~$97 credit frame (~103.0 h; the $97 figure is UNVERIFIED in-repo). The stage-2 runbook's "~$30 remaining (~31.8 h) as of 2026-12-12" is consistent with this order of magnitude. The open term is idle burn on the undestroyed box at $0.942/h.
+Identified phases total **~$36.87**; the residency lower bound (setup-done 2026-12-10T21:41Z → last known box activity 2026-12-12T16:11:06Z, 42.49 h) is **$40.03**. Both sit inside the $60 frame (63.7 h at $0.942/h) and the ~$97 credit frame (~103.0 h; the $97 figure is UNVERIFIED in-repo). The stage-2 runbook's "~$30 remaining (~31.8 h) as of 2026-12-12" is consistent with this order of magnitude. The box has since been destroyed; post-record idle cost is UNVERIFIED and excluded.
 ## 3. Data
 
 > From source 03 (all counts/hashes recomputed there from disk). Stage-2 RFT dataset detail is synthesised in §5; §3.3 below summarises it with a pointer so nothing is lost.
@@ -1645,7 +1641,7 @@ Teacher attempted-only e2e equivalents (degraded case excluded): geometry 18/47 
 
 ### 7.4 Unfinished / open items
 
-1. **Destroy the box — OPEN, COST ACCRUING.** Instance `fdd6099c-9ca2-4468-839d-f7385c8c828e` alive at $0.942/h; destruction pending Vultr API key renewal (`~/.vultr-cli.yaml` expired per task brief; expiry UNVERIFIED from repo sources, contents not read). This is the single open cost item and the first action for whoever picks this up.
+1. **Destroy the box — DONE (post-record update).** The instance was alive at $0.942/h at record time with destruction pending Vultr API key renewal; it has since been destroyed and no longer adds cost. Exact destruction time and final idle interval are UNVERIFIED.
 2. **Teacher arm — COMPLETE.** At the final recount (2026-12-12 17:21:45 UTC): 150/150 cases have `curation.json` (success 132 / failed 17 / transport_error 1), 149 attempted + 1 degraded (`heldout3-0036` transport read-timeout), 0 empty; exec 132/150 = 88.0% of the bank. The only remaining caveat is that single degraded case, counted as a fail in bank denominators (attempted-only denominators are in §6.6).
 3. **Refusal arms — UNVERIFIED completion.** Pulled `eval-status.txt` ends at `ARM-START stage2-refusal 2026-12-12T16:11:06Z`; no completion record for `stage2-refusal` or `base-refusal` in pulled files. (Refusal-11 bank and loader shape exist: §3.2, HEAD `5a57181a`.)
 4. **Epoch 3 — deferred by decision** (§2.3); reopening requires new evidence, not just budget.
