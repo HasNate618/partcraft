@@ -13,7 +13,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import transformers
+
+try:
+    import transformers
+except ImportError:  # transformers is a training extra, not a test dependency
+    transformers = None  # type: ignore[assignment]
 
 import scripts.train_lora as train_lora
 
@@ -132,10 +136,12 @@ def test_the_merge_defaults_to_the_class_training_used():
     Merging into the declared multimodal class would match no keys, and peft does not raise: it
     writes the base model back out with the adapter's name on it.
     """
+    transformers = pytest.importorskip("transformers", reason="training extra")
     assert train_lora.merge_class("any/thing") is transformers.AutoModelForCausalLM
 
 
 def test_the_declared_class_is_available_when_explicitly_asked_for(monkeypatch):
+    transformers = pytest.importorskip("transformers", reason="training extra")
     config = SimpleNamespace(architectures=["LlamaForCausalLM"], model_type="llama")
     monkeypatch.setattr(
         transformers, "AutoConfig", SimpleNamespace(from_pretrained=lambda *a, **k: config)
@@ -145,6 +151,7 @@ def test_the_declared_class_is_available_when_explicitly_asked_for(monkeypatch):
 
 
 def test_an_unknown_architecture_stops_instead_of_falling_back_to_a_text_only_class(monkeypatch):
+    transformers = pytest.importorskip("transformers", reason="training extra")
     config = SimpleNamespace(
         architectures=["NothingForConditionalGeneration"], model_type="no_such_model"
     )
@@ -157,6 +164,7 @@ def test_an_unknown_architecture_stops_instead_of_falling_back_to_a_text_only_cl
 
 
 def test_a_checkpoint_that_declares_no_architecture_is_refused(monkeypatch):
+    transformers = pytest.importorskip("transformers", reason="training extra")
     config = SimpleNamespace(architectures=None, model_type="qwen3_5")
     monkeypatch.setattr(
         transformers, "AutoConfig", SimpleNamespace(from_pretrained=lambda *a, **k: config)
@@ -168,6 +176,7 @@ def test_a_checkpoint_that_declares_no_architecture_is_refused(monkeypatch):
 
 def test_the_shipped_base_resolves_to_the_multimodal_class(monkeypatch):
     """The one name check that would fail loudly if transformers renamed it."""
+    transformers = pytest.importorskip("transformers", reason="training extra")
     config = SimpleNamespace(
         architectures=["Qwen3_5ForConditionalGeneration"], model_type="qwen3_5"
     )
@@ -181,6 +190,7 @@ def test_the_shipped_base_resolves_to_the_multimodal_class(monkeypatch):
 
 def test_the_shipped_base_merges_into_the_text_class_by_default():
     """The class whose layer names the adapter was written against."""
+    transformers = pytest.importorskip("transformers", reason="training extra")
     assert train_lora.merge_class("Qwen/Qwen3.5-4B") is transformers.AutoModelForCausalLM
 
 
