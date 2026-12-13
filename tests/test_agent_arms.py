@@ -161,7 +161,7 @@ def test_usage_is_accumulated_so_a_cost_per_case_can_be_reported():
 
 
 def test_each_turn_records_what_it_cost_and_how_full_the_context_was():
-    """A case total cannot say whether it died at the thinking cap, the context wall, or the budget."""
+    """A case total cannot say whether it died at the thinking cap or the context wall."""
     model = Scripted(
         [
             Reply(
