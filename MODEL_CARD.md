@@ -50,8 +50,12 @@ top_k 20, at most 4 tool calls per case, one attempt.
 
 Execution improved by 50.7 points over base (79 wins, 3 losses; exact McNemar
 p = 3.8e-20; paired bootstrap 95% CI [+42.0, +59.3] points). The failure profile
-changed with it. Base mostly invents API calls (85 cases). The tuned model gets
+changed with it. Base mostly invents API calls (96 cases). The tuned model gets
 the API right and fails later, usually by producing an invalid solid (32 cases).
+
+![Stacked bars of the 150 held-out cases per arm: the base model executes 4 and mostly fails by
+inventing or misusing the CadQuery API; epoch 2 executes 80 and its remaining failures are mostly
+invalid solids](assets/failures.png)
 
 Geometry rates rest on thin evidence. Only 19 of the 71 dimensioned cases carry
 dimensional checks for this model, and no casual case does, so treat the

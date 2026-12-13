@@ -36,10 +36,16 @@ agent loop, thinking on, 4 tool calls max, one attempt:
 | Teacher (DeepSeek V4.1 Flash) | 88.0% (132/150) | 85.1% (126/148) | 37.5% (18/48) |
 
 Tuned vs base on execution: +50.7 points, 79 wins / 3 losses, McNemar
-p = 3.8e-20. The failure profile moved too: base mostly invents CadQuery
-API (96 cases) or misuses it; the tuned model mostly gets the API right and
-now fails on solid validity (32 cases: zero, multiple or non-watertight
-solids). Geometry is scored only on the 19 dimensioned cases that carry
+p = 3.8e-20.
+
+![Stacked bars of the 150 held-out cases per arm: the base model executes 4 and mostly fails by
+inventing or misusing the CadQuery API; epoch 2 executes 80 and its remaining failures are mostly
+invalid solids](docs/assets/failures.png)
+
+The failure profile moved too: base mostly invents CadQuery API (96 cases)
+or misuses it; the tuned model mostly gets the API right and now fails on
+solid validity (32 cases: zero, multiple or non-watertight solids).
+Geometry is scored only on the 19 dimensioned cases that carry
 checks, so execution and print-ready are the claims to quote. Details:
 [`docs/reviews/partcraft-v2-full-record.md`](docs/reviews/partcraft-v2-full-record.md).
 
@@ -223,7 +229,9 @@ nix develop -c uv run uvicorn partcraft.web.app:create_app --factory --host 127.
 Checked in: frozen banks (`data/cases/eval-v3/`, 218 cases with frozen
 150/50 subsets), the corpus sha256 manifest, and per-arm settings
 (`results/arms/*/arm.json`). Hero image:
-`uv run --with pillow python scripts/make_hero.py` given an arm's renders.
+`uv run --with pillow python scripts/make_hero.py` given an arm's renders;
+the failure chart above regenerates with `scripts/make_charts.py` from the
+committed arm records.
 
 ```sh
 python scripts/run_arm.py --cases data/cases/eval-v3/cases-150.jsonl \
@@ -242,7 +250,7 @@ python scripts/compare_arms.py --baseline base-q8 tuned-q8
 | `docs/reviews/partcraft-v2-full-record.md` | full v2 record: data, training, evals, costs, incidents |
 | `docs/runbooks/train-on-rental.md` | rented-GPU training runbook and memory ceiling |
 | `docs/research/finetune-run-1.md` | first fine-tune, its defects and fixes |
-| `scripts/export_gguf.py` / `scripts/make_hero.py` | GGUF export with dump verification / hero regeneration |
+| `scripts/export_gguf.py` / `scripts/make_hero.py` / `scripts/make_charts.py` | GGUF export with dump verification / hero regeneration / failure-chart regeneration |
 | `results/arms/*/arm.json` | settings behind each checked-in arm |
 
 ## License
