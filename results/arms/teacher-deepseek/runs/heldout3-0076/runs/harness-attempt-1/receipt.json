@@ -1,0 +1,72 @@
+{
+  "attempt_transcripts": [
+    {
+      "feedback": null,
+      "program": "```python\nimport cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nhead_d    = 16.0\nhead_h    = 10.0\nhead_r    = head_d / 2.0\nshaft_r   = 2.5\nshaft_len = 20.0\npitch     = 0.8\ndepth     = 0.6134 * pitch\nminor_r   = shaft_r - depth\nfillet_r  = 1.5\nz_top     = head_h\nz_tip     = head_h + shaft_len\nz_thr0    = z_top + fillet_r + 0.5\nthr_len   = z_tip - z_thr0 - pitch / 2.0\n\n# ---------------- head ----------------\nhead = cq.Workplane(\"XY\").circle(head_r).extrude(head_h)\nhead = head.faces(\">Z\").edges().chamfer(0.5)\nhead = head.faces(\"<Z\").edges().chamfer(0.5)\n\nn = 24\npts = [(head_r * math.cos(2 * math.pi * i / n),\n        head_r * math.sin(2 * math.pi * i / n)) for i in range(n)]\nflutes = (cq.Workplane(\"XY\").workplane(offset=-1.0)\n          .pushPoints(pts).circle(0.7).extrude(head_h + 2.0))\nhead = head.cut(flutes)\n\n# ---------------- shaft core ----------------\ncore = cq.Workplane(\"XY\").workplane(offset=z_top).circle(minor_r).extrude(shaft_len)\n\n# ---------------- helical M5 thread ----------------\nhelix = cq.Wire.makeHelix(pitch=pitch, height=thr_len, radius=minor_r,\n                          center=(0, 0, z_thr0), dir=(0, 0, 1))\nh  = pitch / 2.0 * 0.9\nch = 0.05\nprof = (cq.Workplane(\"XZ\")\n        .moveTo(minor_r - 0.3, z_thr0 - h)\n        .lineTo(shaft_r + 0.3, z_thr0 - ch)\n        .lineTo(shaft_r + 0.3, z_thr0 + ch)\n        .lineTo(minor_r - 0.3, z_thr0 + h)\n        .close())\nthread = prof.wire().sweep(helix, makeSolid=True, isFrenet=True)\n\nshaft = core.union(thread)\n\n# trim crests to nominal major diameter\ntrim = cq.Workplane(\"XY\").workplane(offset=z_top).circle(shaft_r).extrude(shaft_len + 1.0)\nshaft = shaft.intersect(trim)\n\n# ---------------- 2 mm lead-in chamfer on thread tip ----------------\ncone  = cq.Solid.makeCone(shaft_r + 0.3, 0.8, 2.0, pnt=(0, 0, z_tip - 2.0), dir=(0, 0, 1))\nabove = cq.Solid.makeCylinder(0.8, 1.0, pnt=(0, 0, z_tip), dir=(0, 0, 1))\nshaft = shaft.cut(cone.fuse(above))\n\n# ---------------- assemble + fillet ----------------\nbody = head.union(shaft)\nbody = body.edges(cq.selectors.NearestToPointSelector((0.0, 0.0, z_top))).fillet(fillet_r)\n\nresult = body.clean()\n```"
+    }
+  ],
+  "attempts": [
+    {
+      "dfam": null,
+      "elapsed_s": 5.76678380699741,
+      "error": {
+        "code": "invalid_solid",
+        "message": "ValueError: expected exactly one solid, found 2",
+        "stage": "measure",
+        "traceback": "Traceback (most recent call last):\n  File \"partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"partcraft/measure.py\", line 488, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 2\n"
+      },
+      "measurement": null,
+      "ok": false,
+      "render_path": null,
+      "stderr": "",
+      "step_path": null,
+      "stl_path": null
+    }
+  ],
+  "created_at": "2026-12-12T02:07:08.070311+00:00",
+  "execution": {
+    "dfam": null,
+    "elapsed_s": 5.76678380699741,
+    "error": {
+      "code": "invalid_solid",
+      "message": "ValueError: expected exactly one solid, found 2",
+      "stage": "measure",
+      "traceback": "Traceback (most recent call last):\n  File \"partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"partcraft/measure.py\", line 488, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 2\n"
+    },
+    "measurement": null,
+    "ok": false,
+    "render_path": null,
+    "stderr": "",
+    "step_path": null,
+    "stl_path": null
+  },
+  "metadata": {
+    "agent_loop": true,
+    "arm": "teacher-deepseek",
+    "attempt": 1,
+    "case_id": "heldout3-0076",
+    "code_hash": "b12d747643b147b0c542e9f91046c851774c5e5e35ad930b0b7c5d541ee20d5b",
+    "enable_thinking": true,
+    "endpoint": "https://api.vultrinference.com/v1",
+    "extra_body": {
+      "top_p": 1.0
+    },
+    "max_attempts": 1,
+    "max_calls": 4,
+    "max_tokens": 65536,
+    "model": "deepseek-v4.1-flash-1017:free",
+    "prompt_hash": "ac151c6898a4d4f68e83f45fae2dfa25a8a58407519b0c69a2821d5a440cc577",
+    "run_id": "harness-attempt-1",
+    "spec_hash": null,
+    "split": "eval",
+    "started_at": "2026-12-12T02:02:34.260434+00:00",
+    "temperature": 0.0,
+    "tier": 2,
+    "top_p": 1.0
+  },
+  "print_verdict": null,
+  "prompt": "A thumb screw with an M5 stud: 16 mm diameter knurled head 10 mm tall, 20 mm long M5 threaded shaft, 2 mm lead-in chamfer on the thread, 1.5 mm fillet where the shaft meets the head, printed upright.",
+  "retry": null,
+  "run_id": "harness-attempt-1",
+  "schema_version": 3
+}

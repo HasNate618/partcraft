@@ -1,0 +1,424 @@
+{
+  "attempt_transcripts": [
+    {
+      "feedback": null,
+      "program": "```python\nimport cadquery as cq\nimport math\n\n# ---------------- parameters (mm) ----------------\nTAB_W, TAB_H, TAB_T = 135.0, 188.0, 8.0   # tablet pocket (8\" tablet)\nRAIL, CLR = 4.0, 1.5                      # side rail thickness / clearance\nW = TAB_W + 2*RAIL + 2*CLR                # 146 overall width\nLIP_DROP = 5.0                            # lip below tablet bottom edge\nLIP_T    = 10.0                           # lip forward depth\nCLIP_H   = 2.5                            # top retaining clip height\nTILT     = 4.0                            # deg, top leans off the wall\nH_BOT    = 5.0                            # back plate thickness at bottom\n\ntan = math.tan(math.radians(TILT))\nH   = TAB_H + CLIP_H\nY0, Y1 = -H/2.0, H/2.0\n\ndef fz(y):\n    \"\"\"world z of the tablet support face at height y\"\"\"\n    return H_BOT + (y - Y0)*tan\n\ndef to_world(wp):\n    \"\"\"tablet-local frame -> world (local z = outward face normal)\"\"\"\n    return wp.rotate((0,0,0),(1,0,0), TILT).translate((0, Y0, H_BOT))\n\n# ---------------- back plate: solid wedge, flat back on the wall ----------------\nplate = (cq.Workplane(\"YZ\")\n         .polyline([(Y0,0.0),(Y0,H_BOT),(Y1,fz(Y1)),(Y1,0.0)]).close()\n         .extrude(W/2.0, both=True))\n\n# ---------------- bottom lip ----------------\nlip = (cq.Workplane(\"XY\").box(W, LIP_DROP, LIP_T, centered=False)\n       .translate((-W/2.0, -LIP_DROP, 0.0)))\nlip = to_world(lip)\n\n# ---------------- side rails ----------------\ndef rail(sign):\n    x0 = sign*(TAB_W/2.0 + CLR)\n    r = cq.Workplane(\"XY\").box(RAIL, TAB_H, TAB_T+1.0, centered=False)\n    r = r.translate((x0 if sign > 0 else x0-RAIL, 0.0, 0.0))\n    return to_world(r)\n\n# ---------------- top retaining clip ----------------\nclip = (cq.Workplane(\"XY\").box(W, CLIP_H, TAB_T+1.0, centered=False)\n        .translate((-W/2.0, TAB_H, 0.0)))\nclip = to_world(clip)\n\nbody = plate.union(lip).union(rail(1)).union(rail(-1)).union(clip)\n\n# ---------------- cable notch through the bottom lip ----------------\nnotch = (cq.Workplane(\"XY\").box(22.0, LIP_DROP+1.5, LIP_T+2.0, centered=False)\n         .translate((-11.0, -LIP_DROP-1.0, -0.5)))\nbody = body.cut(to_world(notch))\n\n# ---------------- keyhole wall mounts ----------------\nfor (x0, y0) in [(-45,55),(45,55),(-45,-55),(45,-55)]:\n    hole = (cq.Workplane(\"XY\").workplane(offset=-1.0)\n            .center(x0, y0).circle(4.5).extrude(6.0))\n    slot = (cq.Workplane(\"XY\").workplane(offset=-1.0)\n            .center(x0, y0-5.0).rect(4.5, 11.0).extrude(6.0))\n    body = body.cut(hole).cut(slot)\n\nresult = body\n```"
+    }
+  ],
+  "attempts": [
+    {
+      "dfam": {
+        "bbox_mm": [
+          146.0000002000001,
+          196.1853851887404,
+          27.272173729895616
+        ],
+        "bed_mm": [
+          250,
+          210,
+          210
+        ],
+        "bed_orientation": "xyz",
+        "dfam_pass": true,
+        "fits_bed": true,
+        "hard_warnings": [],
+        "min_hole_diameter_mm": null,
+        "min_wall_mm": 2.4999999999999996,
+        "minimum_hole_threshold_mm": 2.0,
+        "minimum_wall_threshold_mm": 0.8,
+        "profile": "partcraft-default-0.4mm-PLA"
+      },
+      "elapsed_s": 2.9993606509960955,
+      "error": null,
+      "measurement": {
+        "area_mm2": 77585.06656016225,
+        "bbox_mm": {
+          "max": [
+            73.0,
+            95.25,
+            27.26668470059429
+          ],
+          "min": [
+            -73.0,
+            -100.93538498874038,
+            0.0
+          ],
+          "x": 146.0,
+          "y": 196.1853849887404,
+          "z": 27.26668470059429
+        },
+        "cylinder_count": 4,
+        "cylinders": [
+          {
+            "area": 117.80972450961727,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              -45.0,
+              -55.0,
+              2.5
+            ],
+            "concave": true,
+            "depth": 5.0,
+            "full_circle": false,
+            "radius": 4.5
+          },
+          {
+            "area": 117.80972450961727,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              -45.0,
+              55.0,
+              2.5
+            ],
+            "concave": true,
+            "depth": 5.0,
+            "full_circle": false,
+            "radius": 4.5
+          },
+          {
+            "area": 117.80972450961727,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              45.0,
+              -55.0,
+              2.5
+            ],
+            "concave": true,
+            "depth": 5.0,
+            "full_circle": false,
+            "radius": 4.5
+          },
+          {
+            "area": 117.80972450961727,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              45.0,
+              55.0,
+              2.5
+            ],
+            "concave": true,
+            "depth": 5.0,
+            "full_circle": false,
+            "radius": 4.5
+          }
+        ],
+        "external_count": 0,
+        "externals": [],
+        "face_count": 46,
+        "fill_ratio": 0.4424,
+        "has_cavity": false,
+        "hole_count": 0,
+        "holes": [],
+        "max_inner_loops": 0,
+        "min_wall_mm": null,
+        "section_axis": "z",
+        "sections": [
+          {
+            "at_mm": 6.817,
+            "axis": "z",
+            "inner_area_mm2": 0,
+            "inner_loop_count": 0,
+            "min_wall_mm": null,
+            "outer_area_mm2": 24850.344
+          },
+          {
+            "at_mm": 13.633,
+            "axis": "z",
+            "inner_area_mm2": 0,
+            "inner_loop_count": 0,
+            "min_wall_mm": null,
+            "outer_area_mm2": 11401.517
+          },
+          {
+            "at_mm": 20.45,
+            "axis": "z",
+            "inner_area_mm2": 0,
+            "inner_loop_count": 0,
+            "min_wall_mm": null,
+            "outer_area_mm2": 1129.519
+          }
+        ],
+        "solid_count": 1,
+        "surface_types": {
+          "cylinder": 4,
+          "plane": 42
+        },
+        "units": "mm",
+        "valid": true,
+        "volume_mm3": 345499.67888565414,
+        "watertight": true
+      },
+      "ok": true,
+      "render_path": "results/arms/teacher-deepseek/runs/heldout3-0093/runs/harness-attempt-1/part.png",
+      "stderr": "",
+      "step_path": "results/arms/teacher-deepseek/runs/heldout3-0093/runs/harness-attempt-1/part.step",
+      "stl_path": "results/arms/teacher-deepseek/runs/heldout3-0093/runs/harness-attempt-1/part.stl"
+    }
+  ],
+  "created_at": "2026-12-12T16:58:51.922118+00:00",
+  "execution": {
+    "dfam": {
+      "bbox_mm": [
+        146.0000002000001,
+        196.1853851887404,
+        27.272173729895616
+      ],
+      "bed_mm": [
+        250,
+        210,
+        210
+      ],
+      "bed_orientation": "xyz",
+      "dfam_pass": true,
+      "fits_bed": true,
+      "hard_warnings": [],
+      "min_hole_diameter_mm": null,
+      "min_wall_mm": 2.4999999999999996,
+      "minimum_hole_threshold_mm": 2.0,
+      "minimum_wall_threshold_mm": 0.8,
+      "profile": "partcraft-default-0.4mm-PLA"
+    },
+    "elapsed_s": 2.9993606509960955,
+    "error": null,
+    "measurement": {
+      "area_mm2": 77585.06656016225,
+      "bbox_mm": {
+        "max": [
+          73.0,
+          95.25,
+          27.26668470059429
+        ],
+        "min": [
+          -73.0,
+          -100.93538498874038,
+          0.0
+        ],
+        "x": 146.0,
+        "y": 196.1853849887404,
+        "z": 27.26668470059429
+      },
+      "cylinder_count": 4,
+      "cylinders": [
+        {
+          "area": 117.80972450961727,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            -45.0,
+            -55.0,
+            2.5
+          ],
+          "concave": true,
+          "depth": 5.0,
+          "full_circle": false,
+          "radius": 4.5
+        },
+        {
+          "area": 117.80972450961727,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            -45.0,
+            55.0,
+            2.5
+          ],
+          "concave": true,
+          "depth": 5.0,
+          "full_circle": false,
+          "radius": 4.5
+        },
+        {
+          "area": 117.80972450961727,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            45.0,
+            -55.0,
+            2.5
+          ],
+          "concave": true,
+          "depth": 5.0,
+          "full_circle": false,
+          "radius": 4.5
+        },
+        {
+          "area": 117.80972450961727,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            45.0,
+            55.0,
+            2.5
+          ],
+          "concave": true,
+          "depth": 5.0,
+          "full_circle": false,
+          "radius": 4.5
+        }
+      ],
+      "external_count": 0,
+      "externals": [],
+      "face_count": 46,
+      "fill_ratio": 0.4424,
+      "has_cavity": false,
+      "hole_count": 0,
+      "holes": [],
+      "max_inner_loops": 0,
+      "min_wall_mm": null,
+      "section_axis": "z",
+      "sections": [
+        {
+          "at_mm": 6.817,
+          "axis": "z",
+          "inner_area_mm2": 0,
+          "inner_loop_count": 0,
+          "min_wall_mm": null,
+          "outer_area_mm2": 24850.344
+        },
+        {
+          "at_mm": 13.633,
+          "axis": "z",
+          "inner_area_mm2": 0,
+          "inner_loop_count": 0,
+          "min_wall_mm": null,
+          "outer_area_mm2": 11401.517
+        },
+        {
+          "at_mm": 20.45,
+          "axis": "z",
+          "inner_area_mm2": 0,
+          "inner_loop_count": 0,
+          "min_wall_mm": null,
+          "outer_area_mm2": 1129.519
+        }
+      ],
+      "solid_count": 1,
+      "surface_types": {
+        "cylinder": 4,
+        "plane": 42
+      },
+      "units": "mm",
+      "valid": true,
+      "volume_mm3": 345499.67888565414,
+      "watertight": true
+    },
+    "ok": true,
+    "render_path": "results/arms/teacher-deepseek/runs/heldout3-0093/runs/harness-attempt-1/part.png",
+    "stderr": "",
+    "step_path": "results/arms/teacher-deepseek/runs/heldout3-0093/runs/harness-attempt-1/part.step",
+    "stl_path": "results/arms/teacher-deepseek/runs/heldout3-0093/runs/harness-attempt-1/part.stl"
+  },
+  "metadata": {
+    "agent_loop": true,
+    "arm": "teacher-deepseek",
+    "attempt": 1,
+    "case_id": "heldout3-0093",
+    "code_hash": "f6a469879e9b9edc382bb03fc3fdf3fdbef40bf3feada244bb060df0e4200ed2",
+    "enable_thinking": true,
+    "endpoint": "https://api.vultrinference.com/v1",
+    "extra_body": {
+      "top_p": 1.0
+    },
+    "max_attempts": 1,
+    "max_calls": 4,
+    "max_tokens": 65536,
+    "model": "deepseek-v4.1-flash-1017",
+    "prompt_hash": "8aaa310a6f2b393e5254ecd0a63ec7008b336c8f6bae211d71ff1cdab199d57e",
+    "reasoning_effort": "low",
+    "run_id": "harness-attempt-1",
+    "spec_hash": null,
+    "split": "eval",
+    "started_at": "2026-12-12T16:55:29.414961+00:00",
+    "temperature": 0.0,
+    "tier": 2,
+    "top_p": 1.0
+  },
+  "print_verdict": {
+    "dfam": {
+      "bbox_mm": [
+        146.0000002000001,
+        196.1853851887404,
+        27.272173729895616
+      ],
+      "bed_mm": [
+        250,
+        210,
+        210
+      ],
+      "bed_orientation": "xyz",
+      "dfam_pass": true,
+      "fits_bed": true,
+      "hard_warnings": [],
+      "min_hole_diameter_mm": null,
+      "min_wall_mm": 2.4999999999999996,
+      "minimum_hole_threshold_mm": 2.0,
+      "minimum_wall_threshold_mm": 0.8,
+      "profile": "partcraft-default-0.4mm-PLA"
+    },
+    "filament_volume_mm3": 348680.0,
+    "gcode_bytes": 8111637,
+    "hard_warnings": [],
+    "metrics": {
+      "extruded_volume_mm3": 353924.1125646567,
+      "filament_by_role_mm": {
+        "other": 0.0,
+        "part": 113149.1017098349,
+        "skirt": 24.0091,
+        "support": 33971.436440000194,
+        "wiped": 0.0
+      },
+      "filament_diameter_mm": 1.75,
+      "part_filament_mm": 113149.1017098349,
+      "part_volume_mm3": 272155.48356098717,
+      "skirt_filament_mm": 24.0091,
+      "support_filament_mm": 33971.436440000194,
+      "support_overhead": 0.30023602420740564,
+      "support_volume_mm3": 81710.88035059473
+    },
+    "print_ready": true,
+    "print_time_seconds": 78136,
+    "slicer": {
+      "gcode_sha256": "b22c77d0039b88ce6bb178580a9a7cfb06c24fd023a0676569d7d9b58332feb8",
+      "profile_sha256": "cfb4d68490c436be1b51b766f244edd610df61350be12f067ead28c42d7a42b2",
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "10 => Processing triangulated mesh\n20 => Generating perimeters\n30 => Preparing infill\n45 => Making infill\n65 => Searching support spots\n69 => Alert if supports needed\n70 => Generating support material\n89 => Calculating overhanging perimeters\n88 => Generating skirt and brim\n90 => Exporting G-code to results/arms/teacher-deepseek/runs/heldout3-0093/runs/harness-attempt-1/.part-75ec0a0a16ad40bfa33cffcd0023d4e5.gcode\nSlicing result exported to results/arms/teacher-deepseek/runs/heldout3-0093/runs/harness-attempt-1/.part-75ec0a0a16ad40bfa33cffcd0023d4e5.gcode\n",
+      "stl_sha256": "893b649060f81314fd9ed692444458ec817aeca3991cd43cb32a40b735c9e5b1",
+      "version": "2.9.6+UNKNOWN"
+    },
+    "stability_warnings": [],
+    "support_overhead": 0.30023602420740564
+  },
+  "prompt": "Want to fix my tablet to the kitchen wall so I can follow recipes while cooking.",
+  "retry": null,
+  "run_id": "harness-attempt-1",
+  "schema_version": 3
+}

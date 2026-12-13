@@ -1,0 +1,627 @@
+{
+  "attempt_transcripts": [
+    {
+      "feedback": null,
+      "program": "```python\nimport cadquery as cq\n\n# ---------------- parameters (mm) ----------------\nPITCH      = 1.27      # 1/4\"-20 UNC  (25.4/20)\nR_MAJ      = 3.10      # major radius -> 6.20 dia (a hair under 6.35 for print fit)\nR_MIN      = 2.50      # minor radius -> 5.00 dia\nTHREAD_LEN = 6.0       # engaged thread length\nNOSE       = 0.5       # unthreaded lead-in nose\nCHAM       = 0.45\n\nPLATE_X, PLATE_Y, PLATE_T = 60.0, 70.0, 6.0\nCORNER_R = 8.0\nBOSS_R, BOSS_H = 6.5, 2.5\nSCREW_Y = 25.0\n\n# ---------------- helical thread ----------------\nw_root  = 0.75 * PITCH          # 0.953\nw_crest = 0.30 * PITCH          # 0.381  -> valley gap 0.889\nr_in    = R_MIN - 0.40          # sink the ridge into the core for a clean fuse\n\nprof = (\n    cq.Workplane(\"XZ\")\n    .polyline([\n        (r_in,  -w_root / 2),\n        (R_MIN, -w_root / 2),\n        (R_MAJ, -w_crest / 2),\n        (R_MAJ,  w_crest / 2),\n        (R_MIN,  w_root / 2),\n        (r_in,   w_root / 2),\n    ])\n    .close()\n    .wire()\n)\n\nhelix = cq.Wire.makeHelix(pitch=PITCH, height=THREAD_LEN, radius=R_MIN)\nridge = prof.sweep(helix, isFrenet=True)\n\n# core: cylinder with a revolved lead-in chamfer on the free end\nh_cyl = THREAD_LEN + NOSE - CHAM\ncore = (\n    cq.Workplane(\"XZ\")\n    .polyline([\n        (0, 0),\n        (R_MIN, 0),\n        (R_MIN, h_cyl),\n        (R_MIN - CHAM, h_cyl + CHAM),\n        (0, h_cyl + CHAM),\n    ])\n    .close()\n    .revolve(360, (0, 0, 0), (0, 1, 0))\n)\n\nstud = core.union(ridge)\n\n# ---------------- wall plate ----------------\nplate = (\n    cq.Workplane(\"XY\")\n    .box(PLATE_X, PLATE_Y, PLATE_T, centered=(True, True, False))\n    .edges(\"|Z\")\n    .fillet(CORNER_R)\n    .faces(\">Z\")\n    .workplane()\n    .pushPoints([(0, SCREW_Y), (0, -SCREW_Y)])\n    .cskHole(4.5, 9.0, 90)\n)\n\nboss = (\n    cq.Workplane(\"XY\")\n    .workplane(offset=PLATE_T)\n    .circle(BOSS_R)\n    .extrude(BOSS_H)\n)\n\nbody = plate.union(boss)\nbody = body.edges(\n    cq.selectors.BoxSelector(\n        (-BOSS_R - 0.5, -BOSS_R - 0.5, PLATE_T - 0.01),\n        ( BOSS_R + 0.5,  BOSS_R + 0.5, PLATE_T + 0.01),\n    )\n).fillet(2.0)\n\n# stud overlaps the boss by 0.5 mm so the fuse is solid\nbody = body.union(stud.val().translate(cq.Vector(0, 0, PLATE_T + BOSS_H - 0.5)))\n\nresult = body\n```"
+    }
+  ],
+  "attempts": [
+    {
+      "dfam": {
+        "bbox_mm": [
+          60.019272900717255,
+          70.01927290071725,
+          8.517716562435632
+        ],
+        "bed_mm": [
+          250,
+          210,
+          210
+        ],
+        "bed_orientation": "xyz",
+        "dfam_pass": true,
+        "fits_bed": true,
+        "hard_warnings": [],
+        "min_hole_diameter_mm": 4.5,
+        "min_wall_mm": 6.0,
+        "minimum_hole_threshold_mm": 2.0,
+        "minimum_wall_threshold_mm": 0.8,
+        "profile": "partcraft-default-0.4mm-PLA"
+      },
+      "elapsed_s": 3.694525193001027,
+      "error": null,
+      "measurement": {
+        "area_mm2": 9918.478053851786,
+        "bbox_mm": {
+          "max": [
+            30.0,
+            35.0,
+            8.5
+          ],
+          "min": [
+            -30.0,
+            -35.0,
+            0.0
+          ],
+          "x": 60.0,
+          "y": 70.0,
+          "z": 8.5
+        },
+        "cylinder_count": 7,
+        "cylinders": [
+          {
+            "area": 75.39822368615503,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              -22.0,
+              -27.0,
+              3.0
+            ],
+            "concave": false,
+            "depth": 6.0,
+            "full_circle": false,
+            "radius": 8.0
+          },
+          {
+            "area": 75.39822368615503,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              -22.0,
+              27.0,
+              3.0
+            ],
+            "concave": false,
+            "depth": 6.0,
+            "full_circle": false,
+            "radius": 8.0
+          },
+          {
+            "area": 75.39822368615503,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              22.0,
+              -27.0,
+              3.0
+            ],
+            "concave": false,
+            "depth": 6.0,
+            "full_circle": false,
+            "radius": 8.0
+          },
+          {
+            "area": 75.39822368615503,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              22.0,
+              27.0,
+              3.0
+            ],
+            "concave": false,
+            "depth": 6.0,
+            "full_circle": false,
+            "radius": 8.0
+          },
+          {
+            "area": 20.420352248333653,
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              0.0,
+              0.0,
+              8.25
+            ],
+            "concave": false,
+            "depth": 0.5,
+            "full_circle": true,
+            "radius": 6.5
+          },
+          {
+            "area": 53.01437602932774,
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              0.0,
+              -25.0,
+              1.875
+            ],
+            "concave": true,
+            "depth": 3.749999999999999,
+            "full_circle": true,
+            "radius": 2.25
+          },
+          {
+            "area": 53.01437602932774,
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              0.0,
+              25.0,
+              1.875
+            ],
+            "concave": true,
+            "depth": 3.749999999999999,
+            "full_circle": true,
+            "radius": 2.25
+          }
+        ],
+        "external_count": 1,
+        "externals": [
+          {
+            "axis": [
+              0.0,
+              0.0,
+              1.0
+            ],
+            "center": [
+              0.0,
+              0.0,
+              8.25
+            ],
+            "depth": 0.5,
+            "diameter": 13.0,
+            "radius": 6.5
+          }
+        ],
+        "face_count": 17,
+        "fill_ratio": 0.699,
+        "has_cavity": false,
+        "hole_count": 2,
+        "holes": [
+          {
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              0.0,
+              -25.0,
+              1.875
+            ],
+            "depth": 3.749999999999999,
+            "drilled_depth": 3.749999999999999,
+            "radius": 2.25,
+            "wall_face_count": 1
+          },
+          {
+            "axis": [
+              -0.0,
+              -0.0,
+              1.0
+            ],
+            "center": [
+              0.0,
+              25.0,
+              1.875
+            ],
+            "depth": 3.749999999999999,
+            "drilled_depth": 3.749999999999999,
+            "radius": 2.25,
+            "wall_face_count": 1
+          }
+        ],
+        "max_inner_loops": 0,
+        "min_wall_mm": null,
+        "section_axis": "z",
+        "sections": [
+          {
+            "at_mm": 2.125,
+            "axis": "z",
+            "inner_area_mm2": 0,
+            "inner_loop_count": 0,
+            "min_wall_mm": null,
+            "outer_area_mm2": 4144.74
+          },
+          {
+            "at_mm": 4.25,
+            "axis": "z",
+            "inner_area_mm2": 0,
+            "inner_loop_count": 0,
+            "min_wall_mm": null,
+            "outer_area_mm2": 4144.74
+          },
+          {
+            "at_mm": 6.375,
+            "axis": "z",
+            "inner_area_mm2": 0,
+            "inner_loop_count": 0,
+            "min_wall_mm": null,
+            "outer_area_mm2": 168.869
+          }
+        ],
+        "solid_count": 1,
+        "surface_types": {
+          "cone": 2,
+          "cylinder": 7,
+          "plane": 7,
+          "torus": 1
+        },
+        "units": "mm",
+        "valid": true,
+        "volume_mm3": 24953.392117671545,
+        "watertight": true
+      },
+      "ok": true,
+      "render_path": "results/arms/teacher-deepseek/runs/heldout3-0079/runs/harness-attempt-1/part.svg",
+      "stderr": "",
+      "step_path": "results/arms/teacher-deepseek/runs/heldout3-0079/runs/harness-attempt-1/part.step",
+      "stl_path": "results/arms/teacher-deepseek/runs/heldout3-0079/runs/harness-attempt-1/part.stl"
+    }
+  ],
+  "created_at": "2026-12-12T02:32:20.153674+00:00",
+  "execution": {
+    "dfam": {
+      "bbox_mm": [
+        60.019272900717255,
+        70.01927290071725,
+        8.517716562435632
+      ],
+      "bed_mm": [
+        250,
+        210,
+        210
+      ],
+      "bed_orientation": "xyz",
+      "dfam_pass": true,
+      "fits_bed": true,
+      "hard_warnings": [],
+      "min_hole_diameter_mm": 4.5,
+      "min_wall_mm": 6.0,
+      "minimum_hole_threshold_mm": 2.0,
+      "minimum_wall_threshold_mm": 0.8,
+      "profile": "partcraft-default-0.4mm-PLA"
+    },
+    "elapsed_s": 3.694525193001027,
+    "error": null,
+    "measurement": {
+      "area_mm2": 9918.478053851786,
+      "bbox_mm": {
+        "max": [
+          30.0,
+          35.0,
+          8.5
+        ],
+        "min": [
+          -30.0,
+          -35.0,
+          0.0
+        ],
+        "x": 60.0,
+        "y": 70.0,
+        "z": 8.5
+      },
+      "cylinder_count": 7,
+      "cylinders": [
+        {
+          "area": 75.39822368615503,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            -22.0,
+            -27.0,
+            3.0
+          ],
+          "concave": false,
+          "depth": 6.0,
+          "full_circle": false,
+          "radius": 8.0
+        },
+        {
+          "area": 75.39822368615503,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            -22.0,
+            27.0,
+            3.0
+          ],
+          "concave": false,
+          "depth": 6.0,
+          "full_circle": false,
+          "radius": 8.0
+        },
+        {
+          "area": 75.39822368615503,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            22.0,
+            -27.0,
+            3.0
+          ],
+          "concave": false,
+          "depth": 6.0,
+          "full_circle": false,
+          "radius": 8.0
+        },
+        {
+          "area": 75.39822368615503,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            22.0,
+            27.0,
+            3.0
+          ],
+          "concave": false,
+          "depth": 6.0,
+          "full_circle": false,
+          "radius": 8.0
+        },
+        {
+          "area": 20.420352248333653,
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            0.0,
+            0.0,
+            8.25
+          ],
+          "concave": false,
+          "depth": 0.5,
+          "full_circle": true,
+          "radius": 6.5
+        },
+        {
+          "area": 53.01437602932774,
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            0.0,
+            -25.0,
+            1.875
+          ],
+          "concave": true,
+          "depth": 3.749999999999999,
+          "full_circle": true,
+          "radius": 2.25
+        },
+        {
+          "area": 53.01437602932774,
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            0.0,
+            25.0,
+            1.875
+          ],
+          "concave": true,
+          "depth": 3.749999999999999,
+          "full_circle": true,
+          "radius": 2.25
+        }
+      ],
+      "external_count": 1,
+      "externals": [
+        {
+          "axis": [
+            0.0,
+            0.0,
+            1.0
+          ],
+          "center": [
+            0.0,
+            0.0,
+            8.25
+          ],
+          "depth": 0.5,
+          "diameter": 13.0,
+          "radius": 6.5
+        }
+      ],
+      "face_count": 17,
+      "fill_ratio": 0.699,
+      "has_cavity": false,
+      "hole_count": 2,
+      "holes": [
+        {
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            0.0,
+            -25.0,
+            1.875
+          ],
+          "depth": 3.749999999999999,
+          "drilled_depth": 3.749999999999999,
+          "radius": 2.25,
+          "wall_face_count": 1
+        },
+        {
+          "axis": [
+            -0.0,
+            -0.0,
+            1.0
+          ],
+          "center": [
+            0.0,
+            25.0,
+            1.875
+          ],
+          "depth": 3.749999999999999,
+          "drilled_depth": 3.749999999999999,
+          "radius": 2.25,
+          "wall_face_count": 1
+        }
+      ],
+      "max_inner_loops": 0,
+      "min_wall_mm": null,
+      "section_axis": "z",
+      "sections": [
+        {
+          "at_mm": 2.125,
+          "axis": "z",
+          "inner_area_mm2": 0,
+          "inner_loop_count": 0,
+          "min_wall_mm": null,
+          "outer_area_mm2": 4144.74
+        },
+        {
+          "at_mm": 4.25,
+          "axis": "z",
+          "inner_area_mm2": 0,
+          "inner_loop_count": 0,
+          "min_wall_mm": null,
+          "outer_area_mm2": 4144.74
+        },
+        {
+          "at_mm": 6.375,
+          "axis": "z",
+          "inner_area_mm2": 0,
+          "inner_loop_count": 0,
+          "min_wall_mm": null,
+          "outer_area_mm2": 168.869
+        }
+      ],
+      "solid_count": 1,
+      "surface_types": {
+        "cone": 2,
+        "cylinder": 7,
+        "plane": 7,
+        "torus": 1
+      },
+      "units": "mm",
+      "valid": true,
+      "volume_mm3": 24953.392117671545,
+      "watertight": true
+    },
+    "ok": true,
+    "render_path": "results/arms/teacher-deepseek/runs/heldout3-0079/runs/harness-attempt-1/part.svg",
+    "stderr": "",
+    "step_path": "results/arms/teacher-deepseek/runs/heldout3-0079/runs/harness-attempt-1/part.step",
+    "stl_path": "results/arms/teacher-deepseek/runs/heldout3-0079/runs/harness-attempt-1/part.stl"
+  },
+  "metadata": {
+    "agent_loop": true,
+    "arm": "teacher-deepseek",
+    "attempt": 1,
+    "case_id": "heldout3-0079",
+    "code_hash": "4e684543ca6b2e065b867a961ba2fb16b08c35f221ec098b4277901e73488851",
+    "enable_thinking": true,
+    "endpoint": "https://api.vultrinference.com/v1",
+    "extra_body": {
+      "top_p": 1.0
+    },
+    "max_attempts": 1,
+    "max_calls": 4,
+    "max_tokens": 65536,
+    "model": "deepseek-v4.1-flash-1017:free",
+    "prompt_hash": "2e5c3849fd1a96894231b36d98ad6bf6f29f6f8f6cb4fefee26e6a025481d80e",
+    "run_id": "harness-attempt-1",
+    "spec_hash": null,
+    "split": "eval",
+    "started_at": "2026-12-12T02:07:03.466645+00:00",
+    "temperature": 0.0,
+    "tier": 2,
+    "top_p": 1.0
+  },
+  "print_verdict": {
+    "dfam": {
+      "bbox_mm": [
+        60.019272900717255,
+        70.01927290071725,
+        8.517716562435632
+      ],
+      "bed_mm": [
+        250,
+        210,
+        210
+      ],
+      "bed_orientation": "xyz",
+      "dfam_pass": true,
+      "fits_bed": true,
+      "hard_warnings": [],
+      "min_hole_diameter_mm": 4.5,
+      "min_wall_mm": 6.0,
+      "minimum_hole_threshold_mm": 2.0,
+      "minimum_wall_threshold_mm": 0.8,
+      "profile": "partcraft-default-0.4mm-PLA"
+    },
+    "filament_volume_mm3": 25020.0,
+    "gcode_bytes": 1002889,
+    "hard_warnings": [],
+    "metrics": {
+      "extruded_volume_mm3": 26297.161727893934,
+      "filament_by_role_mm": {
+        "other": 0.0,
+        "part": 10922.629120000203,
+        "skirt": 10.46026,
+        "support": 0.0,
+        "wiped": 0.0
+      },
+      "filament_diameter_mm": 1.75,
+      "part_filament_mm": 10922.629120000203,
+      "part_volume_mm3": 26272.001854103914,
+      "skirt_filament_mm": 10.46026,
+      "support_filament_mm": 0.0,
+      "support_overhead": 0.0,
+      "support_volume_mm3": 0.0
+    },
+    "print_ready": true,
+    "print_time_seconds": 7013,
+    "slicer": {
+      "gcode_sha256": "45d41f26292da9c9e1ddea2400c845327414a0b1ea933a736493e64f95000f97",
+      "profile_sha256": "cfb4d68490c436be1b51b766f244edd610df61350be12f067ead28c42d7a42b2",
+      "returncode": 0,
+      "stderr": "",
+      "stdout": "10 => Processing triangulated mesh\n20 => Generating perimeters\n30 => Preparing infill\n45 => Making infill\n65 => Searching support spots\n69 => Alert if supports needed\n70 => Generating support material\n89 => Calculating overhanging perimeters\n88 => Generating skirt and brim\n90 => Exporting G-code to results/arms/teacher-deepseek/runs/heldout3-0079/runs/harness-attempt-1/.part-d25989d3da7e4a9897693788f9fe2dc7.gcode\nSlicing result exported to results/arms/teacher-deepseek/runs/heldout3-0079/runs/harness-attempt-1/.part-d25989d3da7e4a9897693788f9fe2dc7.gcode\n",
+      "stl_sha256": "f8c38fb5d273ac2eb7327e2154852d89dafa02a21c48ac58db5dd484b775f6aa",
+      "version": "2.9.6+UNKNOWN"
+    },
+    "stability_warnings": [],
+    "support_overhead": 0.0
+  },
+  "prompt": "I want to screw my camera onto the wall above my workbench, it only has a threaded socket in the bottom.",
+  "retry": null,
+  "run_id": "harness-attempt-1",
+  "schema_version": 3
+}

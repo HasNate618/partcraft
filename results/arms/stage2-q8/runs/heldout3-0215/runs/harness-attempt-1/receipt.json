@@ -1,0 +1,79 @@
+{
+  "attempt_transcripts": [
+    {
+      "feedback": null,
+      "program": "```python\nimport cadquery as cq\n\n# ---- parameters (mm) ----\nplate_w = 140.0   # back plate width (X)\nplate_t = 8.0     # back plate thickness (Z)\nplate_h = 120.0   # back plate height (Y)\n\narm_len = 95.0    # forward arm length (X)\narm_t = 4.0       # arm thickness (Z)\nbar_d = 22.0      # roll bar diameter\nbar_len = 90.0    # roll bar length\ntip_h = 30.0      # upward tip height\n\n# ---- back plate (mounted against the wall, Z = 0..8) ----\nplate = (cq.Workplane(\"XY\")\n         .box(plate_w, plate_h, plate_t, centered=(True, True, False))\n         .translate((0, 0, plate_t / 2.0)))\n\n# ---- forward arm (4 mm thick, same direction as the plate) ----\narm = (cq.Workplane(\"XY\")\n       .box(arm_len, 2 * bar_d / 2.0, arm_t, centered=(True, True, False))\n       .translate((arm_len / 2.0, 0.0, arm_t / 2.0)))\n\n# ---- horizontal roll bar ----\nbar = (cq.Workplane(\"YZ\")\n       .circle(bar_d / 2.0)\n       .extrude(arm_len + bar_len)\n       .translate((arm_len + bar_len / 2.0, 0.0, arm_t / 2.0)))\n\n# ---- upward tip at the end of the roll bar ----\ntip = (cq.Workplane(\"YZ\")\n       .circle(bar_d / 2.0)\n       .extrude(tip_h)\n       .translate((arm_len + bar_len / 2.0, tip_h / 2.0, arm_t / 2.0)))\n\nsolid = plate.union(arm).union(bar).union(tip)\n\n# ---- inspect edges ----\nedges = solid.edges().vals()\nprint(f\"Total edges: {len(edges)}\")\nlin = [e for e in edges if e.geomType() == \"LINE\"]\ncir = [e for e in edges if e.geomType() == \"CIRCLE\"]\nprint(f\"LINE edges: {len(lin)}, CIRCLE edges: {len(cir)}\")\nfor e in lin:\n    print(f\"  LINE at ({e.Center().x:.2f}, {e.Center().y:.2f}, {e.Center().z:.2f}) len {e.Length():.2f}\")\nfor e in cir:\n    print(f\"  CIRCLE at ({e.Center().x:.2f}, {e.Center().y:.2f}, {e.Center().z:.2f}) r {e.radius():.2f}\")\n\n# ---- fillet only LINE edges (plate corners, arm ends, bar ends, tip ends) ----\ntry:\n    solid = solid.edges(cq.selectors.NearestToPointSelector((0, 0, 4))).fillet(1.5)\nexcept Exception:\n    solid = solid.edges(lin).fillet(1.5)\n\nresult = solid\n```"
+    }
+  ],
+  "attempts": [
+    {
+      "dfam": null,
+      "elapsed_s": 2.060412492020987,
+      "error": {
+        "code": "invalid_solid",
+        "message": "ValueError: expected exactly one solid, found 2",
+        "stage": "measure",
+        "traceback": "Traceback (most recent call last):\n  File \"/root/PartCraft/partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"/root/PartCraft/partcraft/measure.py\", line 488, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 2\n"
+      },
+      "measurement": null,
+      "ok": false,
+      "render_path": null,
+      "stderr": "Total edges: 39\nLINE edges: 33, CIRCLE edges: 6\n  LINE at (155.00, 7.50, 10.05) len 30.00\n  LINE at (155.00, 7.50, -6.05) len 30.00\n  LINE at (247.50, 11.00, 2.00) len 155.00\n  LINE at (-70.00, -60.00, 8.00) len 8.00\n  LINE at (-70.00, 0.00, 12.00) len 120.00\n  LINE at (-70.00, 60.00, 8.00) len 8.00\n  LINE at (-70.00, 0.00, 4.00) len 120.00\n  LINE at (0.00, 60.00, 4.00) len 140.00\n  LINE at (70.00, 35.50, 4.00) len 49.00\n  LINE at (35.00, 11.00, 4.00) len 70.00\n  LINE at (0.00, 0.00, 4.00) len 22.00\n  LINE at (35.00, -11.00, 4.00) len 70.00\n  LINE at (70.00, -35.50, 4.00) len 49.00\n  LINE at (0.00, -60.00, 4.00) len 140.00\n  LINE at (95.00, -11.00, 4.00) len 4.00\n  LINE at (82.50, -11.00, 6.00) len 25.00\n  LINE at (70.00, -11.00, 5.00) len 2.00\n  LINE at (0.00, -11.00, 3.00) len 2.00\n  LINE at (47.50, -11.00, 2.00) len 95.00\n  LINE at (0.00, 0.00, 2.00) len 22.00\n  LINE at (47.50, 11.00, 2.00) len 95.00\n  LINE at (95.00, 0.00, 2.00) len 22.00\n  LINE at (82.50, 11.00, 6.00) len 25.00\n  LINE at (95.00, 0.00, 6.00) len 22.00\n  LINE at (70.00, 0.00, 6.00) len 22.00\n  LINE at (95.00, 11.00, 4.00) len 4.00\n  LINE at (0.00, 11.00, 3.00) len 2.00\n  LINE at (70.00, 11.00, 5.00) len 2.00\n  LINE at (70.00, 0.00, 12.00) len 120.00\n  LINE at (70.00, 60.00, 8.00) len 8.00\n  LINE at (70.00, -60.00, 8.00) len 8.00\n  LINE at (0.00, 60.00, 12.00) len 140.00\n  LINE at (0.00, -60.00, 12.00) len 140.00\n  CIRCLE at (140.00, 18.47, 2.00) r 11.00\n  CIRCLE at (140.00, -3.47, 2.00) r 11.00\n  CIRCLE at (170.00, 9.81, 6.27) r 11.00\n  CIRCLE at (170.00, 9.81, -2.27) r 11.00\n  CIRCLE at (325.00, 0.00, 2.00) r 11.00\n  CIRCLE at (170.00, 18.47, 2.00) r 11.00\n",
+      "step_path": null,
+      "stl_path": null
+    }
+  ],
+  "created_at": "2026-12-12T15:59:30.153931+00:00",
+  "execution": {
+    "dfam": null,
+    "elapsed_s": 2.060412492020987,
+    "error": {
+      "code": "invalid_solid",
+      "message": "ValueError: expected exactly one solid, found 2",
+      "stage": "measure",
+      "traceback": "Traceback (most recent call last):\n  File \"/root/PartCraft/partcraft/worker.py\", line 151, in main\n    measurement = measure_solid(shape)\n                  ^^^^^^^^^^^^^^^^^^^^\n  File \"/root/PartCraft/partcraft/measure.py\", line 488, in measure_solid\n    raise ValueError(f\"expected exactly one solid, found {len(solids)}\")\nValueError: expected exactly one solid, found 2\n"
+    },
+    "measurement": null,
+    "ok": false,
+    "render_path": null,
+    "stderr": "Total edges: 39\nLINE edges: 33, CIRCLE edges: 6\n  LINE at (155.00, 7.50, 10.05) len 30.00\n  LINE at (155.00, 7.50, -6.05) len 30.00\n  LINE at (247.50, 11.00, 2.00) len 155.00\n  LINE at (-70.00, -60.00, 8.00) len 8.00\n  LINE at (-70.00, 0.00, 12.00) len 120.00\n  LINE at (-70.00, 60.00, 8.00) len 8.00\n  LINE at (-70.00, 0.00, 4.00) len 120.00\n  LINE at (0.00, 60.00, 4.00) len 140.00\n  LINE at (70.00, 35.50, 4.00) len 49.00\n  LINE at (35.00, 11.00, 4.00) len 70.00\n  LINE at (0.00, 0.00, 4.00) len 22.00\n  LINE at (35.00, -11.00, 4.00) len 70.00\n  LINE at (70.00, -35.50, 4.00) len 49.00\n  LINE at (0.00, -60.00, 4.00) len 140.00\n  LINE at (95.00, -11.00, 4.00) len 4.00\n  LINE at (82.50, -11.00, 6.00) len 25.00\n  LINE at (70.00, -11.00, 5.00) len 2.00\n  LINE at (0.00, -11.00, 3.00) len 2.00\n  LINE at (47.50, -11.00, 2.00) len 95.00\n  LINE at (0.00, 0.00, 2.00) len 22.00\n  LINE at (47.50, 11.00, 2.00) len 95.00\n  LINE at (95.00, 0.00, 2.00) len 22.00\n  LINE at (82.50, 11.00, 6.00) len 25.00\n  LINE at (95.00, 0.00, 6.00) len 22.00\n  LINE at (70.00, 0.00, 6.00) len 22.00\n  LINE at (95.00, 11.00, 4.00) len 4.00\n  LINE at (0.00, 11.00, 3.00) len 2.00\n  LINE at (70.00, 11.00, 5.00) len 2.00\n  LINE at (70.00, 0.00, 12.00) len 120.00\n  LINE at (70.00, 60.00, 8.00) len 8.00\n  LINE at (70.00, -60.00, 8.00) len 8.00\n  LINE at (0.00, 60.00, 12.00) len 140.00\n  LINE at (0.00, -60.00, 12.00) len 140.00\n  CIRCLE at (140.00, 18.47, 2.00) r 11.00\n  CIRCLE at (140.00, -3.47, 2.00) r 11.00\n  CIRCLE at (170.00, 9.81, 6.27) r 11.00\n  CIRCLE at (170.00, 9.81, -2.27) r 11.00\n  CIRCLE at (325.00, 0.00, 2.00) r 11.00\n  CIRCLE at (170.00, 18.47, 2.00) r 11.00\n",
+    "step_path": null,
+    "stl_path": null
+  },
+  "metadata": {
+    "agent_loop": true,
+    "arm": "stage2-q8",
+    "attempt": 1,
+    "case_id": "heldout3-0215",
+    "code_hash": "86b9cf5c17273dc8d89e7dea0b32cddb5e8d757cf42e47c55dbd043253f5c43e",
+    "dispatch": "least-busy endpoint per case (next free server takes next case)",
+    "enable_thinking": true,
+    "endpoint": "http://127.0.0.1:8080/v1",
+    "endpoints": [
+      "http://127.0.0.1:8080/v1",
+      "http://127.0.0.1:8081/v1"
+    ],
+    "extra_body": {
+      "presence_penalty": 0.0,
+      "top_k": 20,
+      "top_p": 0.95
+    },
+    "max_attempts": 1,
+    "max_calls": 4,
+    "max_tokens": 65536,
+    "model": "partcraft-stage2",
+    "prompt_hash": "7d30dd4eec6d7ce235ad160dd28f7dfbc8b5ea33e13a0b701ccaafcc8c8af960",
+    "run_id": "harness-attempt-1",
+    "spec_hash": null,
+    "split": "eval",
+    "started_at": "2026-12-12T15:51:34.972350+00:00",
+    "temperature": 0.6,
+    "tier": 2,
+    "top_p": 0.95
+  },
+  "print_verdict": null,
+  "prompt": "A wall-mounted toilet roll holder as one piece: 140 mm wide back plate, 95 mm forward arm, 22 mm diameter roll bar, 4 mm arm thickness, and a 30 mm upward tip. Use two 5 mm countersunk holes 100 mm apart on the back plate and round all edges.",
+  "retry": null,
+  "run_id": "harness-attempt-1",
+  "schema_version": 3
+}
