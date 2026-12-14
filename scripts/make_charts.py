@@ -1,17 +1,20 @@
 """Regenerate docs/assets/failures.png (the README failure-composition chart).
 
-Counts come from the committed arm records (results/arms/base-q8 and
-tuned-q8, per-case attempts.jsonl), grouped by execution error code@stage.
-IBM Plex Sans matches the hero and the frontend; fonts come from
---font-dir when present, else are downloaded from the Fontsource CDN into
-a cache directory (same scheme as scripts/make_hero.py).
+The chart is one stacked bar per model over the 150 frozen held-out cases,
+split into the part that ran and five kinds of failure. It uses the published
+counts below. They are fixed on purpose: the committed base-q8 arm records are
+missing 5 of the 150 runs, so recounting them locally would draw the wrong
+chart. Pass --from-arms to count the arm records instead, which stops if the
+records do not cover all 150 cases.
+
+Style matches the other PartCraft figures: white background, Inter, a dark
+title, a muted subtitle and green #2f9e6b for the part that ran. Inter is used
+from --font if given, else from a system Inter install, else it is downloaded
+from the google/fonts repository into a cache directory.
 
 Pillow is not a project dependency; run it ad hoc:
 
     uv run --with pillow python scripts/make_charts.py
-
-Regenerating with the same arm records and fonts reproduces the committed
-chart byte-for-byte.
 """
 from __future__ import annotations
 
@@ -23,32 +26,63 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-S = 2
-FONT_URLS = {
-    "plex-400-normal.ttf": "https://cdn.jsdelivr.net/fontsource/fonts/"
-    "ibm-plex-sans@latest/latin-400-normal.ttf",
-    "plex-600-normal.ttf": "https://cdn.jsdelivr.net/fontsource/fonts/"
-    "ibm-plex-sans@latest/latin-600-normal.ttf",
+S = 2  # supersample, then downscale for antialiasing
+TOTAL = 150
+
+# Published failure composition on the 150 held-out cases, one attempt each.
+PUBLISHED = {
+    "base": {"executes": 4, "api_hallucination@execute": 96, "contract_violation@execute": 39,
+             "kernel_exception@execute": 4, "invalid_solid@measure": 5, "other": 2},
+    "tuned": {"executes": 80, "api_hallucination@execute": 5, "contract_violation@execute": 11,
+              "kernel_exception@execute": 20, "invalid_solid@measure": 32, "other": 2},
 }
-FONT_DIR: Path | None = None
-INK = (15, 23, 42)
-BODY = (51, 65, 85)
-MUTED = (100, 116, 139)
-HAIR = (226, 232, 240)
-EXEC = (52, 211, 153)          # it ran
-RAMP = [                        # failures, in the order they happen
-    ("api_hallucination@execute", "invents an API", (229, 57, 53)),
-    ("contract_violation@execute", "misuses a real API", (244, 114, 112)),
-    ("kernel_exception@execute", "kernel refuses it", (248, 160, 158)),
-    ("invalid_solid@measure", "no valid solid", (251, 205, 207)),
+
+INTER_URL = ("https://github.com/google/fonts/raw/main/ofl/inter/"
+             "Inter%5Bopsz%2Cwght%5D.ttf")
+SYSTEM_INTER = [
+    Path("/usr/share/fonts/truetype/sand-box/google/Inter/Inter-VariableFont_opsz,wght.ttf"),
+    Path("/usr/share/fonts/truetype/inter/Inter-VariableFont_opsz,wght.ttf"),
+    Path("/usr/share/fonts/opentype/inter/Inter-VariableFont_opsz,wght.ttf"),
+    Path.home() / ".local/share/fonts/Inter-VariableFont_opsz,wght.ttf",
+    Path("/Library/Fonts/Inter-VariableFont_opsz,wght.ttf"),
 ]
-OTHER_C = (203, 213, 225)
+
+INK = (28, 28, 28)
+LABEL = (17, 17, 17)
+MUTED = (92, 101, 112)
+EXEC = (47, 158, 107)           # it ran
+RAMP = [                        # failures, in the order they happen
+    ("api_hallucination@execute", "invents an API", (196, 84, 74)),
+    ("contract_violation@execute", "misuses a real API", (224, 137, 128)),
+    ("kernel_exception@execute", "kernel refuses it", (239, 180, 173)),
+    ("invalid_solid@measure", "no valid solid", (246, 214, 210)),
+]
+OTHER_C = (197, 204, 211)
 KNOWN = {k for k, _, _ in RAMP}
 
+FONT_PATH: Path | None = None
 
-def font(size, weight="400"):
-    weight = weight if weight in {"400", "600", "700"} else "400"
-    return ImageFont.truetype(str(FONT_DIR / f"plex-{weight}-normal.ttf"), int(size * S))
+
+def font(size: float, weight: int = 400) -> ImageFont.FreeTypeFont:
+    f = ImageFont.truetype(str(FONT_PATH), int(round(size * S)))
+    try:
+        f.set_variation_by_axes([32, weight])
+    except OSError:
+        pass
+    return f
+
+
+def resolve_font(font_path: Path | None, cache_dir: Path) -> Path:
+    if font_path:
+        return font_path
+    for p in SYSTEM_INTER:
+        if p.is_file():
+            return p
+    cached = cache_dir / "Inter-VariableFont_opsz,wght.ttf"
+    if not cached.exists():
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve(INTER_URL, cached)
+    return cached
 
 
 def load(arm: str, root: Path):
@@ -62,7 +96,7 @@ def load(arm: str, root: Path):
     return out
 
 
-def composition(rows):
+def composition(rows) -> Counter:
     counts = Counter()
     for attempt in rows.values():
         if attempt is None:
@@ -76,101 +110,101 @@ def composition(rows):
     return counts
 
 
-def resolve_fonts(font_dir: Path | None, cache_dir: Path) -> Path:
-    """Directory holding the two IBM Plex Sans weights, downloading when needed."""
-    directory = font_dir or cache_dir
-    for name, url in FONT_URLS.items():
-        path = directory / name
-        if font_dir is None and not path.exists():
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            urllib.request.urlretrieve(url, path)
-    return directory
+def from_arms(root: Path) -> list[Counter]:
+    out = []
+    for arm in ("base-q8", "tuned-q8"):
+        rows = load(arm, root)
+        if len(rows) != TOTAL:
+            raise SystemExit(f"{arm}: {len(rows)} runs, expected {TOTAL}; "
+                             "refusing to draw a chart from incomplete records")
+        out.append(composition(rows))
+    return out
 
 
-def chart(path, root: Path):
-    total = 150
-    arms = [("Qwen3.5-4B (base)", composition(load("base-q8", root))),
-            ("PartCraft v2 (epoch 2)", composition(load("tuned-q8", root)))]
-    order = [("executes", EXEC)] + [(k, c) for k, _, c in RAMP] + [("other", OTHER_C)]
+def luminance(c) -> float:
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
-    W, H = 1450, 560
+
+def chart(path: Path, arms) -> None:
+    W, H = 1800, 820
     canvas = Image.new("RGB", (W * S, H * S), "white")
     d = ImageDraw.Draw(canvas)
-    d.text((70 * S, 54 * S), "Where the failures went", font=font(33, "600"), fill=INK)
-    d.text((70 * S, 104 * S), "150 frozen held-out cases, one attempt each. "
-                              "Green is the part that ran.",
-           font=font(19), fill=MUTED)
+    d.text((80 * S, 47 * S), "Where the failures went", font=font(46), fill=INK)
+    d.text((80 * S, 112 * S), "150 held-out cases, one attempt each. Green is the part that ran.",
+           font=font(28), fill=MUTED)
 
-    left, bar_w = 330, 1040
-    bar_h, pitch = 84, 150
-    for i, (name, counts) in enumerate(arms):
-        y = 200 + i * pitch
-        d.text((70 * S, (y + 20) * S), name, font=font(21, "600"), fill=INK)
-        d.text((70 * S, (y + 50) * S), f"{total - counts['executes']} of {total} fail",
-               font=font(18), fill=MUTED)
+    left, right = 430, 1720
+    bar_w = right - left
+    bar_h = 96
+    gap = 3
+    order = [("executes", EXEC)] + [(k, c) for k, _, c in RAMP] + [("other", OTHER_C)]
+    names = [("Base Qwen3.5-4B", arms[0]), ("PartCraft v2", arms[1])]
+    tops = [230, 450]
 
+    for (name, counts), y in zip(names, tops, strict=False):
+        d.text((80 * S, (y + 19) * S), name, font=font(27, 500), fill=LABEL)
+        d.text((80 * S, (y + 59) * S), f"{TOTAL - counts['executes']} of {TOTAL} fail",
+               font=font(23, 500), fill=MUTED)
+        segs = [(k, c, counts.get(k, 0)) for k, c in order if counts.get(k, 0)]
+        gaps = gap * (len(segs) - 1)
+        avail = bar_w - gaps
         strip = Image.new("RGB", (bar_w * S, bar_h * S), "white")
         sd = ImageDraw.Draw(strip)
         spans, x = [], 0.0
-        for key, colour in order:
-            value = counts.get(key, 0)
-            if not value:
-                continue
-            w = bar_w * value / total
-            sd.rectangle([x * S, 0, (x + w) * S, bar_h * S], fill=colour)
-            if spans:
-                sd.line([x * S, 0, x * S, bar_h * S], fill="white", width=3 * S)
-            spans.append((x, w, value, colour))
-            x += w
+        for i, (_, colour, value) in enumerate(segs):
+            w = avail * value / TOTAL
+            x1 = bar_w if i == len(segs) - 1 else x + w
+            sd.rectangle([x * S, 0, x1 * S, bar_h * S], fill=colour)
+            spans.append((x, x1, value, colour))
+            x = x1 + gap
         mask = Image.new("L", strip.size, 0)
         ImageDraw.Draw(mask).rounded_rectangle([0, 0, strip.size[0] - 1, strip.size[1] - 1],
-                                               radius=6 * S, fill=255)
+                                               radius=10 * S, fill=255)
         canvas.paste(strip, (left * S, y * S), mask)
 
-        for sx, sw, value, colour in spans:
-            cx = left + sx + sw / 2
-            size = 21
-            while size > 11 and d.textlength(str(value), font=font(size, "600")) / S > sw - 4:
-                size -= 1
-            # centred on this segment's midpoint: the rounded caps only curve away at the
-            # corners, so the midpoint is still the centre of the flat part a digit sits in
-            d.text((cx * S, (y + bar_h / 2) * S), str(value), font=font(size, "600"),
-                   fill="white" if colour == RAMP[0][2] else INK,
-                   anchor="mm")
+        for x0, x1, value, colour in spans:
+            label = str(value)
+            f = font(26, 500)
+            # narrow slices (the 2s) keep their count in the legend only
+            if d.textlength(label, font=f) / S > (x1 - x0) - 14:
+                continue
+            fill = "white" if luminance(colour) < 170 else LABEL
+            d.text(((left + (x0 + x1) / 2) * S, (y + bar_h / 2) * S), label,
+                   font=f, fill=fill, anchor="mm")
 
-    ly = 200 + len(arms) * pitch + 6
-    d.line([70 * S, (ly - 18) * S, (left + bar_w) * S, (ly - 18) * S], fill=HAIR, width=1 * S)
-    x = 70
-    for label, colour in [(("executes"), EXEC)] + [(lbl, c) for _, lbl, c in RAMP] + [
-            ("bad reply shape / no attempt", OTHER_C)]:
-        d.rounded_rectangle([x * S, ly * S, (x + 20) * S, (ly + 20) * S], radius=4 * S, fill=colour)
-        d.text(((x + 30) * S, (ly - 2) * S), label, font=font(18), fill=BODY)
-        x += 30 + d.textlength(label, font=font(18)) / S + 30
+    ly = 680
+    x = 80
+    legend = [("executes", EXEC)] + [(lbl, c) for _, lbl, c in RAMP] + [
+        ("bad reply shape / no attempt", OTHER_C)]
+    for label, colour in legend:
+        d.rounded_rectangle([x * S, ly * S, (x + 29) * S, (ly + 29) * S], radius=7 * S, fill=colour)
+        d.text(((x + 41) * S, (ly + 14) * S), label, font=font(23, 500), fill=LABEL, anchor="lm")
+        x += 41 + d.textlength(label, font=font(23, 500)) / S + 40
 
-    box = canvas.convert("L").point(lambda v: 255 if v < 250 else 0).getbbox()
-    pad = 70 * S
-    final = Image.new("RGB", (box[2] - box[0] + 2 * pad, box[3] - box[1] + 2 * pad), "white")
-    final.paste(canvas.crop(box), (pad, pad))
-    final.save(path)
-    print("wrote", path, final.size)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    canvas.resize((W, H), Image.LANCZOS).save(path)
+    print("wrote", path, (W, H))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--arms-root", type=Path, default=Path("results/arms"))
+    parser.add_argument("--from-arms", action="store_true",
+                        help="count the arm records instead of using the published counts")
     parser.add_argument("--out", type=Path, default=Path("docs/assets/failures.png"))
-    parser.add_argument("--font-dir", type=Path, help="dir holding plex-400-normal.ttf etc.")
-    parser.add_argument(
-        "--font-cache",
-        type=Path,
-        default=Path.home() / ".cache/partcraft/plex-fonts",
-        help="where downloaded fonts are cached",
-    )
+    parser.add_argument("--font", type=Path, help="Inter variable font file")
+    parser.add_argument("--font-cache", type=Path,
+                        default=Path.home() / ".cache/partcraft/inter-fonts",
+                        help="where a downloaded Inter is cached")
     args = parser.parse_args()
 
-    global FONT_DIR
-    FONT_DIR = resolve_fonts(args.font_dir, args.font_cache)
-    chart(str(args.out), args.arms_root)
+    global FONT_PATH
+    FONT_PATH = resolve_font(args.font, args.font_cache)
+    if args.from_arms:
+        arms = from_arms(args.arms_root)
+    else:
+        arms = [Counter(PUBLISHED["base"]), Counter(PUBLISHED["tuned"])]
+    chart(args.out, arms)
 
 
 if __name__ == "__main__":
