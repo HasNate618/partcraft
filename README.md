@@ -5,207 +5,159 @@
 [![Model on Hugging Face](https://img.shields.io/badge/Hugging%20Face-Qwen3.5--4B--PartCraft%20(GGUF%20%2B%20LoRA)-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/hasnate/qwen3.5-4b-partcraft-cad)
 [![Dataset on Hugging Face](https://img.shields.io/badge/Hugging%20Face-Dataset%20(PartCraft%20v2)-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/datasets/hasnate/partcraft-cad)
 
-**A 4B model fine-tuned to write CadQuery in a build/edit agent loop:
-2.7% → 53.3% executable CAD on 150 frozen held-out cases, judged by a
-geometry kernel and a slicer, not by a model.**
+**I fine-tuned Qwen3.5-4B to write editable CAD code from a plain-English
+3D-printing request. On 150 cases kept out of training, the base model made a
+working part on 4 of them (2.7%), and the fine-tuned model made one on 80
+(53.3%).**
 
 ![Three held-out prompts with their renders: a wall-mounted coat peg, an open desk box, and a round spacer for a 5 mm bolt](docs/assets/hero-v3.png)
 
-CadQuery builds CAD models as Python code on the OpenCascade kernel. A
-program either executes into a real, measurable solid or fails, and the
-solid can be checked mechanically (dimensions, watertightness, wall
-thickness, slicing to G-code). That judgeability is the design bet: training
-data, eval verdicts and headline numbers all come from the same mechanical
-funnel, not from a model grading another model.
+A request can look like "a wall-mounted coat peg, 60 mm back plate, two screw
+holes". The model answers with a [CadQuery](https://cadquery.readthedocs.io/)
+program. CadQuery is Python that builds a 3D CAD model. I run the program on
+OpenCascade, which gives me a solid I can measure when the program works and
+a failure when it doesn't. PrusaSlicer then checks whether that solid can be
+printed.
 
-I built all of it: the data pipeline that curated the corpus, the training
-code (including the loss mask and a custom chunked cross-entropy), the
-evaluation harness with its kernel and slicer judges, and the serving stack
-behind the dashboard. The model is one output of that work; the harness is
-the other, and it is what makes the number checkable.
+I use those same checks when I pick training examples and when I score the
+model, so another AI model isn't grading the output.
+
+I wrote the pipeline that collected and checked the training data, the
+training code, the harness that runs and judges the programs, and the local
+web dashboard.
 
 ## Results
 
-Eval-v3 bank, 150 frozen held-out cases (79 casual / 71 dimensioned), Q8_0,
-agent loop, thinking on, 4 tool calls max, one attempt:
+The 150 test cases are 79 casual requests and 71 that include dimensions.
+Each model got one attempt per case, and up to 4 tool calls.
 
-| arm | executes | print-ready (e2e) | geometry (e2e, scored cases only) |
-|---|---:|---:|---:|
-| Base `Qwen3.5-4B` | 2.7% (4/150) | 2.7% (4/150) | 0.0% (0/146) |
-| **PartCraft v2, epoch 2** | **53.3% (80/150)** | **48.3% (72/149)** | **10.1% (9/89)** |
-| Teacher (DeepSeek V4.1 Flash) | 88.0% (132/150) | 85.1% (126/148) | 37.5% (18/48) |
+| model | executes | print-ready |
+|---|---:|---:|
+| Base `Qwen3.5-4B` | 2.7% (4/150) | 2.7% (4/150) |
+| **PartCraft v2** | **53.3% (80/150)** | **48.3% (72/149)** |
+| Teacher (DeepSeek V4.1 Flash) | 88.0% (132/150) | 85.1% (126/148) |
 
-Tuned vs base on execution: +50.7 points, 79 wins / 3 losses, McNemar
-p = 3.8e-20.
+- **Executes** means the program ran and produced one valid solid.
+- **Print-ready** means that solid also passed the slicer check.
+- The teacher is the larger model that wrote most of the training data. It's
+  in the table for comparison. It ran with different settings: temperature
+  0.0 and low reasoning effort, while the 4B models ran at 0.6.
+
+On the same cases, the fine-tuned model was 50.7 points ahead of the base
+model on execution. It succeeded on 79 cases the base model missed, and
+missed 3 that the base model got. The 95% confidence interval is
+[+42.0, +59.3] points.
 
 ![Stacked bars of the 150 held-out cases per arm: the base model executes 4 and mostly fails by
 inventing or misusing the CadQuery API; epoch 2 executes 80 and its remaining failures are mostly
 invalid solids](docs/assets/failures.png)
 
-The failure profile moved too: base mostly invents CadQuery API (96 cases)
-or misuses it; the tuned model mostly gets the API right and now fails on
-solid validity (32 cases: zero, multiple or non-watertight solids).
-Geometry is scored only on the 19 dimensioned cases that carry
-checks, so execution and print-ready are the claims to quote. Details:
+The failures changed too:
+
+| most common failure | base | PartCraft v2 |
+|---|---:|---:|
+| Invented a CadQuery function or option that doesn't exist | 96 | 5 |
+| Ran, but produced a broken solid (empty, split in pieces, or not watertight) | 5 | 32 |
+
+The base model usually fails before it builds any geometry, often by calling
+a CadQuery function that doesn't exist. After fine-tuning, that happens 5
+times instead of 96. What's left is mostly broken solids, 32 of them, up
+from 5. I'd spend the next pass on those.
+
+The full numbers are in
 [`docs/reviews/partcraft-v2-full-record.md`](docs/reviews/partcraft-v2-full-record.md).
 
-Weights: [`hasnate/qwen3.5-4b-partcraft-cad`](https://huggingface.co/hasnate/qwen3.5-4b-partcraft-cad),
-including the epoch-2 LoRA adapter under `adapter/` for anyone who wants to
-merge it back onto the base (the repo's `--merge-only` path does this).
-Data: [`hasnate/partcraft-cad`](https://huggingface.co/datasets/hasnate/partcraft-cad).
+## How it works
 
-## Design
+The model works in a loop with two tools:
 
-The model works in a two-tool loop (`partcraft/agent_loop.py`): `build`
-submits a complete program assigning one watertight solid to `result`;
-`edit` replaces one exact passage of the harness-held program and rebuilds.
-**The model decides what to try; the harness holds the program and owns
-acceptance**, because the model cannot see a slice failure or a thin wall.
-After each build it gets a verdict-first observation (PASS/FAIL, bbox,
-volume, validity, watertightness, measured walls) and can repair. Training
-uses the identical loop, so eval matches the training format. One
-asymmetry: the live-loop verdict is kernel + DfAM only, while training rows
-and final scoring also include the slicer.
+1. **`build`** submits a complete CadQuery program.
+2. **`edit`** changes one part of the current program and rebuilds it.
 
-Judging is mechanical: the program runs in a bounded subprocess, OpenCascade
-measures the solid, checks are compared where a case carries them, and the
-STL is sliced with a pinned PrusaSlicer profile (print-ready = slicer exit
-0, G-code produced, DfAM pass, no hard warnings). Every run writes a
-SHA-256 receipt tying render to measurement.
+After a build, the harness runs the program and tells the model whether it
+passed, along with the size, the volume, and whether the solid is valid and
+watertight. The model can try again from that, up to 4 tool calls. A part
+counts as accepted only when the harness says so.
 
-The bank is frozen and sha256-pinned, generated disjoint from the corpus,
-and never curated. Each arm is one attempt per case with settings recorded
-in `results/arms/<name>/arm.json`; sampling flags go in the request body
-only when set, after an early bug where settings were recorded but never
-sent. Comparisons are paired (McNemar, paired bootstrap), and
-`compare_arms.py` prints e2e and conditional rates side by side: a rate on
-11 cases is not a claim on 150.
+Each program runs in a separate process with limits. OpenCascade measures
+the solid, and PrusaSlicer checks whether it can be printed. The training
+examples use this same loop.
 
-## Dataset curation
+## Data and training
 
-No scraped CAD code. A teacher model works the same agent loop on sampled
-requests; every trace is executed and funnel-judged, and only turns that
-produced gate-accepted parts become training targets. Corpus quality
-therefore does not depend on trusting the teacher. Auditing the records
-caught two labelling bugs, both fixed before v2: failures recorded as
-successes, and refusals recorded as successes.
-
-The shipped corpus (`corpus-v2-clean`) is 2,578 rows / 6,641 targets,
-sha256-pinned. Cleaning (`scripts/clean_corpus.py`) drops trailing
-messages, strips reasoning from non-target turns, and removes most aborted
-turn + nudge-retry pairs (they had reached ~63% of corpus bytes at 0%
-supervision), keeping a deterministic 15% hash sample so post-truncation
-recovery stays in context. A byte-identity gate refuses to write unless
-every training target survives dict-identical: cleaning may change context
-and indices, never a target. By character count the trained content is
-about 86% teacher reasoning, 8% code, 5% prose.
-
-## Training
-
-```
-request ──► teacher ──► curated transcript ──► QLoRA SFT ──► merged GGUF ──► eval arm
-```
+A larger teacher model went through that loop on requests picked by a
+deterministic sampler over part categories and constraints. I ran and
+checked every program it wrote. A turn only became a training example if it
+led to a part that passed. I didn't scrape CAD code for this. The training
+set is 2,578 conversations.
 
 | | |
 |---|---|
-| Base | `Qwen/Qwen3.5-4B`, text-only merge |
-| Corpus | `corpus-v2-clean`, 2,578 rows, 24,576 context (over-budget rows dropped whole, never truncated: 2,204 kept) |
-| Method | LoRA r=32, alpha=64, all-linear, 4-bit backbone, 2 epochs, 276 steps |
-| Hardware | Rented 2x A16 (16 GB), 28.3 h |
-| Export | GGUF Q8_0 / Q4_K_M via llama.cpp `--no-mtp`, dump verified (32 blocks); LoRA adapter published alongside (`adapter/` on the Hub) |
+| Base model | `Qwen/Qwen3.5-4B` |
+| Method | QLoRA fine-tune (LoRA on a 4-bit copy of the base model), 2 epochs |
+| Training data | 2,578 conversations (2,204 fit the 24,576-token budget: 17.2M trained tokens) |
+| Hardware | Rented 2x NVIDIA A16 (16 GB each), about 28 hours for the main training run |
+| Cost | About $40 of GPU rental in total, within a $60 budget. The A16 was the largest card the account credit would rent, which is also why context stopped at 24,576 |
+| Released files | GGUF files (Q8_0 and Q4_K_M) and the LoRA adapter |
 
-Three silent-bug stories, because each shaped the code:
+Training hit a few bugs that didn't show up in the loss curve, and I spent a
+lot of time tracking those down. The notes are in the
+[full record](docs/reviews/partcraft-v2-full-record.md).
 
-- **Mask.** Labels come from chat-template spans (`partcraft/training.py`).
-  Qwen3.5's template collapses tool runs into one rendered turn; before the
-  explicit message-to-turn map, 73 rows hit the bug and 4 silently trained
-  on the user's next question. Now placement failures refuse, and spans are
-  verified through the real tokenizer.
-- **Loss.** The 248k vocabulary makes full logits ruinous at long context,
-  so `partcraft/loss.py` projects only labelled positions and recomputes
-  chunks in backward. Three bf16 bugs hid there, one invisible to fp32 CPU
-  tests and one survived because CI never installed the `[train]` extra.
-  A normalisation bug also logged a constant loss (8.383 on a true 1.05):
-  uniformly wrong looks converged.
-- **Merge.** Merging into the multimodal class matches no tensor keys and
-  peft does not raise: the output is the base model under the adapter's
-  name. The merge now defaults to text-only on CPU and refuses partial
-  merges by counting changed tensors.
+I tried one more training pass, where the fine-tuned model learned from its
+own successful attempts. I couldn't tell that it helped, so the released
+model is the first fine-tune. The details are in the full record.
 
-Activations are parked to pinned host memory when they exceed a size floor
-(`partcraft/offload.py`); where a tensor lives changes, arithmetic does
-not. That made 24,576 fit at 11.21 GiB peak. Epoch 3 was skipped: loss was
-flat from epoch 1.23 to 1.96.
+Weights and adapter:
+[`hasnate/qwen3.5-4b-partcraft-cad`](https://huggingface.co/hasnate/qwen3.5-4b-partcraft-cad).
+Training data:
+[`hasnate/partcraft-cad`](https://huggingface.co/datasets/hasnate/partcraft-cad).
 
-## Stage 2
+## Limits
 
-On-policy rejection sampling: the epoch-2 model sampled 264 training
-prompts ×4 (1,056 rollouts, 290 passes); best pass per prompt (155) plus
-275 anchors re-cut at first PASS (430 rows) trained 2 further epochs,
-chosen over DPO/GRPO because the existing DPO path is single-turn and GRPO
-does not fit the budget. Result: 44.0% execution vs epoch 2's 53.3%
-(p = 0.12, CI includes zero), run on the rental box while epoch 2 ran
-locally with unrecorded server flags. Model and harness are confounded, so
-epoch 2 stays the shipped artifact and stage 2 is recorded as
-inconclusive, with possible mechanisms (narrow 430-row distribution,
-winners adding no gradient on unsolved prompts) listed in the full record.
-
-## Budget
-
-Rented 2x A16 at $0.942/h: identified costs about $36.87 (residency lower
-bound $40.03) inside a $60 frame. The 24,576 context was the 16 GB ceiling
-(32,768 OOMs), costing 14.5% of rows. More compute would buy longer context
-(49,152 retains 98.9%), a larger bank, and multi-seed arms; none of that is
-claimed to change the headline.
-
-## Honest limits
-
-- Geometry covers 19/71 dimensioned cases for the tuned arm, no casual
-  cases. Denominators are reported throughout.
-- One pinned printer profile (250 x 210 x 210 mm bed); print-ready means
-  it slices, not that anyone printed it.
-- One connected solid per request; assemblies refused.
-- Text-only checkpoint. The base model is vision-capable and its projector
-  can be attached, but nothing here was trained or measured with images.
-- One training run per arm, one attempt per case: run variance unmeasured.
-- 24,576 tokens was a hardware ceiling, not a design choice.
-
-Vision is an option rather than a rebuild: attaching the base `mmproj` next
-to the GGUFs loads as a multimodal server with these text-only weights on
-top. The untested idea that made it interesting is self-critique, since every
-attempt already writes `part.png` and nothing consumes it. See the
-[model card](MODEL_CARD.md#vision-is-available-but-unused) for what was and
-was not measured there.
-
-Builds on a v1 run (58.7% executable on 235 cases from a 6.0% base) that
-shipped with a mask shift and head truncation, both found by re-deriving
-trained spans through the real tokenizer:
-[`docs/research/finetune-run-1.md`](docs/research/finetune-run-1.md).
+- **A program can run and still not be the part that was asked for.**
+  "Executes" means one valid solid, not that every dimension matches the
+  request. Only 19 of the 71 dimensioned test cases had dimension checks,
+  so I don't report a geometry score.
+- **Print-ready means it slices** with one pinned PrusaSlicer profile on a
+  250 x 210 x 210 mm bed. I didn't print the parts.
+- **One connected solid per request.** Requests that need an assembly are
+  refused.
+- **Text only.** I didn't train or test it on images.
+- **One training run, and one attempt per case**, so I don't know how much
+  the numbers would move if I ran it again.
+- **Context length stopped at 24,576 tokens**, because that was the most
+  that fit on a 16 GB card.
 
 ## Run it
 
-The checkpoint needs a client that runs `build`/`edit` and returns kernel
-verdicts (the dashboard below; a bare chat client will not produce the
-results above).
+The model expects a client that runs the `build`/`edit` tools and sends the
+results back, like the dashboard below. A plain chat client won't match the
+numbers above.
+
+Download the GGUF files from the
+[Hugging Face repo](https://huggingface.co/hasnate/qwen3.5-4b-partcraft-cad),
+which also has the LoRA adapter under `adapter/`. Then serve the model:
 
 ```bash
 llama-server -m qwen3.5-4b-partcraft-cad-Q8_0.gguf \
   -ngl 99 -c 49152 --jinja --parallel 2 --host 127.0.0.1 --port 8080
 ```
 
-Q8_0 (4.48 GB) is the measured quantisation; Q4_K_M (2.74 GB) ships
-unscored on the 150-case bank.
+Q8_0 (4.48 GB) is the version I used for the results. Q4_K_M (2.74 GB) is
+also published, but I didn't score it on the test set.
+
+Set up the harness and run the tests:
 
 ```sh
 nix develop && uv sync --python 3.12
 make test        # fast lane
-make test-all    # fast + slow (subprocess + slicer per slow test)
+make test-all    # includes the slower tests that run the kernel and slicer
 make lint
 ```
 
-CadQuery's OCCT wheel needs OpenGL/X11 libraries; the repo shell provides
-them (`flake.lock` pins Nixpkgs/PrusaSlicer, `uv.lock` pins Python). One
-program through the whole funnel:
+CadQuery needs some OpenGL/X11 libraries, and the Nix shell provides them.
+To run one program through the checks:
 
 ```sh
 nix develop -c uv run python - <<'PY'
@@ -218,20 +170,22 @@ print(result["execution"].measurement["bbox_mm"], result["print_verdict"]["print
 PY
 ```
 
-Dashboard (localhost only; keys stay in memory, never on disk):
+Local dashboard (localhost only; API keys stay in memory and are never
+written to disk):
 
 ```sh
 nix develop -c uv run uvicorn partcraft.web.app:create_app --factory --host 127.0.0.1 --port 8000
 ```
 
-## Reproduce
+## Reproduce the results
 
-Checked in: frozen banks (`data/cases/eval-v3/`, 218 cases with frozen
-150/50 subsets), the corpus sha256 manifest, and per-arm settings
-(`results/arms/*/arm.json`). Hero image:
-`uv run --with pillow python scripts/make_hero.py` given an arm's renders;
-the failure chart above regenerates with `scripts/make_charts.py` from the
-committed arm records.
+The repo has the frozen test cases (`data/cases/eval-v3/`), the manifest
+that pins the training data by hash, and the recorded settings and outputs
+for each model I evaluated, under `results/arms/`. The same test set,
+settings and comparison output are also on Hugging Face under
+[`eval/`](https://huggingface.co/hasnate/qwen3.5-4b-partcraft-cad/tree/main/eval).
+
+With the model served:
 
 ```sh
 python scripts/run_arm.py --cases data/cases/eval-v3/cases-150.jsonl \
@@ -244,18 +198,18 @@ python scripts/compare_arms.py --baseline base-q8 tuned-q8
 
 | path | what it is |
 |---|---|
-| `partcraft/` | executor, measurement, DfAM, slicing, receipts, agent loop, training mask/loss, curation |
-| `data/cases/eval-v3/` | frozen v3 bank (218) and 150/50 scoring subsets |
-| `data/sft/corpus-v2-clean.manifest.json` | corpus sha256 pin and counts |
-| `docs/reviews/partcraft-v2-full-record.md` | full v2 record: data, training, evals, costs, incidents |
-| `docs/runbooks/train-on-rental.md` | rented-GPU training runbook and memory ceiling |
-| `docs/research/finetune-run-1.md` | first fine-tune, its defects and fixes |
-| `scripts/export_gguf.py` / `scripts/make_hero.py` / `scripts/make_charts.py` | GGUF export with dump verification / hero regeneration / failure-chart regeneration |
-| `results/arms/*/arm.json` | settings behind each checked-in arm |
+| `partcraft/` | running and measuring programs, slicer checks, the agent loop, training and data curation |
+| `data/cases/eval-v3/` | the held-out test cases and the frozen 150-case subset |
+| `data/sft/corpus-v2-clean.manifest.json` | hash and counts for the training data |
+| `results/arms/` | recorded settings and outputs for the evaluated models |
+| `docs/reviews/partcraft-v2-full-record.md` | full write-up: data, training, results, costs |
+| `docs/runbooks/train-on-rental.md` | how the fine-tune was run on rented GPUs |
+| `docs/research/finetune-run-1.md` | the first fine-tune (v1) and what it got wrong |
+| `scripts/export_gguf.py` | converts the trained model to GGUF |
 
 ## License
 
-Code is [Apache-2.0](LICENSE). Corpus files under `data/` are
-model-generated output collected through third-party teacher APIs, kept for
-reproducibility and research; not relicensed by this repository. Hub
-weights are Apache-2.0, derived from `Qwen/Qwen3.5-4B`.
+The code is [Apache-2.0](LICENSE). The weights on Hugging Face are
+Apache-2.0, derived from `Qwen/Qwen3.5-4B`. The training data under `data/`
+was generated by models through third-party teacher APIs and is kept for
+reproducibility and research.
